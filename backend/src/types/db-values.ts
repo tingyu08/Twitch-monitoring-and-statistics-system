@@ -69,6 +69,15 @@ export const TokenStatus = {
 } as const;
 export type TokenStatusType = (typeof TokenStatus)[keyof typeof TokenStatus];
 
+/**
+ * DB status 欄是 String，CHECK 約束在舊資料非法時只發
+ * WARNING 不建約束（migration 20261226020000），讀回值不可 cast
+ * 成 TokenStatusType，一律經此守衛收窄。
+ */
+export function isTokenStatus(value: string): value is TokenStatusType {
+  return (Object.values(TokenStatus) as string[]).includes(value);
+}
+
 export const DeletionRequestStatus = {
   PENDING: "pending",
   EXECUTING: "executing",

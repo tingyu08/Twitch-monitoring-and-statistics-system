@@ -321,4 +321,38 @@ describePg("update-lifetime-stats job（PostgreSQL）", () => {
     const correct = await lifetimeOf(pairs.correct!.viewerId, pairs.correct!.channelId);
     expect(correct?.updatedAt).toBe("2020-01-01 00:00:00");
   });
+
+  // raw SQL 列型別以真 PG 回傳型別鎖定——MIN(date) 是 Date、
+  // COUNT/SUM 是 bigint、cheer_daily_agg Int 欄是 number、SUM(bits)
+  // 是 bigint、to_char 是 string。型別標錯時這裡先紅，不靠轉換掩蓋。
+  it("raw 聚合列回傳型別與型別標註一致", async () => {
+    const activity = await prisma.$queryRaw<
+      Array<{ trackingStartedAt: Date | null; trackingDays: bigint; activeDays: bigint }>
+    >`SELECT MIN(date) AS "trackingStartedAt", COUNT(*) AS "trackingDays",
+             COALESCE(SUM(CASE WHEN date >= CURRENT_DATE THEN 1 ELSE 0 END), 0) AS "activeDays"
+        FROM viewer_channel_daily_stats`;
+    expect(activity[0]!.trackingStartedAt).toBeInstanceOf(Date);
+    expect(typeof activity[0]!.trackingDays).toBe("bigint");
+    expect(typeof activity[0]!.activeDays).toBe("bigint");
+
+    const bits = await prisma.$queryRaw<
+      Array<{ date: string; totalBits: bigint; eventCount: bigint }>
+    >`SELECT to_char("cheeredDate", 'YYYY-MM-DD') AS date,
+             SUM(bits) AS "totalBits", COUNT(*) AS "eventCount"
+        FROM cheer_events GROUP BY to_char("cheeredDate", 'YYYY-MM-DD')`;
+    for (const row of bits) {
+      expect(typeof row.date).toBe("string");
+      expect(typeof row.totalBits).toBe("bigint");
+      expect(typeof row.eventCount).toBe("bigint");
+    }
+
+    const agg = await prisma.$queryRaw<
+      Array<{ date: string; totalBits: number; eventCount: number }>
+    >`SELECT date, "totalBits", "eventCount" FROM cheer_daily_agg LIMIT 1`;
+    for (const row of agg) {
+      expect(typeof row.date).toBe("string");
+      expect(typeof row.totalBits).toBe("number");
+      expect(typeof row.eventCount).toBe("number");
+    }
+  });
 });

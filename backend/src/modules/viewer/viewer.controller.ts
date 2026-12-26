@@ -8,6 +8,7 @@ import {
   MAX_FOLLOWED_CHANNELS_RETURNED,
 } from "./viewer.service";
 import type { AuthRequest } from "../auth/auth.middleware";
+import type { ConsentDto } from "./viewer.schema";
 import { logger } from "../../utils/logger";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
@@ -64,7 +65,7 @@ function parseChannelDetailRangeParams(req: AuthRequest): ChannelDetailRangePara
 
 export class ViewerController {
   private readonly BFF_TIMEOUT_MS = 10000;
-  public consent = async (req: AuthRequest, res: Response) => {
+  public consent = async (req: AuthRequest<ConsentDto>, res: Response) => {
     // 登入簽發的 JWT 一律 role "streamer" 並帶 viewerId，
     // 要求 role === "viewer" 會讓 consent 永遠 403。比照 getChannelStats，
     // 只要求 viewerId（路由層 requireAuth(["viewer"]) 已放行 streamer super role）。
@@ -72,10 +73,7 @@ export class ViewerController {
       return sendError(res, 403, "FORBIDDEN", "Forbidden");
     }
 
-    const { consented, consentVersion } = (req.body ?? {}) as {
-      consented?: boolean;
-      consentVersion?: number;
-    };
+    const { consented, consentVersion } = req.body ?? {};
 
     if (!consented) {
       return sendError(res, 400, "BAD_REQUEST", "consent is required");

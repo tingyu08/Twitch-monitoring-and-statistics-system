@@ -9,8 +9,12 @@ import { verifyExtensionToken, type ExtensionJWTPayload } from "../../utils/jwt.
 import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
 import { logger } from "../../utils/logger";
 
-// Extend Express Request to include extension user
-export interface ExtensionAuthRequest extends Request {
+// Extend Express Request to include extension user。
+// body 泛型化，handler 標 ExtensionAuthRequest<Dto> 後
+// req.body 是 Zod 推導型別（預設 any 維持既有相容）。
+export interface ExtensionAuthRequest<
+  ReqBody = any, // eslint-disable-line @typescript-eslint/no-explicit-any
+> extends Request<import("express-serve-static-core").ParamsDictionary, unknown, ReqBody> {
   extensionUser?: {
     viewerId: string;
     // #8：middleware 已查過 snapshot，直接掛上來，handler 不用再查一次

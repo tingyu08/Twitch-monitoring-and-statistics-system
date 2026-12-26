@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { BodyOf, ParamsOf } from "../../middlewares/validate.middleware";
 import { TokenStatus } from "../../types/db-values";
 
 /**
@@ -47,3 +48,8 @@ export const validateTokenSchema = {
     tokenId: z.string().uuid(),
   }),
 };
+
+// DTO 由 Zod schema 推導單一來源，handler 以此標註 req，不手寫形狀。
+export type UpdateTokenStatusDto = BodyOf<typeof updateTokenStatusSchema>;
+export type UpdateTokenStatusParams = ParamsOf<typeof updateTokenStatusSchema>;
+export type ValidateTokenParams = ParamsOf<typeof validateTokenSchema>;

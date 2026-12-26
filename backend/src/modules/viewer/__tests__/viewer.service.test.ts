@@ -118,7 +118,7 @@ describe("viewer.service", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     resetSummarySyncThrottleForTests();
-    (prisma as any).viewerChannelLifetimeStats.findMany.mockResolvedValue([]);
+    prisma["viewerChannelLifetimeStats"].findMany.mockResolvedValue([]);
     prisma.viewerChannelDailyStat.groupBy.mockResolvedValue([]);
     prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([]);
     cache.getOrSetWithTags.mockImplementation(
@@ -1556,7 +1556,7 @@ describe("viewer.service", () => {
         },
       ]);
 
-      (prisma as any).viewerChannelLifetimeStats.findMany.mockResolvedValue([
+      prisma["viewerChannelLifetimeStats"].findMany.mockResolvedValue([
         { channelId: "same-invalid-date", totalMessages: 2 },
       ]);
       const result = await getFollowedChannels("viewer-invalid-date");
@@ -2084,7 +2084,7 @@ describe("viewer.service", () => {
 
     it("clamps negative lifetime watch minutes to zero on insert", async () => {
       prisma.viewerChannelSummary.findMany.mockResolvedValue([]);
-      (prisma as any).viewerChannelLifetimeStats.findMany.mockResolvedValue([
+      prisma["viewerChannelLifetimeStats"].findMany.mockResolvedValue([
         { channelId: "c-new", totalMessages: 7, totalWatchTimeMinutes: -25 },
       ]);
 

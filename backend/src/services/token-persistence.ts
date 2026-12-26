@@ -31,7 +31,7 @@ import { prisma } from "../db/prisma";
 import { decryptToken, encryptToken } from "../utils/crypto.utils";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { logger } from "../utils/logger";
-import { TokenStatus } from "../types/db-values";
+import { TokenStatus, type TokenStatusType } from "../types/db-values";
 import {
   revokeRefreshedTokensAfterRowDeleted,
   type TokenOwnerRef,
@@ -65,7 +65,7 @@ async function casUpdateToken(
     accessToken?: string;
     refreshToken?: string;
     expiresAt?: Date | null;
-    status: string;
+    status: TokenStatusType;
     failureCount?: number;
     lastValidatedAt?: Date;
   },

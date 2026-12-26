@@ -1,3 +1,4 @@
+import { fake, spyOnPrivate } from "../../../test-helpers/private-access";
 jest.mock("../../db/prisma", () => ({
   prisma: {
     $transaction: jest.fn(),
@@ -795,15 +796,15 @@ describe("DataExportService", () => {
     it("writes profile only when privacy consent is absent", async () => {
       const writeFileSpy = jest.spyOn(fs.promises, "writeFile").mockResolvedValue(undefined);
 
-      await (service as any).generateJsonFiles("/tmp/export", {
-        viewer: {
+      await service["generateJsonFiles"]("/tmp/export", {
+        viewer: fake({
           id: "viewer-1",
           twitchUserId: "tw-1",
           displayName: "Viewer One",
           createdAt: new Date("2026-02-20T00:00:00.000Z"),
           updatedAt: new Date("2026-02-21T00:00:00.000Z"),
           privacyConsent: null,
-        },
+        }),
       });
 
       expect(writeFileSpy).toHaveBeenCalledTimes(1);
@@ -816,8 +817,8 @@ describe("DataExportService", () => {
     it("writes profile and privacy settings when privacy consent exists", async () => {
       const writeFileSpy = jest.spyOn(fs.promises, "writeFile").mockResolvedValue(undefined);
 
-      await (service as any).generateJsonFiles("/tmp/export", {
-        viewer: {
+      await service["generateJsonFiles"]("/tmp/export", {
+        viewer: fake({
           id: "viewer-1",
           twitchUserId: "tw-1",
           displayName: "Viewer One",
@@ -838,7 +839,7 @@ describe("DataExportService", () => {
             collectRadarAnalysis: true,
             updatedAt: new Date("2026-02-21T00:00:00.000Z"),
           },
-        },
+        }),
       });
 
       expect(writeFileSpy).toHaveBeenCalledTimes(2);
@@ -853,7 +854,7 @@ describe("DataExportService", () => {
       await fs.promises.mkdir(path.join(exportDir, "json"), { recursive: true });
       (prisma.viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValueOnce([]);
 
-      await (service as any).generateLifetimeStatsJson(exportDir, "viewer-1");
+      await service["generateLifetimeStatsJson"](exportDir, "viewer-1");
 
       expect(prisma.viewerChannelLifetimeStats.findMany).toHaveBeenCalledTimes(1);
       const json = await fs.promises.readFile(
@@ -906,7 +907,7 @@ describe("DataExportService", () => {
           },
         ]);
 
-      await (service as any).generateLifetimeStatsJson(exportDir, "viewer-1");
+      await service["generateLifetimeStatsJson"](exportDir, "viewer-1");
 
       expect(prisma.viewerChannelLifetimeStats.findMany).toHaveBeenCalledTimes(2);
       expect(prisma.viewerChannelLifetimeStats.findMany).toHaveBeenNthCalledWith(
@@ -925,7 +926,7 @@ describe("DataExportService", () => {
 
     it("handles write backpressure by waiting for drain", async () => {
       const drainingStream = createMockWritable({ writeReturnValues: [false] });
-      const linePromise = (service as any).writeLine(drainingStream, "line");
+      const linePromise = service["writeLine"](drainingStream, "line");
       setImmediate(() => drainingStream.emitEvent("drain"));
 
       await expect(linePromise).resolves.toBeUndefined();
@@ -950,7 +951,7 @@ describe("DataExportService", () => {
         ])
         .mockResolvedValueOnce([]);
 
-      await (service as any).generateDailyStatsFiles(exportDir, "viewer-1");
+      await service["generateDailyStatsFiles"](exportDir, "viewer-1");
 
       expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(2);
       expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenNthCalledWith(
@@ -995,7 +996,7 @@ describe("DataExportService", () => {
         ])
         .mockResolvedValueOnce([]);
 
-      await (service as any).generateMessageAggFiles(exportDir, "viewer-1");
+      await service["generateMessageAggFiles"](exportDir, "viewer-1");
 
       expect(prisma.viewerChannelMessageDailyAgg.findMany).toHaveBeenCalledTimes(2);
       // 改用 keyset 分頁，不再依賴會被 replace 換掉的 id
@@ -1086,7 +1087,7 @@ describe("DataExportService", () => {
       const readmeSpy = jest.spyOn(service as any, "generateReadme").mockResolvedValue(undefined);
       const zipSpy = jest.spyOn(service as any, "createZipArchive").mockResolvedValue(undefined);
 
-      const zipPath = await (service as any).generateExport("viewer-12345678", "job-1");
+      const zipPath = await service["generateExport"]("viewer-12345678", "job-1");
 
       expect(mkdirSpy).toHaveBeenCalledTimes(3);
       expect(jsonSpy).toHaveBeenCalledTimes(1);
@@ -1119,7 +1120,7 @@ describe("DataExportService", () => {
 
       (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce(null);
 
-      await expect((service as any).generateExport("viewer-12345678", "job-1")).rejects.toThrow(
+      await expect(service["generateExport"]("viewer-12345678", "job-1")).rejects.toThrow(
         "找不到觀眾記錄"
       );
 
@@ -1140,7 +1141,7 @@ describe("DataExportService", () => {
 
       (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce(null);
 
-      await expect((service as any).generateExport("viewer-12345678", "job-1")).rejects.toThrow(
+      await expect(service["generateExport"]("viewer-12345678", "job-1")).rejects.toThrow(
         "找不到觀眾記錄"
       );
 
@@ -1167,10 +1168,10 @@ describe("DataExportService", () => {
 
       (archiver as unknown as jest.Mock).mockReturnValue(archive);
 
-      await expect(
-        (service as any).createZipArchive("/tmp/source", "/tmp/out.zip")
-      ).rejects.toThrow("archive failed");
-      // M9：archive 錯誤時先關掉還開著的 output stream。
+      await expect(service["createZipArchive"]("/tmp/source", "/tmp/out.zip")).rejects.toThrow(
+        "archive failed"
+      );
+      // archive 錯誤時先關掉還開著的 output stream。
       expect(mockStream.destroy).toHaveBeenCalledTimes(1);
     });
 
@@ -1189,7 +1190,7 @@ describe("DataExportService", () => {
 
       (archiver as unknown as jest.Mock).mockReturnValue(archive);
 
-      const promise = (service as any).createZipArchive("/tmp/source", "/tmp/out.zip");
+      const promise = service["createZipArchive"]("/tmp/source", "/tmp/out.zip");
       mockStream.emitEvent("error", new Error("disk full"));
 
       await expect(promise).rejects.toThrow("disk full");
@@ -1431,24 +1432,24 @@ describe("DataExportService", () => {
 
       let produced: string[] = [];
       let allContents = "";
-      jest
-        .spyOn(service as any, "createZipArchive")
-        .mockImplementation(async (...args: unknown[]) => {
-          const exportDir = args[0] as string;
-          const walk = async (dir: string, prefix: string): Promise<void> => {
-            for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
-              const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-              if (entry.isDirectory()) await walk(path.join(dir, entry.name), rel);
-              else {
-                produced.push(rel);
-                allContents += await fs.promises.readFile(path.join(dir, entry.name), "utf8");
-              }
+      spyOnPrivate<DataExportService["createZipArchive"]>(
+        service,
+        "createZipArchive"
+      ).mockImplementation(async (exportDir: string) => {
+        const walk = async (dir: string, prefix: string): Promise<void> => {
+          for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
+            const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+            if (entry.isDirectory()) await walk(path.join(dir, entry.name), rel);
+            else {
+              produced.push(rel);
+              allContents += await fs.promises.readFile(path.join(dir, entry.name), "utf8");
             }
-          };
-          await walk(exportDir, "");
-        });
+          }
+        };
+        await walk(exportDir, "");
+      });
 
-      await (service as any).generateExport("viewer-12345678", "job-1");
+      await service["generateExport"]("viewer-12345678", "job-1");
 
       const expected = EXPORT_FILE_MANIFEST.filter((f) => !("optional" in f && f.optional)).map(
         (f) => f.path
@@ -1494,7 +1495,7 @@ describe("DataExportService", () => {
         .mockResolvedValueOnce([]);
       const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-events-"));
       await fs.promises.mkdir(path.join(exportDir, "json"), { recursive: true });
-      await (service as any).generateMessageEventsJson(exportDir, "viewer-1");
+      await service["generateMessageEventsJson"](exportDir, "viewer-1");
       const findMany = prisma.viewerChannelMessage.findMany as jest.Mock;
       expect(findMany).toHaveBeenCalledTimes(2);
       expect(findMany.mock.calls[1][0].where).toEqual({

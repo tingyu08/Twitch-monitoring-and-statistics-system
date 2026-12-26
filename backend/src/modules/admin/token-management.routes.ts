@@ -8,11 +8,10 @@
  */
 
 import { Router, Request, Response } from "express";
-import type { z } from "zod";
 import { tokenValidationService } from "../../services/token-validation.service";
 import { validateTokensJob, getLastRunResult } from "../../services/token-validation-job.service";
 import { logger } from "../../utils/logger";
-import { validateRequest } from "../../middlewares/validate.middleware";
+import { validateRequest, type ValidatedRequest } from "../../middlewares/validate.middleware";
 import * as schemas from "./token-management.schema";
 
 const router = Router();
@@ -115,12 +114,12 @@ router.post(
 router.post(
   "/:tokenId/validate",
   validateRequest(schemas.validateTokenSchema),
-  async (req: Request, res: Response) => {
+  async (req: ValidatedRequest<typeof schemas.validateTokenSchema>, res: Response) => {
     try {
       // validateRequest 已保證 tokenId 為 uuid 字串（失敗先回
       // 400 VALIDATION_ERROR），handler 不再留不可達的缺失備援分支；
       // 以 schema 型別收窄，日後 schema 漂移 tsc 會紅。
-      const { tokenId } = req.params as z.infer<typeof schemas.validateTokenSchema.params>;
+      const { tokenId } = req.params;
 
       const validated = await tokenValidationService.validateAndUpdateToken(tokenId);
       const result = {
@@ -159,12 +158,12 @@ router.post(
 router.patch(
   "/:tokenId/status",
   validateRequest(schemas.updateTokenStatusSchema),
-  async (req: Request, res: Response) => {
+  async (req: ValidatedRequest<typeof schemas.updateTokenStatusSchema>, res: Response) => {
     try {
       // 同上，tokenId/status/reason 皆由 validateRequest 的
       // schema 保證（status 為四值 enum），不再手刻不可達的備援檢查。
-      const { tokenId } = req.params as z.infer<typeof schemas.updateTokenStatusSchema.params>;
-      const { status, reason } = req.body as z.infer<typeof schemas.updateTokenStatusSchema.body>;
+      const { tokenId } = req.params;
+      const { status, reason } = req.body;
 
       await tokenValidationService.markTokenStatus(tokenId, status, reason);
 

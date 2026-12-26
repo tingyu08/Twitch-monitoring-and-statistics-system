@@ -69,7 +69,8 @@ async function loadRevenueCsvExportData(
   // MAX_DAYS=365、訂閱快照每天至多一列，全部載入最多約 365 列，記憶體無虞。
   const bitsByDate = new Map<string, { totalBits: number; eventCount: number }>();
   const bitsResults = await prisma.$queryRaw<
-    Array<{ date: string | Date; totalBits: bigint; eventCount: bigint }>
+    // to_char 回 string（WHERE 已排除 cheeredDate null）；SUM/COUNT 回 bigint
+    Array<{ date: string; totalBits: bigint; eventCount: bigint }>
   >`
     SELECT
       to_char("cheeredDate", 'YYYY-MM-DD') as date,
@@ -83,8 +84,7 @@ async function loadRevenueCsvExportData(
   `;
 
   for (const row of bitsResults) {
-    const dateKey =
-      row.date instanceof Date ? toUtcDateKey(row.date) : String(row.date).slice(0, 10);
+    const dateKey = row.date.slice(0, 10);
     // 同日多列累加，不覆寫
     const existing = bitsByDate.get(dateKey);
     bitsByDate.set(dateKey, {

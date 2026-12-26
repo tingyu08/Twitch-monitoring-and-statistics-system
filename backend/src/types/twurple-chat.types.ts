@@ -1,141 +1,52 @@
 /**
- * Twurple Chat 相關型別定義
+ * Twurple Chat 型別。
  *
- * 用於替代 any 類型，提供更好的型別安全性
+ * 直接別名 @twurple/chat 真型別：onX 是 EventBinder 屬性、
+ * onSub/onResub/onSubGift/onRaid 的 msg 是 UserNotice，套件升版
+ * 改形狀時編譯期就紅，不需雙重斷言。type-only import 編譯後消失，
+ * 執行期仍走 esm-import 動態載入。
  */
+import type {
+  ChatClient,
+  ChatMessage,
+  ChatRaidInfo,
+  ChatSubGiftInfo,
+  ChatSubInfo,
+  ChatUser,
+  UserNotice,
+} from "@twurple/chat";
+
+/** 一般聊天訊息（onMessage/onAction 的 msg）。 */
+export type TwitchChatMessage = ChatMessage;
+/** 訂閱/續訂/贈訂/Raid 事件的 msg（UserNotice，無 bits）。 */
+export type TwitchUserNotice = UserNotice;
+export type TwitchUserInfo = ChatUser;
+export type TwitchSubInfo = ChatSubInfo;
+export type TwitchGiftSubInfo = ChatSubGiftInfo;
+export type TwitchRaidInfo = ChatRaidInfo;
 
 /**
- * Twitch 徽章資訊 (Map-like structure)
+ * 本服務實際用到的 ChatClient 入口（Pick 真型別，不手寫簽名）。
+ * 測試 fake 須補齊全部入口，缺方法在編譯期就紅，不再靠
+ * `?.`/typeof 守衛靜默略過（onAuthenticationSuccess 缺席會讓
+ * isConnected 永遠 false、onAuthenticationFailure 缺席會讓
+ * token 失效不標 invalid）。
  */
-export interface TwitchBadgeInfo {
-  forEach(callback: (version: string, badge: string) => void): void;
-}
-
-/**
- * Twitch 表情符號資訊 (Map-like structure)
- */
-export interface TwitchEmoteOffsets {
-  size: number;
-  // offsets 是該表情在訊息中的出現位置陣列（"start-end" 字串），
-  // 長度即出現次數，不是 unknown。
-  forEach(callback: (offsets: string[], emoteId: string) => void): void;
-}
-
-/**
- * Twitch 使用者資訊
- */
-export interface TwitchUserInfo {
-  userId: string;
-  userName: string;
-  displayName: string;
-  badges: TwitchBadgeInfo | null;
-  color?: string;
-  isMod: boolean;
-  isSubscriber: boolean;
-  isBroadcaster: boolean;
-}
-
-/**
- * Twitch 聊天訊息
- */
-export interface TwitchChatMessage {
-  id: string;
-  date: Date;
-  userInfo: TwitchUserInfo;
-  text: string;
-  bits?: number;
-  emoteOffsets: TwitchEmoteOffsets | null;
-  isCheer: boolean;
-}
-
-/**
- * 訂閱資訊
- */
-export interface TwitchSubInfo {
-  displayName: string;
-  message?: string;
-  months?: number;
-  tier?: string;
-  isPrime?: boolean;
-}
-
-/**
- * 贈送訂閱資訊
- */
-export interface TwitchGiftSubInfo {
-  displayName: string;
-  gifterDisplayName?: string;
-  months?: number;
-  tier?: string;
-  count?: number;
-}
-
-/**
- * Raid 資訊
- */
-export interface TwitchRaidInfo {
-  displayName: string;
-  viewerCount: number;
-}
-
-/**
- * ChatClient 介面定義
- */
-export interface ChatClientInterface {
-  // Twurple ChatClient.connect() 實際回傳 void（同步啟動
-  // 連線），原誤寫 Promise<void> 造成 await 後假設已連線
-  connect(): void;
-  join(channel: string): Promise<void>;
-  part(channel: string): void;
-  // Twurple ChatClient.quit() 實際回傳 void（@twurple/chat 型別），
-  // 原誤寫 Promise<void> 造成 floating-promise 假違規
-  quit(): void;
-  onAction(
-    handler: (channel: string, user: string, text: string, msg: TwitchChatMessage) => void
-  ): void;
-  onMessage(
-    callback: (channel: string, user: string, text: string, msg: TwitchChatMessage) => void
-  ): void;
-  onSub(
-    callback: (
-      channel: string,
-      user: string,
-      subInfo: TwitchSubInfo,
-      msg: TwitchChatMessage | null
-    ) => void
-  ): void;
-  onResub(
-    callback: (
-      channel: string,
-      user: string,
-      subInfo: TwitchSubInfo,
-      msg: TwitchChatMessage | null
-    ) => void
-  ): void;
-  onSubGift(
-    callback: (
-      channel: string,
-      user: string,
-      subInfo: TwitchGiftSubInfo,
-      msg: TwitchChatMessage | null
-    ) => void
-  ): void;
-  onRaid(
-    callback: (
-      channel: string,
-      user: string,
-      raidInfo: TwitchRaidInfo,
-      msg: TwitchChatMessage | null
-    ) => void
-  ): void;
-  onDisconnect(callback: (manually: boolean, reason: Error | undefined) => void): void;
-  onConnect(callback: () => void): void;
-  // IRC 驗證成功事件（ircv3 onRegister），isConnected 的
-  // 唯一來源；必填，缺方法不可靜默變成永久未連線
-  onAuthenticationSuccess(callback: () => void): void;
-  // M5：Twurple ChatClient 的驗證失敗事件。設為選填：舊的測試
-  // fake client 沒有這個方法，呼叫端以 typeof 檢查。
-  onAuthenticationFailure?(callback: (text: string, retryCount: number) => void): void;
-  // 取 token 失敗事件（ircv3 隨後 quit、不自動重連）。選填同上。
-  onTokenFetchFailure?(callback: (error: Error) => void): void;
-}
+export type ChatClientInterface = Pick<
+  ChatClient,
+  | "connect"
+  | "join"
+  | "part"
+  | "quit"
+  | "onAction"
+  | "onMessage"
+  | "onSub"
+  | "onResub"
+  | "onSubGift"
+  | "onRaid"
+  | "onDisconnect"
+  | "onConnect"
+  | "onAuthenticationSuccess"
+  | "onAuthenticationFailure"
+  | "onTokenFetchFailure"
+>;

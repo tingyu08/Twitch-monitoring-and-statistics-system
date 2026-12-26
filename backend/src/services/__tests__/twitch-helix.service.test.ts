@@ -81,8 +81,8 @@ describe("TwurpleHelixService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
 
-    (twurpleHelixService as any).apiClient = null;
-    (twurpleHelixService as any).userApiClients.clear();
+    twurpleHelixService["apiClient"] = null;
+    twurpleHelixService["userApiClients"].clear();
 
     mockApiClientCtor = jest.fn().mockImplementation(() => mockHelixApiClientInstance);
 
@@ -538,7 +538,7 @@ describe("TwurpleHelixService", () => {
           status: "active",
           refreshToken: "cipher:refresh-token-dj",
         });
-        expect((twurpleHelixService as any).userApiClients.size).toBe(1);
+        expect(twurpleHelixService["userApiClients"].size).toBe(1);
 
         const authError = Object.assign(new Error("Bad Request"), { statusCode: 400 });
         onFailure("user-dj", authError);
@@ -553,7 +553,7 @@ describe("TwurpleHelixService", () => {
           },
           data: { status: "invalid", failureCount: undefined },
         });
-        expect((twurpleHelixService as any).userApiClients.size).toBe(0);
+        expect(twurpleHelixService["userApiClients"].size).toBe(0);
 
         // 下一輪重建 provider，而不是沿用死掉的 ApiClient
         await twurpleHelixService.getFollowedChannels("user-dj", undefined, tokenInfo);
@@ -575,7 +575,7 @@ describe("TwurpleHelixService", () => {
         await new Promise((resolve) => setImmediate(resolve));
 
         expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
-        expect((twurpleHelixService as any).userApiClients.size).toBe(0);
+        expect(twurpleHelixService["userApiClients"].size).toBe(0);
         expect(logger.warn).toHaveBeenCalledWith(
           "Twurple Helix",
           expect.stringContaining("非 auth 錯誤"),
@@ -615,7 +615,7 @@ describe("TwurpleHelixService", () => {
         onFailure("user-dj", Object.assign(new Error("x"), { statusCode: 503 }));
         await new Promise((resolve) => setImmediate(resolve));
 
-        expect((twurpleHelixService as any).userApiClients.size).toBe(0);
+        expect(twurpleHelixService["userApiClients"].size).toBe(0);
         expect(logger.error).toHaveBeenCalledWith(
           "Twurple Helix",
           expect.stringContaining("處理 Token 刷新失敗回調時發生錯誤"),

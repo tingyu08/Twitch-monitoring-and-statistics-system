@@ -1,5 +1,6 @@
 import { sendError } from "../../utils/error-response";
 import type { Request, Response, NextFunction } from "express";
+import type { ParamsDictionary } from "express-serve-static-core";
 import {
   verifyAccessToken,
   verifyRefreshToken,
@@ -12,8 +13,15 @@ import { getViewerTokenVersion } from "../../services/viewer-auth-snapshot.servi
 import { logger } from "../../utils/logger";
 import { getStringField } from "../../utils/request-values";
 
-// 擴展 Express Request 類型以包含 user 資訊
-export interface AuthRequest extends Request {
+// 擴展 Express Request 類型以包含 user 資訊。
+// body/params/query 泛型化，handler 標 AuthRequest<Dto> 後
+// req.body 是 Zod 推導型別而非 any（預設 any 維持既有 handler 相容；
+// query 預設 ParsedQs，驗證過的 query 以 DTO 型別傳入）。
+export interface AuthRequest<
+  ReqBody = any, // eslint-disable-line @typescript-eslint/no-explicit-any
+  P extends ParamsDictionary = ParamsDictionary,
+  ReqQuery = Request["query"],
+> extends Request<P, unknown, ReqBody, ReqQuery> {
   user?: JWTPayload;
 }
 

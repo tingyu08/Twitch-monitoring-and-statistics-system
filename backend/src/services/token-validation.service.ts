@@ -15,7 +15,7 @@ import { decryptToken } from "../utils/crypto.utils";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "./token-refresh";
 import { markTokenInvalidIfCurrent } from "./token-persistence";
 import { TokenRevokedError } from "../utils/errors";
-import { TokenStatus, type TokenStatusType } from "../types/db-values";
+import { TokenStatus, isTokenStatus, type TokenStatusType } from "../types/db-values";
 import { API_TIMEOUT_MS, TimeoutError, withTimeout } from "../utils/timeout.utils";
 import { isInfrastructureError } from "../utils/db-errors";
 import { getRecordField } from "../utils/request-values";
@@ -45,6 +45,19 @@ interface ValidationResult {
 function readExpiresIn(data: unknown): number | undefined {
   const value = getRecordField(data, "expires_in");
   return typeof value === "number" ? value : undefined;
+}
+
+/**
+ * 暫時性失敗回傳 DB 現狀 status。DB 值不在四值內（舊資料/
+ * 約束未建）時記 error 並回 INVALID 顯示，但呼叫端維持 transient
+ * 且不寫 DB——不可把網路錯誤誤報成 token 已死。
+ */
+function currentTokenStatus(tokenId: string, status: string): TokenStatusType {
+  if (isTokenStatus(status)) return status;
+  logger.error("Token Validation", `Token ${tokenId} DB status 非法值，顯示為 invalid`, {
+    status,
+  });
+  return TokenStatus.INVALID;
 }
 
 class TokenValidationService {
@@ -292,7 +305,7 @@ class TokenValidationService {
       logger.warn("Token Validation", `Token ${tokenId} validation transient failure`, {
         message: result.message,
       });
-      return { ...result, status: token.status as TokenStatusType };
+      return { ...result, status: currentTokenStatus(tokenId, token.status) };
     } else if (token.refreshToken) {
       // 401：Twitch 對過期和撤銷回同一個 "invalid access token"，只看 401
       // 分不出來，先試 refresh，靠刷新結果決定狀態。
@@ -337,7 +350,7 @@ class TokenValidationService {
           if (outcome === "superseded") {
             return {
               isValid: false,
-              status: token.status as TokenStatusType,
+              status: currentTokenStatus(tokenId, token.status),
               message: "Token superseded by a concurrent refresh",
               shouldRetry: true,
               transient: true,
@@ -372,7 +385,7 @@ class TokenValidationService {
         });
         return {
           isValid: false,
-          status: token.status as TokenStatusType,
+          status: currentTokenStatus(tokenId, token.status),
           message: refreshError instanceof Error ? refreshError.message : "Unknown error",
           shouldRetry: true,
           transient: true,

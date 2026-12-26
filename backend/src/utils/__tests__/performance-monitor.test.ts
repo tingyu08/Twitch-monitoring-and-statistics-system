@@ -54,28 +54,28 @@ describe("PerformanceMonitor", () => {
   it("should calculate percentiles correctly", () => {
     const monitor = new PerformanceMonitor({ enableLogging: false });
     // Manually add metrics
-    (monitor as any).recordMetric({
+    monitor["recordMetric"]({
       duration: 10,
       path: "/a",
       method: "G",
       statusCode: 200,
       timestamp: new Date(),
     });
-    (monitor as any).recordMetric({
+    monitor["recordMetric"]({
       duration: 20,
       path: "/a",
       method: "G",
       statusCode: 200,
       timestamp: new Date(),
     });
-    (monitor as any).recordMetric({
+    monitor["recordMetric"]({
       duration: 30,
       path: "/a",
       method: "G",
       statusCode: 200,
       timestamp: new Date(),
     });
-    (monitor as any).recordMetric({
+    monitor["recordMetric"]({
       duration: 500,
       path: "/a",
       method: "G",
@@ -89,7 +89,7 @@ describe("PerformanceMonitor", () => {
   });
 
   it("should reset metrics", () => {
-    (monitor as any).recordMetric({
+    monitor["recordMetric"]({
       duration: 10,
       path: "/a",
       method: "G",
@@ -101,7 +101,7 @@ describe("PerformanceMonitor", () => {
   });
 
   it("returns cached stats core when stats are clean", () => {
-    (monitor as any).recordMetric({
+    monitor["recordMetric"]({
       duration: 10,
       path: "/a",
       method: "GET",
@@ -135,7 +135,7 @@ describe("PerformanceMonitor", () => {
 
   it("tracks slow requests with custom threshold", () => {
     const slowMonitor = new PerformanceMonitor({ enableLogging: false, slowThreshold: 100 });
-    (slowMonitor as any).recordMetric({
+    slowMonitor["recordMetric"]({
       duration: 150,
       path: "/slow",
       method: "GET",
@@ -155,21 +155,21 @@ describe("PerformanceMonitor", () => {
       maxMetricsHistory: 2,
     });
 
-    (smallMonitor as any).recordMetric({
+    smallMonitor["recordMetric"]({
       duration: 10,
       path: "/1",
       method: "GET",
       statusCode: 200,
       timestamp: new Date(),
     });
-    (smallMonitor as any).recordMetric({
+    smallMonitor["recordMetric"]({
       duration: 20,
       path: "/2",
       method: "GET",
       statusCode: 200,
       timestamp: new Date(),
     });
-    (smallMonitor as any).recordMetric({
+    smallMonitor["recordMetric"]({
       duration: 30,
       path: "/3",
       method: "GET",
@@ -184,7 +184,7 @@ describe("PerformanceMonitor", () => {
 
   it("logs warn for slow request when logging enabled", () => {
     const loggingMonitor = new PerformanceMonitor({ enableLogging: true, slowThreshold: 100 });
-    (loggingMonitor as any).recordMetric({
+    loggingMonitor["recordMetric"]({
       duration: 150,
       path: "/slow",
       method: "GET",
@@ -197,7 +197,7 @@ describe("PerformanceMonitor", () => {
 
   it("logs debug for fast request when logging enabled", () => {
     const loggingMonitor = new PerformanceMonitor({ enableLogging: true, slowThreshold: 100 });
-    (loggingMonitor as any).recordMetric({
+    loggingMonitor["recordMetric"]({
       duration: 50,
       path: "/fast",
       method: "GET",
@@ -258,7 +258,7 @@ describe("PerformanceMonitor", () => {
   });
 
   it("forces minDuration Infinity fallback branch to 0", () => {
-    (monitor as any).recordMetric({
+    monitor["recordMetric"]({
       duration: 10,
       path: "/inf",
       method: "GET",
@@ -303,8 +303,8 @@ describe("PerformanceMonitor", () => {
   });
 
   it("supports private memory monitor no-op helpers", () => {
-    expect(() => (monitor as any).startMemoryMonitoring()).not.toThrow();
-    expect(() => (monitor as any).checkMemoryUsage()).not.toThrow();
+    expect(() => monitor["startMemoryMonitoring"]()).not.toThrow();
+    expect(() => monitor["checkMemoryUsage"]()).not.toThrow();
   });
 
   it("uses production defaults when imported under production env", async () => {
@@ -318,7 +318,7 @@ describe("PerformanceMonitor", () => {
 
     expect(mod.API_SLOW_THRESHOLD_MS).toBe(2000);
     const prodMonitor = new mod.PerformanceMonitor();
-    expect((prodMonitor as any).config.maxMetricsHistory).toBe(1000);
+    expect(prodMonitor["config"].maxMetricsHistory).toBe(1000);
   });
 
   it("uses non-production defaults when imported under test env", async () => {
@@ -332,7 +332,7 @@ describe("PerformanceMonitor", () => {
 
     expect(mod.API_SLOW_THRESHOLD_MS).toBe(1000);
     const testMonitor = new mod.PerformanceMonitor();
-    expect((testMonitor as any).config.maxMetricsHistory).toBe(1000);
+    expect(testMonitor["config"].maxMetricsHistory).toBe(1000);
   });
 
   it("performanceLogger proxies to base logger", () => {
@@ -351,7 +351,7 @@ describe("PerformanceMonitor", () => {
   it("aggregates error rate, status classes and cumulative stats", () => {
     const m = new PerformanceMonitor({ enableLogging: false, maxMetricsHistory: 2 });
     const rec = (statusCode: number, duration: number, path = "/a") =>
-      (m as any).recordMetric({ duration, path, method: "GET", statusCode, timestamp: new Date() });
+      m["recordMetric"]({ duration, path, method: "GET", statusCode, timestamp: new Date() });
     rec(200, 10);
     rec(404, 20);
     rec(500, 30); // 視窗只留最近 2 筆，cumulative 記全部 3 筆
@@ -415,7 +415,7 @@ describe("PerformanceMonitor", () => {
     });
     const base = Date.now();
     for (let i = 0; i < 5; i++) {
-      (m as any).recordMetric({
+      m["recordMetric"]({
         duration: 200 + i,
         path: `/s${i}`,
         method: "GET",

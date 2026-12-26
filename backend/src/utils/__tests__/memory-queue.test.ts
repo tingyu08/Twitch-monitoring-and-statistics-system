@@ -48,7 +48,7 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
     jest.setSystemTime(FIXED_NOW);
 
     const queue = buildQueue();
-    const retryQueue: Array<{ executeAt: number; job: any }> = (queue as any).retryQueue;
+    const retryQueue: Array<{ executeAt: number; job: any }> = queue["retryQueue"];
 
     // Inject a single item whose executeAt is 5 seconds in the future
     retryQueue.push({ executeAt: FIXED_NOW + 5_000, job: makeJob("future-job") });
@@ -59,7 +59,7 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
     });
 
     // Call processRetryQueue while no item is due
-    await (queue as any).processRetryQueue();
+    await queue["processRetryQueue"]();
 
     // The retryQueue must remain untouched
     expect(retryQueue.length).toBe(1);
@@ -73,7 +73,7 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
     jest.setSystemTime(FIXED_NOW);
 
     const queue = buildQueue();
-    const retryQueue: Array<{ executeAt: number; job: any }> = (queue as any).retryQueue;
+    const retryQueue: Array<{ executeAt: number; job: any }> = queue["retryQueue"];
 
     // Inject three items that are all already past due
     retryQueue.push({ executeAt: FIXED_NOW - 3_000, job: makeJob("job-a") });
@@ -86,7 +86,7 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
     });
 
     // processRetryQueue should extract all three items via a single splice
-    await (queue as any).processRetryQueue();
+    await queue["processRetryQueue"]();
     // Drain any pending microtasks / timers to let tick() process the re-enqueued jobs
     await Promise.resolve();
     await jest.runAllTimersAsync();
@@ -101,7 +101,7 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
     jest.setSystemTime(FIXED_NOW);
 
     const queue = buildQueue();
-    const retryQueue: Array<{ executeAt: number; job: any }> = (queue as any).retryQueue;
+    const retryQueue: Array<{ executeAt: number; job: any }> = queue["retryQueue"];
 
     // Items are sorted ascending by executeAt (invariant maintained by scheduleRetry)
     retryQueue.push({ executeAt: FIXED_NOW - 500, job: makeJob("due-1") });
@@ -117,7 +117,7 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
     // We deliberately do NOT run all timers afterwards, because runAllTimersAsync would
     // advance fake-time past not-due's executeAt and trigger a second processRetryQueue
     // via armRetryTimer. Instead, drain microtasks only.
-    await (queue as any).processRetryQueue();
+    await queue["processRetryQueue"]();
     // Flush microtask queue so tick() can process the two re-enqueued jobs
     for (let i = 0; i < 10; i++) await Promise.resolve();
 
@@ -135,7 +135,7 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
 
     const INITIAL_PRIORITY = 5;
     const queue = buildQueue({ concurrency: 1, maxQueueSize: 20 });
-    const retryQueue: Array<{ executeAt: number; job: any }> = (queue as any).retryQueue;
+    const retryQueue: Array<{ executeAt: number; job: any }> = queue["retryQueue"];
 
     // 不設 processor，tick() 不 dequeue，才能直接
     // 檢查重新入列的 priority。舊版只斷言原 job 物件沒變，拿掉實作的
@@ -146,7 +146,7 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
     const job = makeJob("priority-job", INITIAL_PRIORITY);
     retryQueue.push({ executeAt: FIXED_NOW - 1_000, job });
 
-    await (queue as any).processRetryQueue();
+    await queue["processRetryQueue"]();
 
     expect(retryQueue.length).toBe(0);
     const mainQueue: Array<{ data: string; priority: number }> = (queue as any).queue;
@@ -160,11 +160,11 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
   });
   it("should drop due retry job and warn when queue is full", async () => {
     const queue = buildQueue({ concurrency: 1, maxQueueSize: 1 });
-    const retryQueue: Array<{ executeAt: number; job: any }> = (queue as any).retryQueue;
+    const retryQueue: Array<{ executeAt: number; job: any }> = queue["retryQueue"];
     queue.add("filler");
     retryQueue.push({ executeAt: Date.now() - 1000, job: makeJob("retry-dropped") });
 
-    await (queue as any).processRetryQueue();
+    await queue["processRetryQueue"]();
 
     expect(retryQueue).toHaveLength(0);
     expect(queue.getStatus().queued).toBe(1);
@@ -365,7 +365,7 @@ describe("MemoryQueue basic operations", () => {
     queue.add("high", 10);
     queue.add("medium", 5);
 
-    const internalQueue: any[] = (queue as any).queue;
+    const internalQueue: any[] = queue["queue"];
     expect(internalQueue[0].priority).toBe(10);
     expect(internalQueue[1].priority).toBe(5);
     expect(internalQueue[2].priority).toBe(0);
@@ -423,25 +423,25 @@ describe("MemoryQueue retry scheduling", () => {
   it("should not arm retry timer if retryQueue is empty", () => {
     const queue = new MemoryQueue<string>({ maxQueueSize: 10 });
     // armRetryTimer with empty retryQueue should not set any timer
-    (queue as any).armRetryTimer();
-    expect((queue as any).retryTimer).toBeNull();
+    queue["armRetryTimer"]();
+    expect(queue["retryTimer"]).toBeNull();
   });
 
   it("should not arm a second timer if one is already armed", () => {
     jest.useFakeTimers();
     const queue = new MemoryQueue<string>({ maxQueueSize: 10 });
-    const retryQueue: Array<{ executeAt: number; job: any }> = (queue as any).retryQueue;
+    const retryQueue: Array<{ executeAt: number; job: any }> = queue["retryQueue"];
 
     retryQueue.push({
       executeAt: Date.now() + 1000,
       job: { id: "j1", data: "x", priority: 0, retries: 0, createdAt: new Date() },
     });
 
-    (queue as any).armRetryTimer();
-    const firstTimer = (queue as any).retryTimer;
+    queue["armRetryTimer"]();
+    const firstTimer = queue["retryTimer"];
     // Call again - should not replace the existing timer
-    (queue as any).armRetryTimer();
-    expect((queue as any).retryTimer).toBe(firstTimer);
+    queue["armRetryTimer"]();
+    expect(queue["retryTimer"]).toBe(firstTimer);
   });
 });
 
@@ -458,7 +458,7 @@ describe("MemoryQueue processJob edge cases", () => {
       createdAt: new Date(),
     };
     // processJob is private, access via any
-    await expect((queue as any).processJob(job)).resolves.not.toThrow();
+    await expect(queue["processJob"](job)).resolves.not.toThrow();
   });
 
   it("should give up after exhausting maxRetries", async () => {

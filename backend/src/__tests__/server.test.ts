@@ -17,7 +17,7 @@
 export {};
 
 const mockApp = { app: true };
-const mockCreateServer = jest.fn();
+const mockCreateServer = jest.fn((..._args: unknown[]): unknown => undefined);
 const mockUnifiedInitialize = jest.fn();
 const mockChatStart = jest.fn();
 const mockChatShutdown = jest.fn();

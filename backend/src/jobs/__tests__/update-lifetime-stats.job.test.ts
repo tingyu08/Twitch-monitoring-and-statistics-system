@@ -103,14 +103,14 @@ describe("update-lifetime-stats.job", () => {
     (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock).mockResolvedValue([]);
     ((prisma.viewerChannelDailyStat as any).groupBy as jest.Mock).mockResolvedValue([]);
     ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
-    ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
-    ((prisma as any).$queryRaw as jest.Mock).mockResolvedValue([]);
+    (prisma["viewerChannelLifetimeStats"].findMany as jest.Mock).mockResolvedValue([]);
+    (prisma["$queryRaw"] as jest.Mock).mockResolvedValue([]);
     // 預設檢查點在 24 小時前（正常日，不觸發 backfill 查詢）。
     // 不可預設缺失：缺失會回看 4 天發 backfill 查詢，弄壞斷言 findMany 次數的測試。
-    ((prisma as any).systemSetting.findUnique as jest.Mock).mockResolvedValue({
+    (prisma["systemSetting"].findUnique as jest.Mock).mockResolvedValue({
       value: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
     });
-    ((prisma as any).systemSetting.upsert as jest.Mock).mockResolvedValue({});
+    (prisma["systemSetting"].upsert as jest.Mock).mockResolvedValue({});
 
     // Re-setup aggregateStats/updatePercentileRankings/refreshViewerChannelSummaryForViewer
     // as clearAllMocks resets call history but not implementations from jest.mock factory
@@ -268,7 +268,7 @@ describe("update-lifetime-stats.job", () => {
     });
 
     it("also processes stale pairs whose streak/activeDays decay over time (review-r4-AA)", async () => {
-      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValueOnce([
+      (prisma["$queryRaw"] as jest.Mock).mockResolvedValueOnce([
         { viewerId: "v-stale", channelId: "ch-stale" },
       ]);
 
@@ -279,7 +279,7 @@ describe("update-lifetime-stats.job", () => {
       });
       // review-r5-AJ: activeDays stale 檢查改為 mismatch 查詢，不再用
       // 加寬邊界窗口 groupBy（同一配對會連續多天重算且可能 starvation）。
-      expect((prisma as any).$queryRaw).toHaveBeenCalledTimes(1);
+      expect(prisma["$queryRaw"]).toHaveBeenCalledTimes(1);
       expect((prisma.viewerChannelDailyStat as any).groupBy).not.toHaveBeenCalled();
       expect((prisma.viewerChannelMessageDailyAgg as any).groupBy).not.toHaveBeenCalled();
     });
@@ -289,8 +289,8 @@ describe("update-lifetime-stats.job", () => {
     it("detects breaking streaks by last activity date, not lastWatchedAt", async () => {
       await run(false);
 
-      expect((prisma as any).viewerChannelLifetimeStats.findMany).not.toHaveBeenCalled();
-      const sql = ((prisma as any).$queryRaw as jest.Mock).mock.calls[0][0] as {
+      expect(prisma["viewerChannelLifetimeStats"].findMany).not.toHaveBeenCalled();
+      const sql = (prisma["$queryRaw"] as jest.Mock).mock.calls[0][0] as {
         sql: string;
         values: unknown[];
       };
@@ -310,7 +310,7 @@ describe("update-lifetime-stats.job", () => {
     it("uses 30/90-day windows (-29d/-89d) in the activeDays mismatch query", async () => {
       await run(false);
 
-      const sql = ((prisma as any).$queryRaw as jest.Mock).mock.calls[0][0] as {
+      const sql = (prisma["$queryRaw"] as jest.Mock).mock.calls[0][0] as {
         values: unknown[];
       };
       const dates = sql.values.filter((v): v is Date => v instanceof Date);
@@ -328,7 +328,7 @@ describe("update-lifetime-stats.job", () => {
     it("caps the stale query with LIMIT 20000 after ORDER BY", async () => {
       await run(false);
 
-      const sql = ((prisma as any).$queryRaw as jest.Mock).mock.calls[0][0] as {
+      const sql = (prisma["$queryRaw"] as jest.Mock).mock.calls[0][0] as {
         sql: string;
         values: unknown[];
       };
@@ -337,7 +337,7 @@ describe("update-lifetime-stats.job", () => {
     });
 
     it("warns when stale pairs hit the limit", async () => {
-      ((prisma as any).$queryRaw as jest.Mock).mockImplementationOnce(async () => {
+      (prisma["$queryRaw"] as jest.Mock).mockImplementationOnce(async () => {
         // 推過 stale 的 60% 時間預算（12 分鐘），讓處理第一批就停，
         // 避免真的跑 400 批；warn 在收集階段就應發出
         jest.setSystemTime(Date.now() + 13 * 60 * 1000);
@@ -357,7 +357,7 @@ describe("update-lifetime-stats.job", () => {
     });
 
     it("processes activeDays mismatch pairs from the raw query (review-r5-AJ)", async () => {
-      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValueOnce([
+      (prisma["$queryRaw"] as jest.Mock).mockResolvedValueOnce([
         { viewerId: "v-mismatch", channelId: "ch-mismatch" },
       ]);
 
@@ -565,8 +565,8 @@ describe("update-lifetime-stats.job", () => {
       (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock).mockResolvedValue([]);
       ((prisma.viewerChannelDailyStat as any).groupBy as jest.Mock).mockResolvedValue([]);
       ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
-      ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
-      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValue([]);
+      (prisma["viewerChannelLifetimeStats"].findMany as jest.Mock).mockResolvedValue([]);
+      (prisma["$queryRaw"] as jest.Mock).mockResolvedValue([]);
 
       // Should not skip (isRunning was reset in finally)
       await run(false);
@@ -654,14 +654,14 @@ describe("update-lifetime-stats.job", () => {
     });
 
     it("stale 收集拋錯與檢查點寫入失敗都記 partial（WV ERR-2）", async () => {
-      ((prisma as any).$queryRaw as jest.Mock).mockRejectedValueOnce(new Error("stale down"));
+      (prisma["$queryRaw"] as jest.Mock).mockRejectedValueOnce(new Error("stale down"));
 
       await run(false);
 
       expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
 
       resetJobStatusForTests();
-      ((prisma as any).systemSetting.upsert as jest.Mock).mockRejectedValueOnce(
+      (prisma["systemSetting"].upsert as jest.Mock).mockRejectedValueOnce(
         new Error("checkpoint write down")
       );
 
@@ -701,8 +701,8 @@ describe("update-lifetime-stats.job", () => {
   describe("completion checkpoint (review-r6-WS)", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
     const HOUR = 60 * 60 * 1000;
-    const findUnique = () => (prisma as any).systemSetting.findUnique as jest.Mock;
-    const upsert = () => (prisma as any).systemSetting.upsert as jest.Mock;
+    const findUnique = () => prisma["systemSetting"].findUnique as jest.Mock;
+    const upsert = () => prisma["systemSetting"].upsert as jest.Mock;
     const dailyFindMany = () => prisma.viewerChannelDailyStat.findMany as jest.Mock;
 
     function setCheckpoint(value: string | null) {
@@ -892,7 +892,7 @@ describe("update-lifetime-stats.job", () => {
           jest.setSystemTime(new Date(START.getTime() + 9 * 60 * 1000));
           return [{ id: "2", viewerId: "v-old", channelId: "ch-old" }];
         });
-      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValueOnce([
+      (prisma["$queryRaw"] as jest.Mock).mockResolvedValueOnce([
         { viewerId: "v-stale", channelId: "ch-stale" },
       ]);
 
@@ -945,7 +945,7 @@ describe("update-lifetime-stats.job", () => {
 
     it("stale-only ranking failure does not block advancement", async () => {
       setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
-      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValueOnce([
+      (prisma["$queryRaw"] as jest.Mock).mockResolvedValueOnce([
         { viewerId: "v-stale", channelId: "ch-stale" },
       ]);
       (lifetimeStatsAggregator.updatePercentileRankings as jest.Mock).mockRejectedValueOnce(
@@ -960,7 +960,7 @@ describe("update-lifetime-stats.job", () => {
     it("stale collection error does not skip ranking or block advancement", async () => {
       setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
       dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
-      ((prisma as any).$queryRaw as jest.Mock).mockRejectedValueOnce(new Error("stale boom"));
+      (prisma["$queryRaw"] as jest.Mock).mockRejectedValueOnce(new Error("stale boom"));
 
       await run(false);
 
@@ -1026,7 +1026,7 @@ describe("update-lifetime-stats.job", () => {
     // XK 拆分護欄：stale 配對失敗計入 job-status failed，但不擋檢查點推進。
     it("stale pair failure counts as failed but does not block advancement (XK guard)", async () => {
       setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
-      ((prisma as any).$queryRaw as jest.Mock).mockResolvedValueOnce([
+      (prisma["$queryRaw"] as jest.Mock).mockResolvedValueOnce([
         { viewerId: "v-stale", channelId: "ch-stale" },
       ]);
       (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockRejectedValueOnce(
@@ -1073,11 +1073,11 @@ describe("update-lifetime-stats.job", () => {
   describe("XK split residual guards (review-r6-XU)", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
     const HOUR = 60 * 60 * 1000;
-    const findUnique = () => (prisma as any).systemSetting.findUnique as jest.Mock;
-    const upsert = () => (prisma as any).systemSetting.upsert as jest.Mock;
+    const findUnique = () => prisma["systemSetting"].findUnique as jest.Mock;
+    const upsert = () => prisma["systemSetting"].upsert as jest.Mock;
     const dailyFindMany = () => prisma.viewerChannelDailyStat.findMany as jest.Mock;
     const aggFindMany = () => prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock;
-    const queryRaw = () => (prisma as any).$queryRaw as jest.Mock;
+    const queryRaw = () => prisma["$queryRaw"] as jest.Mock;
     const aggregateCalls = () =>
       (lifetimeStatsAggregator.aggregateStats as jest.Mock).mock.calls.map(
         ([v, c]: [string, string]) => `${v}|${c}`
@@ -1369,10 +1369,10 @@ describe("update-lifetime-stats.job", () => {
   describe("summary refresh timeout remainder queueing (review-r6-YB)", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
     const HOUR = 60 * 60 * 1000;
-    const findUnique = () => (prisma as any).systemSetting.findUnique as jest.Mock;
-    const upsert = () => (prisma as any).systemSetting.upsert as jest.Mock;
+    const findUnique = () => prisma["systemSetting"].findUnique as jest.Mock;
+    const upsert = () => prisma["systemSetting"].upsert as jest.Mock;
     const dailyFindMany = () => prisma.viewerChannelDailyStat.findMany as jest.Mock;
-    const queryRaw = () => (prisma as any).$queryRaw as jest.Mock;
+    const queryRaw = () => prisma["$queryRaw"] as jest.Mock;
     const refreshMock = () => refreshViewerChannelSummaryForViewer as jest.Mock;
     const queueMock = () => queueViewerSummaryRefresh as jest.Mock;
     const queuedIds = () => queueMock().mock.calls.map(([v]: [string]) => v);

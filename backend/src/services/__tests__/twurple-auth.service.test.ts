@@ -14,7 +14,7 @@ describe("TwurpleAuthService", () => {
 
   beforeAll(() => {
     // 獲取類別構造函數
-    TwurpleAuthServiceClass = (twurpleAuthService as any).constructor;
+    TwurpleAuthServiceClass = twurpleAuthService["constructor"];
   });
 
   beforeEach(() => {

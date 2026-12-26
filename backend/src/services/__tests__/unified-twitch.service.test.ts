@@ -56,8 +56,8 @@ describe("UnifiedTwitchService", () => {
       expect(logger.info).toHaveBeenCalledWith("Twitch Service", "Helix API 連線正常（Twurple）");
       expect(setIntervalSpy).toHaveBeenCalledTimes(1);
 
-      clearInterval((service as any).cacheCleanupTimer);
-      (service as any).cacheCleanupTimer = null;
+      clearInterval(service["cacheCleanupTimer"] ?? undefined);
+      service["cacheCleanupTimer"] = null;
       setIntervalSpy.mockRestore();
     });
 
@@ -83,7 +83,7 @@ describe("UnifiedTwitchService", () => {
       await service.initialize();
 
       expect(setIntervalSpy).toHaveBeenCalledTimes(1);
-      (service as any).cacheCleanupTimer = null;
+      service["cacheCleanupTimer"] = null;
       setIntervalSpy.mockRestore();
     });
   });
@@ -97,7 +97,7 @@ describe("UnifiedTwitchService", () => {
 
     it("uses cache and transforms snapshot payload", async () => {
       const now = Date.now();
-      (service as any).channelInfoByIdCache.set("cache-id", {
+      service["channelInfoByIdCache"].set("cache-id", {
         value: {
           id: "cache-id",
           login: "cache_login",
@@ -140,7 +140,7 @@ describe("UnifiedTwitchService", () => {
       (twurpleHelixService.getChannelSnapshotsByIds as jest.Mock).mockResolvedValue([]);
 
       const result = await service.getChannelInfoByIds(["no-snapshot"]);
-      const cacheEntry = (service as any).channelInfoByIdCache.get("no-snapshot");
+      const cacheEntry = service["channelInfoByIdCache"].get("no-snapshot");
 
       expect(result.has("no-snapshot")).toBe(false);
       expect(cacheEntry?.value).toBeNull();
@@ -148,7 +148,7 @@ describe("UnifiedTwitchService", () => {
 
     it("returns early when all ids are served by cache", async () => {
       const now = Date.now();
-      (service as any).channelInfoByIdCache.set("cache-only", {
+      service["channelInfoByIdCache"].set("cache-only", {
         value: {
           id: "cache-only",
           login: "cache_only",
@@ -159,7 +159,7 @@ describe("UnifiedTwitchService", () => {
         },
         expiresAt: now + 10_000,
       });
-      (service as any).channelInfoByIdCache.set("expired-only", {
+      service["channelInfoByIdCache"].set("expired-only", {
         value: {
           id: "expired-only",
           login: "expired",
@@ -178,7 +178,7 @@ describe("UnifiedTwitchService", () => {
 
     it("evicts expired entry before snapshot fetch", async () => {
       const now = Date.now();
-      (service as any).channelInfoByIdCache.set("expired-only", {
+      service["channelInfoByIdCache"].set("expired-only", {
         value: {
           id: "expired-only",
           login: "expired",
@@ -195,7 +195,7 @@ describe("UnifiedTwitchService", () => {
       await service.getChannelInfoByIds(["expired-only"]);
 
       expect(twurpleHelixService.getChannelSnapshotsByIds).toHaveBeenCalledWith(["expired-only"]);
-      expect((service as any).channelInfoByIdCache.get("expired-only")?.value).toBeNull();
+      expect(service["channelInfoByIdCache"].get("expired-only")?.value).toBeNull();
     });
   });
 
@@ -215,7 +215,7 @@ describe("UnifiedTwitchService", () => {
 
       const localService = new UnifiedTwitchService();
       const now = Date.now();
-      (localService as any).channelInfoByIdCache.set("alive", {
+      localService["channelInfoByIdCache"].set("alive", {
         value: {
           id: "alive",
           login: "alive",
@@ -226,7 +226,7 @@ describe("UnifiedTwitchService", () => {
         },
         expiresAt: now + 120_000,
       });
-      (localService as any).channelInfoByIdCache.set("expired", {
+      localService["channelInfoByIdCache"].set("expired", {
         value: null,
         expiresAt: now - 1,
       });
@@ -234,11 +234,11 @@ describe("UnifiedTwitchService", () => {
       await localService.initialize();
       jest.advanceTimersByTime(60_000);
 
-      expect((localService as any).channelInfoByIdCache.has("expired")).toBe(false);
-      expect((localService as any).channelInfoByIdCache.has("alive")).toBe(true);
+      expect(localService["channelInfoByIdCache"].has("expired")).toBe(false);
+      expect(localService["channelInfoByIdCache"].has("alive")).toBe(true);
 
-      clearInterval((localService as any).cacheCleanupTimer);
-      (localService as any).cacheCleanupTimer = null;
+      clearInterval(localService["cacheCleanupTimer"] ?? undefined);
+      localService["cacheCleanupTimer"] = null;
       jest.useRealTimers();
     });
 

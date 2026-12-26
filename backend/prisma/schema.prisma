@@ -263,8 +263,8 @@ model ViewerChannelMessage {
   viewerId    String
   channelId   String
   // phase 1：原文/徽章/表情不落地，恆空欄停寫/@ignore；
-  // messageText 為 NOT NULL，migration 先加 DEFAULT ''，phase 2 刪欄。
-  messageText String @ignore
+  // messageText 為 NOT NULL，migration 加 DEFAULT ''，schema 同步 @default("") 避免 migrate diff 認為漂移要 DROP DEFAULT，phase 2 刪欄。
+  messageText String @default("") @ignore
   messageType String // MessageType: "CHAT" | "SUBSCRIPTION" | "CHEER" | "GIFT_SUBSCRIPTION" | "RAID" (CHECK viewer_channel_messages_messageType_check)
   timestamp   DateTime
   badges      String? @ignore // JSON string（legacy，恆 NULL）

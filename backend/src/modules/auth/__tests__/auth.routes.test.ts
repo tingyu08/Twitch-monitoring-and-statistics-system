@@ -1,3 +1,4 @@
+import { mockReq, mockRes } from "../../../../test-helpers/private-access";
 type RouterMock = {
   get: jest.Mock;
   post: jest.Mock;
@@ -219,18 +220,15 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler returns viewer profile and preheats channels cache", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "viewer",
         viewerId: "viewer-1",
         twitchUserId: "tw-1",
         displayName: "Viewer One",
       },
-    } as any;
-    const res = {
-      json: jest.fn(),
-      status: jest.fn().mockReturnThis(),
-    } as any;
+    });
+    const res = mockRes();
 
     snapshotServiceMock.getViewerAuthSnapshotById.mockResolvedValue({
       consentedAt: new Date("2026-03-01T00:00:00.000Z"),
@@ -257,18 +255,15 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler works for streamer role with viewerId and string consentedAt from Redis cache (review-r4-X)", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-1",
         viewerId: "viewer-1",
         twitchUserId: "tw-1",
       },
-    } as any;
-    const res = {
-      json: jest.fn(),
-      status: jest.fn().mockReturnThis(),
-    } as any;
+    });
+    const res = mockRes();
 
     // Redis JSON 化後 consentedAt 是字串，不是 Date
     snapshotServiceMock.getViewerAuthSnapshotById.mockResolvedValue({
@@ -289,7 +284,7 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler 以 DB 為準回 displayName/avatarUrl/channelUrl，不回 JWT 舊值（US）", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-1",
@@ -299,8 +294,8 @@ describe("auth.routes", () => {
         avatarUrl: "https://old/avatar.png",
         channelUrl: "https://www.twitch.tv/old_login",
       },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     snapshotServiceMock.getViewerAuthSnapshotById.mockResolvedValue({
       consentedAt: null,
       consentVersion: null,
@@ -332,7 +327,7 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler 查無 streamer 列時退回 JWT 顯示值（US）", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-gone",
@@ -341,8 +336,8 @@ describe("auth.routes", () => {
         avatarUrl: "https://jwt/avatar.png",
         channelUrl: "https://www.twitch.tv/jwt_login",
       },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
 
     await routesModule.getMeHandler(req, res);
 
@@ -357,7 +352,7 @@ describe("auth.routes", () => {
 
   // 以下六案鎖 resolveStreamerProfile 搬入 me-profile.service 前的行為
   it("getMeHandler DB avatarUrl 為 null 時回空字串、不退回 JWT 頭像（ZY）", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-1",
@@ -366,8 +361,8 @@ describe("auth.routes", () => {
         avatarUrl: "https://jwt/avatar.png",
         channelUrl: "https://www.twitch.tv/jwt_login",
       },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     prismaMock.streamer.findUnique.mockResolvedValue({ displayName: "DbName", avatarUrl: null });
     prismaMock.channel.findFirst.mockResolvedValue(null);
 
@@ -383,15 +378,15 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler 無 twitchUserId 時不查 channel、channelUrl 退回 JWT（ZY）", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-1",
         displayName: "JwtName",
         channelUrl: "https://www.twitch.tv/jwt_login",
       },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     prismaMock.streamer.findUnique.mockResolvedValue({ displayName: "DbName", avatarUrl: null });
     // mock 回非 null：守衛若被拿掉，undefined 條件消失會查到任意頻道，
     // channelUrl 會變成 other_login 而非 JWT 值
@@ -406,7 +401,7 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler 查無 streamer 列但 channel 有值時顯示名退 JWT、channelUrl 用 DB（ZY）", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-gone",
@@ -415,8 +410,8 @@ describe("auth.routes", () => {
         avatarUrl: "https://jwt/avatar.png",
         channelUrl: "https://www.twitch.tv/jwt_login",
       },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     prismaMock.streamer.findUnique.mockResolvedValue(null);
     prismaMock.channel.findFirst.mockResolvedValue({ channelName: "db_login" });
 
@@ -432,15 +427,15 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler streamer 查詢失敗回 500 且不查 snapshot/不預熱（ZY/XA）", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-1",
         viewerId: "viewer-1",
         twitchUserId: "tw-1",
       },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     prismaMock.streamer.findUnique.mockRejectedValue(new Error("db down"));
 
     await routesModule.getMeHandler(req, res);
@@ -452,15 +447,15 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler channel 查詢失敗回 500 且不查 snapshot/不預熱（ZY/XA）", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-1",
         viewerId: "viewer-1",
         twitchUserId: "tw-1",
       },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     prismaMock.streamer.findUnique.mockResolvedValue({ displayName: "DbName", avatarUrl: null });
     prismaMock.channel.findFirst.mockRejectedValue(new Error("db down"));
 
@@ -480,7 +475,7 @@ describe("auth.routes", () => {
   ])("getMeHandler %s 查詢卡死 SHORT 逾時回 500（AAF）", async (which, message) => {
     jest.useFakeTimers();
     try {
-      const req = {
+      const req = mockReq({
         user: {
           role: "streamer",
           streamerId: "streamer-1",
@@ -488,8 +483,8 @@ describe("auth.routes", () => {
           twitchUserId: "tw-1",
           displayName: "JwtName",
         },
-      } as any;
-      const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+      });
+      const res = mockRes();
       if (which === "streamer") {
         prismaMock.streamer.findUnique.mockImplementationOnce(() => new Promise(() => undefined));
         prismaMock.channel.findFirst.mockResolvedValue({ channelName: "db_login" });
@@ -520,15 +515,15 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler streamer 與 channel 查詢並行、snapshot 等 profile 完成（ZY）", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-1",
         viewerId: "viewer-1",
         twitchUserId: "tw-1",
       },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     let resolveStreamer: (value: unknown) => void = () => undefined;
     prismaMock.streamer.findUnique.mockReturnValue(
       new Promise((resolve) => {
@@ -557,16 +552,13 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler logs warning when preheat fails", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "viewer",
         viewerId: "viewer-2",
       },
-    } as any;
-    const res = {
-      json: jest.fn(),
-      status: jest.fn().mockReturnThis(),
-    } as any;
+    });
+    const res = mockRes();
     const preheatError = new Error("preheat failed");
 
     snapshotServiceMock.getViewerAuthSnapshotById.mockResolvedValue(null);
@@ -583,16 +575,13 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler returns 500 when profile lookup throws", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "viewer",
         viewerId: "viewer-3",
       },
-    } as any;
-    const res = {
-      json: jest.fn(),
-      status: jest.fn().mockReturnThis(),
-    } as any;
+    });
+    const res = mockRes();
 
     snapshotServiceMock.getViewerAuthSnapshotById.mockRejectedValue(new Error("db error"));
 
@@ -608,18 +597,15 @@ describe("auth.routes", () => {
   });
 
   it("getMeHandler skips viewer snapshot lookup when viewerId is missing", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "viewer",
         twitchUserId: "tw-missing",
         consentedAt: "2026-03-02T00:00:00.000Z",
         consentVersion: 9,
       },
-    } as any;
-    const res = {
-      json: jest.fn(),
-      status: jest.fn().mockReturnThis(),
-    } as any;
+    });
+    const res = mockRes();
 
     await routesModule.getMeHandler(req, res);
 
@@ -639,18 +625,15 @@ describe("auth.routes", () => {
   });
 
   it("logoutHandler clears cookies and revokes viewer tokens", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "viewer",
         viewerId: "viewer-4",
         twitchUserId: "tw-4",
         tokenVersion: 3,
       },
-    } as any;
-    const res = {
-      json: jest.fn(),
-      status: jest.fn().mockReturnThis(),
-    } as any;
+    });
+    const res = mockRes();
 
     await routesModule.logoutHandler(req, res);
 
@@ -670,16 +653,13 @@ describe("auth.routes", () => {
   });
 
   it("logoutHandler revokes streamer tokens for streamer users", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-1",
       },
-    } as any;
-    const res = {
-      json: jest.fn(),
-      status: jest.fn().mockReturnThis(),
-    } as any;
+    });
+    const res = mockRes();
 
     await routesModule.logoutHandler(req, res);
 
@@ -691,7 +671,7 @@ describe("auth.routes", () => {
   });
 
   it("logoutHandler bumps viewer tokenVersion for streamer-role users that carry a viewerId", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-2",
@@ -699,11 +679,8 @@ describe("auth.routes", () => {
         twitchUserId: "tw-5",
         tokenVersion: 3,
       },
-    } as any;
-    const res = {
-      json: jest.fn(),
-      status: jest.fn().mockReturnThis(),
-    } as any;
+    });
+    const res = mockRes();
 
     await routesModule.logoutHandler(req, res);
 
@@ -725,15 +702,12 @@ describe("auth.routes", () => {
   });
 
   it("logoutHandler skips streamer token revoke when streamerId is missing", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
       },
-    } as any;
-    const res = {
-      json: jest.fn(),
-      status: jest.fn().mockReturnThis(),
-    } as any;
+    });
+    const res = mockRes();
 
     await routesModule.logoutHandler(req, res);
 
@@ -744,18 +718,15 @@ describe("auth.routes", () => {
   });
 
   it("logoutHandler revokes Twitch tokens after responding (viewer branch, M1)", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "viewer",
         viewerId: "viewer-4",
         twitchUserId: "tw-4",
         tokenVersion: 3,
       },
-    } as any;
-    const res = {
-      json: jest.fn(),
-      status: jest.fn().mockReturnThis(),
-    } as any;
+    });
+    const res = mockRes();
 
     prismaMock.$queryRaw.mockResolvedValueOnce([
       { accessToken: "enc-1", refreshToken: "enc-r1" },
@@ -772,7 +743,7 @@ describe("auth.routes", () => {
   });
 
   it("logoutHandler still returns 200 when the Twitch revoke fails (M1)", async () => {
-    const req = {
+    const req = mockReq({
       user: {
         role: "streamer",
         streamerId: "streamer-1",
@@ -780,11 +751,8 @@ describe("auth.routes", () => {
         twitchUserId: "tw-6",
         tokenVersion: 3,
       },
-    } as any;
-    const res = {
-      json: jest.fn(),
-      status: jest.fn().mockReturnThis(),
-    } as any;
+    });
+    const res = mockRes();
 
     prismaMock.$queryRaw.mockResolvedValueOnce([{ accessToken: "enc-9" }]);
     revokeMock.mockRejectedValueOnce(new Error("twitch down"));
@@ -795,8 +763,8 @@ describe("auth.routes", () => {
     expect(revokeMock).toHaveBeenCalledWith(["enc-9"]);
   });
   it("logoutHandler returns 500 and does not clear cookies when transaction fails", async () => {
-    const req = { user: { role: "viewer", viewerId: "viewer-7" } } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    const req = mockReq({ user: { role: "viewer", viewerId: "viewer-7" } });
+    const res = mockRes();
     prismaMock.$transaction.mockRejectedValueOnce(new Error("db down"));
 
     await routesModule.logoutHandler(req, res);
@@ -809,10 +777,10 @@ describe("auth.routes", () => {
 
   // 版本已不符（已撤銷/已重新登入）時不刪新 token，仍回 200
   it("logoutHandler does not delete tokens when tokenVersion already changed", async () => {
-    const req = {
+    const req = mockReq({
       user: { role: "viewer", viewerId: "viewer-8", twitchUserId: "tw-8", tokenVersion: 3 },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     prismaMock.viewer.updateMany.mockResolvedValueOnce({ count: 0 });
 
     await routesModule.logoutHandler(req, res);
@@ -824,10 +792,10 @@ describe("auth.routes", () => {
 
   // 登出交易移 service 前先鎖順序——snapshot/disconnect 在回應前、revoke 在回應後
   it("logoutHandler orders snapshot/disconnect before response and revoke after it (ZS)", async () => {
-    const req = {
+    const req = mockReq({
       user: { role: "streamer", streamerId: "streamer-1", viewerId: "viewer-4", tokenVersion: 3 },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     prismaMock.$queryRaw.mockResolvedValueOnce([{ accessToken: "enc-1", refreshToken: null }]);
 
     await routesModule.logoutHandler(req, res);
@@ -844,10 +812,10 @@ describe("auth.routes", () => {
   });
 
   it("logoutHandler still returns 200 and warns when disconnecting sockets throws (ZS)", async () => {
-    const req = {
+    const req = mockReq({
       user: { role: "viewer", viewerId: "viewer-4", tokenVersion: 3 },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     const disconnectError = new Error("gateway down");
     disconnectViewerSocketsMock.mockImplementationOnce(() => {
       throw disconnectError;
@@ -866,10 +834,10 @@ describe("auth.routes", () => {
 
   // count=0（已撤銷/已重新登入）仍清 cookie、仍呼叫 revoke([])，但不斷 socket
   it("logoutHandler clears cookies and revokes empty list when tokenVersion already changed (ZS)", async () => {
-    const req = {
+    const req = mockReq({
       user: { role: "viewer", viewerId: "viewer-8", twitchUserId: "tw-8", tokenVersion: 3 },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     prismaMock.viewer.updateMany.mockResolvedValueOnce({ count: 0 });
 
     await routesModule.logoutHandler(req, res);
@@ -882,10 +850,10 @@ describe("auth.routes", () => {
 
   // tx callback 跑完才 reject（commit 失敗）——已收集的 token 不可撤銷、不清 cookie
   it("logoutHandler returns 500 without side effects when commit fails after callback (ZS)", async () => {
-    const req = {
+    const req = mockReq({
       user: { role: "viewer", viewerId: "viewer-7", tokenVersion: 3 },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
     prismaMock.$queryRaw.mockResolvedValueOnce([{ accessToken: "enc-7", refreshToken: null }]);
     const commitError = new Error("commit failed");
     prismaMock.$transaction.mockImplementationOnce(
@@ -912,10 +880,10 @@ describe("auth.routes", () => {
 
   // 有 viewerId 但缺 tokenVersion——tx 仍開、零刪除（含 streamer token）、仍回 200
   it("logoutHandler deletes nothing when viewerId present but tokenVersion missing (ZS)", async () => {
-    const req = {
+    const req = mockReq({
       user: { role: "streamer", streamerId: "streamer-1", viewerId: "viewer-9" },
-    } as any;
-    const res = { json: jest.fn(), status: jest.fn().mockReturnThis() } as any;
+    });
+    const res = mockRes();
 
     await routesModule.logoutHandler(req, res);
 

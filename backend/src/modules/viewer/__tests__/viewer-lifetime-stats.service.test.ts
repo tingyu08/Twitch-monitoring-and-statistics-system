@@ -31,6 +31,9 @@ describe("ViewerLifetimeStatsService", () => {
   const service = new ViewerLifetimeStatsService();
 
   const baseStat = {
+    id: "stat-1",
+    totalSessions: 40,
+    trackingStartedAt: new Date("2025-01-01T00:00:00.000Z"),
     viewerId: "v1",
     channelId: "c1",
     totalWatchTimeMinutes: 1200,
@@ -186,7 +189,7 @@ describe("ViewerLifetimeStatsService", () => {
   });
 
   it("caps and rounds radar scores at expected thresholds", () => {
-    const radar = (service as any).calculateRadarScores({
+    const radar = service["calculateRadarScores"]({
       ...baseStat,
       totalWatchTimeMinutes: 500 * 60,
       totalMessages: 2000,

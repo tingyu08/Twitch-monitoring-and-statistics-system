@@ -205,7 +205,7 @@ describe("SyncUserFollowsJob resilience", () => {
       async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)
     );
 
-    const result = await (job as any).cleanupUnfollowedChannels();
+    const result = await job["cleanupUnfollowedChannels"]();
 
     expect(result).toBe(0);
     expect(tx.channel.updateMany).toHaveBeenCalledWith({
@@ -242,7 +242,7 @@ describe("SyncUserFollowsJob resilience", () => {
       async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx)
     );
 
-    const result = await (job as any).cleanupUnfollowedChannels();
+    const result = await job["cleanupUnfollowedChannels"]();
 
     expect(result).toBe(1);
     expect(tx.channel.updateMany.mock.calls[0][0].data).toEqual({

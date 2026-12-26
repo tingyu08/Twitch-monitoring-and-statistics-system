@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { BodyOf, ParamsOf, QueryOf } from "../../middlewares/validate.middleware";
 import { PRIVACY_COLLECT_FIELDS } from "../../services/privacy-consent.service";
 import type { PrivacyCollectField } from "../../services/privacy-consent.service";
 
@@ -203,3 +204,15 @@ export const messageStatsQuerySchema = {
     endDate: z.string().optional(),
   }),
 };
+
+// DTO 由 Zod schema 推導單一來源，handler 以此標註 req，不手寫形狀。
+export type ConsentDto = BodyOf<typeof consentSchema>;
+export type ListenChannelsDto = BodyOf<typeof listenChannelsSchema>;
+export type UpdateConsentSettingsDto = BodyOf<typeof updateConsentSettingsSchema>;
+export type UpdatePrivacySettingsDto = BodyOf<typeof updatePrivacySettingsSchema>;
+export type ClearChannelMessagesParams = ParamsOf<typeof clearChannelMessagesSchema>;
+export type GetExportStatusParams = ParamsOf<typeof getExportStatusSchema>;
+export type SaveDashboardLayoutDto = BodyOf<typeof saveDashboardLayoutSchema>;
+export type DashboardLayoutParams = ParamsOf<typeof getDashboardLayoutSchema>;
+export type ChannelStatsQuery = QueryOf<typeof channelStatsQuerySchema>;
+export type MessageStatsQuery = QueryOf<typeof messageStatsQuerySchema>;

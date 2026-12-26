@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from "express";
-import { ZodError, ZodTypeAny } from "zod";
+import type { ParamsDictionary } from "express-serve-static-core";
+import { ZodError, ZodTypeAny, type z } from "zod";
 
 import { logger } from "../utils/logger";
 import { sendError } from "../utils/error-response";
@@ -10,12 +11,41 @@ export interface ValidationTarget {
   params?: ZodTypeAny;
 }
 
+// DTO 由 Zod schema 推導單一來源。validateRequest 泛型化後
+// handler 以 ValidatedRequest<typeof schema>（或 schema 模組 export 的
+// DTO 型別）標註，req.body/params 不再是 any 或手寫 cast；query 刻意
+// 不進 Request 第 4 泛型（z.coerce 數字 query 與 ParsedQs 不相容，
+// 會逼出 cast），改由 ValidatedRequest 的 query 欄位承載推導型別。
+export type BodyOf<S extends ValidationTarget> = S["body"] extends ZodTypeAny
+  ? z.infer<S["body"]>
+  : unknown;
+export type QueryOf<S extends ValidationTarget> = S["query"] extends ZodTypeAny
+  ? z.infer<S["query"]>
+  : Record<string, unknown>;
+export type ParamsOf<S extends ValidationTarget> = S["params"] extends ZodTypeAny
+  ? z.infer<S["params"]>
+  : ParamsDictionary;
+
+export interface ValidatedRequest<S extends ValidationTarget> extends Omit<
+  Request<ParamsDictionary, unknown, BodyOf<S>>,
+  "body" | "query" | "params"
+> {
+  body: BodyOf<S>;
+  query: QueryOf<S>;
+  params: ParamsOf<S>;
+}
+
 /**
  * 通用的 Zod 驗證中間件
  * 用於驗證請求的 body, query, params
  */
 export const validateRequest =
-  (schema: ValidationTarget) => async (req: Request, res: Response, next: NextFunction) => {
+  <S extends ValidationTarget>(schema: S) =>
+  async (
+    req: Request<ParamsDictionary, unknown, BodyOf<S>>,
+    res: Response,
+    next: NextFunction
+  ): Promise<Response | void> => {
     try {
       // 驗證 body
       if (schema.body) {
@@ -38,7 +68,7 @@ export const validateRequest =
         if (hasBody && req.body === undefined) {
           return sendError(res, 415, "UNSUPPORTED_MEDIA_TYPE", "Unsupported Media Type");
         }
-        req.body = await schema.body.parseAsync(req.body ?? {});
+        req.body = (await schema.body.parseAsync(req.body ?? {})) as BodyOf<S>;
       }
 
       // 驗證 query
@@ -58,7 +88,7 @@ export const validateRequest =
 
       // 驗證 params
       if (schema.params) {
-        req.params = (await schema.params.parseAsync(req.params)) as typeof req.params;
+        req.params = (await schema.params.parseAsync(req.params)) as ParamsDictionary;
       }
 
       next();

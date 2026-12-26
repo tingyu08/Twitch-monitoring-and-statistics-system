@@ -1,3 +1,4 @@
+import { assignPrivate } from "../../../../test-helpers/private-access";
 import type { Response } from "express";
 import type { AuthRequest } from "../../auth/auth.middleware";
 
@@ -939,7 +940,7 @@ describe("RevenueController", () => {
           eventCount: BigInt(1),
         },
       ]);
-      (prisma as any).subscriptionSnapshot = {
+      assignPrivate(prisma, "subscriptionSnapshot", {
         findMany: jest
           .fn()
           .mockResolvedValueOnce([
@@ -953,10 +954,10 @@ describe("RevenueController", () => {
             },
           ])
           .mockResolvedValueOnce([]),
-      };
+      });
 
       const res = makeRes();
-      await (revenueController as any).streamCsvExport(res, "streamer1", 30);
+      await revenueController["streamCsvExport"](res, "streamer1", 30);
 
       expect(res.setHeader).toHaveBeenCalledWith("Content-Type", "text/csv; charset=utf-8");
       // 完整產物逐字比對（BOM+表頭+列，write 次數不拘）
@@ -974,32 +975,32 @@ describe("RevenueController", () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
         { date: "2025-01-01", totalBits: BigInt(250), eventCount: BigInt(2) },
         {
-          date: new Date("2025-01-01T00:00:00.000Z"),
+          date: "2025-01-01",
           totalBits: BigInt(50),
           eventCount: BigInt(1),
         },
       ]);
-      (prisma as any).subscriptionSnapshot = {
+      assignPrivate(prisma, "subscriptionSnapshot", {
         findMany: jest.fn().mockResolvedValue([]),
-      };
+      });
 
       const res = makeRes();
-      await (revenueController as any).streamCsvExport(res, "streamer1", 30);
+      await revenueController["streamCsvExport"](res, "streamer1", 30);
 
       expect(res.write).toHaveBeenCalledWith(
         expect.stringContaining("2025-01-01,0,0,0,0,0.00,300,3.00")
       );
     });
 
-    it("handles Date bits rows and subscription rows without bits", async () => {
+    it("handles to_char string bits rows and subscription rows without bits", async () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
         {
-          date: new Date("2025-01-02T00:00:00.000Z"),
+          date: "2025-01-02",
           totalBits: BigInt(0),
           eventCount: BigInt(0),
         },
       ]);
-      (prisma as any).subscriptionSnapshot = {
+      assignPrivate(prisma, "subscriptionSnapshot", {
         findMany: jest
           .fn()
           .mockResolvedValueOnce([
@@ -1013,10 +1014,10 @@ describe("RevenueController", () => {
             },
           ])
           .mockResolvedValueOnce([]),
-      };
+      });
 
       const res = makeRes();
-      await (revenueController as any).streamCsvExport(res, "streamer1", 7);
+      await revenueController["streamCsvExport"](res, "streamer1", 7);
 
       expect(res.write).toHaveBeenCalledWith(
         expect.stringContaining("2025-01-04,1,0,0,1,0.00,0,0.00")
@@ -1031,9 +1032,9 @@ describe("RevenueController", () => {
       (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("db down"));
       const res = makeRes();
 
-      await expect(
-        (revenueController as any).streamCsvExport(res, "streamer1", 30)
-      ).rejects.toThrow("db down");
+      await expect(revenueController["streamCsvExport"](res, "streamer1", 30)).rejects.toThrow(
+        "db down"
+      );
       expect(res.write).not.toHaveBeenCalled();
       expect(res.setHeader).not.toHaveBeenCalled();
       expect(res.end).not.toHaveBeenCalled();
@@ -1049,17 +1050,17 @@ describe("RevenueController", () => {
         totalSubscribers: 1,
         estimatedRevenue: 0,
       }));
-      (prisma as any).subscriptionSnapshot = {
+      assignPrivate(prisma, "subscriptionSnapshot", {
         findMany: jest
           .fn()
           .mockResolvedValueOnce(fullBatch)
           .mockRejectedValueOnce(new Error("batch failed")),
-      };
+      });
       const res = makeRes();
 
-      await expect(
-        (revenueController as any).streamCsvExport(res, "streamer1", 30)
-      ).rejects.toThrow("batch failed");
+      await expect(revenueController["streamCsvExport"](res, "streamer1", 30)).rejects.toThrow(
+        "batch failed"
+      );
       expect(res.write).not.toHaveBeenCalled();
       expect(res.end).not.toHaveBeenCalled();
     });
@@ -1093,7 +1094,7 @@ describe("RevenueController", () => {
           settle = scenario === "bits-reject" ? reject : resolve;
         });
         const findMany = jest.fn().mockResolvedValue([]);
-        (prisma as any).subscriptionSnapshot = { findMany };
+        assignPrivate(prisma, "subscriptionSnapshot", { findMany });
         if (scenario === "subs-hang") {
           (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
           findMany.mockReturnValue(deferred);
@@ -1135,7 +1136,7 @@ describe("RevenueController", () => {
       (prisma.$queryRaw as jest.Mock).mockImplementation(
         () => new Promise<never[]>((resolve) => resolvers.push(resolve))
       );
-      (prisma as any).subscriptionSnapshot = { findMany: jest.fn().mockResolvedValue([]) };
+      assignPrivate(prisma, "subscriptionSnapshot", { findMany: jest.fn().mockResolvedValue([]) });
       try {
         const res1 = makeRes();
         const res2 = makeRes();
@@ -1176,7 +1177,7 @@ describe("RevenueController", () => {
     it("sets pdf headers and ends document", () => {
       const res = makeRes();
 
-      (revenueController as any).streamPdfExport(
+      revenueController["streamPdfExport"](
         res,
         {
           subscriptions: {
@@ -1210,7 +1211,7 @@ describe("RevenueController", () => {
     it("handles empty subscription and bits arrays", () => {
       const res = makeRes();
 
-      (revenueController as any).streamPdfExport(
+      revenueController["streamPdfExport"](
         res,
         {
           subscriptions: {

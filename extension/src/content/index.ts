@@ -9,6 +9,17 @@
  * P0 Security: Fixed postMessage origin validation
  */
 
+// 訊息型別只用 import type，執行期不引入共用 chunk，
+// 避免改變 content script 注入格式。
+import type {
+  AuthSyncResponse,
+  ContentPingMessage,
+  ContentPingResponse,
+  HeartbeatMessage,
+  LogoutMessage,
+  SyncTokenMessage,
+} from "../messages";
+
 // ============ 常數定義 ============
 // L5：localhost 只在開發模式信任（與 manifest 一致）；staging 等
 // 非開發 build 不信任 localhost dashboard。
@@ -23,7 +34,7 @@ const HEARTBEAT_INTERVAL_MS = 30 * 1000; // 30 秒
 // 回應 background 的存活 ping（名稱須與 background
 // CONTENT_PING_MESSAGE 一致），取代 EP 的 globalThis 標記。extension 更新/停用再
 // 啟用後，舊 orphan 收不到新 runtime 的訊息，background 據此判定需要重新注入。
-const CONTENT_PING_MESSAGE = "BMAD_CONTENT_PING";
+const CONTENT_PING_MESSAGE = "BMAD_CONTENT_PING" satisfies ContentPingMessage["type"];
 
 // postMessage / runtime message 以 unknown 收下逐欄窄化。
 function recordField(value: unknown, key: string): unknown {
@@ -35,7 +46,7 @@ function recordField(value: unknown, key: string): unknown {
 
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
   if (recordField(message, "type") !== CONTENT_PING_MESSAGE) return false;
-  sendResponse({ alive: true });
+  sendResponse({ alive: true } satisfies ContentPingResponse);
   return false;
 });
 
@@ -82,8 +93,8 @@ function handleDashboardMessage(event: MessageEvent): void {
         {
           type: "SYNC_TOKEN",
           token: syncToken,
-        },
-        (response?: { success?: boolean }) => {
+        } satisfies SyncTokenMessage,
+        (response?: AuthSyncResponse) => {
           // 送達失敗（無接收端）不能回報成功
           if (chrome.runtime?.lastError) {
             notifyExtensionStale();
@@ -121,7 +132,9 @@ function handleDashboardMessage(event: MessageEvent): void {
     console.log("[Bmad] Received logout from web app");
     try {
       // 不帶 callback 時 MV3 回傳 Promise：rejection（無接收端）同樣視為失效。
-      const pending: unknown = chrome.runtime.sendMessage({ type: "LOGOUT" });
+      const pending: unknown = chrome.runtime.sendMessage({
+        type: "LOGOUT",
+      } satisfies LogoutMessage);
       if (pending instanceof Promise) pending.catch(() => notifyExtensionStale());
     } catch (error) {
       console.warn("[Bmad] Failed to forward logout; extension context invalidated", error);
@@ -206,7 +219,7 @@ function sendHeartbeat() {
         type: "HEARTBEAT",
         channel: channel,
         timestamp: new Date().toISOString(),
-      });
+      } satisfies HeartbeatMessage);
       if (pending instanceof Promise) pending.catch(() => {});
     } catch (error) {
       // runtime 在檢查後才失效的競態，同步 throw。

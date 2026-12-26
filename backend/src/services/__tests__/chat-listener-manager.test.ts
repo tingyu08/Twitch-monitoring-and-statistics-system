@@ -57,10 +57,10 @@ describe("ChatListenerManager", () => {
     await manager.start();
 
     expect(distributedCoordinator.start).not.toHaveBeenCalled();
-    expect((manager as any).healthCheckInterval).not.toBeNull();
+    expect(manager["healthCheckInterval"]).not.toBeNull();
 
     manager.stop();
-    expect((manager as any).healthCheckInterval).toBeNull();
+    expect(manager["healthCheckInterval"]).toBeNull();
   });
 
   // 協調器啟動失敗不擋 CLM 啟動，退避後重試成功
@@ -84,7 +84,7 @@ describe("ChatListenerManager", () => {
         .mockResolvedValue(undefined);
 
       await expect(freshManager!.start()).resolves.toBeUndefined();
-      expect((freshManager as any).healthCheckInterval).not.toBeNull();
+      expect(freshManager!["healthCheckInterval"]).not.toBeNull();
 
       await jest.advanceTimersByTimeAsync(30_000);
       expect(freshCoordinator!.start).toHaveBeenCalledTimes(2);
@@ -167,11 +167,11 @@ describe("ChatListenerManager", () => {
   });
 
   it("requestListen tolerates inconsistent has/get state", async () => {
-    (manager as any).channels = {
-      has: jest.fn().mockReturnValue(true),
-      get: jest.fn().mockReturnValue(undefined),
-      size: 0,
-    };
+    // 不一致的 has/get 狀態：用真 Map 子類模擬，型別仍是 Map
+    const inconsistent = new Map();
+    inconsistent.has = jest.fn().mockReturnValue(true);
+    inconsistent.get = jest.fn().mockReturnValue(undefined);
+    manager["channels"] = inconsistent;
 
     const ok = await manager.requestListen("demo");
 
@@ -181,7 +181,7 @@ describe("ChatListenerManager", () => {
 
   it("requestListen returns false when full and eviction fails", async () => {
     for (let i = 0; i < 80; i += 1) {
-      (manager as any).channels.set(`c${i}`, {
+      manager["channels"].set(`c${i}`, {
         channelName: `c${i}`,
         isLive: true,
         lastActivity: new Date(),
@@ -202,7 +202,7 @@ describe("ChatListenerManager", () => {
 
   it("requestListen evicts lowest-priority offline channel when full", async () => {
     for (let i = 0; i < 80; i += 1) {
-      (manager as any).channels.set(`c${i}`, {
+      manager["channels"].set(`c${i}`, {
         channelName: `c${i}`,
         isLive: i !== 0,
         lastActivity: new Date(),
@@ -221,7 +221,7 @@ describe("ChatListenerManager", () => {
   // 只剩 1 名額時並行兩頻道只有一個 join
   it("concurrent requestListen respects reserved slots (JT)", async () => {
     for (let i = 0; i < 79; i += 1) {
-      (manager as any).channels.set(`c${i}`, {
+      manager["channels"].set(`c${i}`, {
         channelName: `c${i}`,
         isLive: true,
         lastActivity: new Date(),
@@ -246,7 +246,7 @@ describe("ChatListenerManager", () => {
     resolveJoin(true);
     await expect(first).resolves.toBe(true);
     await expect(second).resolves.toBe(false);
-    expect((manager as any).reservedSlots).toBe(0);
+    expect(manager["reservedSlots"]).toBe(0);
   });
 
   it("requestListen handles joinChannel failure", async () => {
@@ -332,9 +332,9 @@ describe("ChatListenerManager", () => {
     await manager.requestListen("live-keep", { isLive: true });
 
     const old = new Date(Date.now() - 31 * 60 * 1000);
-    (manager as any).channels.get("offline-old").lastActivity = old;
+    manager["channels"].get("offline-old")!.lastActivity = old;
 
-    (manager as any).performHealthCheck();
+    manager["performHealthCheck"]();
     for (let i = 0; i < 10; i++) await Promise.resolve();
 
     expect(twurpleChatService.leaveChannel).toHaveBeenCalledWith("offline-old");
@@ -350,20 +350,20 @@ describe("ChatListenerManager", () => {
       throw new Error("status failed");
     });
 
-    (manager as any).performHealthCheck();
+    manager["performHealthCheck"]();
 
-    expect((manager as any).isHealthy).toBe(false);
+    expect(manager["isHealthy"]).toBe(false);
     expect(logger.error).toHaveBeenCalledWith("ListenerManager", "健康檢查失敗", expect.any(Error));
   });
 
   it("logs error when async stopListening fails in health check", async () => {
     await manager.requestListen("offline-old", { isLive: false });
     const old = new Date(Date.now() - 31 * 60 * 1000);
-    (manager as any).channels.get("offline-old").lastActivity = old;
+    manager["channels"].get("offline-old")!.lastActivity = old;
 
     (twurpleChatService.leaveChannel as jest.Mock).mockRejectedValueOnce(new Error("stop failed"));
 
-    (manager as any).performHealthCheck();
+    manager["performHealthCheck"]();
     for (let i = 0; i < 10; i++) await Promise.resolve();
 
     expect(logger.error).toHaveBeenCalledWith(
@@ -392,36 +392,36 @@ describe("ChatListenerManager", () => {
     await stopPromise;
 
     expect(twurpleChatService.leaveChannel).toHaveBeenCalledWith("race-chan");
-    expect((manager as any).channels.has("race-chan")).toBe(false);
+    expect(manager["channels"].has("race-chan")).toBe(false);
   });
 
   // 條件式停止被新的 isLive 擋下
   it("health check does not stop channel that went live while queued (IB)", async () => {
     await manager.requestListen("back-live", { isLive: false });
     const old = new Date(Date.now() - 31 * 60 * 1000);
-    const info = (manager as any).channels.get("back-live");
+    const info = manager["channels"].get("back-live")!;
     info.lastActivity = old;
 
     // 模擬排隊期間開台：健康檢查判定後、序列執行前 isLive 變 true
-    const original = (manager as any).stopIfStillInactive.bind(manager);
-    (manager as any).stopIfStillInactive = (name: string) => {
+    const original = manager["stopIfStillInactive"].bind(manager);
+    manager["stopIfStillInactive"] = (name: string) => {
       info.isLive = true;
       info.lastActivity = new Date();
       return original(name);
     };
 
-    (manager as any).performHealthCheck();
+    manager["performHealthCheck"]();
     for (let i = 0; i < 10; i++) await Promise.resolve();
 
     expect(twurpleChatService.leaveChannel).not.toHaveBeenCalledWith("back-live");
-    expect((manager as any).channels.has("back-live")).toBe(true);
+    expect(manager["channels"].has("back-live")).toBe(true);
   });
 
   it("startHealthCheck returns early when interval already exists", () => {
     const setIntervalSpy = jest.spyOn(global, "setInterval");
 
-    (manager as any).startHealthCheck();
-    (manager as any).startHealthCheck();
+    manager["startHealthCheck"]();
+    manager["startHealthCheck"]();
 
     expect(setIntervalSpy).toHaveBeenCalledTimes(1);
   });
@@ -431,7 +431,7 @@ describe("ChatListenerManager", () => {
       .spyOn(manager as any, "performHealthCheck")
       .mockImplementation(() => undefined);
 
-    (manager as any).startHealthCheck();
+    manager["startHealthCheck"]();
     expect(performHealthCheckSpy).toHaveBeenCalledTimes(1);
 
     jest.advanceTimersByTime(5 * 60 * 1000);
@@ -457,7 +457,7 @@ describe("ChatListenerManager", () => {
       channels: [],
     });
     for (let i = 0; i < 71; i += 1) {
-      (manager as any).channels.set(`d${i}`, {
+      manager["channels"].set(`d${i}`, {
         channelName: `d${i}`,
         isLive: true,
         lastActivity: new Date(),
@@ -540,7 +540,7 @@ describe("ChatListenerManager", () => {
       (freshCoordinator!.isHeld as jest.Mock).mockReturnValue(false);
       (freshCoordinator!.tryAcquireChannel as jest.Mock).mockResolvedValue(true);
       (freshCoordinator!.releaseChannel as jest.Mock).mockResolvedValue(undefined);
-      (freshManager as any).channels.set("demo", {
+      freshManager!["channels"].set("demo", {
         channelName: "demo",
         isLive: false,
         lastActivity: new Date(0),

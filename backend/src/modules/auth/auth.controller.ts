@@ -1,4 +1,6 @@
+import type { ParamsDictionary } from "express-serve-static-core";
 import { Request, Response } from "express";
+import type { ExchangeDto } from "./auth.schema";
 import crypto from "crypto";
 import axios from "axios";
 import { handleStreamerTwitchCallback, LoginAccountStateError } from "./auth.service";
@@ -244,8 +246,8 @@ export class AuthController {
 
     try {
       // 確保將 query 參數視為字串處理
-      const code = req.query.code as string;
-      const state = req.query.state as string;
+      const code = typeof req.query.code === "string" ? req.query.code : undefined;
+      const state = typeof req.query.state === "string" ? req.query.state : undefined;
       const error = req.query.error;
 
       // 0. 處理 Twitch 回傳的錯誤 (例如使用者拒絕)
@@ -302,7 +304,7 @@ export class AuthController {
   };
 
   // Exchange code for tokens (BFF callback)
-  public exchange = async (req: Request, res: Response) => {
+  public exchange = async (req: Request<ParamsDictionary, unknown, ExchangeDto>, res: Response) => {
     const code = getStringField(req.body, "code");
     const redirectUri = getStringField(req.body, "redirectUri");
     const state = getStringField(req.body, "state");

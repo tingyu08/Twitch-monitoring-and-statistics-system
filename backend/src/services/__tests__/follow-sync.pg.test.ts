@@ -19,8 +19,14 @@ jest.mock("../twitch-helix.service", () => ({
     getUsersByIds: jest.fn(async (ids: string[]) =>
       ids.map((id) => ({
         id,
+        login: id,
         displayName: `Display ${id}`,
+        type: "",
+        broadcasterType: "",
+        description: "",
         profileImageUrl: `https://example.com/${id}.png`,
+        offlineImageUrl: "",
+        createdAt: new Date("2020-01-01T00:00:00.000Z"),
       }))
     ),
     getFollowedChannels: jest.fn(async () => ({ items: [], status: "complete" })),
@@ -167,8 +173,14 @@ describePg("syncFollowsForOwner 追蹤同步寫入（PostgreSQL）", () => {
     getUsersByIdsMock.mockImplementation(async (ids: string[]) =>
       ids.map((id) => ({
         id,
+        login: id,
         displayName: `Display ${id}`,
+        type: "",
+        broadcasterType: "",
+        description: "",
         profileImageUrl: `https://example.com/${id}.png`,
+        offlineImageUrl: "",
+        createdAt: new Date("2020-01-01T00:00:00.000Z"),
       }))
     );
   });
@@ -367,8 +379,14 @@ describePg("syncFollowsForOwner 追蹤同步寫入（PostgreSQL）", () => {
       seeded = await seedConflictChannel("bc-conflict-off", false);
       return ids.map((id) => ({
         id,
+        login: id,
         displayName: `Display ${id}`,
+        type: "",
+        broadcasterType: "",
+        description: "",
         profileImageUrl: `https://example.com/${id}.png`,
+        offlineImageUrl: "",
+        createdAt: new Date("2020-01-01T00:00:00.000Z"),
       }));
     });
 
@@ -415,8 +433,14 @@ describePg("syncFollowsForOwner 追蹤同步寫入（PostgreSQL）", () => {
       seeded = await seedConflictChannel("bc-conflict-on", true);
       return ids.map((id) => ({
         id,
+        login: id,
         displayName: `Display ${id}`,
+        type: "",
+        broadcasterType: "",
+        description: "",
         profileImageUrl: `https://example.com/${id}.png`,
+        offlineImageUrl: "",
+        createdAt: new Date("2020-01-01T00:00:00.000Z"),
       }));
     });
 
@@ -454,8 +478,14 @@ describePg("syncFollowsForOwner 追蹤同步寫入（PostgreSQL）", () => {
       );
       return ids.map((id) => ({
         id,
+        login: id,
         displayName: `Display ${id}`,
+        type: "",
+        broadcasterType: "",
+        description: "",
         profileImageUrl: `https://example.com/${id}.png`,
+        offlineImageUrl: "",
+        createdAt: new Date("2020-01-01T00:00:00.000Z"),
       }));
     });
 

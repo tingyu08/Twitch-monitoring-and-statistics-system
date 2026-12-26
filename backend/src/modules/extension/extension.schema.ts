@@ -41,3 +41,6 @@ const _heartbeatContractCheck: Equal<
   HeartbeatRequestPayload
 > = true;
 void _heartbeatContractCheck;
+
+// DTO 由 Zod schema 推導單一來源（與 heartbeat-contract Equal 鎖定）。
+export type HeartbeatDto = z.infer<typeof heartbeatSchema.body>;

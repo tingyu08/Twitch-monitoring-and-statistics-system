@@ -8,6 +8,7 @@
  */
 
 import { tokenValidationService } from "./token-validation.service";
+import type { TokenStatusType } from "../types/db-values";
 import { logger } from "../utils/logger";
 import { armJobStuckWatchdog, DAILY_JOB_STUCK_MS, recordJobRun } from "../utils/job-status";
 
@@ -176,7 +177,7 @@ export async function getTokenStatusStats(): Promise<Record<string, number>> {
  */
 export async function validateSingleToken(tokenId: string): Promise<{
   isValid: boolean;
-  status: string;
+  status: TokenStatusType;
   message: string;
   notFound?: boolean;
 }> {

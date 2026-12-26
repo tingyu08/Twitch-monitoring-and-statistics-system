@@ -9,11 +9,12 @@ import { logger } from "../utils/logger";
 import { memoryMonitor } from "../utils/memory-monitor";
 import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { BASE_API_BATCH_SIZE, CHANNEL_QUERY_BATCH_SIZE } from "./update-live-status-config";
-import type {
-  ChangedChannelUpdate,
-  LiveChannelUpdate,
-  MergedChannelUpdate,
-  MonitoredChannelRow,
+import {
+  monitoredChannelSelect,
+  type ChangedChannelUpdate,
+  type LiveChannelUpdate,
+  type MergedChannelUpdate,
+  type MonitoredChannelRow,
 } from "./update-live-status.types";
 
 export async function fetchMonitoredChannelBatch(
@@ -29,24 +30,14 @@ export async function fetchMonitoredChannelBatch(
           isMonitored: true,
           ...(cursorId ? { id: { gt: cursorId } } : {}),
         },
-        select: {
-          id: true,
-          twitchChannelId: true,
-          channelName: true,
-          isLive: true,
-          lastLiveCheckAt: true,
-          currentViewerCount: true,
-          currentTitle: true,
-          currentGameName: true,
-          currentStreamStartedAt: true,
-        },
+        select: monitoredChannelSelect,
         orderBy: { id: "asc" },
         take: CHANNEL_QUERY_BATCH_SIZE,
       }),
       API_TIMEOUT_MS.LONG,
       "fetchMonitoredChannelBatch timed out"
     )
-  ) as Promise<MonitoredChannelRow[]>;
+  );
 }
 
 /**

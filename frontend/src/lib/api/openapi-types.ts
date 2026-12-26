@@ -312,8 +312,6 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
-                429: components["responses"]["RateLimited"];
-                502: components["responses"]["BadGateway"];
                 500: components["responses"]["InternalError"];
             };
         };
@@ -1728,7 +1726,9 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                429: components["responses"]["RateLimited"];
                 500: components["responses"]["InternalError"];
+                502: components["responses"]["BadGateway"];
             };
         };
         put?: never;
@@ -1762,8 +1762,8 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 429: components["responses"]["RateLimited"];
-                502: components["responses"]["BadGateway"];
                 500: components["responses"]["InternalError"];
+                502: components["responses"]["BadGateway"];
             };
         };
         delete?: never;
@@ -2778,6 +2778,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/csp-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * CSP 違規報告收集（無 auth，Report-Only report-uri，專屬限流與簽名彙總）
+         * @description 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或 JSON 損壞（INVALID_JSON）；413 超過 16kb（PAYLOAD_TOO_LARGE）；415 非 application/csp-report 或 application/json（UNSUPPORTED_MEDIA_TYPE）；429 每 key 20 次/分、全站 60 次/分（RATE_LIMITED）。同簽名違規只在首次與每累計 100 次寫 log（CSP_REPORT 分類），其餘只計數。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/csp-report": {
+                        "csp-report": {
+                            "document-uri"?: string;
+                            /** @description 後端只留 origin 或 inline/eval 等關鍵字 */
+                            "blocked-uri"?: string;
+                            "effective-directive"?: string;
+                            "violated-directive"?: string;
+                            disposition?: string;
+                            "status-code"?: number;
+                            "source-file"?: string;
+                            "line-number"?: number;
+                        };
+                    };
+                };
+            };
+            responses: {
+                /** @description 已記錄或已彙總計數 */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                413: components["responses"]["PayloadTooLarge"];
+                415: components["responses"]["UnsupportedMediaType"];
+                429: components["responses"]["RateLimited"];
+                500: components["responses"]["InternalError"];
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health/detailed": {
         parameters: {
             query?: never;
@@ -2923,7 +2981,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessDataResponse"];
+                        "application/json": components["schemas"]["PerformanceStatsResponse"];
                     };
                 };
                 401: components["responses"]["Unauthorized"];
@@ -2961,7 +3019,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessDataResponse"];
+                        "application/json": components["schemas"]["PerformanceSlowResponse"];
                     };
                 };
                 401: components["responses"]["Unauthorized"];
@@ -2999,7 +3057,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessDataResponse"];
+                        "application/json": components["schemas"]["PerformanceQueuesResponse"];
                     };
                 };
                 401: components["responses"]["Unauthorized"];
@@ -3043,7 +3101,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessDataResponse"];
+                        "application/json": components["schemas"]["PerformanceFailedQueuesResponse"];
                     };
                 };
                 400: components["responses"]["BadRequest"];
@@ -3134,7 +3192,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessResponse"];
+                        "application/json": components["schemas"]["AdminMessageResponse"];
                     };
                 };
                 400: components["responses"]["BadRequest"];
@@ -3180,7 +3238,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessResponse"];
+                        "application/json": components["schemas"]["TokenStatsResponse"];
                     };
                 };
                 401: components["responses"]["Unauthorized"];
@@ -3218,7 +3276,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessResponse"];
+                        "application/json": components["schemas"]["TokenLastValidationResponse"];
                     };
                 };
                 401: components["responses"]["Unauthorized"];
@@ -3256,7 +3314,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessResponse"];
+                        "application/json": components["schemas"]["TokenNeedsRefreshResponse"];
                     };
                 };
                 401: components["responses"]["Unauthorized"];
@@ -3299,7 +3357,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessResponse"];
+                        "application/json": components["schemas"]["TokenValidateAllResponse"];
                     };
                 };
                 400: components["responses"]["BadRequest"];
@@ -3341,7 +3399,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessResponse"];
+                        "application/json": components["schemas"]["TokenRecoverInvalidResponse"];
                     };
                 };
                 400: components["responses"]["BadRequest"];
@@ -3385,7 +3443,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessResponse"];
+                        "application/json": components["schemas"]["TokenValidateResponse"];
                     };
                 };
                 400: components["responses"]["BadRequest"];
@@ -3450,7 +3508,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["AdminSuccessResponse"];
+                        "application/json": components["schemas"]["AdminMessageResponse"];
                     };
                 };
                 400: components["responses"]["BadRequest"];
@@ -4433,60 +4491,370 @@ export interface components {
             /** @enum {string} */
             code: "INTERNAL_ERROR";
         };
+        QueueStatus: {
+            queued: number;
+            processing: number;
+            total: number;
+            failed?: number;
+            oldestWaitingMs?: number;
+            oldestActiveMs?: number;
+            avgCompletedMs?: number;
+            p95CompletedMs?: number;
+            failedRatioPercent?: number;
+        };
+        QueueDiagnostics: {
+            status: components["schemas"]["QueueStatus"];
+            failedJobs: {
+                id: string;
+                name: string;
+                failedReason: string;
+                attemptsMade: number;
+                timestamp: number;
+            }[];
+        };
+        JobCircuitBreakerItem: {
+            jobName: string;
+            consecutiveFailures: number;
+            /** Format: date-time */
+            pausedUntil: string | null;
+            paused: boolean;
+        };
+        CacheStats: {
+            hits: number;
+            misses: number;
+            size: number;
+            itemCount: number;
+            memoryUsage: number;
+            hitRate: number;
+            pendingRequests?: number;
+        };
+        ListenerStats: {
+            totalChannels: number;
+            activeChannels: number;
+            pausedChannels: number;
+            /** Format: date-time */
+            lastHealthCheck: string | null;
+            isHealthy: boolean;
+            instanceId: string;
+        };
         DetailedHealthResponse: {
-            status: string;
+            /** @enum {string} */
+            status: "healthy" | "degraded" | "unhealthy";
             /** Format: date-time */
             timestamp: string;
             components: {
-                [key: string]: unknown;
+                database: {
+                    /** @enum {string} */
+                    status: "healthy" | "unhealthy";
+                };
+                twitchChat: {
+                    /** @enum {string} */
+                    status: "healthy" | "unhealthy";
+                    connected: boolean;
+                    channelCount: number;
+                };
+                listenerManager: {
+                    /** @enum {string} */
+                    status: "healthy" | "degraded" | "unhealthy";
+                    totalChannels: number;
+                    activeChannels: number;
+                    pausedChannels: number;
+                    /** Format: date-time */
+                    lastHealthCheck: string | null;
+                    isHealthy: boolean;
+                    instanceId: string;
+                };
+                cache: {
+                    /** @enum {string} */
+                    status: "healthy";
+                    hits: number;
+                    misses: number;
+                    size: number;
+                    itemCount: number;
+                    memoryUsage: number;
+                    hitRate: number;
+                    pendingRequests?: number;
+                };
+                startup: {
+                    /** @enum {string} */
+                    status: "healthy" | "degraded";
+                    failedComponents: string[];
+                };
+                jobs: {
+                    /** @enum {string} */
+                    status: "healthy" | "degraded" | "partial" | "unknown";
+                    runs: {
+                        jobName: string;
+                        lastOutcome: string;
+                        /** Format: date-time */
+                        lastRunAt: string | null;
+                        /** Format: date-time */
+                        lastSuccessAt: string | null;
+                        lastSucceeded: number | null;
+                        lastFailed: number | null;
+                        lastSkipped: number | null;
+                        lastNotFound: number | null;
+                        consecutiveUnsuccessfulRuns: number;
+                        consecutiveFailedRuns: number;
+                        lastError: {
+                            [key: string]: unknown;
+                        } | null;
+                    }[];
+                    circuitBreaker: components["schemas"]["JobCircuitBreakerItem"][];
+                };
             };
             system: {
-                [key: string]: unknown;
+                uptime: number;
+                memory: {
+                    heapUsed: string;
+                    heapTotal: string;
+                    rss: string;
+                    /** @enum {string} */
+                    warning: "normal" | "medium" | "high";
+                };
+                nodeVersion: string;
+                platform: string;
+                env: string;
             };
         };
         ListenersResponse: {
-            stats: {
-                [key: string]: unknown;
-            };
-            channels: {
-                name?: string;
-                isLive?: boolean;
-                priority?: number;
+            /** @enum {string} */
+            status: "healthy" | "degraded" | "unhealthy";
+            details: {
+                connected: boolean;
+                channelCount: number;
+                maxChannels: number;
                 /** Format: date-time */
-                lastActivity?: string;
+                lastHealthCheck: string | null;
+            };
+            stats: components["schemas"]["ListenerStats"];
+            channels: {
+                name: string;
+                isLive: boolean;
+                priority: number;
+                /** Format: date-time */
+                lastActivity: string;
             }[];
-        } & {
-            [key: string]: unknown;
         };
         DistributedHealthResponse: {
             enabled: boolean;
             currentInstance: {
-                id?: string;
-                acquiredChannels?: number;
-                channels?: string[];
+                id: string;
+                acquiredChannels: number;
+                channels: string[];
             };
             allInstances: {
-                [key: string]: unknown;
+                instanceId: string;
+                channelCount: number;
+                /** Format: date-time */
+                lastHeartbeat: string;
+                isHealthy: boolean;
             }[];
             channelLocks: {
-                channelId?: string;
-                instanceId?: string;
+                channelId: string;
+                instanceId: string;
                 /** Format: date-time */
-                acquiredAt?: string;
+                acquiredAt: string;
                 /** Format: date-time */
-                lastHeartbeat?: string;
+                lastHeartbeat: string;
             }[];
         };
-        /** @description 管理員端點回應；success 之外欄位依端點而異，見對應 routes 檔 */
-        AdminSuccessResponse: {
-            success: boolean;
-        } & {
-            [key: string]: unknown;
+        AdminMessageResponse: {
+            /** @enum {boolean} */
+            success: true;
+            message: string;
         };
-        AdminSuccessDataResponse: {
+        PerformanceStatsResponse: {
+            /** @enum {boolean} */
+            success: true;
+            data: {
+                api: {
+                    totalRequests: number;
+                    averageResponseTime: number;
+                    slowRequests: number;
+                    fastRequests: number;
+                    p50: number;
+                    p95: number;
+                    p99: number;
+                    errorRequests: number;
+                    clientErrorRequests: number;
+                    abortedRequests: number;
+                    errorRate: number;
+                    statusClasses: {
+                        [key: string]: unknown;
+                    };
+                    windowCapacity: number;
+                    cumulative: {
+                        [key: string]: unknown;
+                    };
+                    requestsByPath: {
+                        [key: string]: unknown;
+                    };
+                    memory?: {
+                        [key: string]: unknown;
+                    };
+                    dbQueries?: {
+                        [key: string]: unknown;
+                    };
+                    slowThreshold: number;
+                };
+                cache: components["schemas"]["CacheStats"];
+                memory: {
+                    heapUsed: number;
+                    heapTotal: number;
+                    rss: number;
+                    external: number;
+                    arrayBuffers: number;
+                    thresholds: {
+                        warningMB: number;
+                        criticalMB: number;
+                    };
+                    /** @enum {string} */
+                    unit: "MB";
+                };
+                queues: {
+                    revenueSync: components["schemas"]["QueueStatus"] | null;
+                    dataExport: components["schemas"]["QueueStatus"] | null;
+                };
+                unavailable: ("revenueSync" | "dataExport")[];
+                redis: {
+                    circuitBreaker: {
+                        enabled: boolean;
+                        ready: boolean;
+                        open: boolean;
+                        state: string;
+                        /** Format: date-time */
+                        openUntil: string | null;
+                        remainingOpenMs: number;
+                        openedCount: number;
+                        lastFailureReason: string | null;
+                        failureThreshold: number;
+                        breakerWindowMs: number;
+                    };
+                };
+                jobs: {
+                    circuitBreaker: components["schemas"]["JobCircuitBreakerItem"][];
+                };
+                alerts: string[];
+                system: {
+                    uptime: number;
+                    nodeVersion: string;
+                    platform: string;
+                };
+                /** Format: date-time */
+                collectedAt: string;
+            };
+        };
+        PerformanceSlowResponse: {
+            /** @enum {boolean} */
+            success: true;
+            data: {
+                count: number;
+                threshold: number;
+                requests: {
+                    path: string;
+                    method: string;
+                    duration: number;
+                    statusCode: number;
+                    /** Format: date-time */
+                    timestamp: string;
+                    requestId?: string;
+                    aborted?: boolean;
+                }[];
+            };
+        };
+        PerformanceQueuesResponse: {
+            /** @enum {boolean} */
+            success: true;
+            data: {
+                revenueSync: components["schemas"]["QueueStatus"];
+                dataExport: components["schemas"]["QueueStatus"];
+                /** Format: date-time */
+                collectedAt: string;
+            };
+        };
+        PerformanceFailedQueuesResponse: {
+            /** @enum {boolean} */
+            success: true;
+            data: {
+                revenueSync: components["schemas"]["QueueDiagnostics"];
+                dataExport: components["schemas"]["QueueDiagnostics"];
+                /** Format: date-time */
+                collectedAt: string;
+            };
+        };
+        TokenValidationStats: {
+            total: number;
+            valid: number;
+            invalid: number;
+            transient: number;
+            errored: number;
+        };
+        TokenStatsResponse: {
+            /** @enum {boolean} */
+            success: true;
+            data: {
+                tokenStats: {
+                    [key: string]: number;
+                };
+            };
+        };
+        TokenLastValidationResponse: {
+            /** @enum {boolean} */
+            success: true;
+            message?: string;
+            data: {
+                success: boolean;
+                /** Format: date-time */
+                startTime: string;
+                /** Format: date-time */
+                endTime: string;
+                duration: string;
+                stats: components["schemas"]["TokenValidationStats"];
+                errorCount: number;
+            } | null;
+        };
+        TokenNeedsRefreshResponse: {
+            /** @enum {boolean} */
+            success: true;
+            data: {
+                count: number;
+                tokens: {
+                    id: string;
+                    ownerType: string;
+                    streamerId: string | null;
+                    viewerId: string | null;
+                }[];
+            };
+        };
+        TokenValidateAllResponse: {
             success: boolean;
             data: {
-                [key: string]: unknown;
+                duration: string;
+                stats: components["schemas"]["TokenValidationStats"];
+                errors: string[];
+                hasMoreErrors: boolean;
+            };
+        };
+        TokenRecoverInvalidResponse: {
+            /** @enum {boolean} */
+            success: true;
+            data: {
+                total: number;
+                recovered: number;
+                stillInvalid: number;
+                skipped: number;
+            };
+        };
+        TokenValidateResponse: {
+            /** @enum {boolean} */
+            success: true;
+            data: {
+                isValid: boolean;
+                /** @enum {string} */
+                status: "active" | "expired" | "revoked" | "invalid";
+                message: string;
+                notFound?: boolean;
             };
         };
         AdminErrorResponse: {
@@ -4520,20 +4888,18 @@ export interface components {
                     };
                 };
                 jobs: {
-                    circuitBreaker: {
-                        [key: string]: unknown;
-                    };
+                    circuitBreaker: components["schemas"]["JobCircuitBreakerItem"][];
                 };
                 /** Format: date-time */
                 checkedAt: string;
             };
         };
-        /** @description Twurple EventSub 狀態（getStatus 展開）加 enabled/callbackUrl */
         EventSubStatusResponse: {
+            initialized: boolean;
+            subscribedChannels: number;
+            unsubscribeDeleteFailures: number;
             enabled: boolean;
             callbackUrl?: string;
-        } & {
-            [key: string]: unknown;
         };
     };
     responses: {
@@ -4680,8 +5046,8 @@ export interface components {
             content: {
                 /**
                  * @example {
-                 *       "error": "Game search unavailable",
-                 *       "code": "GAME_SEARCH_UNAVAILABLE"
+                 *       "error": "Twitch upstream unavailable. Please retry later.",
+                 *       "code": "TWITCH_UPSTREAM_UNAVAILABLE"
                  *     }
                  */
                 "application/json": components["schemas"]["Error"];

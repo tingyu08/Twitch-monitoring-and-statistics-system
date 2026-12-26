@@ -31,18 +31,20 @@ interface LifetimeStatsResult {
   mostActiveMonthCount: number;
 }
 
+// 依 PG 聚合語意標型別——MIN(date) 回 Date（無列 null）、
+// COUNT/SUM(integer) 回 bigint、COALESCE(...,0) 非 null。
 interface ActivitySummaryRow {
-  trackingStartedAt: string | null;
-  trackingDays: number | null;
-  activeDaysLast30: number | null;
-  activeDaysLast90: number | null;
+  trackingStartedAt: Date | null;
+  trackingDays: bigint;
+  activeDaysLast30: bigint;
+  activeDaysLast90: bigint;
   mostActiveMonth: string | null;
-  mostActiveMonthCount: number | null;
+  mostActiveMonthCount: bigint;
 }
 
 interface StreakSummaryRow {
-  longestStreakDays: number | null;
-  currentStreakDays: number | null;
+  longestStreakDays: bigint;
+  currentStreakDays: bigint;
 }
 
 type TxClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];

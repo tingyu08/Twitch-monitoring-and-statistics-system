@@ -36,7 +36,7 @@ describe("MemoryMonitor", () => {
       const monitor = new MemoryMonitor(400, 480);
       mockMemoryUsage(100);
       monitor.start(5000);
-      expect((monitor as any).monitorInterval).not.toBeNull();
+      expect(monitor["monitorInterval"]).not.toBeNull();
       monitor.stop();
     });
 
@@ -44,9 +44,9 @@ describe("MemoryMonitor", () => {
       const monitor = new MemoryMonitor(400, 480);
       mockMemoryUsage(100);
       monitor.start(5000);
-      const first = (monitor as any).monitorInterval;
+      const first = monitor["monitorInterval"];
       monitor.start(5000);
-      expect((monitor as any).monitorInterval).toBe(first);
+      expect(monitor["monitorInterval"]).toBe(first);
       monitor.stop();
     });
 
@@ -55,7 +55,7 @@ describe("MemoryMonitor", () => {
       mockMemoryUsage(100);
       monitor.start(5000);
       monitor.stop();
-      expect((monitor as any).monitorInterval).toBeNull();
+      expect(monitor["monitorInterval"]).toBeNull();
     });
 
     it("should not throw when stop() called without start()", () => {
@@ -150,7 +150,7 @@ describe("MemoryMonitor", () => {
       mockMemoryUsage(100);
 
       const monitor = new MemoryMonitor(400, 480);
-      (monitor as any).tryGC();
+      monitor["tryGC"]();
 
       expect(mockGc).toHaveBeenCalled();
       (global as any).gc = originalGc;
@@ -161,7 +161,7 @@ describe("MemoryMonitor", () => {
       delete (global as any).gc;
 
       const monitor = new MemoryMonitor(400, 480);
-      expect(() => (monitor as any).tryGC()).not.toThrow();
+      expect(() => monitor["tryGC"]()).not.toThrow();
 
       (global as any).gc = originalGc;
     });
@@ -173,7 +173,7 @@ describe("MemoryMonitor", () => {
       };
 
       const monitor = new MemoryMonitor(400, 480);
-      expect(() => (monitor as any).tryGC()).not.toThrow();
+      expect(() => monitor["tryGC"]()).not.toThrow();
 
       (global as any).gc = originalGc;
     });

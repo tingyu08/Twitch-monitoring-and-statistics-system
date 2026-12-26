@@ -4,11 +4,10 @@
  * timers 測：立即送 GET_STATUS、每 5 秒再送、清理後不再送。
  * React 掛載/卸載真的呼叫 subscribe/清理仍未驗（無 DOM 測試環境）。
  */
-export interface PopupStatus {
-  isAuthenticated: boolean;
-  currentChannel: string | null;
-  heartbeatCount: number;
-}
+import type { GetStatusMessage, StatusResponse } from "./messages";
+
+/** GET_STATUS 回應形狀與 background 共用同一判別聯集定義。 */
+export type PopupStatus = StatusResponse;
 
 export const POPUP_STATUS_POLL_MS = 5000;
 
@@ -19,9 +18,12 @@ export const POPUP_STATUS_POLL_MS = 5000;
  */
 export function subscribeStatus(onStatus: (status: PopupStatus | undefined) => void): () => void {
   const query = () => {
-    chrome.runtime.sendMessage({ type: "GET_STATUS" }, (response: PopupStatus) => {
-      onStatus(response);
-    });
+    chrome.runtime.sendMessage(
+      { type: "GET_STATUS" } satisfies GetStatusMessage,
+      (response: PopupStatus) => {
+        onStatus(response);
+      }
+    );
   };
   query();
   const interval = setInterval(query, POPUP_STATUS_POLL_MS);

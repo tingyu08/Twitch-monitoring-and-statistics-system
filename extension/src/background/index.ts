@@ -20,6 +20,14 @@ import {
   HEARTBEAT_RETRY_WINDOW_MS,
   type HeartbeatRequestPayload,
 } from "../heartbeat-contract";
+import {
+  isBackgroundMessage,
+  type AckResponse,
+  type AuthSyncResponse,
+  type LogoutMessage,
+  type StatusResponse,
+  type SyncTokenMessage,
+} from "../messages";
 
 const API_BASE_URL = __API_ORIGIN__;
 const SUBMIT_ALARM_NAME = "bmad-submit-session";
@@ -452,13 +460,18 @@ async function handleLogout(): Promise<void> {
 chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
   const messageType = stringField(message, "type");
   if (messageType === "HEARTBEAT") {
-    sendResponse({ success: true });
-    const channel = stringField(message, "channel");
-    const timestamp = stringField(message, "timestamp");
-    if (channel && timestamp) {
+    // 畸形 HEARTBEAT（channel/timestamp 非字串或空字串）維持原行為：
+    // 照回 ack、不處理。守衛通過才把欄位餵進 handleHeartbeat。
+    sendResponse({ success: true } satisfies AckResponse);
+    if (
+      isBackgroundMessage(message) &&
+      message.type === "HEARTBEAT" &&
+      message.channel &&
+      message.timestamp
+    ) {
       // void promise 補 catch，不留 unhandled rejection。
       void ready
-        .then(() => handleHeartbeat(channel, timestamp))
+        .then(() => handleHeartbeat(message.channel, message.timestamp))
         .catch((error) => {
           console.error("[Bmad BG] Heartbeat handling failed", error);
         });
@@ -483,7 +496,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
         isAuthenticated: !!authToken,
         currentChannel: currentSession?.channel || null,
         heartbeatCount: currentSession?.heartbeatCount || 0,
-      });
+      } satisfies StatusResponse);
     }
   })().catch((error) => {
     console.error("[Bmad BG] Message handling failed", error);
@@ -491,7 +504,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
     // 前端走 FAILED 退避重試，而非誤判 STALE 提示重新整理
     if (messageType === "SYNC_TOKEN" || messageType === "LOGOUT") {
       try {
-        sendResponse({ success: false, error: "Sync failed" });
+        sendResponse({ success: false, error: "Sync failed" } satisfies AuthSyncResponse);
       } catch {
         // port 已關閉，忽略
       }
@@ -502,9 +515,9 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
 });
 
 async function handleAuthMessage(
-  message: { type: string; token?: unknown },
+  message: SyncTokenMessage | LogoutMessage,
   sender: chrome.runtime.MessageSender,
-  sendResponse: (response: unknown) => void
+  sendResponse: (response: AuthSyncResponse) => void
 ): Promise<void> {
   if (message.type === "SYNC_TOKEN") {
     // P1 Fix: 驗證 Token 格式（基本 JWT 格式檢查）

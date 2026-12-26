@@ -5,6 +5,7 @@ import type {
   TwitchSubInfo,
   TwitchGiftSubInfo,
   TwitchRaidInfo,
+  TwitchUserNotice,
 } from "../types/twurple-chat.types";
 import { webSocketGateway } from "./websocket.gateway";
 import { MessageType } from "../types/db-values";
@@ -21,19 +22,19 @@ export interface ChatEventDeps {
     channel: string,
     user: string,
     subInfo: TwitchSubInfo,
-    msg: TwitchChatMessage | null
+    msg: TwitchUserNotice | null
   ) => void;
   handleGiftSub: (
     channel: string,
     user: string,
     subInfo: TwitchGiftSubInfo,
-    msg: TwitchChatMessage | null
+    msg: TwitchUserNotice | null
   ) => void;
   handleRaid: (
     channel: string,
     user: string,
     raidInfo: TwitchRaidInfo,
-    msg: TwitchChatMessage | null
+    msg: TwitchUserNotice | null
   ) => Promise<void>;
   rejoinTrackedChannels: () => Promise<void>;
   ensureOwnChannelJoined: () => Promise<void>;
@@ -68,56 +69,43 @@ export class ChatEventHandlers {
     const isCurrent = () => client === this.state.chatClient;
 
     // 監聽一般訊息
-    client.onMessage((channel: string, user: string, text: string, msg: TwitchChatMessage) => {
+    client.onMessage((channel, user, text, msg) => {
       if (!isCurrent()) return;
       this.deps.handleMessage(channel, user, text, msg);
     });
 
-    client.onAction?.((channel: string, user: string, text: string, msg: TwitchChatMessage) => {
+    client.onAction((channel, user, text, msg) => {
       if (!isCurrent()) return;
       this.deps.handleMessage(channel, user, text, msg);
     });
 
     // 監聯訂閱事件
-    client.onSub(
-      (channel: string, user: string, subInfo: TwitchSubInfo, msg: TwitchChatMessage | null) => {
-        if (!isCurrent()) return;
-        this.deps.handleSubscription(channel, user, subInfo, msg);
-      }
-    );
+    client.onSub((channel, user, subInfo, msg) => {
+      if (!isCurrent()) return;
+      this.deps.handleSubscription(channel, user, subInfo, msg);
+    });
 
     // 監聽續訂事件
-    client.onResub(
-      (channel: string, user: string, subInfo: TwitchSubInfo, msg: TwitchChatMessage | null) => {
-        if (!isCurrent()) return;
-        this.deps.handleSubscription(channel, user, subInfo, msg);
-      }
-    );
+    client.onResub((channel, user, subInfo, msg) => {
+      if (!isCurrent()) return;
+      this.deps.handleSubscription(channel, user, subInfo, msg);
+    });
 
     // 監聽贈送訂閱
-    client.onSubGift(
-      (
-        channel: string,
-        user: string,
-        subInfo: TwitchGiftSubInfo,
-        msg: TwitchChatMessage | null
-      ) => {
-        if (!isCurrent()) return;
-        this.deps.handleGiftSub(channel, user, subInfo, msg);
-      }
-    );
+    client.onSubGift((channel, user, subInfo, msg) => {
+      if (!isCurrent()) return;
+      this.deps.handleGiftSub(channel, user, subInfo, msg);
+    });
 
     // 監聽揪團 (Raid)
-    client.onRaid(
-      (channel: string, user: string, raidInfo: TwitchRaidInfo, msg: TwitchChatMessage | null) => {
-        if (!isCurrent()) return;
-        // handleRaid 內部 try/catch 全包，fire-and-forget 加 void
-        void this.deps.handleRaid(channel, user, raidInfo, msg);
-      }
-    );
+    client.onRaid((channel, user, raidInfo, msg) => {
+      if (!isCurrent()) return;
+      // handleRaid 內部 try/catch 全包，fire-and-forget 加 void
+      void this.deps.handleRaid(channel, user, raidInfo, msg);
+    });
 
     // 監聽斷線事件
-    client.onDisconnect((manually: boolean, reason: Error | undefined) => {
+    client.onDisconnect((manually, reason) => {
       if (!isCurrent()) return;
       this.state.isConnected = false;
       this.state.connectionGeneration += 1;
@@ -153,27 +141,23 @@ export class ChatEventHandlers {
     // 監聽驗證失敗（5：`connect` 在驗證完成前就回傳，IRC
     // 驗證失敗不會 reject，要靠這個事件；Twurple 自己也會用 backoff 重試，
     // handler 必須先 quit 停掉它，否則會和我方的重選 timer 打架）。
-    if (typeof client.onAuthenticationFailure === "function") {
-      client.onAuthenticationFailure((text: string, retryCount: number) => {
-        if (!isCurrent() || clientTokenId !== this.state.currentTokenId) return;
-        void this.deps.handleAuthenticationFailure(text, retryCount, clientTokenId);
-      });
-    }
+    client.onAuthenticationFailure((text, retryCount) => {
+      if (!isCurrent() || clientTokenId !== this.state.currentTokenId) return;
+      void this.deps.handleAuthenticationFailure(text, retryCount, clientTokenId);
+    });
 
     // 取 token 時 validate 暫時性失敗（5xx/網路）會觸發
     // onTokenFetchFailure，ircv3 隨後 quit（手動斷線、不自動重連），
     // onDisconnect 也不排重試，聊天監聽會停擺到有人登入或重啟。
     // 這不是 token 已死的證據，不標 INVALID；斷線後排背景重試重選。
-    if (typeof client.onTokenFetchFailure === "function") {
-      client.onTokenFetchFailure((error: Error) => {
-        if (!isCurrent() || clientTokenId !== this.state.currentTokenId) return;
-        logger.error("Twurple Chat", "取 Token 失敗，排背景重試", describeTwitchError(error));
-        void (async () => {
-          await this.deps.disconnect();
-          this.deps.scheduleRetry();
-        })();
-      });
-    }
+    client.onTokenFetchFailure((error) => {
+      if (!isCurrent() || clientTokenId !== this.state.currentTokenId) return;
+      logger.error("Twurple Chat", "取 Token 失敗，排背景重試", describeTwitchError(error));
+      void (async () => {
+        await this.deps.disconnect();
+        this.deps.scheduleRetry();
+      })();
+    });
   }
 
   /**
@@ -217,7 +201,7 @@ export class ChatEventHandlers {
     channel: string,
     user: string,
     subInfo: TwitchSubInfo,
-    msg: TwitchChatMessage | null
+    msg: TwitchUserNotice | null
   ): void {
     const channelName = channel.replace(/^#/, "");
 
@@ -256,7 +240,7 @@ export class ChatEventHandlers {
     channel: string,
     user: string,
     subInfo: TwitchGiftSubInfo,
-    msg: TwitchChatMessage | null
+    msg: TwitchUserNotice | null
   ): void {
     const channelName = channel.replace(/^#/, "");
 
@@ -296,7 +280,7 @@ export class ChatEventHandlers {
     channel: string,
     user: string,
     raidInfo: TwitchRaidInfo,
-    msg: TwitchChatMessage | null
+    msg: TwitchUserNotice | null
   ): Promise<void> {
     const channelName = channel.replace(/^#/, "");
 

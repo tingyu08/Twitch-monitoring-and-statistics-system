@@ -131,12 +131,12 @@ describe("Story 3.6: Sync User Follows Job", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     job = new SyncUserFollowsJob();
-    (job as any).isRunning = false;
+    job["isRunning"] = false;
   });
 
   describe("execute()", () => {
     it("should skip if already running", async () => {
-      (job as any).isRunning = true;
+      job["isRunning"] = true;
 
       const result = await job.execute();
 

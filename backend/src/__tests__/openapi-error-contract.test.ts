@@ -84,7 +84,7 @@ jest.mock("../utils/redis-client", () => ({
 }));
 
 jest.mock("../utils/job-circuit-breaker", () => ({
-  getJobCircuitBreakerSnapshot: jest.fn().mockReturnValue({}),
+  getJobCircuitBreakerSnapshot: jest.fn().mockReturnValue([]),
 }));
 
 jest.mock("../services/viewer-auth-snapshot.service", () => ({

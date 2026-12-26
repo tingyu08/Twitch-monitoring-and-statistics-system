@@ -2,6 +2,7 @@
  * Content script 重新注入（自 background/index.ts 拆出，
  * 該檔已達 max-lines 1000 上限；行為不變）。
  */
+import type { ContentPingMessage, ContentPingResponse } from "../messages";
 
 /**
  * Chrome 安裝/更新/重載 extension 時不會自動把 content script
@@ -17,7 +18,7 @@
  * 再啟用前注入的）收不到新 runtime 的訊息，ping 必然失敗，所以不會誤擋重新注入；
  * 不再依賴 isolated world 是否隨 extension 重新配發。名稱須與 content script 一致。
  */
-export const CONTENT_PING_MESSAGE = "BMAD_CONTENT_PING";
+export const CONTENT_PING_MESSAGE = "BMAD_CONTENT_PING" satisfies ContentPingMessage["type"];
 
 /**
  * 本 service worker 已成功注入的分頁。注入前先佔位（同步檢查並加入，
@@ -30,13 +31,13 @@ async function hasLiveContentScript(tabId: number): Promise<boolean> {
   try {
     const response: unknown = await chrome.tabs.sendMessage(
       tabId,
-      { type: CONTENT_PING_MESSAGE },
+      { type: CONTENT_PING_MESSAGE } satisfies ContentPingMessage,
       { frameId: 0 }
     );
     return (
       response !== null &&
       typeof response === "object" &&
-      (response as Record<string, unknown>).alive === true
+      (response as Partial<ContentPingResponse>).alive === true
     );
   } catch {
     // 無接收端（沒有 content script 或只剩 orphan）

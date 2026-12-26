@@ -1,4 +1,5 @@
 import { createHash } from "crypto";
+import { fake, spyOnPrivate } from "../../../test-helpers/private-access";
 jest.mock("../../db/prisma", () => ({
   prisma: {
     viewer: {
@@ -149,10 +150,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "v1",
         channelId: "c1",
         messageText: "a",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -161,10 +160,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "v1",
         channelId: "c2",
         messageText: "b",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 1,
         retryCount: 0,
@@ -173,17 +170,15 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "v2",
         channelId: "c3",
         messageText: "c",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
       },
     ];
 
-    const ok = await (repo as any).flushBatch(batch);
+    const ok = await repo["flushBatch"](batch);
 
     expect(ok).toBe(true);
     // M6：INSERT 移進 tx；第 6 輪 OA 加清除標記查詢，
@@ -223,10 +218,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "v1",
         channelId: "c1",
         messageText: "a",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -235,17 +228,15 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "v1",
         channelId: "c1",
         messageText: "b",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 2,
         retryCount: 0,
       },
     ];
 
-    await (repo as any).flushBatch(batch);
+    await repo["flushBatch"](batch);
 
     expect(webSocketGateway.emitViewerStatsBatch).not.toHaveBeenCalled();
     expect(webSocketGateway.emitViewerStats).toHaveBeenCalledWith("v1", {
@@ -263,10 +254,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "v1",
         channelId: "c1",
         messageText: "a",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -275,10 +264,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "v1",
         channelId: "c1",
         messageText: "b",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: new Date("2026-02-26T10:05:00.000Z"),
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -287,17 +274,15 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "v1",
         channelId: "c2",
         messageText: "c",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
       },
     ];
 
-    await (repo as any).flushBatch(batch);
+    await repo["flushBatch"](batch);
 
     expect(updateViewerWatchTime).not.toHaveBeenCalled();
 
@@ -335,10 +320,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "v9",
         channelId: "c9",
         messageText: "x",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -349,17 +332,17 @@ describe("ViewerMessageRepository flush batch emits", () => {
     // 整批重排（舊的 lifetime 備援重試已刪除，那是另一條繞過資格檢查的寫入路徑）。
     (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("aggregate failed"));
 
-    const ok = await (repo as any).flushBatch(batch);
+    const ok = await repo["flushBatch"](batch);
 
     expect(ok).toBe(false);
-    expect((repo as any).retryBuffer).toHaveLength(1);
-    expect((repo as any).retryBuffer[0].message.retryCount).toBe(1);
+    expect(repo["retryBuffer"]).toHaveLength(1);
+    expect(repo["retryBuffer"][0]!.message.retryCount).toBe(1);
     expect(cacheManager.invalidateTag).not.toHaveBeenCalledWith("viewer:v9");
     expect(webSocketGateway.emitViewerStats).not.toHaveBeenCalled();
     expect(webSocketGateway.emitViewerStatsBatch).not.toHaveBeenCalled();
     // tx 失敗時 fingerprint 不 mark，下一輪重排後 DB dedup 會再擋一次。
-    const fingerprint = (repo as any).buildMessageFingerprint(batch[0]);
-    expect((repo as any).recentMessageFingerprints.has(fingerprint)).toBe(false);
+    const fingerprint = repo["buildMessageFingerprint"](batch[0]!);
+    expect(repo["recentMessageFingerprints"].has(fingerprint)).toBe(false);
     // 獨立的 lifetime 備援重試已刪除：頂層 $executeRaw 不再被呼叫。
     expect(prisma.$executeRaw).not.toHaveBeenCalled();
   });
@@ -373,10 +356,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "vr",
         channelId: "cr",
         messageText: "retry-me",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -392,11 +373,11 @@ describe("ViewerMessageRepository flush batch emits", () => {
       return (defaultTxQueryRaw as (...a: unknown[]) => unknown)(...args);
     });
 
-    const ok = await (repo as any).flushBatch(batch);
+    const ok = await repo["flushBatch"](batch);
 
     expect(ok).toBe(false);
-    expect((repo as any).retryBuffer).toHaveLength(1);
-    expect((repo as any).retryBuffer[0].message.retryCount).toBe(1);
+    expect(repo["retryBuffer"]).toHaveLength(1);
+    expect(repo["retryBuffer"][0]!.message.retryCount).toBe(1);
     expect(webSocketGateway.emitViewerStats).not.toHaveBeenCalled();
     expect(webSocketGateway.emitViewerStatsBatch).not.toHaveBeenCalled();
   });
@@ -412,16 +393,15 @@ describe("ViewerMessageRepository flush batch emits", () => {
       username: "user",
       displayName: "User",
       messageText: "hi",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
       emotes: null,
       bits: 0,
     });
 
     expect(prisma.viewer.upsert).not.toHaveBeenCalled();
     expect(prisma.channel.findFirst).not.toHaveBeenCalled();
-    expect((repo as any).messageBuffer).toHaveLength(0);
+    expect(repo["messageBuffer"]).toHaveLength(0);
   });
 
   it("saveMessage buffers message when viewer lookup fails, without writing sentinel (review-r4-Y)", async () => {
@@ -434,17 +414,16 @@ describe("ViewerMessageRepository flush batch emits", () => {
       username: "user",
       displayName: "User",
       messageText: "hi",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
       emotes: null,
       bits: 0,
     });
     await jest.advanceTimersByTimeAsync(100);
     await savePromise;
 
-    expect((repo as any).messageBuffer).toHaveLength(1);
-    expect((repo as any).messageBuffer[0].viewerId).toBeNull();
+    expect(repo["messageBuffer"]).toHaveLength(1);
+    expect(repo["messageBuffer"][0]!.viewerId).toBeNull();
     // 舊斷言寫死 3 參數/TTL 30，實作已改 4 參數，恆真測不到回歸；
     // 改查所有呼叫不得有該 key 的 sentinel（不論 TTL 與選項）
     expect(
@@ -459,17 +438,15 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const ts = new Date("2026-02-26T10:00:00.000Z");
     (prisma.viewer.findMany as jest.Mock).mockResolvedValueOnce([]);
 
-    const ok = await (repo as any).flushBatch([
+    const ok = await repo["flushBatch"]([
       {
         viewerId: null,
         twitchUserId: "tu-new",
         displayName: "User",
         channelId: "c1",
         messageText: "hi",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -500,7 +477,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       { id: "viewer-no-consent", twitchUserId: "tu-no-consent", consentedAt: null },
     ]);
 
-    const lookupPromise = (repo as any).getCachedViewerId("tu-no-consent");
+    const lookupPromise = repo["getCachedViewerId"]("tu-no-consent");
     await jest.advanceTimersByTimeAsync(100);
     const lookup = await lookupPromise;
 
@@ -520,7 +497,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       { id: "v1", twitchUserId: "tu-epoch", consentedAt: null },
     ]);
 
-    const lookupPromise = (repo as any).getCachedViewerId("tu-epoch");
+    const lookupPromise = repo["getCachedViewerId"]("tu-epoch");
     await jest.advanceTimersByTimeAsync(100);
     const lookup = await lookupPromise;
 
@@ -540,9 +517,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
     (prisma.viewer.findMany as jest.Mock).mockResolvedValueOnce([
       { id: "v-pr", twitchUserId: "tu-pr" },
     ]);
-    const resolved = await (repo as any).resolveViewerIds([
-      { viewerId: null, twitchUserId: "tu-pr" },
-    ]);
+    const resolved = await repo["resolveViewerIds"](
+      fake([{ viewerId: null, twitchUserId: "tu-pr" }])
+    );
     expect(resolved).toHaveLength(1);
     expect(cacheManager.set).not.toHaveBeenCalledWith(
       "lookup:viewer:tu-pr",
@@ -557,17 +534,15 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const ts = new Date("2026-02-26T10:00:00.000Z");
     (prisma.viewer.findMany as jest.Mock).mockResolvedValueOnce([]);
 
-    const ok = await (repo as any).flushBatch([
+    const ok = await repo["flushBatch"]([
       {
         viewerId: null,
         twitchUserId: "tu-unconsented",
         displayName: "User",
         channelId: "c1",
         messageText: "hi",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -588,15 +563,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
     // 兩則訊息都已帶 viewerId（saveMessage 時就寫入）：resolveViewerIds 不會
     // 再查 DB；6：資格檢查改在 tx 內以 FOR SHARE 鎖 viewer 列。
 
-    const ok = await (repo as any).flushBatch([
+    const ok = await repo["flushBatch"]([
       {
         viewerId: "viewer-ok",
         channelId: "c1",
         messageText: "hello",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -605,10 +578,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "viewer-paused",
         channelId: "c1",
         messageText: "should be dropped",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -642,15 +613,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
       return (defaultImpl as (...a: unknown[]) => unknown)(...args);
     });
 
-    const ok = await (repo as any).flushBatch([
+    const ok = await repo["flushBatch"]([
       {
         viewerId: "v-nochat",
         channelId: "c1",
         messageText: "opted out",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -678,9 +647,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
       username: "user",
       displayName: "User",
       messageText: "hi",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
       emotes: null,
       bits: 0,
     });
@@ -691,7 +659,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
         (c: unknown[]) => c[0] === "lookup:channel:missing_channel" && c[1] === "__NULL__"
       )
     ).toBe(false);
-    expect((repo as any).messageBuffer).toHaveLength(0);
+    expect(repo["messageBuffer"]).toHaveLength(0);
     // sentinel WARN 改節流版，channelName 經 error 參數帶出
     expect(logger.warn).toHaveBeenCalledWith(
       "ViewerMessage",
@@ -709,7 +677,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       username: "user",
       displayName: "User",
       messageText: "cheer100",
-      messageType: "CHEER",
+      messageType: "CHEER" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       badges: { subscriber: "1" },
       emotes: ["Kappa"],
@@ -718,8 +686,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
     await jest.advanceTimersByTimeAsync(100);
     await savePromise;
 
-    expect((repo as any).messageBuffer).toHaveLength(1);
-    const queued = (repo as any).messageBuffer[0];
+    expect(repo["messageBuffer"]).toHaveLength(1);
+    const queued = repo["messageBuffer"][0]!;
     expect(queued.viewerId).toBe("viewer-1");
     expect(queued.channelId).toBeNull();
     expect(queued.channelName).toBe("demo");
@@ -742,9 +710,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
       username: "user",
       displayName: "User",
       messageText: "hi",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
       emotes: null,
       bits: 0,
     });
@@ -770,10 +737,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "vd",
         channelId: "cd",
         messageText: "drop",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 3,
@@ -788,10 +753,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
       return (defaultTxQueryRaw as (...a: unknown[]) => unknown)(...args);
     });
 
-    const ok = await (repo as any).flushBatch(batch);
+    const ok = await repo["flushBatch"](batch);
 
     expect(ok).toBe(false);
-    expect((repo as any).retryBuffer).toHaveLength(0);
+    expect(repo["retryBuffer"]).toHaveLength(0);
     expect(logger.error).toHaveBeenCalledWith(
       "ViewerMessage",
       "1 筆訊息在重試 3 次後仍失敗，已放棄寫入"
@@ -800,28 +765,28 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
   it("flushBuffers marks flushRequested when already in progress", async () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).flushInProgress = true;
+    repo["flushInProgress"] = true;
 
-    await (repo as any).flushBuffers();
+    await repo["flushBuffers"]();
 
-    expect((repo as any).flushRequested).toBe(true);
+    expect(repo["flushRequested"]).toBe(true);
   });
 
   it("flushBatch returns true for empty batch", async () => {
     const repo = new ViewerMessageRepository();
-    const ok = await (repo as any).flushBatch([]);
+    const ok = await repo["flushBatch"]([]);
     expect(ok).toBe(true);
   });
 
   it("scheduleFlush creates only one timer", async () => {
     const repo = new ViewerMessageRepository();
 
-    (repo as any).scheduleFlush();
-    const firstTimer = (repo as any).flushTimer;
-    (repo as any).scheduleFlush();
+    repo["scheduleFlush"]();
+    const firstTimer = repo["flushTimer"];
+    repo["scheduleFlush"]();
 
-    expect((repo as any).flushTimer).toBe(firstTimer);
-    await (repo as any).flushBuffers();
+    expect(repo["flushTimer"]).toBe(firstTimer);
+    await repo["flushBuffers"]();
   });
 
   it("retries transient viewer lookup errors and succeeds", async () => {
@@ -840,7 +805,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
         },
       ]);
 
-    const promise = (repo as any).getCachedViewerId("tu-retry");
+    const promise = repo["getCachedViewerId"]("tu-retry");
     await jest.advanceTimersByTimeAsync(5000);
     const lookup = await promise;
 
@@ -858,7 +823,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     );
     (logger.warn as jest.Mock).mockClear();
 
-    const promise = (repo as any).getCachedViewerId("tu-down");
+    const promise = repo["getCachedViewerId"]("tu-down");
     await jest.advanceTimersByTimeAsync(5000);
     await expect(promise).resolves.toEqual({ kind: "unknown" });
 
@@ -886,18 +851,17 @@ describe("ViewerMessageRepository flush batch emits", () => {
       username: "user",
       displayName: "User",
       messageText: "hi",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
       emotes: null,
       bits: 0,
     });
 
     expect(prisma.viewer.findMany).not.toHaveBeenCalled();
     expect(prisma.channel.findFirst).not.toHaveBeenCalled();
-    expect((repo as any).messageBuffer).toHaveLength(1);
-    expect((repo as any).messageBuffer[0].viewerId).toBe("viewer-cached");
-    expect((repo as any).messageBuffer[0].channelId).toBe("channel-cached");
+    expect(repo["messageBuffer"]).toHaveLength(1);
+    expect(repo["messageBuffer"][0]!.viewerId).toBe("viewer-cached");
+    expect(repo["messageBuffer"][0]!.channelId).toBe("channel-cached");
   });
 
   it("returns null from channel cache sentinel", async () => {
@@ -913,16 +877,15 @@ describe("ViewerMessageRepository flush batch emits", () => {
       username: "user",
       displayName: "User",
       messageText: "hi",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
       emotes: null,
       bits: 0,
     });
 
     expect(prisma.channel.findFirst).not.toHaveBeenCalled();
     expect(prisma.channel.findMany).not.toHaveBeenCalled();
-    expect((repo as any).messageBuffer).toHaveLength(0);
+    expect(repo["messageBuffer"]).toHaveLength(0);
   });
 
   it("saveMessage defers unknown channel resolution until batch flush", async () => {
@@ -936,17 +899,16 @@ describe("ViewerMessageRepository flush batch emits", () => {
       username: "user",
       displayName: "User",
       messageText: "hi",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
       emotes: null,
       bits: 0,
     });
 
     expect(prisma.channel.findFirst).not.toHaveBeenCalled();
-    expect((repo as any).messageBuffer).toHaveLength(1);
-    expect((repo as any).messageBuffer[0].channelId).toBeNull();
-    expect((repo as any).messageBuffer[0].channelName).toBe("demo");
+    expect(repo["messageBuffer"]).toHaveLength(1);
+    expect(repo["messageBuffer"][0]!.channelId).toBeNull();
+    expect(repo["messageBuffer"][0]!.channelName).toBe("demo");
   });
 
   it("flushBatch resolves missing channels in batch before inserting messages", async () => {
@@ -956,16 +918,14 @@ describe("ViewerMessageRepository flush batch emits", () => {
       { id: "channel-new", channelName: "demo" },
     ]);
 
-    await (repo as any).flushBatch([
+    await repo["flushBatch"]([
       {
         viewerId: "viewer-1",
         channelId: null,
         channelName: "demo",
         messageText: "hi",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -982,16 +942,18 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
   it("logs saveMessage error when cached lookup throws", async () => {
     const repo = new ViewerMessageRepository();
-    jest.spyOn(repo as any, "getCachedViewerId").mockRejectedValueOnce(new Error("lookup failed"));
+    spyOnPrivate<ViewerMessageRepository["getCachedViewerId"]>(
+      repo,
+      "getCachedViewerId"
+    ).mockRejectedValueOnce(new Error("lookup failed"));
 
     await repo.saveMessage("demo", {
       twitchUserId: "tu-enqueue",
       username: "raw",
       displayName: "Raw",
       messageText: "raw",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
       emotes: null,
       bits: 0,
     });
@@ -1005,23 +967,24 @@ describe("ViewerMessageRepository flush batch emits", () => {
       viewerId: "v",
       channelId: "c",
       messageText: "m",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 0,
     };
 
-    (repo as any).messageBuffer = Array.from({ length: 60 }, () => ({ ...msg }));
-    const flushBatchSpy = jest.spyOn(repo as any, "flushBatch").mockResolvedValueOnce(false);
+    repo["messageBuffer"] = Array.from({ length: 60 }, () => ({ ...msg }));
+    const flushBatchSpy = spyOnPrivate<ViewerMessageRepository["flushBatch"]>(
+      repo,
+      "flushBatch"
+    ).mockResolvedValueOnce(false);
 
-    await (repo as any).flushBuffers();
+    await repo["flushBuffers"]();
 
     expect(flushBatchSpy).toHaveBeenCalledTimes(1);
-    expect((repo as any).messageBuffer.length).toBe(10);
-    expect((repo as any).flushTimer).not.toBeNull();
+    expect(repo["messageBuffer"].length).toBe(10);
+    expect(repo["flushTimer"]).not.toBeNull();
   });
 
   it("requeues the whole batch when resolve fails before dedup exists (M6/L2)", async () => {
@@ -1032,10 +995,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "v-resolve",
         channelId: "c-resolve",
         messageText: "x",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -1044,13 +1005,16 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     // L2：resolve 階段拋錯時 batch 已從 buffer 移除，舊寫法直接
     // 丟失；現在 catch 重排原始 batch（dedupedBatch 這時還沒產生）。
-    jest.spyOn(repo as any, "resolveChannelIds").mockRejectedValueOnce(new Error("resolve failed"));
+    spyOnPrivate<ViewerMessageRepository["resolveChannelIds"]>(
+      repo,
+      "resolveChannelIds"
+    ).mockRejectedValueOnce(new Error("resolve failed"));
 
-    const ok = await (repo as any).flushBatch(batch);
+    const ok = await repo["flushBatch"](batch);
 
     expect(ok).toBe(false);
-    expect((repo as any).retryBuffer).toHaveLength(1);
-    expect((repo as any).retryBuffer[0].message.retryCount).toBe(1);
+    expect(repo["retryBuffer"]).toHaveLength(1);
+    expect(repo["retryBuffer"][0]!.message.retryCount).toBe(1);
     expect(txQueryRaw).not.toHaveBeenCalled();
   });
 
@@ -1060,15 +1024,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     (cacheManager.invalidateTag as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
 
-    const ok = await (repo as any).flushBatch([
+    const ok = await repo["flushBatch"]([
       {
         viewerId: "v-side",
         channelId: "c-side",
         messageText: "x",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -1078,7 +1040,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     // M6/AEK：資料已落地，commit 後的 invalidate 失敗
     // 不觸發重排；AEK 改 allSettled 計數 warn，不再走外層 error。
     expect(ok).toBe(true);
-    expect((repo as any).retryBuffer).toHaveLength(0);
+    expect(repo["retryBuffer"]).toHaveLength(0);
     expect(logger.warn).toHaveBeenCalledWith(
       "ViewerMessage",
       expect.stringContaining("快取失效失敗 1/1 位觀眾"),
@@ -1088,7 +1050,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
   it("flushPendingMessages returns early when buffer is empty", async () => {
     const repo = new ViewerMessageRepository();
-    const flushSpy = jest.spyOn(repo as any, "flushBuffers");
+    const flushSpy = spyOnPrivate<ViewerMessageRepository["flushBuffers"]>(repo, "flushBuffers");
 
     await repo.flushPendingMessages();
 
@@ -1097,19 +1059,20 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
   it("flushPendingMessages calls flushBuffers when buffer has entries", async () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).messageBuffer.push({
+    repo["messageBuffer"].push({
       viewerId: "v",
       channelId: "c",
       messageText: "m",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 0,
     });
-    const flushSpy = jest.spyOn(repo as any, "flushBuffers").mockResolvedValue(undefined);
+    const flushSpy = spyOnPrivate<ViewerMessageRepository["flushBuffers"]>(
+      repo,
+      "flushBuffers"
+    ).mockResolvedValue(undefined);
 
     await repo.flushPendingMessages();
 
@@ -1118,16 +1081,14 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
   it("flushPendingMessages calls flushBuffers when only retryBuffer has entries (H4)", async () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).retryBuffer = [
+    repo["retryBuffer"] = [
       {
         message: {
           viewerId: "v",
           channelId: "c",
           messageText: "m",
-          messageType: "CHAT",
+          messageType: "CHAT" as const,
           timestamp: new Date("2026-02-26T10:00:00.000Z"),
-          badges: null,
-          emotesUsed: null,
           bitsAmount: null,
           emoteCount: 0,
           retryCount: 1,
@@ -1135,7 +1096,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
         readyAt: Date.now() + 10_000,
       },
     ];
-    const flushSpy = jest.spyOn(repo as any, "flushBuffers").mockResolvedValue(undefined);
+    const flushSpy = spyOnPrivate<ViewerMessageRepository["flushBuffers"]>(
+      repo,
+      "flushBuffers"
+    ).mockResolvedValue(undefined);
 
     await repo.flushPendingMessages();
 
@@ -1144,16 +1108,14 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
   it("drainForShutdown force-promotes unready retry entries and drains them (H4)", async () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).retryBuffer = [
+    repo["retryBuffer"] = [
       {
         message: {
           viewerId: "v",
           channelId: "c",
           messageText: "m",
-          messageType: "CHAT",
+          messageType: "CHAT" as const,
           timestamp: new Date("2026-02-26T10:00:00.000Z"),
-          badges: null,
-          emotesUsed: null,
           bitsAmount: null,
           emoteCount: 0,
           retryCount: 1,
@@ -1161,29 +1123,27 @@ describe("ViewerMessageRepository flush batch emits", () => {
         readyAt: Date.now() + 10_000,
       },
     ];
-    jest.spyOn(repo as any, "flushBatch").mockResolvedValue(true);
+    spyOnPrivate<ViewerMessageRepository["flushBatch"]>(repo, "flushBatch").mockResolvedValue(true);
 
     const result = await repo.drainForShutdown(5000);
 
     expect(result).toEqual({ dropped: 0 });
-    expect((repo as any).messageBuffer).toHaveLength(0);
-    expect((repo as any).retryBuffer).toHaveLength(0);
+    expect(repo["messageBuffer"]).toHaveLength(0);
+    expect(repo["retryBuffer"]).toHaveLength(0);
     // 排水後不再重排 timer。
-    expect((repo as any).shuttingDown).toBe(true);
-    (repo as any).scheduleFlush();
-    expect((repo as any).flushTimer).toBeNull();
+    expect(repo["shuttingDown"]).toBe(true);
+    repo["scheduleFlush"]();
+    expect(repo["flushTimer"]).toBeNull();
   });
 
   it("drainForShutdown waits for an in-flight flush before draining (H4)", async () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).messageBuffer.push({
+    repo["messageBuffer"].push({
       viewerId: "v",
       channelId: "c",
       messageText: "m",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 0,
@@ -1192,9 +1152,11 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const flushBatchPromise = new Promise<boolean>((resolve) => {
       resolveFlushBatch = resolve;
     });
-    jest.spyOn(repo as any, "flushBatch").mockReturnValue(flushBatchPromise);
+    spyOnPrivate<ViewerMessageRepository["flushBatch"]>(repo, "flushBatch").mockReturnValue(
+      flushBatchPromise
+    );
 
-    void (repo as any).flushBuffers();
+    void repo["flushBuffers"]();
     const drainPromise = repo.drainForShutdown(5000);
     let drainDone = false;
     void drainPromise.then(() => {
@@ -1211,14 +1173,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
   it("drainForShutdown returns the dropped count when the deadline passes (H4)", async () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).messageBuffer.push({
+    repo["messageBuffer"].push({
       viewerId: "v",
       channelId: "c",
       messageText: "m",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 0,
@@ -1226,27 +1186,29 @@ describe("ViewerMessageRepository flush batch emits", () => {
     // Mirror the real failure contract of flushBatch (repository catch path): the failed batch
     // goes back into retryBuffer with retryCount + 1 and false is returned. A bare
     // mockResolvedValue(false) silently discards the batch that runFlushBuffers spliced out.
-    jest.spyOn(repo as any, "flushBatch").mockImplementation(async (batch: unknown) => {
-      (repo as any).enqueueRetryMessages(
-        (batch as Array<{ retryCount: number }>).map((m) => ({
-          ...m,
-          retryCount: m.retryCount + 1,
-        }))
-      );
-      return false;
-    });
+    spyOnPrivate<ViewerMessageRepository["flushBatch"]>(repo, "flushBatch").mockImplementation(
+      async (batch) => {
+        repo["enqueueRetryMessages"](
+          batch.map((m) => ({
+            ...m,
+            retryCount: m.retryCount + 1,
+          }))
+        );
+        return false;
+      }
+    );
 
     const drainPromise = repo.drainForShutdown(300);
     await jest.advanceTimersByTimeAsync(500);
 
     await expect(drainPromise).resolves.toEqual({ dropped: 1 });
-    expect((repo as any).messageBuffer).toHaveLength(0);
-    expect((repo as any).retryBuffer).toHaveLength(0);
+    expect(repo["messageBuffer"]).toHaveLength(0);
+    expect(repo["retryBuffer"]).toHaveLength(0);
   });
 
   it("drainForShutdown flushes pending watch-time targets (BA)", async () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).pendingWatchTimeTargets.set("v:c:1", {
+    repo["pendingWatchTimeTargets"].set("v:c:1", {
       viewerId: "v",
       channelId: "c",
       date: new Date("2026-02-26T00:00:00.000Z"),
@@ -1267,11 +1229,11 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const repo = new ViewerMessageRepository();
     const target = { viewerId: "v", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") };
 
-    (repo as any).enqueueWatchTimeTargets([target]);
+    repo["enqueueWatchTimeTargets"]([target]);
     await jest.advanceTimersByTimeAsync(20_000);
-    (repo as any).enqueueWatchTimeTargets([{ ...target }]);
+    repo["enqueueWatchTimeTargets"]([{ ...target }]);
     await jest.advanceTimersByTimeAsync(20_000);
-    (repo as any).enqueueWatchTimeTargets([{ ...target }]);
+    repo["enqueueWatchTimeTargets"]([{ ...target }]);
     expect(updateViewerWatchTime).not.toHaveBeenCalled();
 
     // timer 從第一次 enqueue 起算，不會被後續 enqueue 重設
@@ -1286,11 +1248,11 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("caps pending watch-time targets and drops the oldest with a throttled warn (EM)", () => {
     const repo = new ViewerMessageRepository();
     const date = new Date("2026-02-26T00:00:00.000Z");
-    const pending = (repo as any).pendingWatchTimeTargets as Map<string, unknown>;
+    const pending = repo["pendingWatchTimeTargets"] as Map<string, unknown>;
     const warn = logger.warn as jest.Mock;
     warn.mockClear();
 
-    (repo as any).enqueueWatchTimeTargets(
+    repo["enqueueWatchTimeTargets"](
       Array.from({ length: WATCH_TIME_PENDING_MAX }, (_, i) => ({
         viewerId: `v${i}`,
         channelId: "c",
@@ -1300,11 +1262,11 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(pending.size).toBe(WATCH_TIME_PENDING_MAX);
 
     // 已在佇列的配對：不丟任何東西
-    (repo as any).enqueueWatchTimeTargets([{ viewerId: "v0", channelId: "c", date }]);
+    repo["enqueueWatchTimeTargets"]([{ viewerId: "v0", channelId: "c", date }]);
     expect(pending.size).toBe(WATCH_TIME_PENDING_MAX);
     expect(warn).not.toHaveBeenCalled();
 
-    (repo as any).enqueueWatchTimeTargets([
+    repo["enqueueWatchTimeTargets"]([
       { viewerId: "new1", channelId: "c", date },
       { viewerId: "new2", channelId: "c", date },
     ]);
@@ -1316,14 +1278,14 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][1])).toContain(String(WATCH_TIME_PENDING_MAX));
 
-    clearTimeout((repo as any).watchTimeFlushTimer);
-    (repo as any).watchTimeFlushTimer = null;
+    clearTimeout(repo["watchTimeFlushTimer"] ?? undefined);
+    repo["watchTimeFlushTimer"] = null;
     pending.clear();
   });
 
   it("drainForShutdown flushes targets still waiting on the 60s timer without loss (BT)", async () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).enqueueWatchTimeTargets([
+    repo["enqueueWatchTimeTargets"]([
       { viewerId: "v", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
     ]);
     await jest.advanceTimersByTimeAsync(10_000);
@@ -1333,7 +1295,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect(result).toEqual({ dropped: 0 });
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
-    expect((repo as any).watchTimeFlushTimer).toBeNull();
+    expect(repo["watchTimeFlushTimer"]).toBeNull();
 
     // timer 已清掉，不會在關機後再重算一次
     await jest.advanceTimersByTimeAsync(60_000);
@@ -1346,7 +1308,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("drainForShutdown does not count failed recalcs as dropped (BU/WN)", async () => {
     const repo = new ViewerMessageRepository();
     (updateViewerWatchTime as jest.Mock).mockResolvedValueOnce(false);
-    (repo as any).enqueueWatchTimeTargets([
+    repo["enqueueWatchTimeTargets"]([
       { viewerId: "v1", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
       { viewerId: "v2", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
     ]);
@@ -1366,7 +1328,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       .mockRejectedValueOnce(p2024)
       .mockRejectedValueOnce(p2024)
       .mockRejectedValueOnce(new Error("boom"));
-    (repo as any).enqueueWatchTimeTargets([
+    repo["enqueueWatchTimeTargets"]([
       { viewerId: "viewer-secret-1", channelId: "chan-secret", date: new Date("2026-02-26") },
       { viewerId: "viewer-secret-2", channelId: "chan-secret", date: new Date("2026-02-26") },
       { viewerId: "viewer-secret-3", channelId: "chan-secret", date: new Date("2026-02-26") },
@@ -1419,16 +1381,18 @@ describe("ViewerMessageRepository flush batch emits", () => {
       username: "raw",
       displayName: "Raw",
       messageText: "late",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
       emotes: null,
       bits: 0,
     };
 
     function deferLookup(repo: ViewerMessageRepository) {
       let resolveLookup!: (value: { kind: "found"; viewerId: string }) => void;
-      jest.spyOn(repo as any, "getCachedViewerId").mockReturnValueOnce(
+      spyOnPrivate<ViewerMessageRepository["getCachedViewerId"]>(
+        repo,
+        "getCachedViewerId"
+      ).mockReturnValueOnce(
         new Promise((resolve) => {
           resolveLookup = resolve;
         })
@@ -1438,7 +1402,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     it("waits for an in-flight save to enqueue and flushes it", async () => {
       const repo = new ViewerMessageRepository();
-      const flushBatch = jest.spyOn(repo as any, "flushBatch").mockResolvedValue(true);
+      const flushBatch = spyOnPrivate<ViewerMessageRepository["flushBatch"]>(
+        repo,
+        "flushBatch"
+      ).mockResolvedValue(true);
       const resolveLookup = deferLookup(repo);
 
       const savePromise = repo.saveMessage("demo", chatMessage as any);
@@ -1459,12 +1426,15 @@ describe("ViewerMessageRepository flush batch emits", () => {
       expect(flushBatch).toHaveBeenCalledWith([
         expect.objectContaining({ messageText: "", viewerId: "v-inflight" }),
       ]);
-      expect((repo as any).messageBuffer).toHaveLength(0);
+      expect(repo["messageBuffer"]).toHaveLength(0);
     });
 
     it("counts saves still in flight at the deadline as dropped and discards them on arrival", async () => {
       const repo = new ViewerMessageRepository();
-      const flushBatch = jest.spyOn(repo as any, "flushBatch").mockResolvedValue(true);
+      const flushBatch = spyOnPrivate<ViewerMessageRepository["flushBatch"]>(
+        repo,
+        "flushBatch"
+      ).mockResolvedValue(true);
       const resolveLookup = deferLookup(repo);
 
       const savePromise = repo.saveMessage("demo", chatMessage as any);
@@ -1476,14 +1446,14 @@ describe("ViewerMessageRepository flush batch emits", () => {
       resolveLookup();
       await savePromise;
 
-      expect((repo as any).messageBuffer).toHaveLength(0);
+      expect(repo["messageBuffer"]).toHaveLength(0);
       expect(flushBatch).not.toHaveBeenCalled();
-      expect((repo as any).lateDropAfterDrainCount).toBe(1);
+      expect(repo["lateDropAfterDrainCount"]).toBe(1);
       expect(logger.warn).toHaveBeenCalledWith(
         "ViewerMessage",
         expect.stringContaining("關機排水結束後才到達的訊息已丟棄")
       );
-      expect((repo as any).saveInFlightCount).toBe(0);
+      expect(repo["saveInFlightCount"]).toBe(0);
     });
   });
 
@@ -1498,13 +1468,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
           resolveUpdate = resolve;
         })
     );
-    (repo as any).enqueueWatchTimeTargets([
+    repo["enqueueWatchTimeTargets"]([
       { viewerId: "v1", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
     ]);
-    const flushPromise = (repo as any).flushPendingWatchTimeTargets() as Promise<number>;
+    const flushPromise = repo["flushPendingWatchTimeTargets"]() as Promise<number>;
     await jest.advanceTimersByTimeAsync(0);
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
-    expect((repo as any).pendingWatchTimeTargets.size).toBe(0);
+    expect(repo["pendingWatchTimeTargets"].size).toBe(0);
 
     let drainSettled = false;
     const drainPromise = repo.drainForShutdown(60_000).then((result) => {
@@ -1527,13 +1497,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const repo = new ViewerMessageRepository();
     const transient = Object.assign(new Error("can't reach database server"), { code: "P1001" });
     (updateViewerWatchTime as jest.Mock).mockRejectedValueOnce(transient);
-    (repo as any).enqueueWatchTimeTargets([
+    repo["enqueueWatchTimeTargets"]([
       { viewerId: "v1", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z"), attempts: 3 },
     ]);
 
-    await (repo as any).flushPendingWatchTimeTargets();
+    await repo["flushPendingWatchTimeTargets"]();
 
-    const pending = Array.from((repo as any).pendingWatchTimeTargets.values());
+    const pending = Array.from(repo["pendingWatchTimeTargets"].values());
     expect(pending).toHaveLength(1);
     expect(pending[0]).toEqual(
       expect.objectContaining({ viewerId: "v1", attempts: 3, transientAttempts: 1 })
@@ -1547,7 +1517,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("refills persisted watch-time targets from DB before flushing (WN)", async () => {
     const repo = new ViewerMessageRepository();
     const date = new Date("2026-02-26T00:00:00.000Z");
-    (repo as any).enqueueWatchTimeTargets([{ viewerId: "v1", channelId: "c", date }]);
+    repo["enqueueWatchTimeTargets"]([{ viewerId: "v1", channelId: "c", date }]);
     (prisma.$queryRaw as jest.Mock).mockImplementation(async (...args: unknown[]) => {
       const sqlText = JSON.stringify(args);
       if (sqlText.includes("watch_time_recalc_queue")) {
@@ -1559,7 +1529,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       return [];
     });
 
-    await (repo as any).flushPendingWatchTimeTargets();
+    await repo["flushPendingWatchTimeTargets"]();
 
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(2);
     expect(updateViewerWatchTime).toHaveBeenCalledWith(
@@ -1578,18 +1548,18 @@ describe("ViewerMessageRepository flush batch emits", () => {
   // 補撈失敗不擋記憶體 target，下一輪再撈（timer 重排）
   it("keeps flushing memory targets when refill fails and reschedules (WN)", async () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).enqueueWatchTimeTargets([
+    repo["enqueueWatchTimeTargets"]([
       { viewerId: "v1", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
     ]);
     (prisma.$queryRaw as jest.Mock).mockRejectedValueOnce(new Error("db down"));
 
-    await (repo as any).flushPendingWatchTimeTargets();
+    await repo["flushPendingWatchTimeTargets"]();
 
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
-    expect((repo as any).watchTimeRefillNeeded).toBe(true);
-    expect((repo as any).watchTimeFlushTimer).not.toBeNull();
-    clearTimeout((repo as any).watchTimeFlushTimer);
-    (repo as any).watchTimeFlushTimer = null;
+    expect(repo["watchTimeRefillNeeded"]).toBe(true);
+    expect(repo["watchTimeFlushTimer"]).not.toBeNull();
+    clearTimeout(repo["watchTimeFlushTimer"] ?? undefined);
+    repo["watchTimeFlushTimer"] = null;
   });
 
   // resume 只排 timer，timer 到期補撈並重算遺留待辦
@@ -1619,11 +1589,11 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("deletes persisted target after attempts exhausted (WN)", async () => {
     const repo = new ViewerMessageRepository();
     (updateViewerWatchTime as jest.Mock).mockResolvedValueOnce(false);
-    (repo as any).enqueueWatchTimeTargets([
+    repo["enqueueWatchTimeTargets"]([
       { viewerId: "v1", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z"), attempts: 3 },
     ]);
 
-    await (repo as any).flushPendingWatchTimeTargets();
+    await repo["flushPendingWatchTimeTargets"]();
     // deletePersistedWatchTimeTarget 是 fire-and-forget，等 microtask
     await Promise.resolve();
     await Promise.resolve();
@@ -1632,7 +1602,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       .map((args: unknown[]) => JSON.stringify(args))
       .find((text: string) => text.includes("DELETE FROM watch_time_recalc_queue"));
     expect(deleteSql).toBeDefined();
-    expect((repo as any).pendingWatchTimeTargets.size).toBe(0);
+    expect(repo["pendingWatchTimeTargets"].size).toBe(0);
   });
 
   // transient 超限不刪 DB 待辦（會少算時數），改 UPDATE 延後補撈
@@ -1668,12 +1638,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("invalidates the viewer cache tag only after a successful recalc (BU)", async () => {
     const repo = new ViewerMessageRepository();
     (updateViewerWatchTime as jest.Mock).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-    (repo as any).enqueueWatchTimeTargets([
+    repo["enqueueWatchTimeTargets"]([
       { viewerId: "ok", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
       { viewerId: "bad", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
     ]);
 
-    await (repo as any).flushPendingWatchTimeTargets();
+    await repo["flushPendingWatchTimeTargets"]();
 
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:ok");
     expect(cacheManager.invalidateTag).not.toHaveBeenCalledWith("viewer:bad");
@@ -1691,7 +1661,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       active -= 1;
       return true;
     });
-    (repo as any).enqueueWatchTimeTargets(
+    repo["enqueueWatchTimeTargets"](
       Array.from({ length: 10 }, (_, i) => ({
         viewerId: `v${i}`,
         channelId: "c",
@@ -1699,13 +1669,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
       }))
     );
 
-    const flush = (repo as any).flushPendingWatchTimeTargets() as Promise<number>;
+    const flush = repo["flushPendingWatchTimeTargets"]() as Promise<number>;
     // flush 先 await 補撈查詢才 claim，多等幾個 microtask
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
     expect(active).toBe(4);
-    expect((repo as any).watchTimeInFlightCount).toBe(10);
+    expect(repo["watchTimeInFlightCount"]).toBe(10);
 
     while (resolvers.length > 0) {
       resolvers.shift()?.();
@@ -1715,7 +1685,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     await expect(flush).resolves.toBe(0);
     expect(maxActive).toBe(4);
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(10);
-    expect((repo as any).watchTimeInFlightCount).toBe(0);
+    expect(repo["watchTimeInFlightCount"]).toBe(0);
     (updateViewerWatchTime as jest.Mock).mockReset();
     (updateViewerWatchTime as jest.Mock).mockResolvedValue(true);
   });
@@ -1737,9 +1707,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const original = process.env.APP_JWT_SECRET;
     try {
       process.env.APP_JWT_SECRET = "secret-a";
-      const fpA = (repo as any).buildMessageFingerprint(message);
+      const fpA = repo["buildMessageFingerprint"](fake(message));
       process.env.APP_JWT_SECRET = "secret-b";
-      const fpB = (repo as any).buildMessageFingerprint(message);
+      const fpB = repo["buildMessageFingerprint"](fake(message));
       expect(fpA).not.toBe(bare);
       expect(fpA).not.toBe(fpB);
       expect(fpA).toMatch(/^h1:[0-9a-f]{64}$/);
@@ -1753,20 +1723,20 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const repo = new ViewerMessageRepository();
     const now = Date.now();
     for (let i = 0; i < 50_000; i++) {
-      (repo as any).recentMessageFingerprints.set(`fp-${i}`, now + 60_000);
+      repo["recentMessageFingerprints"].set(`fp-${i}`, now + 60_000);
     }
-    (repo as any).markFingerprintPersisted("fp-new", now);
-    expect((repo as any).recentMessageFingerprints.size).toBe(50_000);
-    expect((repo as any).recentMessageFingerprints.has("fp-0")).toBe(false);
-    expect((repo as any).recentMessageFingerprints.has("fp-new")).toBe(true);
+    repo["markFingerprintPersisted"]("fp-new", now);
+    expect(repo["recentMessageFingerprints"].size).toBe(50_000);
+    expect(repo["recentMessageFingerprints"].has("fp-0")).toBe(false);
+    expect(repo["recentMessageFingerprints"].has("fp-new")).toBe(true);
   });
 
   it("logs overflow drop warning only when warn interval elapsed", async () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).messageBuffer = Array.from({ length: 3000 }, () => ({}));
-    (repo as any).lastOverflowWarnAt = Date.now() - 31_000;
+    repo["messageBuffer"] = fake(Array.from({ length: 3000 }, () => ({})));
+    repo["lastOverflowWarnAt"] = Date.now() - 31_000;
 
-    (repo as any).logOverflowDrop();
+    repo["logOverflowDrop"]();
 
     expect(logger.warn).toHaveBeenCalledWith(
       "ViewerMessage",
@@ -1774,8 +1744,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
     );
 
     jest.clearAllMocks();
-    (repo as any).lastOverflowWarnAt = Date.now();
-    (repo as any).logOverflowDrop();
+    repo["lastOverflowWarnAt"] = Date.now();
+    repo["logOverflowDrop"]();
 
     expect(logger.warn).not.toHaveBeenCalled();
     await repo.flushPendingMessages();
@@ -1783,28 +1753,27 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
   it("handles enqueue soft-threshold flush failure", async () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).messageBuffer = Array.from({ length: 2400 }, () => ({
+    repo["messageBuffer"] = Array.from({ length: 2400 }, () => ({
       viewerId: "v",
       channelId: "c",
       messageText: "m",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 0,
     }));
-    jest.spyOn(repo as any, "flushBuffers").mockRejectedValueOnce(new Error("soft flush failed"));
+    spyOnPrivate<ViewerMessageRepository["flushBuffers"]>(
+      repo,
+      "flushBuffers"
+    ).mockRejectedValueOnce(new Error("soft flush failed"));
 
-    (repo as any).enqueueMessage({
+    repo["enqueueMessage"]({
       viewerId: "v",
       channelId: "c",
       messageText: "m",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 0,
@@ -1825,22 +1794,22 @@ describe("ViewerMessageRepository flush batch emits", () => {
       viewerId: "v",
       channelId: "c",
       messageText: "m",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 0,
     };
-    (repo as any).messageBuffer = Array.from({ length: 3000 }, () => ({ ...msg }));
-    (repo as any).flushInProgress = false;
-    jest.spyOn(repo as any, "flushBuffers").mockRejectedValue(new Error("capacity flush failed"));
+    repo["messageBuffer"] = Array.from({ length: 3000 }, () => ({ ...msg }));
+    repo["flushInProgress"] = false;
+    spyOnPrivate<ViewerMessageRepository["flushBuffers"]>(repo, "flushBuffers").mockRejectedValue(
+      new Error("capacity flush failed")
+    );
 
-    (repo as any).enqueueMessage({ ...msg });
+    repo["enqueueMessage"]({ ...msg });
     await Promise.resolve();
 
-    expect((repo as any).messageBuffer.length).toBeLessThanOrEqual(3000);
+    expect(repo["messageBuffer"].length).toBeLessThanOrEqual(3000);
     expect(logger.error).toHaveBeenCalledWith(
       "ViewerMessage",
       "訊息緩衝區滿載時刷新失敗",
@@ -1854,22 +1823,23 @@ describe("ViewerMessageRepository flush batch emits", () => {
       viewerId: "v",
       channelId: "c",
       messageText: "m",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 0,
     };
-    (repo as any).messageBuffer = Array.from({ length: 3000 }, () => ({ ...msg }));
-    (repo as any).flushInProgress = true;
-    const overflowSpy = jest.spyOn(repo as any, "logOverflowDrop");
+    repo["messageBuffer"] = Array.from({ length: 3000 }, () => ({ ...msg }));
+    repo["flushInProgress"] = true;
+    const overflowSpy = spyOnPrivate<ViewerMessageRepository["logOverflowDrop"]>(
+      repo,
+      "logOverflowDrop"
+    );
 
-    (repo as any).enqueueMessage({ ...msg });
+    repo["enqueueMessage"]({ ...msg });
 
     expect(overflowSpy).toHaveBeenCalled();
-    expect((repo as any).messageBuffer.length).toBe(3000);
+    expect(repo["messageBuffer"].length).toBe(3000);
   });
 
   it("logs flush failure when enqueue reaches batch size", async () => {
@@ -1878,18 +1848,19 @@ describe("ViewerMessageRepository flush batch emits", () => {
       viewerId: "v",
       channelId: "c",
       messageText: "m",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 0,
     };
-    (repo as any).messageBuffer = Array.from({ length: 49 }, () => ({ ...msg }));
-    jest.spyOn(repo as any, "flushBuffers").mockRejectedValueOnce(new Error("batch flush failed"));
+    repo["messageBuffer"] = Array.from({ length: 49 }, () => ({ ...msg }));
+    spyOnPrivate<ViewerMessageRepository["flushBuffers"]>(
+      repo,
+      "flushBuffers"
+    ).mockRejectedValueOnce(new Error("batch flush failed"));
 
-    (repo as any).enqueueMessage({ ...msg });
+    repo["enqueueMessage"]({ ...msg });
     await Promise.resolve();
 
     expect(logger.error).toHaveBeenCalledWith(
@@ -1901,9 +1872,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
   it("logs scheduled timer flush failure", async () => {
     const repo = new ViewerMessageRepository();
-    jest.spyOn(repo as any, "flushBuffers").mockRejectedValueOnce(new Error("timer flush failed"));
+    spyOnPrivate<ViewerMessageRepository["flushBuffers"]>(
+      repo,
+      "flushBuffers"
+    ).mockRejectedValueOnce(new Error("timer flush failed"));
 
-    (repo as any).scheduleFlush();
+    repo["scheduleFlush"]();
     await jest.advanceTimersByTimeAsync(5001);
 
     expect(logger.error).toHaveBeenCalledWith(
@@ -1919,39 +1893,38 @@ describe("ViewerMessageRepository flush batch emits", () => {
       viewerId: "v",
       channelId: "c",
       messageText: "m",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 1,
     };
-    (repo as any).retryBuffer = Array.from({ length: 3000 }, () => ({
+    repo["retryBuffer"] = Array.from({ length: 3000 }, () => ({
       message: { ...msg },
       readyAt: 1,
     }));
-    const overflowSpy = jest.spyOn(repo as any, "logOverflowDrop");
+    const overflowSpy = spyOnPrivate<ViewerMessageRepository["logOverflowDrop"]>(
+      repo,
+      "logOverflowDrop"
+    );
 
-    (repo as any).enqueueRetryMessages([{ ...msg }]);
+    repo["enqueueRetryMessages"]([{ ...msg }]);
 
-    expect((repo as any).retryBuffer.length).toBe(3000);
+    expect(repo["retryBuffer"].length).toBe(3000);
     expect(overflowSpy).toHaveBeenCalled();
   });
 
   it("keeps not-ready retry entries pending during promotion", async () => {
     const repo = new ViewerMessageRepository();
     const now = Date.now();
-    (repo as any).retryBuffer = [
+    repo["retryBuffer"] = [
       {
         message: {
           viewerId: "v",
           channelId: "c",
           messageText: "m",
-          messageType: "CHAT",
+          messageType: "CHAT" as const,
           timestamp: new Date("2026-02-26T10:00:00.000Z"),
-          badges: null,
-          emotesUsed: null,
           bitsAmount: null,
           emoteCount: 0,
           retryCount: 1,
@@ -1960,10 +1933,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
       },
     ];
 
-    (repo as any).promoteReadyRetryMessages();
+    repo["promoteReadyRetryMessages"]();
 
-    expect((repo as any).retryBuffer).toHaveLength(1);
-    expect((repo as any).messageBuffer).toHaveLength(0);
+    expect(repo["retryBuffer"]).toHaveLength(1);
+    expect(repo["messageBuffer"]).toHaveLength(0);
   });
 
   // 聊天 flush 不再寫 lifetime first/lastWatchedAt（只計 watchSeconds>0 日）
@@ -1972,15 +1945,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const ts1 = new Date("2026-02-26T10:00:00.000Z");
     const ts2 = new Date("2026-02-26T10:05:00.000Z");
 
-    await (repo as any).flushBatch([
+    await repo["flushBatch"]([
       {
         viewerId: "vt",
         channelId: "ct",
         messageText: "a",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts1,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -1989,10 +1960,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "vt",
         channelId: "ct",
         messageText: "b",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts2,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -2016,13 +1985,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
   it("cleans up expired fingerprints (line 184)", () => {
     const repo = new ViewerMessageRepository();
-    (repo as any).recentMessageFingerprints.set("expired", 10);
-    (repo as any).recentMessageFingerprints.set("fresh", 999999);
+    repo["recentMessageFingerprints"].set("expired", 10);
+    repo["recentMessageFingerprints"].set("fresh", 999999);
 
-    (repo as any).cleanupRecentFingerprints(100);
+    repo["cleanupRecentFingerprints"](100);
 
-    expect((repo as any).recentMessageFingerprints.has("expired")).toBe(false);
-    expect((repo as any).recentMessageFingerprints.has("fresh")).toBe(true);
+    expect(repo["recentMessageFingerprints"].has("expired")).toBe(false);
+    expect(repo["recentMessageFingerprints"].has("fresh")).toBe(true);
   });
 
   it("saveMessage accepts already parsed messages without raw type-guard branch", async () => {
@@ -2038,15 +2007,14 @@ describe("ViewerMessageRepository flush batch emits", () => {
       username: "user",
       displayName: "User",
       messageText: "already parsed",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
       emotes: null,
       bits: 0,
     } as any);
 
-    expect((repo as any).messageBuffer).toHaveLength(1);
-    expect((repo as any).messageBuffer[0].viewerId).toBe("viewer-parsed");
+    expect(repo["messageBuffer"]).toHaveLength(1);
+    expect(repo["messageBuffer"][0]!.viewerId).toBe("viewer-parsed");
   });
 
   it("flushBatch tracks subscription, gift, raid, and cheer aggregates on the success path", async () => {
@@ -2055,15 +2023,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     // M6：舊測試測的是「aggregate tx 失敗 → lifetime 備援重試成功」，
     // 備援重試已刪除（另一條繞過資格檢查的寫入路徑）；改測成功路徑的聚合。
-    const ok = await (repo as any).flushBatch([
+    const ok = await repo["flushBatch"]([
       {
         viewerId: "vf1",
         channelId: "cf1",
         messageText: "sub",
-        messageType: "SUBSCRIPTION",
+        messageType: "SUBSCRIPTION" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -2073,10 +2039,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "vf1",
         channelId: "cf1",
         messageText: "gift",
-        messageType: "GIFT_SUBSCRIPTION",
+        messageType: "GIFT_SUBSCRIPTION" as const,
         timestamp: new Date("2026-02-26T10:01:00.000Z"),
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -2086,10 +2050,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "vf1",
         channelId: "cf1",
         messageText: "raid",
-        messageType: "RAID",
+        messageType: "RAID" as const,
         timestamp: new Date("2026-02-26T10:02:00.000Z"),
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -2099,10 +2061,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
         viewerId: "vf1",
         channelId: "cf1",
         messageText: "cheer",
-        messageType: "CHEER",
+        messageType: "CHEER" as const,
         timestamp: new Date("2026-02-26T10:03:00.000Z"),
-        badges: null,
-        emotesUsed: null,
         bitsAmount: 100,
         emoteCount: 0,
         retryCount: 0,
@@ -2148,15 +2108,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
       return originalValues.call(this);
     });
 
-    await (repo as any).flushBatch([
+    await repo["flushBatch"]([
       {
         viewerId: "v1",
         channelId: "c1",
         messageText: "a",
-        messageType: "CHAT",
+        messageType: "CHAT" as const,
         timestamp: ts,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: null,
         emoteCount: 0,
         retryCount: 0,
@@ -2194,15 +2152,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
       viewerId: "v1",
       channelId,
       messageText,
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp,
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 0,
     });
-    const ok = await (repo as any).flushBatch([
+    const ok = await repo["flushBatch"]([
       mk("c1", "old-cleared-msg", new Date(clearedAt.getTime() - 1000)),
       mk("c1", "new-after-clear-msg", new Date(clearedAt.getTime() + 11_000)), // QY 容差 10 秒外
       mk("c2", "other-channel-msg", new Date(clearedAt.getTime() - 1000)),
@@ -2238,11 +2194,11 @@ describe("ViewerMessageRepository flush batch emits", () => {
           }))
     );
 
-    const p1 = (repo as any).getCachedViewerId("tu-a");
-    const p2 = (repo as any).getCachedViewerId("tu-b");
-    const p3 = (repo as any).getCachedViewerId("tu-a");
-    const p4 = (repo as any).getCachedViewerId("tu-stranger");
-    const p5 = (repo as any).getCachedViewerId(undefined);
+    const p1 = repo["getCachedViewerId"]("tu-a");
+    const p2 = repo["getCachedViewerId"]("tu-b");
+    const p3 = repo["getCachedViewerId"]("tu-a");
+    const p4 = repo["getCachedViewerId"]("tu-stranger");
+    const p5 = repo["getCachedViewerId"](fake(undefined));
     expect(prisma.viewer.findMany).not.toHaveBeenCalled();
 
     await jest.advanceTimersByTimeAsync(100);
@@ -2286,12 +2242,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
           })
       );
 
-    const first = (repo as any).getCachedViewerId("tu-consent");
+    const first = repo["getCachedViewerId"]("tu-consent");
     await jest.advanceTimersByTimeAsync(100);
     expect(prisma.viewer.findMany).toHaveBeenCalledTimes(1);
 
     epoch = 1; // 使用者在查詢期間按下同意，lookup 快取失效
-    const second = (repo as any).getCachedViewerId("tu-consent");
+    const second = repo["getCachedViewerId"]("tu-consent");
     await jest.advanceTimersByTimeAsync(100);
     expect(prisma.viewer.findMany).toHaveBeenCalledTimes(2);
 
@@ -2323,7 +2279,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       () => new Promise(() => undefined)
     );
 
-    const stuck = (repo as any).getCachedViewerId("tu-stuck");
+    const stuck = repo["getCachedViewerId"]("tu-stuck");
     await jest.advanceTimersByTimeAsync(100);
     expect(prisma.viewer.findMany).toHaveBeenCalledTimes(1);
     await jest.advanceTimersByTimeAsync(10_000);
@@ -2334,7 +2290,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       )
     ).toBe(false);
 
-    const retry = (repo as any).getCachedViewerId("tu-stuck");
+    const retry = repo["getCachedViewerId"]("tu-stuck");
     await jest.advanceTimersByTimeAsync(100);
     await expect(retry).resolves.toEqual({ kind: "found", viewerId: "viewer-1" });
     expect(prisma.viewer.findMany).toHaveBeenCalledTimes(2);
@@ -2362,11 +2318,11 @@ describe("ViewerMessageRepository flush batch emits", () => {
         })
     );
 
-    const pa = (repo as any).getCachedViewerId("tu-cap-a");
+    const pa = repo["getCachedViewerId"]("tu-cap-a");
     await jest.advanceTimersByTimeAsync(100);
-    const pb = (repo as any).getCachedViewerId("tu-cap-b");
+    const pb = repo["getCachedViewerId"]("tu-cap-b");
     await jest.advanceTimersByTimeAsync(100);
-    const pc = (repo as any).getCachedViewerId("tu-cap-c");
+    const pc = repo["getCachedViewerId"]("tu-cap-c");
     await jest.advanceTimersByTimeAsync(100);
     expect(prisma.viewer.findMany).toHaveBeenCalledTimes(2);
 
@@ -2386,16 +2342,18 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("drainForShutdown dispatches queued lookups immediately (WH)", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
-    const flushBatch = jest.spyOn(repo as any, "flushBatch").mockResolvedValue(true);
+    const flushBatch = spyOnPrivate<ViewerMessageRepository["flushBatch"]>(
+      repo,
+      "flushBatch"
+    ).mockResolvedValue(true);
 
     const savePromise = repo.saveMessage("demo", {
       twitchUserId: "tu-drain",
       username: "user",
       displayName: "User",
       messageText: "hi",
-      messageType: "CHAT",
+      messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
       emotes: null,
       bits: 0,
     } as any);

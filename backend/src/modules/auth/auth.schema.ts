@@ -9,3 +9,6 @@ export const exchangeBodySchema = z.object({
   redirectUri: z.string().max(2048).optional(),
   state: z.string().max(512).optional(),
 });
+
+// DTO 由 Zod schema 推導單一來源。
+export type ExchangeDto = z.infer<typeof exchangeBodySchema>;

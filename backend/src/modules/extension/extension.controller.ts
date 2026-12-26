@@ -17,6 +17,7 @@ import {
 import type { ExtensionAuthRequest } from "./extension.middleware";
 import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
 import { ingestHeartbeat } from "./heartbeat-ingest.service";
+import type { HeartbeatDto } from "./extension.schema";
 import type { HeartbeatSuccessResponse } from "../../types/heartbeat-contract";
 import { getStringField } from "../../utils/request-values";
 
@@ -79,7 +80,7 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
  * 使用 ExtensionAuthRequest，viewerId 由 JWT 驗證而來，不信任 client 自報。
  */
 export async function postHeartbeatHandler(
-  req: ExtensionAuthRequest,
+  req: ExtensionAuthRequest<HeartbeatDto>,
   res: Response
 ): Promise<void> {
   try {

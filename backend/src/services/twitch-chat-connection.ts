@@ -8,7 +8,6 @@ import { TokenStatus } from "./token-validation.service";
 import { isRefreshTokenInvalidError, refreshAndPersistToken } from "./token-refresh";
 import { markTokenInvalidIfCurrent, type TokenWriteOutcome } from "./token-persistence";
 import { pickActiveStreamerToken } from "./twitch-token-picker";
-import type { ChatClientInterface } from "../types/twurple-chat.types";
 import { importTwurpleChat } from "../utils/esm-import";
 import { createRefreshingAuthProvider } from "./twitch-auth-provider";
 import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
@@ -449,11 +448,12 @@ export class ChatConnectionManager {
       this.state.reconnectInFlight = false;
       this.state.pendingJoins.clear();
     }
+    // ChatClientInterface 是 Pick<ChatClient> 真型別，不再雙重斷言
     this.state.chatClient = new ChatClient({
       authProvider,
       channels: [], // 初始為空，稍後動態加入
       logger: twurpleLoggerOptions("Twurple Chat"),
-    }) as unknown as ChatClientInterface;
+    });
     // 換上新 client 才換 currentTokenId（setupEventHandlers
     // 以它綁定 handler 身分）；換 client 前失敗時舊 token/client
     // 仍是現行狀態，重試不會被已連線守衛誤擋。

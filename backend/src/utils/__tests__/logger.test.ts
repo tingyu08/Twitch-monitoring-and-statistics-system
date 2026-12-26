@@ -31,7 +31,7 @@ describe("Logger", () => {
     const originalEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = "development";
     // We need to re-create or force refersh isDevelopment
-    (logger as any).isDevelopment = true;
+    logger["isDevelopment"] = true;
     logger.debug("Test", "Debug info");
     expect(console.debug).toHaveBeenCalled();
     process.env.NODE_ENV = originalEnv;
@@ -347,7 +347,7 @@ describe("Logger - JSON format all levels", () => {
     const originalFormat = process.env.LOG_FORMAT;
     process.env.LOG_FORMAT = "json";
     const testLogger = new Logger();
-    (testLogger as any).isDevelopment = true;
+    testLogger["isDevelopment"] = true;
     testLogger.info("Test", "Info JSON");
     const [serialized] = (console.info as jest.Mock).mock.calls[0];
     expect(JSON.parse(serialized)).toMatchObject({ level: "info", message: "Info JSON" });
@@ -368,8 +368,8 @@ describe("Logger - JSON format all levels", () => {
     const originalFormat = process.env.LOG_FORMAT;
     process.env.LOG_FORMAT = "json";
     const testLogger = new Logger();
-    (testLogger as any).isDevelopment = true;
-    (testLogger as any).defaultMinLevel = "debug";
+    testLogger["isDevelopment"] = true;
+    testLogger["defaultMinLevel"] = "debug";
     testLogger.debug("Test", "Debug JSON");
     const [serialized] = (console.debug as jest.Mock).mock.calls[0];
     expect(JSON.parse(serialized)).toMatchObject({ level: "debug" });

@@ -173,8 +173,9 @@ function dispatchQueryRaw(sql: string): unknown {
   }
   if (sql.includes("FROM cheer_daily_agg")) {
     return [
-      { date: "2026-03-01", totalBits: BigInt(5000), eventCount: BigInt(30) },
-      { date: "2026-03-02", totalBits: BigInt(3750), eventCount: BigInt(12) },
+      // cheer_daily_agg Int 欄回 number，非 BigInt
+      { date: "2026-03-01", totalBits: 5000, eventCount: 30 },
+      { date: "2026-03-02", totalBits: 3750, eventCount: 12 },
     ];
   }
   if (sql.includes("FROM cheer_events")) {

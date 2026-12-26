@@ -1,4 +1,5 @@
 import { randomUUID } from "crypto";
+import type { ApiClient } from "@twurple/api";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { twurpleAuthService } from "./twurple-auth.service";
@@ -12,9 +13,41 @@ import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 import { withTimeout } from "../utils/timeout.utils";
 import { warnUnknownImageHost, type ImageHostKind } from "../utils/image-host-warn";
 
-// 明確標 Helix 回應形狀，withTimeout 泛型才推得出型別
-interface HelixPageResponse {
-  data?: unknown;
+// ApiClient 用 @twurple/api 真型別（type-only import，執行期
+// 仍走 esm-import 動態載入），不再手寫三入口介面加雙重斷言。
+// callApi 原始 Helix 回應列形狀（snake_case）Twurple 不提供型別，
+// 具名標出本服務讀的欄位與 nullability（Helix 文件：description/
+// thumbnail_url/language 可為 null，clips 的 creator_*/video_id/
+// game_id/embed_url/thumbnail_url 可為 null）。
+interface HelixVideoRow {
+  id: string;
+  title: string;
+  description: string | null;
+  url: string;
+  thumbnail_url: string | null;
+  view_count: number;
+  duration: string;
+  language: string | null;
+  type: string;
+  created_at: string;
+  published_at: string;
+}
+interface HelixClipRow {
+  id: string;
+  url: string;
+  embed_url: string | null;
+  creator_id: string | null;
+  creator_name: string | null;
+  video_id: string | null;
+  game_id: string | null;
+  title: string;
+  view_count: number;
+  created_at: string;
+  thumbnail_url: string | null;
+  duration: number;
+}
+interface HelixPageResponse<Row> {
+  data?: Row[];
   pagination?: { cursor?: string };
 }
 // 縮圖尺寸替換集中一處，順便對不在前端白名單的 host 記 warn。
@@ -34,60 +67,14 @@ function normalizeThumbnail(kind: ImageHostKind, url?: string | null): string | 
   return replaceThumbnailSize(kind, url);
 }
 
-interface ViewerVideosResponse {
-  data: Array<{
-    id: string;
-    title: string;
-    url: string;
-    thumbnailUrl: string;
-    views: number;
-    duration: string;
-    publishDate: Date;
-  }>;
-}
-interface ViewerClipsResponse {
-  data: Array<{
-    id: string;
-    creatorDisplayName: string | null;
-    title: string;
-    url: string;
-    thumbnailUrl: string;
-    views: number;
-    duration: number;
-    creationDate: Date;
-  }>;
-}
-
-// ApiClient 透過動態導入拿不到型別，
-// 明確標出本服務實際用到的三個入口，不再回 any。
-interface VideoApiClient {
-  callApi(options: {
-    type: string;
-    url: string;
-    query: Record<string, string>;
-  }): Promise<HelixPageResponse>;
-  videos: {
-    getVideosByUser(
-      userId: string,
-      options: { limit: number; type: string }
-    ): Promise<ViewerVideosResponse>;
-  };
-  clips: {
-    getClipsForBroadcaster(
-      broadcasterId: string,
-      options: { limit: number }
-    ): Promise<ViewerClipsResponse>;
-  };
-}
-
 export class TwurpleVideoService {
-  private apiClient: VideoApiClient | null = null;
+  private apiClient: ApiClient | null = null;
 
-  private async getClient(): Promise<VideoApiClient> {
+  private async getClient(): Promise<ApiClient> {
     if (!this.apiClient) {
       const { ApiClient } = await importTwurpleApi();
       const authProvider = await twurpleAuthService.getAppAuthProvider();
-      this.apiClient = new ApiClient({ authProvider }) as unknown as VideoApiClient;
+      this.apiClient = new ApiClient({ authProvider });
     }
     return this.apiClient;
   }
@@ -395,8 +382,8 @@ export class TwurpleVideoService {
         // Twurple 無請求逾時，Helix 不回應會卡住
         // sync-videos 整輪循序迴圈（undici 預設約 300 秒），job 旗標打不斷
         // await；逾時走既有 catch 往外丟，差異刪除因未 completedFetch 不執行
-        const response = await withTimeout<HelixPageResponse>(
-          client.callApi({
+        const response = await withTimeout(
+          client.callApi<HelixPageResponse<HelixVideoRow>>({
             type: "helix",
             url: "videos",
             query: {
@@ -410,19 +397,7 @@ export class TwurpleVideoService {
           "Helix videos timed out"
         );
 
-        const data = (response?.data || []) as Array<{
-          id: string;
-          title: string;
-          description: string | null;
-          url: string;
-          thumbnail_url: string | null;
-          view_count: number;
-          duration: string;
-          language: string | null;
-          type: string;
-          created_at: string;
-          published_at: string;
-        }>;
+        const data = response?.data ?? [];
 
         if (data.length === 0) {
           completedFetch = true;
@@ -547,7 +522,7 @@ export class TwurpleVideoService {
 
       // 獲取最新 6 筆 Archive (過往實況)
       // 同上，viewer videos Helix 呼叫包逾時（逾時走既有 catch）
-      const videos = await withTimeout<ViewerVideosResponse>(
+      const videos = await withTimeout(
         client.videos.getVideosByUser(twitchUserId, {
           limit: 6,
           type: "archive",
@@ -556,25 +531,15 @@ export class TwurpleVideoService {
         "Helix getVideosByUser timed out"
       );
 
-      const incomingVideos = videos.data.map(
-        (video: {
-          id: string;
-          title: string;
-          url: string;
-          thumbnailUrl: string;
-          views: number;
-          duration: string;
-          publishDate: Date;
-        }) => ({
-          twitchVideoId: video.id,
-          title: video.title,
-          url: video.url,
-          thumbnailUrl: replaceThumbnailSize("videoThumbnail", video.thumbnailUrl),
-          viewCount: video.views,
-          duration: video.duration,
-          publishedAt: video.publishDate,
-        })
-      );
+      const incomingVideos = videos.data.map((video) => ({
+        twitchVideoId: video.id,
+        title: video.title,
+        url: video.url,
+        thumbnailUrl: replaceThumbnailSize("videoThumbnail", video.thumbnailUrl),
+        viewCount: video.views,
+        duration: video.duration,
+        publishedAt: video.publishDate,
+      }));
 
       // 優化：差異化更新，避免每次全刪全建
       // 使用循序操作取代 interactive transaction，避免多次 round-trip
@@ -670,8 +635,8 @@ export class TwurpleVideoService {
       while (page < MAX_PAGES) {
         fetchedPages++;
         // 同 videos，clips 分頁 Helix 呼叫包逾時
-        const response = await withTimeout<HelixPageResponse>(
-          client.callApi({
+        const response = await withTimeout(
+          client.callApi<HelixPageResponse<HelixClipRow>>({
             type: "helix",
             url: "clips",
             query: {
@@ -684,20 +649,7 @@ export class TwurpleVideoService {
           "Helix clips timed out"
         );
 
-        const data = (response?.data || []) as Array<{
-          id: string;
-          url: string;
-          embed_url: string | null;
-          creator_id: string | null;
-          creator_name: string | null;
-          video_id: string | null;
-          game_id: string | null;
-          title: string;
-          view_count: number;
-          created_at: string;
-          thumbnail_url: string | null;
-          duration: number;
-        }>;
+        const data = response?.data ?? [];
 
         if (data.length === 0) {
           completedFetch = true;
@@ -800,7 +752,7 @@ export class TwurpleVideoService {
 
       // 獲取觀看次數最高的 6 部剪輯（Twitch API 預設按熱門排序）
       // 同上，viewer clips Helix 呼叫包逾時（逾時走既有 catch）
-      const topClips = await withTimeout<ViewerClipsResponse>(
+      const topClips = await withTimeout(
         client.clips.getClipsForBroadcaster(twitchUserId, {
           limit: 6,
         }),
@@ -808,29 +760,18 @@ export class TwurpleVideoService {
         "Helix getClipsForBroadcaster timed out"
       );
 
-      const incomingClips = topClips.data.map(
-        (clip: {
-          id: string;
-          creatorDisplayName: string | null;
-          title: string;
-          url: string;
-          thumbnailUrl: string;
-          views: number;
-          duration: number;
-          creationDate: Date;
-        }) => ({
-          twitchClipId: clip.id,
-          // ViewerChannelClip 無 creatorId，刪帳清不掉剪輯者名稱且同步會寫回；
-          // 前端觀眾頁未顯示此欄位，固定寫 null（既有列下次同步因 changed 清除）
-          creatorName: null as string | null,
-          title: clip.title,
-          url: clip.url,
-          thumbnailUrl: replaceThumbnailSize("clipThumbnail", clip.thumbnailUrl),
-          viewCount: clip.views,
-          duration: clip.duration,
-          createdAt: clip.creationDate,
-        })
-      );
+      const incomingClips = topClips.data.map((clip) => ({
+        twitchClipId: clip.id,
+        // ViewerChannelClip 無 creatorId，刪帳清不掉剪輯者名稱且同步會寫回；
+        // 前端觀眾頁未顯示此欄位，固定寫 null（既有列下次同步因 changed 清除）
+        creatorName: null as string | null,
+        title: clip.title,
+        url: clip.url,
+        thumbnailUrl: replaceThumbnailSize("clipThumbnail", clip.thumbnailUrl),
+        viewCount: clip.views,
+        duration: clip.duration,
+        createdAt: clip.creationDate,
+      }));
 
       // 優化：差異化更新，避免每次全刪全建
       // 使用循序操作取代 interactive transaction，避免多次 round-trip

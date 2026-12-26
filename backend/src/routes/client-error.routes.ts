@@ -14,12 +14,12 @@
  * 也不會先被 1mb 全域 parser 解析。413 / 壞 JSON 仍走全域 error handler。
  */
 import { rateLimitBody } from "../utils/error-response";
-import { Router, Request, Response } from "express";
+import { Router, type Response } from "express";
 import express from "express";
 import rateLimit from "express-rate-limit";
 import { z } from "zod";
 
-import { validateRequest } from "../middlewares/validate.middleware";
+import { validateRequest, type ValidatedRequest } from "../middlewares/validate.middleware";
 import { getApiRateLimitKey } from "../modules/auth/auth-rate-limit";
 import { logger } from "../utils/logger";
 import { normalizeRoutePath } from "../utils/performance-monitor";
@@ -71,8 +71,8 @@ clientErrorRoutes.post(
   globalLimiter,
   express.json({ limit: "16kb" }),
   validateRequest({ body: clientErrorBodySchema }),
-  (req: Request, res: Response) => {
-    const body = req.body as z.infer<typeof clientErrorBodySchema>;
+  (req: ValidatedRequest<{ body: typeof clientErrorBodySchema }>, res: Response) => {
+    const body = req.body;
     // 使用者輸入只放物件參數（logger 會遮罩敏感鍵與字串內的
     // token/secret，換行也由序列化跳脫），不拼進訊息字串。
     // path 含 viewerId/channelId 等識別段，過 normalizeRoutePath

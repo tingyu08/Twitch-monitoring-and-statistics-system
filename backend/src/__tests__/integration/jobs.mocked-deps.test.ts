@@ -52,8 +52,8 @@ jest.mock("../../utils/memory-monitor", () => ({
 describe("Story 3.3: Jobs Integration", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    (channelStatsSyncJob as any).isRunning = false;
-    (streamStatusJob as any).isRunning = false;
+    channelStatsSyncJob["isRunning"] = false;
+    streamStatusJob["isRunning"] = false;
   });
 
   describe("StreamStatusJob", () => {

@@ -5,7 +5,7 @@ info:
     Twitch 實況監控與統計平台 API 文檔
 
     > **注意**：本文件涵蓋全部現行路由的 method、path 與認證方式
-    > （80 路徑、86 操作，含 `GET /`；Twurple 動態掛載的 `/api/eventsub/*` 見下方註記），
+    > （81 路徑、87 操作，含 `GET /`；Twurple 動態掛載的 `/api/eventsub/*` 見下方註記），
     > 前端與 extension 在用端點已補 request/response schema（前端型別由本文件以 openapi-typescript 產生至 frontend/src/lib/api/openapi-types.ts，改 schema 後須跑 npm --workspace frontend run generate:api-types；request 對照後端 Zod schema、
     > response 對照 controller 回傳與前端 lib/api 型別）；管理員診斷端點的巢狀欄位以
     > `backend/src/modules/*/*.routes.ts` 與對應 controller 為準。條件掛載：
@@ -2064,7 +2064,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessDataResponse"
+                $ref: "#/components/schemas/PerformanceStatsResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -2082,7 +2082,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessDataResponse"
+                $ref: "#/components/schemas/PerformanceSlowResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -2100,7 +2100,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessDataResponse"
+                $ref: "#/components/schemas/PerformanceQueuesResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -2125,7 +2125,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessDataResponse"
+                $ref: "#/components/schemas/PerformanceFailedQueuesResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2172,7 +2172,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessResponse"
+                $ref: "#/components/schemas/AdminMessageResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2200,7 +2200,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessResponse"
+                $ref: "#/components/schemas/TokenStatsResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -2218,7 +2218,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessResponse"
+                $ref: "#/components/schemas/TokenLastValidationResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -2236,7 +2236,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessResponse"
+                $ref: "#/components/schemas/TokenNeedsRefreshResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "500":
@@ -2255,7 +2255,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessResponse"
+                $ref: "#/components/schemas/TokenValidateAllResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2276,7 +2276,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessResponse"
+                $ref: "#/components/schemas/TokenRecoverInvalidResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2304,7 +2304,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessResponse"
+                $ref: "#/components/schemas/TokenValidateResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2349,7 +2349,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AdminSuccessResponse"
+                $ref: "#/components/schemas/AdminMessageResponse"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3728,24 +3728,201 @@ components:
         timestamp: { type: string, format: date-time }
         error: { type: string }
         code: { type: string, enum: [INTERNAL_ERROR] }
+    # admin/health 寬鬆 schema 收緊——每操作專屬 schema，
+    # data 內層 required/properties 依 handler 實際回傳形狀。
+    QueueStatus:
+      type: object
+      required: [queued, processing, total]
+      properties:
+        queued: { type: integer }
+        processing: { type: integer }
+        total: { type: integer }
+        failed: { type: integer }
+        oldestWaitingMs: { type: number }
+        oldestActiveMs: { type: number }
+        avgCompletedMs: { type: number }
+        p95CompletedMs: { type: number }
+        failedRatioPercent: { type: number }
+    QueueDiagnostics:
+      type: object
+      required: [status, failedJobs]
+      properties:
+        status:
+          $ref: "#/components/schemas/QueueStatus"
+        failedJobs:
+          type: array
+          items:
+            type: object
+            required: [id, name, failedReason, attemptsMade, timestamp]
+            properties:
+              id: { type: string }
+              name: { type: string }
+              failedReason: { type: string }
+              attemptsMade: { type: integer }
+              timestamp: { type: number }
+    JobCircuitBreakerItem:
+      type: object
+      required: [jobName, consecutiveFailures, pausedUntil, paused]
+      properties:
+        jobName: { type: string }
+        consecutiveFailures: { type: integer }
+        pausedUntil: { type: string, format: date-time, nullable: true }
+        paused: { type: boolean }
+    CacheStats:
+      type: object
+      required: [hits, misses, size, itemCount, memoryUsage, hitRate]
+      properties:
+        hits: { type: integer }
+        misses: { type: integer }
+        size: { type: integer }
+        itemCount: { type: integer }
+        memoryUsage: { type: number }
+        hitRate: { type: number }
+        pendingRequests: { type: integer }
+    ListenerStats:
+      type: object
+      required:
+        [totalChannels, activeChannels, pausedChannels, lastHealthCheck, isHealthy, instanceId]
+      properties:
+        totalChannels: { type: integer }
+        activeChannels: { type: integer }
+        pausedChannels: { type: integer }
+        lastHealthCheck: { type: string, format: date-time, nullable: true }
+        isHealthy: { type: boolean }
+        instanceId: { type: string }
     DetailedHealthResponse:
       type: object
       required: [status, timestamp, components, system]
       properties:
-        status: { type: string }
+        status: { type: string, enum: [healthy, degraded, unhealthy] }
         timestamp: { type: string, format: date-time }
-        components: { type: object, additionalProperties: true }
-        system: { type: object, additionalProperties: true }
+        components:
+          type: object
+          required: [database, twitchChat, listenerManager, cache, startup, jobs]
+          properties:
+            database:
+              type: object
+              required: [status]
+              properties:
+                status: { type: string, enum: [healthy, unhealthy] }
+            twitchChat:
+              type: object
+              required: [status, connected, channelCount]
+              properties:
+                status: { type: string, enum: [healthy, unhealthy] }
+                connected: { type: boolean }
+                channelCount: { type: integer }
+            listenerManager:
+              type: object
+              required:
+                - status
+                - totalChannels
+                - activeChannels
+                - pausedChannels
+                - lastHealthCheck
+                - isHealthy
+                - instanceId
+              properties:
+                status: { type: string, enum: [healthy, degraded, unhealthy] }
+                totalChannels: { type: integer }
+                activeChannels: { type: integer }
+                pausedChannels: { type: integer }
+                lastHealthCheck: { type: string, format: date-time, nullable: true }
+                isHealthy: { type: boolean }
+                instanceId: { type: string }
+            cache:
+              type: object
+              required: [status, hits, misses, size, itemCount, memoryUsage, hitRate]
+              properties:
+                status: { type: string, enum: [healthy] }
+                hits: { type: integer }
+                misses: { type: integer }
+                size: { type: integer }
+                itemCount: { type: integer }
+                memoryUsage: { type: number }
+                hitRate: { type: number }
+                pendingRequests: { type: integer }
+            startup:
+              type: object
+              required: [status, failedComponents]
+              properties:
+                status: { type: string, enum: [healthy, degraded] }
+                failedComponents:
+                  type: array
+                  items: { type: string }
+            jobs:
+              type: object
+              required: [status, runs, circuitBreaker]
+              properties:
+                status: { type: string, enum: [healthy, degraded, partial, unknown] }
+                runs:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                      - jobName
+                      - lastOutcome
+                      - lastRunAt
+                      - lastSuccessAt
+                      - lastSucceeded
+                      - lastFailed
+                      - lastSkipped
+                      - lastNotFound
+                      - consecutiveUnsuccessfulRuns
+                      - consecutiveFailedRuns
+                      - lastError
+                    properties:
+                      jobName: { type: string }
+                      lastOutcome: { type: string }
+                      lastRunAt: { type: string, format: date-time, nullable: true }
+                      lastSuccessAt: { type: string, format: date-time, nullable: true }
+                      lastSucceeded: { type: integer, nullable: true }
+                      lastFailed: { type: integer, nullable: true }
+                      lastSkipped: { type: integer, nullable: true }
+                      lastNotFound: { type: integer, nullable: true }
+                      consecutiveUnsuccessfulRuns: { type: integer }
+                      consecutiveFailedRuns: { type: integer }
+                      lastError: { type: object, nullable: true, additionalProperties: true }
+                circuitBreaker:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/JobCircuitBreakerItem"
+        system:
+          type: object
+          required: [uptime, memory, nodeVersion, platform, env]
+          properties:
+            uptime: { type: number }
+            memory:
+              type: object
+              required: [heapUsed, heapTotal, rss, warning]
+              properties:
+                heapUsed: { type: string }
+                heapTotal: { type: string }
+                rss: { type: string }
+                warning: { type: string, enum: [normal, medium, high] }
+            nodeVersion: { type: string }
+            platform: { type: string }
+            env: { type: string }
     ListenersResponse:
       type: object
-      required: [stats, channels]
-      additionalProperties: true
+      required: [status, details, stats, channels]
       properties:
-        stats: { type: object, additionalProperties: true }
+        status: { type: string, enum: [healthy, degraded, unhealthy] }
+        details:
+          type: object
+          required: [connected, channelCount, maxChannels, lastHealthCheck]
+          properties:
+            connected: { type: boolean }
+            channelCount: { type: integer }
+            maxChannels: { type: integer }
+            lastHealthCheck: { type: string, format: date-time, nullable: true }
+        stats:
+          $ref: "#/components/schemas/ListenerStats"
         channels:
           type: array
           items:
             type: object
+            required: [name, isLive, priority, lastActivity]
             properties:
               name: { type: string }
               isLive: { type: boolean }
@@ -3758,6 +3935,7 @@ components:
         enabled: { type: boolean }
         currentInstance:
           type: object
+          required: [id, acquiredChannels, channels]
           properties:
             id: { type: string }
             acquiredChannels: { type: integer }
@@ -3766,29 +3944,312 @@ components:
               items: { type: string }
         allInstances:
           type: array
-          items: { type: object, additionalProperties: true }
+          items:
+            type: object
+            required: [instanceId, channelCount, lastHeartbeat, isHealthy]
+            properties:
+              instanceId: { type: string }
+              channelCount: { type: integer }
+              lastHeartbeat: { type: string, format: date-time }
+              isHealthy: { type: boolean }
         channelLocks:
           type: array
           items:
             type: object
+            required: [channelId, instanceId, acquiredAt, lastHeartbeat]
             properties:
               channelId: { type: string }
               instanceId: { type: string }
               acquiredAt: { type: string, format: date-time }
               lastHeartbeat: { type: string, format: date-time }
-    AdminSuccessResponse:
+    AdminMessageResponse:
       type: object
-      required: [success]
-      additionalProperties: true
-      description: 管理員端點回應；success 之外欄位依端點而異，見對應 routes 檔
+      required: [success, message]
       properties:
-        success: { type: boolean }
-    AdminSuccessDataResponse:
+        success: { type: boolean, enum: [true] }
+        message: { type: string }
+    PerformanceStatsResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, enum: [true] }
+        data:
+          type: object
+          required: [api, cache, memory, queues, unavailable, redis, jobs, alerts, system, collectedAt]
+          properties:
+            api:
+              type: object
+              required:
+                - totalRequests
+                - averageResponseTime
+                - slowRequests
+                - fastRequests
+                - p50
+                - p95
+                - p99
+                - errorRequests
+                - clientErrorRequests
+                - abortedRequests
+                - errorRate
+                - statusClasses
+                - windowCapacity
+                - cumulative
+                - requestsByPath
+                - slowThreshold
+              properties:
+                totalRequests: { type: integer }
+                averageResponseTime: { type: number }
+                slowRequests: { type: integer }
+                fastRequests: { type: integer }
+                p50: { type: number }
+                p95: { type: number }
+                p99: { type: number }
+                errorRequests: { type: integer }
+                clientErrorRequests: { type: integer }
+                abortedRequests: { type: integer }
+                errorRate: { type: number }
+                statusClasses: { type: object, additionalProperties: true }
+                windowCapacity: { type: integer }
+                cumulative: { type: object, additionalProperties: true }
+                requestsByPath: { type: object, additionalProperties: true }
+                memory: { type: object, additionalProperties: true }
+                dbQueries: { type: object, additionalProperties: true }
+                slowThreshold: { type: number }
+            cache:
+              $ref: "#/components/schemas/CacheStats"
+            memory:
+              type: object
+              required: [heapUsed, heapTotal, rss, external, arrayBuffers, thresholds, unit]
+              properties:
+                heapUsed: { type: number }
+                heapTotal: { type: number }
+                rss: { type: number }
+                external: { type: number }
+                arrayBuffers: { type: number }
+                thresholds:
+                  type: object
+                  required: [warningMB, criticalMB]
+                  properties:
+                    warningMB: { type: number }
+                    criticalMB: { type: number }
+                unit: { type: string, enum: [MB] }
+            queues:
+              type: object
+              required: [revenueSync, dataExport]
+              properties:
+                # Redis 斷線時該佇列統計為 null，並列入 unavailable
+                revenueSync:
+                  nullable: true
+                  allOf:
+                    - $ref: "#/components/schemas/QueueStatus"
+                dataExport:
+                  nullable: true
+                  allOf:
+                    - $ref: "#/components/schemas/QueueStatus"
+            # Redis 斷線時標示哪些佇列統計不可用（空陣列為全部可用）
+            unavailable:
+              type: array
+              items:
+                type: string
+                enum: [revenueSync, dataExport]
+            redis:
+              type: object
+              required: [circuitBreaker]
+              properties:
+                circuitBreaker:
+                  type: object
+                  required:
+                    - enabled
+                    - ready
+                    - open
+                    - state
+                    - openUntil
+                    - remainingOpenMs
+                    - openedCount
+                    - lastFailureReason
+                    - failureThreshold
+                    - breakerWindowMs
+                  properties:
+                    enabled: { type: boolean }
+                    ready: { type: boolean }
+                    open: { type: boolean }
+                    state: { type: string }
+                    openUntil: { type: string, format: date-time, nullable: true }
+                    remainingOpenMs: { type: number }
+                    openedCount: { type: integer }
+                    lastFailureReason: { type: string, nullable: true }
+                    failureThreshold: { type: integer }
+                    breakerWindowMs: { type: number }
+            jobs:
+              type: object
+              required: [circuitBreaker]
+              properties:
+                circuitBreaker:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/JobCircuitBreakerItem"
+            alerts:
+              type: array
+              items: { type: string }
+            system:
+              type: object
+              required: [uptime, nodeVersion, platform]
+              properties:
+                uptime: { type: integer }
+                nodeVersion: { type: string }
+                platform: { type: string }
+            collectedAt: { type: string, format: date-time }
+    PerformanceSlowResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, enum: [true] }
+        data:
+          type: object
+          required: [count, threshold, requests]
+          properties:
+            count: { type: integer }
+            threshold: { type: number }
+            requests:
+              type: array
+              items:
+                type: object
+                required: [path, method, duration, statusCode, timestamp]
+                properties:
+                  path: { type: string }
+                  method: { type: string }
+                  duration: { type: number }
+                  statusCode: { type: integer }
+                  timestamp: { type: string, format: date-time }
+                  requestId: { type: string }
+                  aborted: { type: boolean }
+    PerformanceQueuesResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, enum: [true] }
+        data:
+          type: object
+          required: [revenueSync, dataExport, collectedAt]
+          properties:
+            revenueSync:
+              $ref: "#/components/schemas/QueueStatus"
+            dataExport:
+              $ref: "#/components/schemas/QueueStatus"
+            collectedAt: { type: string, format: date-time }
+    PerformanceFailedQueuesResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, enum: [true] }
+        data:
+          type: object
+          required: [revenueSync, dataExport, collectedAt]
+          properties:
+            revenueSync:
+              $ref: "#/components/schemas/QueueDiagnostics"
+            dataExport:
+              $ref: "#/components/schemas/QueueDiagnostics"
+            collectedAt: { type: string, format: date-time }
+    TokenValidationStats:
+      type: object
+      required: [total, valid, invalid, transient, errored]
+      properties:
+        total: { type: integer }
+        valid: { type: integer }
+        invalid: { type: integer }
+        transient: { type: integer }
+        errored: { type: integer }
+    TokenStatsResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, enum: [true] }
+        data:
+          type: object
+          required: [tokenStats]
+          properties:
+            tokenStats: { type: object, additionalProperties: { type: integer } }
+    TokenLastValidationResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, enum: [true] }
+        message: { type: string }
+        data:
+          type: object
+          nullable: true
+          required: [success, startTime, endTime, duration, stats, errorCount]
+          properties:
+            success: { type: boolean }
+            startTime: { type: string, format: date-time }
+            endTime: { type: string, format: date-time }
+            duration: { type: string }
+            stats:
+              $ref: "#/components/schemas/TokenValidationStats"
+            errorCount: { type: integer }
+    TokenNeedsRefreshResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, enum: [true] }
+        data:
+          type: object
+          required: [count, tokens]
+          properties:
+            count: { type: integer }
+            tokens:
+              type: array
+              items:
+                type: object
+                required: [id, ownerType, streamerId, viewerId]
+                properties:
+                  id: { type: string }
+                  ownerType: { type: string }
+                  streamerId: { type: string, nullable: true }
+                  viewerId: { type: string, nullable: true }
+    TokenValidateAllResponse:
       type: object
       required: [success, data]
       properties:
         success: { type: boolean }
-        data: { type: object, additionalProperties: true }
+        data:
+          type: object
+          required: [duration, stats, errors, hasMoreErrors]
+          properties:
+            duration: { type: string }
+            stats:
+              $ref: "#/components/schemas/TokenValidationStats"
+            errors:
+              type: array
+              items: { type: string }
+            hasMoreErrors: { type: boolean }
+    TokenRecoverInvalidResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, enum: [true] }
+        data:
+          type: object
+          required: [total, recovered, stillInvalid, skipped]
+          properties:
+            total: { type: integer }
+            recovered: { type: integer }
+            stillInvalid: { type: integer }
+            skipped: { type: integer }
+    TokenValidateResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success: { type: boolean, enum: [true] }
+        data:
+          type: object
+          required: [isValid, status, message]
+          properties:
+            isValid: { type: boolean }
+            status: { type: string, enum: [active, expired, revoked, invalid] }
+            message: { type: string }
+            notFound: { type: boolean }
     AdminErrorResponse:
       type: object
       # admin handler 手寫錯誤 envelope（刻意保留，見
@@ -3838,13 +4299,18 @@ components:
               type: object
               required: [circuitBreaker]
               properties:
-                circuitBreaker: { type: object, additionalProperties: true }
+                circuitBreaker:
+                  type: array
+                  items:
+                    $ref: "#/components/schemas/JobCircuitBreakerItem"
             checkedAt: { type: string, format: date-time }
     EventSubStatusResponse:
       type: object
-      required: [enabled]
-      additionalProperties: true
-      description: Twurple EventSub 狀態（getStatus 展開）加 enabled/callbackUrl
+      required: [initialized, subscribedChannels, unsubscribeDeleteFailures, enabled]
       properties:
+        initialized: { type: boolean }
+        subscribedChannels: { type: integer }
+        unsubscribeDeleteFailures: { type: integer }
         enabled: { type: boolean }
+        # EVENTSUB_CALLBACK_URL 未設定時省略此欄位
         callbackUrl: { type: string }

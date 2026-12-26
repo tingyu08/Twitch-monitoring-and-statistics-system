@@ -13,6 +13,7 @@ import type {
   TwitchSubInfo,
   TwitchGiftSubInfo,
   TwitchRaidInfo,
+  TwitchUserNotice,
 } from "../types/twurple-chat.types";
 import type { TokenWriteOutcome } from "./token-persistence";
 import type { pickActiveStreamerToken } from "./twitch-token-picker";
@@ -253,7 +254,7 @@ export class TwurpleChatService {
     channel: string,
     user: string,
     subInfo: TwitchSubInfo,
-    msg: TwitchChatMessage | null
+    msg: TwitchUserNotice | null
   ): void {
     this.events.handleSubscription(channel, user, subInfo, msg);
   }
@@ -262,7 +263,7 @@ export class TwurpleChatService {
     channel: string,
     user: string,
     subInfo: TwitchGiftSubInfo,
-    msg: TwitchChatMessage | null
+    msg: TwitchUserNotice | null
   ): void {
     this.events.handleGiftSub(channel, user, subInfo, msg);
   }
@@ -271,7 +272,7 @@ export class TwurpleChatService {
     channel: string,
     user: string,
     raidInfo: TwitchRaidInfo,
-    msg: TwitchChatMessage | null
+    msg: TwitchUserNotice | null
   ): Promise<void> {
     return this.events.handleRaid(channel, user, raidInfo, msg);
   }

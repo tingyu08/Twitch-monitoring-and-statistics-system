@@ -48,8 +48,8 @@ describe("ViewerMessageRepository config fallback", () => {
     const repo = new ViewerMessageRepository();
     const flushSpy = jest.spyOn(repo as any, "flushBuffers").mockResolvedValue(undefined);
 
-    (repo as any).flushInProgress = true;
-    (repo as any).messageBuffer = Array.from({ length: 49 }, () => ({
+    repo["flushInProgress"] = true;
+    repo["messageBuffer"] = Array.from({ length: 49 }, () => ({
       viewerId: "v",
       channelId: "c",
       messageText: "m",
@@ -62,14 +62,12 @@ describe("ViewerMessageRepository config fallback", () => {
       retryCount: 0,
     }));
 
-    (repo as any).enqueueMessage({
+    repo["enqueueMessage"]({
       viewerId: "v",
       channelId: "c",
       messageText: "m",
       messageType: "CHAT",
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
-      badges: null,
-      emotesUsed: null,
       bitsAmount: null,
       emoteCount: 0,
       retryCount: 0,

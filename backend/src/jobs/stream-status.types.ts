@@ -1,32 +1,41 @@
+import type { Prisma } from "@prisma/client";
+
 /**
- * AEG 拆分：stream-status 共用型別與結果形狀（原 stream-status.job.ts）。
+ * stream-status 共用型別與結果形狀。
  */
 
-// 避免循環依賴和類型錯誤，定義本地介面
-export interface MonitoredChannel {
-  id: string;
-  streamerId: string | null;
-  twitchChannelId: string;
-  channelName: string;
-  isLive: boolean;
-  lastLiveCheckAt: Date | null;
-  currentViewerCount: number | null;
-  currentTitle: string | null;
-  currentGameName: string | null;
-  currentStreamStartedAt: Date | null;
-}
+// select 單一來源，列型別由 Prisma 推導，nullability 跟 schema 走。
+export const monitoredChannelSelect = {
+  id: true,
+  streamerId: true,
+  twitchChannelId: true,
+  channelName: true,
+  isLive: true,
+  lastLiveCheckAt: true,
+  currentViewerCount: true,
+  currentTitle: true,
+  currentGameName: true,
+  currentStreamStartedAt: true,
+} satisfies Prisma.ChannelSelect;
 
-export interface ActiveStreamSession {
-  id: string;
-  channelId: string;
-  /** 用於判斷是否為重開台（不同場直播） */
-  twitchStreamId: string | null;
-  startedAt: Date;
-  avgViewers: number | null;
-  peakViewers: number | null;
-  title: string | null;
-  category: string | null;
-}
+export type MonitoredChannel = Prisma.ChannelGetPayload<{
+  select: typeof monitoredChannelSelect;
+}>;
+
+export const activeStreamSessionSelect = {
+  id: true,
+  channelId: true,
+  twitchStreamId: true,
+  startedAt: true,
+  avgViewers: true,
+  peakViewers: true,
+  title: true,
+  category: true,
+} satisfies Prisma.StreamSessionSelect;
+
+export type ActiveStreamSession = Prisma.StreamSessionGetPayload<{
+  select: typeof activeStreamSessionSelect;
+}>;
 
 export interface StreamStatusResult {
   checked: number;

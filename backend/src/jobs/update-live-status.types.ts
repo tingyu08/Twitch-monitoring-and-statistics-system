@@ -1,14 +1,22 @@
-export type MonitoredChannelRow = {
-  id: string;
-  twitchChannelId: string;
-  channelName: string;
-  isLive: boolean;
-  lastLiveCheckAt: Date | null;
-  currentViewerCount: number | null;
-  currentTitle: string | null;
-  currentGameName: string | null;
-  currentStreamStartedAt: Date | null;
-};
+import type { Prisma } from "@prisma/client";
+
+// select 單一來源，列型別由 Prisma 推導（nullability 跟
+// schema 走），repository 不再 as 斷言遮住漂移。
+export const monitoredChannelSelect = {
+  id: true,
+  twitchChannelId: true,
+  channelName: true,
+  isLive: true,
+  lastLiveCheckAt: true,
+  currentViewerCount: true,
+  currentTitle: true,
+  currentGameName: true,
+  currentStreamStartedAt: true,
+} satisfies Prisma.ChannelSelect;
+
+export type MonitoredChannelRow = Prisma.ChannelGetPayload<{
+  select: typeof monitoredChannelSelect;
+}>;
 
 export type ChangedChannelUpdate = {
   channelId: string;

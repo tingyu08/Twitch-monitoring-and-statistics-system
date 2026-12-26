@@ -115,9 +115,9 @@ describe("syncVideosJob", () => {
     // Default: empty results so handler exits quickly
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
-    ((prisma as any).systemSetting.findUnique as jest.Mock).mockResolvedValue(null);
-    ((prisma as any).systemSetting.upsert as jest.Mock).mockResolvedValue({});
-    ((prisma as any).systemSetting.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
+    (prisma["systemSetting"].findUnique as jest.Mock).mockResolvedValue(null);
+    (prisma["systemSetting"].upsert as jest.Mock).mockResolvedValue({});
+    (prisma["systemSetting"].deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
     (twurpleVideoService.syncVideos as jest.Mock).mockResolvedValue(undefined);
     (twurpleVideoService.syncClips as jest.Mock).mockResolvedValue(undefined);
     (twurpleVideoService.syncViewerVideos as jest.Mock).mockResolvedValue(undefined);
@@ -413,10 +413,10 @@ describe("syncVideosJob", () => {
   });
   // 續跑 checkpoint
   describe("checkpoint resume (AEK)", () => {
-    const systemSetting = () => (prisma as any).systemSetting;
+    const systemSetting = () => prisma["systemSetting"];
 
     it("resumes streamer phase from saved cursor and clears it on completion", async () => {
-      systemSetting().findUnique.mockImplementation(async ({ where }: any) =>
+      (systemSetting().findUnique as jest.Mock).mockImplementation(async ({ where }: any) =>
         where.key === "sync_videos_streamer_cursor" ? { value: "s50" } : null
       );
       (prisma.streamer.findMany as jest.Mock).mockResolvedValueOnce([makeStreamer("s51")]);
@@ -436,7 +436,7 @@ describe("syncVideosJob", () => {
     });
 
     it("wraps to the beginning in the same run when resume cursor is past the end", async () => {
-      systemSetting().findUnique.mockImplementation(async ({ where }: any) =>
+      (systemSetting().findUnique as jest.Mock).mockImplementation(async ({ where }: any) =>
         where.key === "sync_videos_streamer_cursor" ? { value: "zzz" } : null
       );
       (prisma.streamer.findMany as jest.Mock)
@@ -450,7 +450,7 @@ describe("syncVideosJob", () => {
     });
 
     it("checkpoint read failure runs from the beginning and does not write that key", async () => {
-      systemSetting().findUnique.mockRejectedValue(new Error("db down"));
+      (systemSetting().findUnique as jest.Mock).mockRejectedValue(new Error("db down"));
       (prisma.streamer.findMany as jest.Mock).mockResolvedValueOnce([makeStreamer("s1")]);
 
       await run();

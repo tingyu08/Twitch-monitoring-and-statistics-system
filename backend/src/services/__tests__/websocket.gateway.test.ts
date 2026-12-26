@@ -20,6 +20,7 @@ jest.mock("../../utils/logger", () => ({
 }));
 
 import { logger } from "../../utils/logger";
+import { assignPrivate, fake, spyOnPrivate } from "../../../test-helpers/private-access";
 import { WebSocketGateway } from "../websocket.gateway";
 import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
 
@@ -33,7 +34,7 @@ describe("WebSocketGateway", () => {
     const to = jest.fn().mockReturnValue({ emit });
     const gateway = new WebSocketGateway();
 
-    (gateway as any).io = { to };
+    gateway["io"] = fake({ to });
 
     gateway.emitViewerStatsBatch("viewer-1", [
       { channelId: "c1", messageCountDelta: 2 },
@@ -54,7 +55,7 @@ describe("WebSocketGateway", () => {
     const to = jest.fn().mockReturnValue({ emit });
     const gateway = new WebSocketGateway();
 
-    (gateway as any).io = { to };
+    gateway["io"] = fake({ to });
 
     gateway.emitViewerStatsBatch("viewer-1", []);
 
@@ -68,7 +69,7 @@ describe("WebSocketGateway", () => {
       emit: (event: string, data: unknown) => events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
-    (gateway as any).io = { to };
+    gateway["io"] = fake({ to });
 
     // startedAt 以 Date 傳入、出口正規化為 ISO 字串
     gateway.broadcastStreamStatus("stream.online", {
@@ -113,8 +114,8 @@ describe("WebSocketGateway", () => {
       emit: (event: string, data: unknown) => events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
-    (gateway as any).io = { to };
-    (gateway as any).CHANNEL_UPDATE_DEBOUNCE_MS = 10;
+    gateway["io"] = fake({ to });
+    assignPrivate(gateway, "CHANNEL_UPDATE_DEBOUNCE_MS", 10);
 
     gateway.broadcastStreamStatus("channel.update", { channelId: "ch-1", title: "old" });
     gateway.broadcastStreamStatus("channel.update", { channelId: "ch-1", title: "new" });
@@ -137,7 +138,7 @@ describe("WebSocketGateway", () => {
       emit: (event: string, data: unknown) => events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
-    (gateway as any).io = { to };
+    gateway["io"] = fake({ to });
 
     // 即使呼叫端夾帶 message 也不得被廣播
     gateway.broadcastChatHeat({
@@ -173,7 +174,7 @@ describe("WebSocketGateway", () => {
     const subQuit = jest.fn().mockResolvedValue(undefined);
     const gateway = new WebSocketGateway();
 
-    (gateway as any).io = {
+    gateway["io"] = fake({
       sockets: {
         sockets: new Map([
           ["a", {}],
@@ -181,9 +182,9 @@ describe("WebSocketGateway", () => {
         ]),
       },
       close,
-    };
-    (gateway as any).pubClient = { quit: pubQuit };
-    (gateway as any).subClient = { quit: subQuit };
+    });
+    gateway["pubClient"] = fake({ quit: pubQuit });
+    gateway["subClient"] = fake({ quit: subQuit });
 
     expect(gateway.getConnectionCount()).toBe(2);
     await gateway.shutdown();
@@ -199,7 +200,7 @@ describe("WebSocketGateway", () => {
     const to = jest.fn().mockReturnValue({ emit });
     const gateway = new WebSocketGateway();
 
-    (gateway as any).io = { to, emit };
+    gateway["io"] = fake({ to, emit });
 
     gateway.emitViewerStats("v-1", { channelId: "ch-2", messageCountDelta: 3 });
 
@@ -214,7 +215,7 @@ describe("WebSocketGateway", () => {
     const to = jest.fn().mockReturnValue({ emit });
     const gateway = new WebSocketGateway();
 
-    (gateway as any).io = { to, emit };
+    gateway["io"] = fake({ to, emit });
 
     gateway.broadcastStreamStatus("channel.update", { title: "no-id-update" });
 
@@ -228,7 +229,7 @@ describe("WebSocketGateway", () => {
       emit: (event: string, data: unknown) => events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
-    (gateway as any).io = { to };
+    gateway["io"] = fake({ to });
 
     gateway.broadcastStreamStatus("stream.online", {
       channelId: "ch-1",
@@ -249,7 +250,7 @@ describe("WebSocketGateway", () => {
     const to = jest.fn().mockReturnValue({ emit });
     const gateway = new WebSocketGateway();
 
-    (gateway as any).io = { to };
+    gateway["io"] = fake({ to });
 
     gateway.emitViewerStats("viewer-2", { channelId: "c9", messageCountDelta: 7 });
 
@@ -269,9 +270,9 @@ describe("WebSocketGateway", () => {
     }));
     const gateway = new WebSocketGateway();
 
-    (gateway as any).io = { to };
-    (gateway as any).CHANNEL_UPDATE_DEBOUNCE_MS = 10;
-    (gateway as any).MAX_PENDING_UPDATES = 2;
+    gateway["io"] = fake({ to });
+    assignPrivate(gateway, "CHANNEL_UPDATE_DEBOUNCE_MS", 10);
+    assignPrivate(gateway, "MAX_PENDING_UPDATES", 2);
 
     gateway.broadcastStreamStatus("channel.update", { channelId: "ch-1", title: "first" });
     gateway.broadcastStreamStatus("channel.update", { channelId: "ch-2", title: "second" });
@@ -290,14 +291,14 @@ describe("WebSocketGateway", () => {
 
     const gateway = new WebSocketGateway();
 
-    (gateway as any).pendingChannelUpdates.set("ch-1", { channelId: "ch-1" });
-    (gateway as any).channelUpdateFlushTimer = setTimeout(() => undefined, 1000);
-    (gateway as any).io = null;
+    gateway["pendingChannelUpdates"].set("ch-1", { channelId: "ch-1" });
+    gateway["channelUpdateFlushTimer"] = setTimeout(() => undefined, 1000);
+    gateway["io"] = null;
 
-    (gateway as any).flushChannelUpdates();
+    gateway["flushChannelUpdates"]();
 
-    expect((gateway as any).pendingChannelUpdates.size).toBe(0);
-    expect((gateway as any).channelUpdateFlushTimer).toBeNull();
+    expect(gateway["pendingChannelUpdates"].size).toBe(0);
+    expect(gateway["channelUpdateFlushTimer"]).toBeNull();
   });
 
   it("handles join/leave/viewer events and emits connected ack", () => {
@@ -319,7 +320,7 @@ describe("WebSocketGateway", () => {
     };
     const gateway = new WebSocketGateway();
 
-    (gateway as any).handleConnection(socket);
+    gateway["handleConnection"](fake(socket));
 
     expect(socket.emit).toHaveBeenCalledWith("connected", { socketId: "sock-1" });
 
@@ -355,7 +356,7 @@ describe("WebSocketGateway", () => {
     const to = jest.fn().mockReturnValue({ emit });
     const gateway = new WebSocketGateway();
 
-    (gateway as any).io = { to };
+    gateway["io"] = fake({ to });
 
     gateway.broadcastStreamStatus("stream.online", {
       channelId: "",
@@ -376,8 +377,8 @@ describe("WebSocketGateway", () => {
       emit: (event: string, data: unknown) => events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
-    (gateway as any).io = { to };
-    (gateway as any).CHANNEL_UPDATE_DEBOUNCE_MS = 10;
+    gateway["io"] = fake({ to });
+    assignPrivate(gateway, "CHANNEL_UPDATE_DEBOUNCE_MS", 10);
 
     gateway.broadcastStreamStatus("channel.update", {
       channelId: "ch-main",
@@ -415,11 +416,11 @@ describe("WebSocketGateway", () => {
     jest.useFakeTimers();
 
     const gateway = new WebSocketGateway();
-    (gateway as any).io = {
+    gateway["io"] = fake({
       to: jest.fn().mockReturnValue({ emit: jest.fn() }),
       close: jest.fn().mockResolvedValue(undefined),
-    };
-    (gateway as any).MAX_PENDING_UPDATES = 2;
+    });
+    assignPrivate(gateway, "MAX_PENDING_UPDATES", 2);
 
     const fakePending = {
       size: 3,
@@ -429,7 +430,7 @@ describe("WebSocketGateway", () => {
       clear: jest.fn(),
       values: jest.fn(() => []),
     };
-    (gateway as any).pendingChannelUpdates = fakePending;
+    gateway["pendingChannelUpdates"] = fake(fakePending);
 
     gateway.broadcastStreamStatus("channel.update", { channelId: "ch-x", title: "x" });
 
@@ -450,26 +451,26 @@ describe("WebSocketGateway", () => {
     const gateway = new WebSocketGateway();
     const timer = setTimeout(() => undefined, 1000);
 
-    (gateway as any).channelUpdateFlushTimer = timer;
-    (gateway as any).pendingChannelUpdates.set("ch-1", { channelId: "ch-1" });
-    (gateway as any).io = null;
-    (gateway as any).pubClient = { quit: jest.fn().mockRejectedValue(new Error("pub fail")) };
-    (gateway as any).subClient = { quit: jest.fn().mockRejectedValue(new Error("sub fail")) };
+    gateway["channelUpdateFlushTimer"] = timer;
+    gateway["pendingChannelUpdates"].set("ch-1", { channelId: "ch-1" });
+    gateway["io"] = null;
+    gateway["pubClient"] = fake({ quit: jest.fn().mockRejectedValue(new Error("pub fail")) });
+    gateway["subClient"] = fake({ quit: jest.fn().mockRejectedValue(new Error("sub fail")) });
 
     await expect(gateway.shutdown()).resolves.toBeUndefined();
 
     expect(clearTimeoutSpy).toHaveBeenCalledWith(timer);
-    expect((gateway as any).channelUpdateFlushTimer).toBeNull();
-    expect((gateway as any).pendingChannelUpdates.size).toBe(0);
-    expect((gateway as any).pubClient).toBeNull();
-    expect((gateway as any).subClient).toBeNull();
+    expect(gateway["channelUpdateFlushTimer"]).toBeNull();
+    expect(gateway["pendingChannelUpdates"].size).toBe(0);
+    expect(gateway["pubClient"]).toBeNull();
+    expect(gateway["subClient"]).toBeNull();
 
     clearTimeoutSpy.mockRestore();
   });
 
   it("no-ops for guarded emit and broadcast methods when io is missing", () => {
     const gateway = new WebSocketGateway();
-    (gateway as any).io = null;
+    gateway["io"] = null;
 
     expect(() =>
       gateway.emitViewerStats("viewer-x", { channelId: "ch-x", messageCountDelta: 1 })
@@ -496,8 +497,8 @@ describe("WebSocketGateway", () => {
       emit: (event: string, data: unknown) => events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
-    (gateway as any).io = { to };
-    (gateway as any).CHANNEL_UPDATE_DEBOUNCE_MS = 10;
+    gateway["io"] = fake({ to });
+    assignPrivate(gateway, "CHANNEL_UPDATE_DEBOUNCE_MS", 10);
 
     gateway.broadcastStreamStatus("channel.update", {
       twitchChannelId: "tw-only",
@@ -529,7 +530,7 @@ describe("WebSocketGateway", () => {
     };
     const gateway = new WebSocketGateway();
 
-    (gateway as any).handleConnection(socket);
+    gateway["handleConnection"](fake(socket));
     // 複查包 withTimeout 後多一層 Promise.race microtask
     await Promise.resolve();
     await Promise.resolve();
@@ -558,7 +559,7 @@ describe("WebSocketGateway", () => {
       };
       const gateway = new WebSocketGateway();
 
-      (gateway as any).handleConnection(socket);
+      gateway["handleConnection"](fake(socket));
       expect(socket.disconnect).not.toHaveBeenCalled();
       await jest.advanceTimersByTimeAsync(5_000);
 
@@ -584,7 +585,7 @@ describe("WebSocketGateway", () => {
       disconnect: jest.fn(),
     };
     const gateway = new WebSocketGateway();
-    (gateway as any).handleConnection(socket);
+    gateway["handleConnection"](fake(socket));
     (logger.debug as jest.Mock).mockClear();
     (logger.warn as jest.Mock).mockClear();
 
@@ -645,7 +646,7 @@ describe("WebSocketGateway", () => {
       disconnect: jest.fn(),
     };
     const gateway = new WebSocketGateway();
-    (gateway as any).handleConnection(socket);
+    gateway["handleConnection"](fake(socket));
     (logger.warn as jest.Mock).mockClear();
     (logger.debug as jest.Mock).mockClear();
 
@@ -677,12 +678,15 @@ describe("WebSocketGateway", () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const http = require("http") as typeof import("http");
     const gateway = new WebSocketGateway();
-    jest.spyOn(gateway as any, "setupRedisAdapter").mockResolvedValue(undefined);
+    spyOnPrivate<WebSocketGateway["setupRedisAdapter"]>(
+      gateway,
+      "setupRedisAdapter"
+    ).mockResolvedValue(undefined);
     const server = http.createServer();
 
     gateway.initialize(server);
 
-    expect((gateway as any).io.engine.opts.maxHttpBufferSize).toBe(16 * 1024);
+    expect(gateway["io"]!.engine.opts.maxHttpBufferSize).toBe(16 * 1024);
     await gateway.shutdown();
     server.close();
   });
@@ -692,13 +696,13 @@ describe("WebSocketGateway", () => {
     function setupGateway(rooms = new Map<string, Set<string>>()) {
       const gateway = new WebSocketGateway();
       let middleware: ((socket: unknown, next: (err?: Error) => void) => void) | null = null;
-      (gateway as any).io = {
+      gateway["io"] = fake({
         use: (fn: typeof middleware) => {
           middleware = fn;
         },
         sockets: { adapter: { rooms } },
-      };
-      (gateway as any).registerAuthMiddleware();
+      });
+      gateway["registerAuthMiddleware"]();
       const run = async () => {
         const socket = { handshake: { auth: { token: "t" } }, data: {} as Record<string, unknown> };
         // io.use 現在是 void wrapper（authenticateSocket 內部 async），

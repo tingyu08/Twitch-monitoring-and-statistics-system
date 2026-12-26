@@ -22,7 +22,7 @@ export default defineConfig({
     // 仍不納入 coverage include，門檻維持 background/content 既有公式。
     coverage: {
       provider: "v8",
-      include: ["src/background/**/*.ts", "src/content/**/*.ts"],
+      include: ["src/background/**/*.ts", "src/content/**/*.ts", "src/messages.ts"],
       reporter: ["text", "json-summary"],
       thresholds: {
         statements: 86,

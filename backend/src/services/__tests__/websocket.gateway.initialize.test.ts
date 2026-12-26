@@ -20,6 +20,7 @@ jest.mock("../../utils/logger", () => ({
 }));
 
 import { createAdapter } from "@socket.io/redis-adapter";
+import { assignPrivate, fake, spyOnPrivate } from "../../../test-helpers/private-access";
 import { Server } from "socket.io";
 import { env } from "../../config/env";
 import * as redisClient from "../../utils/redis-client";
@@ -48,10 +49,14 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     (Server as unknown as jest.Mock).mockReturnValue(io);
 
     const gateway = new WebSocketGateway();
-    const setupSpy = jest
-      .spyOn(gateway as any, "setupRedisAdapter")
-      .mockRejectedValueOnce(new Error("redis init failed"));
-    const handleSpy = jest.spyOn(gateway as any, "handleConnection");
+    const setupSpy = spyOnPrivate<WebSocketGateway["setupRedisAdapter"]>(
+      gateway,
+      "setupRedisAdapter"
+    ).mockRejectedValueOnce(new Error("redis init failed"));
+    const handleSpy = spyOnPrivate<WebSocketGateway["handleConnection"]>(
+      gateway,
+      "handleConnection"
+    );
 
     gateway.initialize({} as any);
 
@@ -92,7 +97,10 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     env.frontendOrigin = "https://dashboard.example.com";
     try {
       const gateway = new WebSocketGateway();
-      jest.spyOn(gateway as any, "setupRedisAdapter").mockResolvedValueOnce(undefined);
+      spyOnPrivate<WebSocketGateway["setupRedisAdapter"]>(
+        gateway,
+        "setupRedisAdapter"
+      ).mockResolvedValueOnce(undefined);
       gateway.initialize({} as any);
 
       expect(Server).toHaveBeenCalledWith(
@@ -112,7 +120,10 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     const io = createIo();
     (Server as unknown as jest.Mock).mockReturnValue(io);
     const gateway = new WebSocketGateway();
-    jest.spyOn(gateway as any, "setupRedisAdapter").mockResolvedValueOnce(undefined);
+    spyOnPrivate<WebSocketGateway["setupRedisAdapter"]>(
+      gateway,
+      "setupRedisAdapter"
+    ).mockResolvedValueOnce(undefined);
     gateway.initialize({} as any);
 
     const options = (Server as unknown as jest.Mock).mock.calls[0][1];
@@ -141,11 +152,14 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     const io = createIo();
     (Server as unknown as jest.Mock).mockReturnValue(io);
     const gateway = new WebSocketGateway();
-    jest.spyOn(gateway as any, "setupRedisAdapter").mockResolvedValueOnce(undefined);
-    (gateway as any).handshakeIpStore = {
+    spyOnPrivate<WebSocketGateway["setupRedisAdapter"]>(
+      gateway,
+      "setupRedisAdapter"
+    ).mockResolvedValueOnce(undefined);
+    assignPrivate(gateway, "handshakeIpStore", {
       init: jest.fn(),
       increment: jest.fn().mockRejectedValue(new Error("store down")),
-    };
+    });
     gateway.initialize({} as any);
 
     const options = (Server as unknown as jest.Mock).mock.calls[0][1];
@@ -185,7 +199,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
   it("setupRedisAdapter enables redis adapter when redis is available", async () => {
     const io = createIo();
     const gateway = new WebSocketGateway();
-    (gateway as any).io = io;
+    gateway["io"] = fake(io);
 
     const pubClient = {
       on: jest.fn(),
@@ -208,7 +222,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(baseClient as any);
     (createAdapter as jest.Mock).mockReturnValueOnce("adapter-instance");
 
-    await (gateway as any).setupRedisAdapter();
+    await gateway["setupRedisAdapter"]();
 
     expect(redisClient.initRedis).toHaveBeenCalledTimes(1);
     expect(baseClient.duplicate).toHaveBeenCalledTimes(2);
@@ -218,19 +232,19 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     expect(subClient.connect).toHaveBeenCalledTimes(1);
     expect(createAdapter).toHaveBeenCalledWith(pubClient, subClient);
     expect(io.adapter).toHaveBeenCalledWith("adapter-instance");
-    expect((gateway as any).pubClient).toBe(pubClient);
-    expect((gateway as any).subClient).toBe(subClient);
+    expect(gateway["pubClient"]).toBe(pubClient);
+    expect(gateway["subClient"]).toBe(subClient);
   });
 
   it("setupRedisAdapter exits when redis is unavailable", async () => {
     const io = createIo();
     const gateway = new WebSocketGateway();
-    (gateway as any).io = io;
+    gateway["io"] = fake(io);
 
     jest.spyOn(redisClient, "initRedis").mockResolvedValueOnce(false);
     const getRedisClientSpy = jest.spyOn(redisClient, "getRedisClient");
 
-    await (gateway as any).setupRedisAdapter();
+    await gateway["setupRedisAdapter"]();
 
     expect(getRedisClientSpy).not.toHaveBeenCalled();
     expect(io.adapter).not.toHaveBeenCalled();
@@ -240,7 +254,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
   it("setupRedisAdapter handles duplicate/connect failures gracefully", async () => {
     const io = createIo();
     const gateway = new WebSocketGateway();
-    (gateway as any).io = io;
+    gateway["io"] = fake(io);
 
     const pubClient = {
       on: jest.fn(),
@@ -267,7 +281,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     jest.spyOn(redisClient, "initRedis").mockResolvedValueOnce(true);
     jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(baseClient as any);
 
-    await (gateway as any).setupRedisAdapter();
+    await gateway["setupRedisAdapter"]();
 
     expect(io.adapter).not.toHaveBeenCalled();
     expect(logger.warn).toHaveBeenCalledWith(
@@ -282,10 +296,10 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
 
   it("setupRedisAdapter returns early when io is missing", async () => {
     const gateway = new WebSocketGateway();
-    (gateway as any).io = null;
+    gateway["io"] = null;
     const initRedisSpy = jest.spyOn(redisClient, "initRedis");
 
-    await (gateway as any).setupRedisAdapter();
+    await gateway["setupRedisAdapter"]();
 
     expect(initRedisSpy).not.toHaveBeenCalled();
   });
@@ -293,22 +307,22 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
   it("setupRedisAdapter returns when base redis client is missing", async () => {
     const io = createIo();
     const gateway = new WebSocketGateway();
-    (gateway as any).io = io;
+    gateway["io"] = fake(io);
 
     jest.spyOn(redisClient, "initRedis").mockResolvedValueOnce(true);
     jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(null as any);
 
-    await (gateway as any).setupRedisAdapter();
+    await gateway["setupRedisAdapter"]();
 
     expect(io.adapter).not.toHaveBeenCalled();
-    expect((gateway as any).pubClient).toBeNull();
-    expect((gateway as any).subClient).toBeNull();
+    expect(gateway["pubClient"]).toBeNull();
+    expect(gateway["subClient"]).toBeNull();
   });
 
   it("setupRedisAdapter logs redis pub/sub error events", async () => {
     const io = createIo();
     const gateway = new WebSocketGateway();
-    (gateway as any).io = io;
+    gateway["io"] = fake(io);
 
     let pubErrorHandler: ((err: Error) => void) | undefined;
     let subErrorHandler: ((err: Error) => void) | undefined;
@@ -337,7 +351,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(baseClient as any);
     (createAdapter as jest.Mock).mockReturnValueOnce("adapter-instance");
 
-    await (gateway as any).setupRedisAdapter();
+    await gateway["setupRedisAdapter"]();
 
     const pubErr = new Error("pub-err");
     const subErr = new Error("sub-err");

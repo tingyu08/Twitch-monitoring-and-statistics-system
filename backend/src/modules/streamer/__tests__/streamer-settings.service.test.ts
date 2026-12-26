@@ -727,7 +727,7 @@ describe("StreamerSettingsService", () => {
     it("uses GET as default method in internal channel request", async () => {
       fetchMock.mockResolvedValue(mockResponse({ ok: true, status: 200 }));
 
-      await (service as any).executeChannelApiRequest(
+      await service["executeChannelApiRequest"](
         "streamer-1",
         {
           id: "token-1",

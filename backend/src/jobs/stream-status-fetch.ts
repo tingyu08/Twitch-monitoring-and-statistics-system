@@ -13,12 +13,14 @@ import {
   MAX_CHANNELS_PER_BATCH,
   RECENT_CHANNEL_STATUS_MAX_AGE_MS,
 } from "./stream-status-config";
-import type {
-  ActiveStreamSession,
-  LiveStreamInfo,
-  MonitoredChannel,
-  StreamStatusResult,
-  StreamStatusRunStats,
+import {
+  activeStreamSessionSelect,
+  monitoredChannelSelect,
+  type ActiveStreamSession,
+  type LiveStreamInfo,
+  type MonitoredChannel,
+  type StreamStatusResult,
+  type StreamStatusRunStats,
 } from "./stream-status.types";
 
 export async function collectLiveStreams(
@@ -96,18 +98,7 @@ export async function getActiveChannels(): Promise<MonitoredChannel[]> {
   const channels = await withTimeout(
     prisma.channel.findMany({
       where: { isMonitored: true },
-      select: {
-        id: true,
-        streamerId: true,
-        twitchChannelId: true,
-        channelName: true,
-        isLive: true,
-        lastLiveCheckAt: true,
-        currentViewerCount: true,
-        currentTitle: true,
-        currentGameName: true,
-        currentStreamStartedAt: true,
-      },
+      select: monitoredChannelSelect,
     }),
     API_TIMEOUT_MS.LONG,
     "getActiveChannels timed out"
@@ -273,16 +264,7 @@ export async function fetchActiveSessions(channelIds: string[]): Promise<ActiveS
           endedAt: null,
           channelId: { in: chunk },
         },
-        select: {
-          id: true,
-          channelId: true,
-          twitchStreamId: true,
-          startedAt: true,
-          avgViewers: true,
-          peakViewers: true,
-          title: true,
-          category: true,
-        },
+        select: activeStreamSessionSelect,
       }),
       API_TIMEOUT_MS.LONG,
       "fetchActiveSessions timed out"

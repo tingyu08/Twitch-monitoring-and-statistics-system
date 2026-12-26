@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { QueryOf } from "../../middlewares/validate.middleware";
 
 /**
  * Revenue API 路由的 Zod 驗證 schemas
@@ -37,3 +38,8 @@ export const revenueExportQuerySchema = {
     format: z.string().optional(),
   }),
 };
+
+// DTO 由 Zod schema 推導單一來源，handler 以此標註 req，不手寫形狀。
+export type RevenueDaysQuery = QueryOf<typeof revenueDaysQuerySchema>;
+export type RevenueLimitQuery = QueryOf<typeof revenueLimitQuerySchema>;
+export type RevenueExportQuery = QueryOf<typeof revenueExportQuerySchema>;

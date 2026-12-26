@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { ParamsOf, QueryOf } from "../../middlewares/validate.middleware";
 
 // Twitch broadcaster_language 除 ISO 639-1 兩碼外還有
 // 小寫地區碼（如 zh-hk）、asl、other；地區碼大小寫都收（相容既有 zh-TW）。
@@ -93,3 +94,8 @@ export const searchGamesSchema = {
 export type UpdateChannelInfoDto = z.infer<typeof updateSettingsSchema.body>;
 export type CreateTemplateDto = z.infer<typeof createTemplateSchema.body>;
 export type UpdateTemplateDto = z.infer<typeof updateTemplateSchema.body>;
+
+// DTO 由 Zod schema 推導單一來源，handler 以此標註 req，不手寫形狀。
+export type SearchGamesQuery = QueryOf<typeof searchGamesSchema>;
+export type DeleteTemplateParams = ParamsOf<typeof deleteTemplateSchema>;
+export type UpdateTemplateParams = ParamsOf<typeof updateTemplateSchema>;

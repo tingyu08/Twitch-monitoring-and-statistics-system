@@ -245,16 +245,14 @@ viewerApiRoutes.post(
   "/listen-channels",
   requireAuth(["viewer"]),
   validateRequest(schemas.listenChannelsSchema),
-  async (req: AuthRequest, res) => {
+  async (req: AuthRequest<schemas.ListenChannelsDto>, res) => {
     try {
       const viewerId = req.user?.viewerId;
       if (!viewerId) {
         return sendError(res, 401, "UNAUTHORIZED", "Not authenticated");
       }
 
-      const { channels } = req.body as {
-        channels: Array<{ channelName: string; isLive: boolean }>;
-      };
+      const { channels } = req.body;
 
       if (!channels || !Array.isArray(channels)) {
         return sendError(res, 400, "BAD_REQUEST", "channels array is required");

@@ -131,11 +131,10 @@ export class RevenueStats {
           const results = await this.callbacks.withQueryTimeout(
             () =>
               prisma.$queryRaw<
-                Array<{
-                  date: string | Date;
-                  totalBits: bigint | number;
-                  eventCount: bigint | number;
-                }>
+                // cheer_daily_agg.date 是 TEXT（YYYY-MM-DD），與 ISO 日字串
+                // 直接比較；加 ::date 會變 text >= date 無運算子。欄位轉
+                // date 型別後同一寫法仍相容。totalBits/eventCount 為 Int。
+                Array<{ date: string; totalBits: number; eventCount: number }>
               >`
               SELECT
                 date::text AS date,
@@ -143,14 +142,14 @@ export class RevenueStats {
                 "eventCount"
               FROM cheer_daily_agg
               WHERE "streamerId" = ${streamerId}
-                AND date >= ${startDateKey}::date
+                AND date >= ${startDateKey}
               ORDER BY date ASC
               LIMIT ${effectiveDays}
             `
           );
 
           return results.map((row) => ({
-            date: row.date instanceof Date ? toUtcDateKey(row.date) : String(row.date).slice(0, 10),
+            date: row.date.slice(0, 10),
             totalBits: Number(row.totalBits),
             estimatedRevenue: Number(row.totalBits) * BITS_TO_USD_RATE,
             eventCount: Number(row.eventCount),
@@ -234,14 +233,15 @@ export class RevenueStats {
               orderBy: { snapshotDate: "desc" },
             }),
             prisma.$queryRaw<
-              Array<{ totalBits: bigint | number | null; eventCount: bigint | number }>
+              // COALESCE(SUM(...),0) 非 null；SUM(Int) 回 bigint
+              Array<{ totalBits: bigint; eventCount: bigint }>
             >`
               SELECT
                 COALESCE(SUM("totalBits"), 0) as "totalBits",
                 COALESCE(SUM("eventCount"), 0) as "eventCount"
               FROM cheer_daily_agg
               WHERE "streamerId" = ${streamerId}
-                AND date >= ${startOfMonthKey}::date
+                AND date >= ${startOfMonthKey}
             `,
           ])
         );
@@ -313,9 +313,10 @@ export class RevenueStats {
       async () => {
         const rows = await prisma.$queryRaw<
           Array<{
+            // LEFT JOIN LATERAL 無列時 userName null；SUM/COUNT 回 bigint
             userName: string | null;
-            totalBits: bigint | number;
-            eventCount: bigint | number;
+            totalBits: bigint;
+            eventCount: bigint;
           }>
         >`
           SELECT
