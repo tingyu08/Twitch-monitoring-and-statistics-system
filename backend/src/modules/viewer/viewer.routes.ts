@@ -11,13 +11,9 @@ import * as schemas from "./viewer.schema";
 
 import { ViewerMessageStatsController } from "./viewer-message-stats.controller";
 import { ViewerPrivacyController } from "./viewer-privacy.controller";
-import { chatListenerManager } from "../../services/chat-listener-manager";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
-import {
-  getEligibleListenChannelNames,
-  normalizeListenChannelName,
-} from "./listen-channels.service";
+import { setListenChannels } from "./listen-channels.service";
 import { noCache } from "../../middlewares/cache-control.middleware";
 import { isValidChannelId } from "../../utils/channel-id";
 
@@ -243,17 +239,8 @@ viewerApiRoutes.delete(
   dashboardLayoutController.resetLayout
 );
 
-// 每請求最多以高優先級（10）新加入的頻道數（= dashboard 每頁頻道數
-// CHANNELS_PER_PAGE，frontend/src/app/[locale]/dashboard/viewer/page.tsx:26）。
-// 超過者以預設優先級（1）加入；已在監聽者不計入、也不覆寫其優先級。
-// K 算「嘗試加入」的次數（不論成功與否），才能真正限制 JOIN 成本。
-// 注意：前端 httpClient 預設 15 秒 timeout，setListenChannels 已覆寫為
-// 90 秒：依序 JOIN 受 Twitch 速率限制（約 20 個/11 秒），且單一
-// 頻道 join 上限即 15 秒，15 秒預設值會在後端仍處理時先中止、還原
-// 去重 key 並重送整份清單。90 秒涵蓋上限 80 個頻道的排隊時間。
-const LISTEN_CHANNELS_HIGH_PRIORITY_COUNT = 24;
-
-// 設定監聽頻道（前端分頁換頁時調用）
+// 設定監聽頻道（前端分頁換頁時調用）。AEP #55：名額演算法在
+// listen-channels.service（setListenChannels），路由只做 HTTP 轉接與文案。
 viewerApiRoutes.post(
   "/listen-channels",
   requireAuth(["viewer"]),
@@ -273,51 +260,8 @@ viewerApiRoutes.post(
         return sendError(res, 400, "BAD_REQUEST", "channels array is required");
       }
 
-      // 客戶端 isLive 不可信，一律以 DB 為準（eligible 判定在
-      // listen-channels.service）。requestedNames 先算、再查 DB、
-      // 最後才讀已在監聽清單，順序不可變（ZY 測試鎖定）。
-      const requestedNames = Array.from(
-        new Set(
-          channels
-            .map((ch) => normalizeListenChannelName(ch.channelName))
-            .filter((name) => name.length > 0)
-        )
-      );
-      const eligibleNames = await getEligibleListenChannelNames(viewerId);
-      const toListen = requestedNames.filter((name) => eligibleNames.has(name));
-      const skippedNotEligible = requestedNames.length - toListen.length;
-
-      // 已在監聽者不計入 K，也不傳 priority（requestListen 會直接覆寫原有
-      // 優先級；排在 K 之後的已監聽頻道若被降級，接著就可能被驅逐）。
-      // 已在監聽者狀態不一致時 requestListen 內部會重新 JOIN，不算在 K 裡。
-      const alreadyListening = new Set(
-        chatListenerManager.getChannels().map((info) => info.channelName)
-      );
-
-      // 依序呼叫（不用 Promise.all）：requestListen 先同步檢查容量、await
-      // joinChannel 後才登記；並行送出時每個檢查都看不到彼此的加入，容量
-      // 上限會被完全繞過。依序也能配合 Twitch 的 JOIN 速率限制。
-      const listening: string[] = [];
-      let newJoinAttempts = 0;
-      let skippedCapacity = 0;
-      for (const channelName of toListen) {
-        const isNew = !alreadyListening.has(channelName);
-        const options = isNew
-          ? {
-              isLive: true,
-              priority: newJoinAttempts < LISTEN_CHANNELS_HIGH_PRIORITY_COUNT ? 10 : 1,
-            }
-          : { isLive: true };
-        if (isNew) {
-          newJoinAttempts += 1;
-        }
-        const ok = await chatListenerManager.requestListen(channelName, options);
-        if (ok) {
-          listening.push(channelName);
-        } else if (isNew) {
-          skippedCapacity += 1;
-        }
-      }
+      const { listening, requestedEligibleCount, skippedNotEligible, skippedCapacity } =
+        await setListenChannels(viewerId, channels);
 
       const skippedNotes: string[] = [];
       if (skippedNotEligible > 0) {
@@ -330,7 +274,7 @@ viewerApiRoutes.post(
       return res.json({
         success: true,
         message:
-          `正在監聽 ${listening.length}/${toListen.length} 個開台頻道` +
+          `正在監聽 ${listening.length}/${requestedEligibleCount} 個開台頻道` +
           (skippedNotes.length > 0 ? `（${skippedNotes.join("，")}）` : ""),
         listening,
       });

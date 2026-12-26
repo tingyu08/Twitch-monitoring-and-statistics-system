@@ -37,23 +37,15 @@ export interface ViewerChannelSummaryRow {
   updatedAt: string | Date;
 }
 
-export interface SummaryChannelSnapshot {
-  channelId: string;
-  isLive: boolean;
-  viewerCount: number;
-  streamStartedAt: Date | null;
-  category: string;
-}
-
+// AEP #53：summary 的 isLive/viewerCount/streamStartedAt 已停維護
+// （讀取端直播狀態以 channels 為準、FK 保證 channels 列存在），
+// 型別不再帶三欄；category 保留，唯一讀者是資料匯出。
 export interface PersistableSummaryRow {
   channelId: string;
   channelName: string;
   displayName: string;
   avatarUrl: string;
   category: string | null;
-  isLive: boolean;
-  viewerCount: number | null;
-  streamStartedAt: string | Date | null;
   lastWatched: string | Date | null;
   totalWatchMin: number;
   messageCount: number;
@@ -126,9 +118,6 @@ export interface ExistingSummaryRow {
   displayName: string;
   avatarUrl: string;
   category: string | null;
-  isLive: boolean;
-  viewerCount: number | null;
-  streamStartedAt: Date | null;
   lastWatched: Date | null;
   totalWatchMin: number;
   messageCount: number;

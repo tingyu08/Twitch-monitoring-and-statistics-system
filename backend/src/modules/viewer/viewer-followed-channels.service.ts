@@ -42,7 +42,7 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
         if (summaryRows.length > 0) {
           // 請求路徑不再同步打 Helix 校正直播狀態並改寫全體觀眾 summary 列
           // （會觸發大範圍寫入與快取近乎每分鐘被清）。直播狀態以 channels 表為準：
-          // update-live-status job 每分鐘維護，fetchSummaryRows 已 COALESCE(c.*, vcs.*)，
+          // update-live-status job 每分鐘維護，fetchSummaryRows 直播欄位只讀 channels 表，
           // 新鮮度上限為 job 週期 + 本快取 TTL，與先前（快取命中時同樣不校正）一致。
           const mapped = mapSummaryRowsToFollowedChannels(summaryRows);
 

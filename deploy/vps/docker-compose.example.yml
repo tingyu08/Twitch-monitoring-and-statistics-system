@@ -38,7 +38,8 @@ services:
     depends_on:
       - db
     # 後端只跑單一實例（cron 無 leader lock，見 README
-    # 「後端單實例」），不要加 deploy.replicas 或 scale。
+    # 「後端單實例」），不要加 deploy.replicas 或 scale；
+    # 宣告 BACKEND_INSTANCE_COUNT > 1 會拒絕啟動 cron。
     # 埠：預設只綁本機，由 VPS 上的反向代理（不在 repo）轉發；
     # 若現行環境是直接對外開埠，改這裡並同步防火牆設定。
     ports:

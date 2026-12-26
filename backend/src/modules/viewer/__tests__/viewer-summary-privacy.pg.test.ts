@@ -198,7 +198,8 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       expect(byChannel.get(CH_A)).toMatchObject({
         channelName: "summaryachannel",
         displayName: "StreamerA",
-        isLive: true,
+        // AEP #53：summary isLive 停維護，刷新不再把 channels 的 true 寫入
+        isLive: false,
         totalWatchMin: 120,
         messageCount: 18,
       });

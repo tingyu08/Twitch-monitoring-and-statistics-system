@@ -2,7 +2,6 @@ import {
   getChannelStats,
   getFollowedChannels,
   recordConsent,
-  refreshViewerChannelSummaryForChannels,
   refreshViewerChannelSummaryForViewer,
   resetSummarySyncThrottleForTests,
   syncSummaryStatsFromLifetime,
@@ -1497,8 +1496,10 @@ describe("viewer.service", () => {
           category: "Just Chatting",
           isLive: false,
           viewerCount: 0,
-          streamStartedAt: "invalid-date",
-          lastWatched: null,
+          streamStartedAt: null,
+          // AEP #53：壞日期改放仍參與 diff 的 lastWatched
+          // （streamStartedAt 已停維護，放那裡什麼都測不到）
+          lastWatched: "invalid-date",
           totalWatchMin: 4,
           messageCount: 2,
           isExternal: false,
@@ -1789,57 +1790,6 @@ describe("viewer.service", () => {
 
       resolveWrite(1);
       await flushAsync();
-    });
-
-    it("refreshViewerChannelSummaryForChannels deduplicates and chunks updates", async () => {
-      prisma.$executeRaw.mockResolvedValue(1);
-
-      await refreshViewerChannelSummaryForChannels([
-        {
-          channelId: "c1",
-          isLive: true,
-          viewerCount: 5,
-          streamStartedAt: new Date("2026-02-01T01:00:00.000Z"),
-          category: "A",
-        },
-        {
-          channelId: "c1",
-          isLive: false,
-          viewerCount: 0,
-          streamStartedAt: null,
-          category: "B",
-        },
-      ]);
-
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
-    });
-
-    it("refreshViewerChannelSummaryForChannels returns early on empty input", async () => {
-      await refreshViewerChannelSummaryForChannels([]);
-
-      expect(prisma.$executeRaw).not.toHaveBeenCalled();
-    });
-
-    it("refreshViewerChannelSummaryForChannels swallows write errors", async () => {
-      prisma.$executeRaw.mockRejectedValueOnce(new Error("summary update failed"));
-
-      await expect(
-        refreshViewerChannelSummaryForChannels([
-          {
-            channelId: "c1",
-            isLive: true,
-            viewerCount: 5,
-            streamStartedAt: new Date("2026-02-01T01:00:00.000Z"),
-            category: "A",
-          },
-        ])
-      ).resolves.toBeUndefined();
-
-      expect(log.warn).toHaveBeenCalledWith(
-        "ViewerService",
-        "更新摘要表中的頻道直播快照失敗",
-        expect.any(Error)
-      );
     });
   });
 

@@ -5,9 +5,9 @@
  * viewer-summary-privacy.pg.test.ts 已覆蓋重建 insert/update/delete 分流
  * 與來源聯集基本路徑；本檔補：persistSummaryRows 空 rows 的快照時間守衛、
  * insert/update/delete 超過分批大小（50/50/100）、無變化列不寫入、
- * applyLifetimeCounts 覆寫規則、refreshViewerChannelSummaryForChannels
- * 的 IS DISTINCT 條件更新（含 null 轉換、去重取最後、跨 viewer 同頻道）、
- * fetchSummaryRows 的 COALESCE/GREATEST fallback、
+ * applyLifetimeCounts 覆寫規則、直播三欄停維護（AEP #53：insert 寫
+ * 中性值、只有直播欄位不同不寫入）、fetchSummaryRows 的
+ * COALESCE/GREATEST fallback（直播欄位只讀 channels）、
  * buildFollowedChannelsFromSource 的 active session 判 live 與排序、
  * syncSummaryStatsFromLifetime 無 lifetime 列時保留原值且無變化不寫入。
  * TEST_POSTGRES_URL 未設時整檔 skip（CI 已設 postgres:17）；本機 PGlite
@@ -28,10 +28,7 @@ import {
   buildFollowedChannelsFromSource,
   fetchSummaryRows,
 } from "../viewer-summary-read.repository";
-import {
-  refreshViewerChannelSummaryForChannels,
-  syncSummaryStatsFromLifetime,
-} from "../viewer-summary-refresh.service";
+import { syncSummaryStatsFromLifetime } from "../viewer-summary-refresh.service";
 import type { FollowedChannelResult } from "../viewer.types";
 
 const pg = createPgTestDb("summary_raw_pg");
@@ -255,9 +252,10 @@ describePg("viewer 摘要 raw SQL 剩餘分支（PostgreSQL）", () => {
         displayName: "FullFields",
         avatarUrl: "https://example.com/full.png",
         category: "FullGame",
-        isLive: true,
-        viewerCount: 123,
-        streamStartedAt: `${dayKey(0)} 01:02:03`,
+        // AEP #53：直播三欄停維護，insert 寫中性值不寫 build 快照
+        isLive: false,
+        viewerCount: null,
+        streamStartedAt: null,
         lastWatched: `${dayKey(1)} 04:05:06`,
         totalWatchMin: 10,
         messageCount: 0,
@@ -307,9 +305,10 @@ describePg("viewer 摘要 raw SQL 剩餘分支（PostgreSQL）", () => {
         displayName: "Renamed-channel-sraw-chunk-1",
         avatarUrl: "https://example.com/full.png",
         category: "FullGame",
-        isLive: true,
-        viewerCount: 123,
-        streamStartedAt: `${dayKey(0)} 01:02:03`,
+        // AEP #53：update 不覆寫直播三欄（維持 insert 的中性值）
+        isLive: false,
+        viewerCount: null,
+        streamStartedAt: null,
         lastWatched: `${dayKey(1)} 04:05:06`,
         isExternal: true,
         followedAt: `${dayKey(9)} 07:08:09`,
@@ -340,7 +339,14 @@ describePg("viewer 摘要 raw SQL 剩餘分支（PostgreSQL）", () => {
     );
     await persistSummaryRows(
       viewer,
-      rows.map((row) => ({ ...row, displayName: `Renamed-${row.id}` }))
+      rows.map((row) => ({
+        ...row,
+        displayName: `Renamed-${row.id}`,
+        // AEP #53：只有直播三欄不同也不寫入（停維護、不進 diff）
+        isLive: !row.isLive,
+        viewerCount: 999,
+        streamStartedAt: `${dayKey(0)}T09:09:09.000Z`,
+      }))
     );
     expect(await summaryUpdatedAt(viewer, "channel-sraw-chunk-0")).toBe("2020-01-01 00:00:00");
     expect(await summaryUpdatedAt(viewer, "channel-sraw-chunk-54")).toBe("2020-01-01 00:00:00");
@@ -376,87 +382,6 @@ describePg("viewer 摘要 raw SQL 剩餘分支（PostgreSQL）", () => {
 
     expect(await summaryCount(viewer)).toBe(1);
     expect(await summaryCount(otherViewer)).toBe(2);
-  });
-
-  it("refreshForChannels：跨 viewer 同步、IS DISTINCT 守衛、null 轉換、去重取最後", async () => {
-    const viewerA = "viewer-sraw-chan-a";
-    const viewerB = "viewer-sraw-chan-b";
-    await insertViewer(viewerA);
-    await insertViewer(viewerB);
-    await insertChannel("channel-sraw-live");
-    await insertChannel("channel-sraw-same");
-    // A 只有 streamStartedAt 與快照不同（非 null → null）：IS DISTINCT
-    // 換成普通 <> 時此列不會更新（isLive/viewerCount/category 皆已相同）
-    await insertSummary(viewerA, "channel-sraw-live", {
-      category: "",
-      isLive: true,
-      viewerCount: 0,
-      streamStartedAt: `${dayKey(0)} 01:00:00`,
-      updatedAtSql: "TIMESTAMP '2020-01-01 00:00:00'",
-    });
-    await insertSummary(viewerB, "channel-sraw-live", {
-      category: null,
-      isLive: false,
-      viewerCount: null,
-      updatedAtSql: "TIMESTAMP '2020-01-01 00:00:00'",
-    });
-    await insertSummary(viewerA, "channel-sraw-same", {
-      category: "Game",
-      isLive: true,
-      viewerCount: 12,
-      updatedAtSql: "TIMESTAMP '2020-01-01 00:00:00'",
-    });
-
-    await refreshViewerChannelSummaryForChannels([
-      // 同頻道兩筆快照：去重取最後；A 的 streamStartedAt 非 null → null、
-      // B 的 viewerCount/category null → 0/空字串都要寫（IS DISTINCT 語意）
-      {
-        channelId: "channel-sraw-live",
-        isLive: true,
-        viewerCount: 100,
-        streamStartedAt: null,
-        category: "NewGame",
-      },
-      {
-        channelId: "channel-sraw-live",
-        isLive: true,
-        viewerCount: 0,
-        streamStartedAt: null,
-        category: "",
-      },
-      // 無變化快照：updatedAt 不可被空更新
-      {
-        channelId: "channel-sraw-same",
-        isLive: true,
-        viewerCount: 12,
-        streamStartedAt: null,
-        category: "Game",
-      },
-      // 不存在的頻道：0 列更新不報錯
-      {
-        channelId: "channel-sraw-missing",
-        isLive: true,
-        viewerCount: 1,
-        streamStartedAt: null,
-        category: "Game",
-      },
-    ]);
-
-    const live = await pg.query<{
-      viewerId: string;
-      isLive: boolean;
-      viewerCount: number | null;
-      category: string | null;
-    }>(
-      `SELECT "viewerId", "isLive", "viewerCount", category FROM viewer_channel_summary
-        WHERE "channelId" = 'channel-sraw-live' ORDER BY "viewerId"`
-    );
-    expect(live).toEqual([
-      { viewerId: viewerA, isLive: true, viewerCount: 0, category: "" },
-      { viewerId: viewerB, isLive: true, viewerCount: 0, category: "" },
-    ]);
-    expect(await summaryUpdatedAt(viewerA, "channel-sraw-live")).not.toBe("2020-01-01 00:00:00");
-    expect(await summaryUpdatedAt(viewerA, "channel-sraw-same")).toBe("2020-01-01 00:00:00");
   });
 
   it("fetchSummaryRows：channel/streamer 優先、summary fallback、GREATEST 合併", async () => {

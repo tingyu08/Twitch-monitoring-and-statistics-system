@@ -183,9 +183,13 @@ compose 不要加 `user:`（回滾只換映像，舊映像會變成以 1000 執�
 後端目前僅支援**單一實例**：多數 cron job 只靠程序內 `isRunning`
 旗標防重入，沒有跨實例 leader lock；`ENABLE_DISTRIBUTED_MODE` 的
 分散式鎖只協調聊天監聽，不涵蓋 cron。開第二個實例會讓排程重複執行
-（快照、聚合、清理等）。啟動時若 `BACKEND_INSTANCE_COUNT` 宣告 > 1
-或開了分散式模式，`startAllJobs` 會寫 error/warn log 提醒；
-要水平擴充前必須先為 cron 加 leader lock。
+（快照、聚合、清理等）。啟動時若 `BACKEND_INSTANCE_COUNT` 宣告 > 1，
+`startAllJobs` 明確拒絕啟動 cron（不排任何排程、API 照常服務、
+`/api/health` 回 `degraded: true`），不再只寫 log 照常啟動；
+例外是 auto-join-live-channels（維護各程序自己的監聽、不經
+`startAllJobs`）。開了分散式模式只寫 warn。此守衛只靠宣告：
+沒宣告的第二個實例偵測不到。要水平擴充前必須先為 cron 加
+leader lock。
 
 ## 從零建置（新 VPS／災後重建）
 
@@ -416,7 +420,7 @@ DB 備份過期為止，不要輪換完成就刪。密鑰不可印出或貼進
 | 症狀 | 先查 | 處理 |
 | ---- | ---- | ---- |
 | health 503 | log 是否有未套用 migration | 依「未套用 migration 會中止部署」套用後重新部署；不要繞過守衛直接 up 新映像 |
-| health 200、`degraded: true` | `TWITCH_CHAT_BOT_STREAMER_ID` 是否設定、聊天 bot token 是否有效、EventSub／背景服務是否啟動失敗 | 補設定或讓該實況主重新登入後重建容器；背景服務失敗看容器 log |
+| health 200、`degraded: true` | `TWITCH_CHAT_BOT_STREAMER_ID` 是否設定、聊天 bot token 是否有效、EventSub／背景服務是否啟動失敗、`BACKEND_INSTANCE_COUNT` 是否誤宣告 > 1 導致 cron 被拒絕 | 補設定或讓該實況主重新登入後重建容器；背景服務失敗看容器 log |
 | 部署失敗、線上未變 | `~/twitch-deploy.log`、入口 sha256 是否與 repo 版一致 | 入口舊版先人工重裝；migration 中止照 log 指令套用；建置失敗看 log 內 docker 輸出 |
 | 容器反覆重啟 | `docker inspect` 的 ExitCode/RestartCount、容器 log 最後 40 行（自動回滾已寫入部署 log） | env 嚴格欄位設錯會啟動失敗，先核對 `.env`；修不好先人工回滾 |
 | DB 連不上 | `docker compose ps`、db 容器 log、磁碟空間 `df -h` | 磁碟滿先清 build cache／舊映像（`docker image prune`，不要刪 `previous`）；DB 損壞走還原流程 |

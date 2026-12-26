@@ -446,6 +446,9 @@ model ViewerChannelSummary {
   channelName     String
   displayName     String
   avatarUrl       String
+  // AEP #53：category 唯一讀者是資料匯出；isLive/viewerCount/
+  // streamStartedAt 已停維護（直播狀態以 channels 為準），欄位保留
+  // 供舊版回滾讀寫，不再更新（新列 isLive=false、其餘 null）。
   category        String?
   isLive          Boolean
   viewerCount     Int?

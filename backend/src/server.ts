@@ -132,9 +132,14 @@ function startJobsWithMemoryGuard(attempt: number = 1): void {
       );
     }
 
-    startAllJobs();
+    const cronStarted = startAllJobs();
     jobsStarted = true;
-    logger.info("Server", "定時任務已啟動（含記憶體保護重試）");
+    if (cronStarted) {
+      logger.info("Server", "定時任務已啟動（含記憶體保護重試）");
+    } else {
+      // AEP #54：多實例宣告拒絕 cron，不可再印「已啟動」誤導判讀
+      logger.error("Server", "定時任務未啟動：多實例宣告下 cron 被拒絕（見 Jobs log）");
+    }
     return;
   }
 

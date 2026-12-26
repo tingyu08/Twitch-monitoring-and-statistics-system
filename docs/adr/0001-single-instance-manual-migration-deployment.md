@@ -14,8 +14,10 @@ destructive migration 會在無人確認下套用到正式資料。
 ## 決策
 
 1. **後端只跑單一實例**。啟動時 `BACKEND_INSTANCE_COUNT > 1`
-   或開啟分散式模式會寫 error/warn log；水平擴充前必須先
-   為 cron 加 leader lock（聊天監聽的分散式鎖不涵蓋 cron）。
+   明確拒絕啟動 cron（API 照常、health degraded；auto-join
+   例外），開啟分散式模式只寫 warn；守衛只靠宣告，沒宣告的
+   第二個實例偵測不到。水平擴充前必須先為 cron 加 leader
+   lock（聊天監聽的分散式鎖不涵蓋 cron）。
 2. **部署不自動跑 migration**。`deploy_entry.sh` 換版前檢查
    未套用 migration，有就中止部署（舊容器不動）；人工先
    備份、套用、再重新部署。回滾只換映像，不倒回 schema。

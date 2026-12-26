@@ -25,6 +25,7 @@ import { autoJoinLiveChannelsJob } from "./auto-join-live-channels.job";
 import { logger } from "../utils/logger";
 import { stopCronTask } from "../utils/cron-task";
 import { MEMORY_THRESHOLDS } from "../utils/memory-thresholds";
+import { markStartupFailure, markStartupSuccess } from "../utils/startup-state";
 
 const CHANNEL_STATS_START_RETRY_MS = 5 * 60 * 1000;
 const CHANNEL_STATS_MAX_DELAYED_START_ATTEMPTS = 6;
@@ -80,27 +81,39 @@ function startChannelStatsSyncWithMemoryGuard(attempt: number = 1): void {
  * 啟動所有定時任務
  */
 /**
- * cron 單實例宣告：多數 job 只靠程序內 isRunning 旗標防重入，
- * 沒有跨實例 leader lock。後端只能跑單一實例；要水平擴充前
+ * cron 單實例宣告（AEP #54）：多數 job 只靠程序內 isRunning 旗標
+ * 防重入，沒有跨實例 leader lock。後端只能跑單一實例；要水平擴充前
  * 必須先為 cron 加 leader lock（聊天監聽的分散式鎖不涵蓋 cron）。
- * 啟動時檢查宣告的實例數與分散式模式，設定矛盾就大聲警告。
+ * 宣告多實例（BACKEND_INSTANCE_COUNT > 1）時明確拒絕啟動 cron
+ * （回傳 false、不排任何排程），不再只印 log 照常啟動——重複執行
+ * 快照/聚合/清理的傷害大於停擺，且 health 會 degraded 可見。
+ * 例外：auto-join-live-channels 由 unified-twitch.service 啟動、
+ * 維護各程序自己的監聽（分散式模式有鎖協調），不在拒絕範圍。
+ * 本守衛只靠宣告：沒宣告的第二個實例偵測不到，部署仍須只跑一個。
+ * ENABLE_DISTRIBUTED_MODE 單獨開啟維持 warn（誤開的單實例不該
+ * 失去全部 cron）；count=0 視同 1（提高 schema 下限會讓已設 0 的
+ * 環境啟動失敗）。
  */
-function warnIfMultiInstanceCron(): void {
+function shouldRefuseCronForMultiInstance(): boolean {
   const declared = readEnv("BACKEND_INSTANCE_COUNT");
-  if (declared > 1) {
+  const refuse = declared > 1;
+  if (refuse) {
     logger.error(
       "Jobs",
       `BACKEND_INSTANCE_COUNT=${declared}：cron job 無跨實例 leader lock，` +
-        "多實例會重複執行排程。後端目前僅支援單實例部署。"
+        "拒絕啟動定時任務（API 照常服務，health 將顯示 degraded）。" +
+        "後端目前僅支援單實例部署；改回單實例並宣告 BACKEND_INSTANCE_COUNT=1 後重啟。"
     );
   }
   if (readEnv("ENABLE_DISTRIBUTED_MODE")) {
     logger.warn(
       "Jobs",
       "ENABLE_DISTRIBUTED_MODE=true 只協調聊天監聽，不涵蓋 cron；" +
-        "多實例時只能有一個實例啟動定時任務。"
+        "實際多實例時須宣告 BACKEND_INSTANCE_COUNT，屆時 cron 會被拒絕啟動" +
+        "（沒有「只讓一個實例跑 cron」的開關）。"
     );
   }
+  return refuse;
 }
 
 /**
@@ -135,9 +148,21 @@ function validateCronExpressions(): void {
   }
 }
 
-export function startAllJobs(): void {
+/** 回傳是否已排程 cron；多實例宣告拒絕時回 false（AEP #54）。 */
+export function startAllJobs(): boolean {
   validateCronExpressions();
-  warnIfMultiInstanceCron();
+  if (shouldRefuseCronForMultiInstance()) {
+    // 不 throw：production 在啟動 60 秒後 timer 裡跑，throw 會變
+    // uncaughtException exit 1 且部署健康檢查已過；改記 startup
+    // failure 讓 health degraded（仍回 200、不觸發部署回滾）。
+    // initializeFollowSyncMaintenance 照常：登入仍會觸發該佇列，
+    // 跳過初始化只延後恢復待辦、沒有停用效果，其 Redis 合併本來
+    // 就考慮多實例。
+    initializeFollowSyncMaintenance();
+    markStartupFailure("cronJobs");
+    return false;
+  }
+  markStartupSuccess("cronJobs");
   logger.info("Jobs", "正在啟動定時任務（分階段啟動以降低記憶體壓力）...");
   initializeFollowSyncMaintenance();
 
@@ -219,6 +244,7 @@ export function startAllJobs(): void {
   ); // 延長到 10 分鐘
 
   logger.info("Jobs", "核心定時任務已啟動（其他任務將在背景分階段啟動）");
+  return true;
 }
 
 /**

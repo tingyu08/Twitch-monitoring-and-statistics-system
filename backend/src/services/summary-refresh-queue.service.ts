@@ -7,6 +7,12 @@
  * （jobs/summary-refresh-wiring.ts）：摘要實作在 modules/viewer、
  * live 實作在 jobs，services 依 ARC-2 不得直接 import 兩者。
  *
+ * AEP #53 查證：本佇列維護的不是 summary 直播欄位（已停維護、
+ * 讀取以 channels 為準），而是仍被採用的摘要列本身（刪取消追蹤後
+ * 的 stale 列、followedAt/messageCount fallback、isExternal 優先序、
+ * 總量與匯出欄位、清 viewer 快取）與 channels 的 live-status 合併
+ * 刷新；刪佇列會讓 stale 頻道靠 summary 聯集永遠留在列表。
+ *
  * handler 未註冊時：不 throw、不出隊、不清 live 旗標，待辦照常持久化，
  * 只 log 一次 error；註冊時若有待辦自動補排 timer。逐筆 throw 會被
  * 當成刷新失敗，滿上限就放棄並記 completed，Redis 合併會把 id 從

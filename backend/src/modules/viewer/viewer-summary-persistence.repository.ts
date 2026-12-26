@@ -23,9 +23,7 @@ function buildNextSummaryRows(rows: FollowedChannelResult[]): Map<string, Persis
       displayName: row.displayName,
       avatarUrl: row.avatarUrl,
       category: row.category,
-      isLive: row.isLive,
-      viewerCount: row.viewerCount,
-      streamStartedAt: row.streamStartedAt,
+      // AEP #53：isLive/viewerCount/streamStartedAt 停維護（見 viewer.types）
       lastWatched: row.lastWatched,
       totalWatchMin: row.totalWatchMinutes,
       messageCount: row.messageCount,
@@ -119,9 +117,7 @@ async function executeSummaryInserts(
       ${row.displayName}::text,
       ${row.avatarUrl}::text,
       ${row.category}::text,
-      ${row.isLive}::boolean,
-      ${row.viewerCount}::integer,
-      ${row.streamStartedAt}::timestamptz,
+      false,
       ${row.lastWatched}::timestamptz,
       ${row.totalWatchMin}::integer,
       ${row.messageCount}::integer,
@@ -140,8 +136,6 @@ async function executeSummaryInserts(
       "avatarUrl",
       category,
       "isLive",
-      "viewerCount",
-      "streamStartedAt",
       "lastWatched",
       "totalWatchMin",
       "messageCount",
@@ -157,9 +151,6 @@ async function executeSummaryInserts(
       "displayName" = EXCLUDED."displayName",
       "avatarUrl" = EXCLUDED."avatarUrl",
       category = EXCLUDED.category,
-      "isLive" = EXCLUDED."isLive",
-      "viewerCount" = EXCLUDED."viewerCount",
-      "streamStartedAt" = EXCLUDED."streamStartedAt",
       "lastWatched" = EXCLUDED."lastWatched",
       "totalWatchMin" = EXCLUDED."totalWatchMin",
       "messageCount" = EXCLUDED."messageCount",
@@ -185,9 +176,6 @@ async function executeSummaryUpdates(
       ${row.displayName}::text,
       ${row.avatarUrl}::text,
       ${row.category}::text,
-      ${row.isLive}::boolean,
-      ${row.viewerCount}::integer,
-      ${row.streamStartedAt}::timestamptz,
       ${row.lastWatched}::timestamptz,
       ${row.totalWatchMin}::integer,
       ${row.messageCount}::integer,
@@ -203,9 +191,6 @@ async function executeSummaryUpdates(
       "displayName",
       "avatarUrl",
       category,
-      "isLive",
-      "viewerCount",
-      "streamStartedAt",
       "lastWatched",
       "totalWatchMin",
       "messageCount",
@@ -220,9 +205,6 @@ async function executeSummaryUpdates(
       "displayName" = (SELECT updates."displayName" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
       "avatarUrl" = (SELECT updates."avatarUrl" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
       category = (SELECT updates.category FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-      "isLive" = (SELECT updates."isLive" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-      "viewerCount" = (SELECT updates."viewerCount" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-      "streamStartedAt" = (SELECT updates."streamStartedAt" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
       "lastWatched" = (SELECT updates."lastWatched" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
       "totalWatchMin" = (SELECT updates."totalWatchMin" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
       "messageCount" = (SELECT updates."messageCount" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
@@ -268,9 +250,6 @@ export async function persistSummaryRows(
             displayName: true,
             avatarUrl: true,
             category: true,
-            isLive: true,
-            viewerCount: true,
-            streamStartedAt: true,
             lastWatched: true,
             totalWatchMin: true,
             messageCount: true,
@@ -305,9 +284,6 @@ function hasSummaryRowChanges(
     displayName: string;
     avatarUrl: string;
     category: string | null;
-    isLive: boolean;
-    viewerCount: number | null;
-    streamStartedAt: Date | null;
     lastWatched: Date | null;
     totalWatchMin: number;
     messageCount: number;
@@ -321,10 +297,6 @@ function hasSummaryRowChanges(
     existing.displayName !== next.displayName ||
     existing.avatarUrl !== next.avatarUrl ||
     existing.category !== next.category ||
-    existing.isLive !== next.isLive ||
-    existing.viewerCount !== next.viewerCount ||
-    normalizeComparableDate(existing.streamStartedAt) !==
-      normalizeComparableDate(next.streamStartedAt) ||
     normalizeComparableDate(existing.lastWatched) !== normalizeComparableDate(next.lastWatched) ||
     existing.totalWatchMin !== next.totalWatchMin ||
     existing.messageCount !== next.messageCount ||

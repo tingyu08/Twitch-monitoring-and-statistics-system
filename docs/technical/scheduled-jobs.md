@@ -11,7 +11,9 @@ cron 表達式，未特別註明者以 UTC 解讀；標 Asia/Taipei 者在
 分階段啟動才發現。
 
 後端只跑單一實例：多數 job 只靠程序內 `isRunning` 防重入，
-無跨實例 leader lock（見
+無跨實例 leader lock；宣告 `BACKEND_INSTANCE_COUNT > 1` 時
+`startAllJobs` 拒絕排程（auto-join 例外，health degraded），
+沒宣告的第二個實例偵測不到（見
 [`../adr/0001-single-instance-manual-migration-deployment.md`](../adr/0001-single-instance-manual-migration-deployment.md)）。
 
 ## 啟動階段（`startAllJobs`）

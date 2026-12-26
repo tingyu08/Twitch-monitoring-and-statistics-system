@@ -538,7 +538,7 @@ const FIELDS = {
   // YN：LIFETIME_PERCENTILE_RECOMPUTE_WINDOW_HOURS 已隨排名視窗閘門
   // 一併刪除（見 aggregator updatePercentileRankings）；正式環境殘留
   // 該變數無害，validateEnv 只檢查已宣告的 key。
-  // NaN 會讓多實例 cron 警告靜默失效，嚴格。
+  // NaN 會讓多實例 cron 拒絕守衛靜默失效，嚴格（AEP #54）。
   BACKEND_INSTANCE_COUNT: strict(numericField(1, { min: 0 }), NON_NEGATIVE_HINT),
   // bytes 解析："abc"→null 等於無上限、"1m"→1 byte 幾乎全 413（實測），
   // 嚴格限制數字+選填單位；前後空白 bytes 也會誤解析，一併擋下。

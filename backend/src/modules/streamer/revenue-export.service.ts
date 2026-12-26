@@ -9,8 +9,12 @@
  * 讓既有 CSV 測試以 prisma mock 原樣驗證行為不變。
  */
 
+import type PDFDocument from "pdfkit";
+
 import { prisma } from "../../db/prisma";
 import { addUtcDays, startOfUtcDay } from "../../utils/iso-date";
+import { BITS_TO_USD_RATE, PDF_EXPORT } from "../../config/revenue.config";
+import type { BitsStats, RevenueOverview, SubscriptionStats } from "./revenue.types";
 
 export interface RevenueCsvSubscriptionRow {
   tier1Count: number;
@@ -119,4 +123,182 @@ async function loadRevenueCsvExportData(
   }
 
   return { bitsByDate, subsByDate };
+}
+
+/**
+ * CSV 版面（AEP #55：自 revenue.controller 移入）。訂閱與 bits 的日期
+ * 合併後按日期排序（以前只有 bits 的日期被接在檔案最後，沒有排序）；
+ * 回傳含 BOM 的完整字串，controller 一次 write，bytes 逐字不變。
+ */
+export function buildRevenueCsv(data: RevenueCsvExportData): string {
+  const { bitsByDate: bitsMap, subsByDate } = data;
+  let csv = "\ufeff";
+  csv += "Date,Tier1,Tier2,Tier3,Total,SubRevenue,Bits,BitsRevenue\n";
+
+  const allDates = Array.from(new Set([...subsByDate.keys(), ...bitsMap.keys()])).sort();
+  for (const dateStr of allDates) {
+    const bits = bitsMap.get(dateStr);
+    const bitsRevenue = bits ? bits.totalBits * BITS_TO_USD_RATE : 0;
+    const rows: Array<RevenueCsvSubscriptionRow | undefined> = subsByDate.get(dateStr) ?? [
+      undefined,
+    ];
+
+    for (const sub of rows) {
+      csv +=
+        `${dateStr},${sub?.tier1Count ?? 0},${sub?.tier2Count ?? 0},${sub?.tier3Count ?? 0},` +
+        `${sub?.totalSubscribers ?? 0},${(sub?.estimatedRevenue || 0).toFixed(2)},` +
+        `${bits?.totalBits || 0},${bitsRevenue.toFixed(2)}\n`;
+    }
+  }
+
+  return csv;
+}
+
+/**
+ * PDF 版面（AEP #55：自 revenue.controller 移入，逐字搬移不改版面）。
+ * controller 只負責 headers、建 doc、pipe 與錯誤清理。
+ */
+export function renderRevenuePdf(
+  doc: InstanceType<typeof PDFDocument>,
+  overview: RevenueOverview,
+  subscriptionStats: SubscriptionStats[],
+  bitsStats: BitsStats[],
+  days: number
+): void {
+  // 標題
+  doc.fontSize(20).font("Helvetica-Bold").text("TWITCH REVENUE REPORT", { align: "center" });
+  doc.moveDown(0.5);
+  doc.fontSize(12).font("Helvetica").text(`Period: Last ${days} Days`, { align: "center" });
+  doc.text(`Generated: ${new Date().toISOString().split("T")[0]}`, { align: "center" });
+  doc.moveDown(1);
+
+  // 分隔線
+  doc.moveTo(50, doc.y).lineTo(562, doc.y).stroke();
+  doc.moveDown(1);
+
+  // overview.bits 只算本月至今，報表標 Last N Days 須改用 bitsStats 期間合計
+  const periodBits = bitsStats.reduce(
+    (acc, b) => ({
+      totalBits: acc.totalBits + b.totalBits,
+      eventCount: acc.eventCount + b.eventCount,
+      estimatedRevenue: acc.estimatedRevenue + b.estimatedRevenue,
+    }),
+    { totalBits: 0, eventCount: 0, estimatedRevenue: 0 }
+  );
+  const periodTotalRevenue =
+    overview.subscriptions.estimatedMonthlyRevenue + periodBits.estimatedRevenue;
+  // 表格列：共用同一 y，避免表頭階梯錯位；列跨頁前先換頁，避免每格各自換頁
+  const writeRow = (cells: string[], widths: number[]): void => {
+    const rowHeight = 14;
+    const pageBottom = (doc.page?.height ?? 842) - 50;
+    if (doc.y + rowHeight > pageBottom) doc.addPage();
+    const y = doc.y;
+    let x = 50;
+    cells.forEach((cell, i) => {
+      doc.text(cell, x, y);
+      x += widths[i];
+    });
+    doc.x = 50;
+    doc.y = y + rowHeight;
+  };
+
+  // 總覽摘要
+  doc.fontSize(14).font("Helvetica-Bold").text("REVENUE OVERVIEW");
+  doc.moveDown(0.5);
+  doc.fontSize(11).font("Helvetica");
+  doc.text(`Total Estimated Revenue: $${periodTotalRevenue.toFixed(2)}`);
+  // overview 逾時回的是標記過的舊值，報表上註明
+  if (overview.stale) {
+    doc.fontSize(9).font("Helvetica-Oblique");
+    doc.text("(Overview data may be outdated: latest query timed out)");
+    doc.fontSize(11).font("Helvetica");
+  }
+  doc.moveDown(0.5);
+
+  // 訂閱統計
+  doc.fontSize(12).font("Helvetica-Bold").text("Subscriptions:");
+  doc.fontSize(10).font("Helvetica");
+  doc.text(`  Total Subscribers: ${overview.subscriptions.current}`);
+  doc.text(`  Tier 1: ${overview.subscriptions.tier1}`);
+  doc.text(`  Tier 2: ${overview.subscriptions.tier2}`);
+  doc.text(`  Tier 3: ${overview.subscriptions.tier3}`);
+  doc.text(`  Monthly Revenue: $${overview.subscriptions.estimatedMonthlyRevenue.toFixed(2)}`);
+  doc.moveDown(0.5);
+
+  // Bits 統計
+  doc.fontSize(12).font("Helvetica-Bold").text("Bits:");
+  doc.fontSize(10).font("Helvetica");
+  doc.text(`  Total Bits: ${periodBits.totalBits.toLocaleString()}`);
+  doc.text(`  Cheer Events: ${periodBits.eventCount}`);
+  doc.text(`  Estimated Revenue: $${periodBits.estimatedRevenue.toFixed(2)}`);
+  doc.moveDown(1);
+
+  // 訂閱歷史（只顯示最近 10 筆以節省記憶體）
+  if (subscriptionStats.length > 0) {
+    doc.moveTo(50, doc.y).lineTo(562, doc.y).stroke();
+    doc.moveDown(0.5);
+    doc.fontSize(14).font("Helvetica-Bold").text("SUBSCRIPTION HISTORY");
+    doc
+      .fontSize(9)
+      .font("Helvetica-Oblique")
+      .text(`(Showing last 10 records out of ${subscriptionStats.length} total)`, {
+        align: "left",
+      });
+    doc.moveDown(0.5);
+
+    doc.fontSize(9).font("Helvetica-Bold");
+    const subWidths = [80, 40, 40, 40, 50, 70];
+    writeRow(["Date", "T1", "T2", "T3", "Total", "Revenue"], subWidths);
+    doc.fontSize(9).font("Helvetica");
+    for (const stat of subscriptionStats.slice(-PDF_EXPORT.MAX_RECORDS_PER_TABLE)) {
+      writeRow(
+        [
+          stat.date,
+          String(stat.tier1Count),
+          String(stat.tier2Count),
+          String(stat.tier3Count),
+          String(stat.totalSubscribers),
+          `$${stat.estimatedRevenue.toFixed(2)}`,
+        ],
+        subWidths
+      );
+    }
+    doc.moveDown(0.5);
+  }
+
+  // Bits 歷史（只顯示最近 10 筆以節省記憶體）
+  if (bitsStats.length > 0) {
+    doc.moveTo(50, doc.y).lineTo(562, doc.y).stroke();
+    doc.moveDown(0.5);
+    doc.fontSize(14).font("Helvetica-Bold").text("BITS HISTORY");
+    doc
+      .fontSize(9)
+      .font("Helvetica-Oblique")
+      .text(`(Showing last 10 records out of ${bitsStats.length} total)`, { align: "left" });
+    doc.moveDown(0.5);
+
+    doc.fontSize(9).font("Helvetica-Bold");
+    const bitsWidths = [80, 80, 60, 70];
+    writeRow(["Date", "Total Bits", "Events", "Revenue"], bitsWidths);
+    doc.fontSize(9).font("Helvetica");
+    for (const stat of bitsStats.slice(-PDF_EXPORT.MAX_RECORDS_PER_TABLE)) {
+      writeRow(
+        [
+          stat.date,
+          String(stat.totalBits),
+          String(stat.eventCount),
+          `$${stat.estimatedRevenue.toFixed(2)}`,
+        ],
+        bitsWidths
+      );
+    }
+    doc.moveDown(0.5);
+  }
+
+  // 頁尾說明
+  doc.moveTo(50, doc.y).lineTo(562, doc.y).stroke();
+  doc.moveDown(0.5);
+  doc.fontSize(9).font("Helvetica-Oblique");
+  doc.text("Note: Revenue estimates are based on standard 50% revenue share.");
+  doc.text("Actual earnings may vary based on your contract with Twitch.");
 }

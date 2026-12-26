@@ -767,6 +767,44 @@ describe("RevenueController", () => {
       expect(pdfSpy).toHaveBeenCalled();
     });
 
+    // AEP #55：渲染中途拋錯先 unpipe+destroy doc，JSON 500 不帶 PDF header
+    it("unpipe and destroys pdf doc when rendering throws mid-stream", async () => {
+      (revenueService.getSubscriptionStats as jest.Mock).mockResolvedValue([]);
+      (revenueService.getBitsStats as jest.Mock).mockResolvedValue([]);
+      (revenueService.getRevenueOverview as jest.Mock).mockResolvedValue({
+        subscriptions: { current: 0, estimatedMonthlyRevenue: 0, tier1: 0, tier2: 0, tier3: 0 },
+        bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
+        totalEstimatedRevenue: 0,
+      });
+      const doc = {
+        pipe: jest.fn(),
+        unpipe: jest.fn(),
+        destroy: jest.fn(),
+        end: jest.fn(),
+        fontSize: jest.fn(() => {
+          throw new Error("render boom");
+        }),
+        font: jest.fn().mockReturnThis(),
+        text: jest.fn().mockReturnThis(),
+        moveDown: jest.fn().mockReturnThis(),
+        moveTo: jest.fn().mockReturnThis(),
+        lineTo: jest.fn().mockReturnThis(),
+        stroke: jest.fn().mockReturnThis(),
+        y: 100,
+      };
+      (PDFDocument as unknown as jest.Mock).mockImplementationOnce(() => doc);
+      const req = makeReq({ query: { format: "pdf", days: "30" } });
+      const res = makeRes();
+
+      await revenueController.exportReport(req, res);
+
+      expect(doc.unpipe).toHaveBeenCalledWith(res);
+      expect(doc.destroy).toHaveBeenCalledTimes(1);
+      expect(doc.end).not.toHaveBeenCalled();
+      expect(res.removeHeader).toHaveBeenCalledWith("Content-Type");
+      expect(res.status).toHaveBeenCalledWith(500);
+    });
+
     // 第 6 輪審查 BU：service 逾時往上丟 QUERY_TIMEOUT，PDF 匯出回 504 而非 500 / 空報表
     it("returns 504 QUERY_TIMEOUT when pdf data query times out", async () => {
       (revenueService.getSubscriptionStats as jest.Mock).mockResolvedValue([]);
@@ -918,15 +956,12 @@ describe("RevenueController", () => {
       await (revenueController as any).streamCsvExport(res, "streamer1", 30);
 
       expect(res.setHeader).toHaveBeenCalledWith("Content-Type", "text/csv; charset=utf-8");
-      expect(res.write).toHaveBeenCalledWith("\ufeff");
-      expect(res.write).toHaveBeenCalledWith(
-        "Date,Tier1,Tier2,Tier3,Total,SubRevenue,Bits,BitsRevenue\n"
-      );
-      expect(res.write).toHaveBeenCalledWith(
-        expect.stringContaining("2025-01-01,3,1,0,4,20.00,250,2.50")
-      );
-      expect(res.write).toHaveBeenCalledWith(
-        expect.stringContaining("2025-01-03,0,0,0,0,0.00,100,1.00")
+      // AEP #55：完整產物逐字比對（BOM+表頭+列，write 次數不拘）
+      const csv = (res.write as jest.Mock).mock.calls.map((c) => c[0]).join("");
+      expect(csv).toBe(
+        "\ufeffDate,Tier1,Tier2,Tier3,Total,SubRevenue,Bits,BitsRevenue\n" +
+          "2025-01-01,3,1,0,4,20.00,250,2.50\n" +
+          "2025-01-03,0,0,0,0,0.00,100,1.00\n"
       );
       expect(res.end).toHaveBeenCalledTimes(1);
     });

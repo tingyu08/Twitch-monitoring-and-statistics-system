@@ -23,7 +23,7 @@ const mockChatStart = jest.fn();
 const mockChatShutdown = jest.fn();
 const mockGatewayInitialize = jest.fn();
 const mockGatewayShutdown = jest.fn();
-const mockStartAllJobs = jest.fn();
+const mockStartAllJobs = jest.fn(() => true); // AEP #54：回傳是否已排程
 const mockStopAllJobs = jest.fn();
 const mockStartWorkers = jest.fn();
 const mockRegisterShutdownHandlers = jest.fn();

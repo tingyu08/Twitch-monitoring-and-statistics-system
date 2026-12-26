@@ -6,7 +6,6 @@ import { lockViewerWrites } from "../../utils/viewer-write-lock";
 import { cacheManager } from "../../utils/cache-manager";
 import { persistSummaryRows } from "./viewer-summary-persistence.repository";
 import { buildFollowedChannelsFromSource } from "./viewer-summary-read.repository";
-import type { SummaryChannelSnapshot } from "./viewer.types";
 
 const pendingSummarySyncs = new Map<string, Promise<void>>();
 // 活躍觀眾的頻道列表快取幾乎每次輪詢都被清，每次未命中都觸發背景 sync。
@@ -115,56 +114,4 @@ export function scheduleSummaryStatsSync(viewerId: string): Promise<void> {
 
   pendingSummarySyncs.set(viewerId, syncPromise);
   return syncPromise;
-}
-
-export async function refreshViewerChannelSummaryForChannels(
-  snapshots: SummaryChannelSnapshot[]
-): Promise<void> {
-  if (snapshots.length === 0) {
-    return;
-  }
-
-  try {
-    const deduped = Array.from(
-      snapshots
-        .reduce(
-          (map, snapshot) => map.set(snapshot.channelId, snapshot),
-          new Map<string, SummaryChannelSnapshot>()
-        )
-        .values()
-    );
-
-    const CHUNK_SIZE = 120;
-    for (let i = 0; i < deduped.length; i += CHUNK_SIZE) {
-      const chunk = deduped.slice(i, i + CHUNK_SIZE);
-      const values = chunk.map(
-        (snapshot) =>
-          Prisma.sql`(${snapshot.channelId}::text, ${snapshot.isLive}::boolean, ${snapshot.viewerCount}::integer, ${
-            snapshot.streamStartedAt
-          }::timestamptz, ${snapshot.category}::text)`
-      );
-
-      await prisma.$executeRaw(Prisma.sql`
-        WITH updates("channelId", "isLive", "viewerCount", "streamStartedAt", category) AS (
-          VALUES ${Prisma.join(values)}
-        )
-        UPDATE viewer_channel_summary
-        SET
-          "isLive" = (SELECT updates."isLive" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "viewerCount" = (SELECT updates."viewerCount" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "streamStartedAt" = (SELECT updates."streamStartedAt" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          category = (SELECT updates.category FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId"),
-          "updatedAt" = CURRENT_TIMESTAMP
-        WHERE "channelId" IN (SELECT "channelId" FROM updates)
-          AND (
-            "isLive" IS DISTINCT FROM (SELECT updates."isLive" FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId")
-            OR "viewerCount" IS DISTINCT FROM (SELECT updates."viewerCount"::integer FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId")
-            OR "streamStartedAt" IS DISTINCT FROM (SELECT updates."streamStartedAt"::timestamptz FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId")
-            OR category IS DISTINCT FROM (SELECT updates.category FROM updates WHERE updates."channelId" = viewer_channel_summary."channelId")
-          )
-      `);
-    }
-  } catch (error) {
-    logger.warn("ViewerService", "更新摘要表中的頻道直播快照失敗", error);
-  }
 }

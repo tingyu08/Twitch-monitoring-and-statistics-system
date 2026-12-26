@@ -94,13 +94,13 @@ export async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelS
         ${viewerId}::text AS "viewerId",
         mc."channelId",
         c."twitchChannelId",
-        COALESCE(c."channelName", vcs."channelName") AS "channelName",
+        c."channelName",
         COALESCE(s."displayName", vcs."displayName", c."channelName") AS "displayName",
         COALESCE(s."avatarUrl", vcs."avatarUrl", '') AS "avatarUrl",
-        CASE WHEN c.id IS NOT NULL THEN c."currentGameName" ELSE vcs.category END AS category, -- TL
-        COALESCE(c."isLive", vcs."isLive", false) AS "isLive",
-        CASE WHEN c.id IS NOT NULL THEN c."currentViewerCount" ELSE vcs."viewerCount" END AS "viewerCount",
-        CASE WHEN c.id IS NOT NULL THEN c."currentStreamStartedAt" ELSE vcs."streamStartedAt" END AS "streamStartedAt",
+        c."currentGameName" AS category, -- AEP #53：直播欄位只讀 channels（vcs 分支因 FK 不可達）
+        c."isLive",
+        c."currentViewerCount" AS "viewerCount",
+        c."currentStreamStartedAt" AS "streamStartedAt",
         GREATEST(l."lastWatchedAt", vcs."lastWatched", dw."dailyLastWatched") AS "lastWatched", -- TR
         GREATEST(
           COALESCE(l."totalWatchTimeMinutes", 0),
@@ -114,13 +114,12 @@ export async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelS
       FROM merged_channels mc
       LEFT JOIN viewer_channel_summary vcs
         ON vcs."viewerId" = ${viewerId} AND vcs."channelId" = mc."channelId"
-      LEFT JOIN channels c ON c.id = mc."channelId"
+      JOIN channels c ON c.id = mc."channelId" -- AEP #53：daily 快取可能指向已刪頻道，JOIN 擋掉名稱 null 的列
       LEFT JOIN streamers s ON s.id = c."streamerId"
       LEFT JOIN viewer_channel_lifetime_stats l
         ON l."viewerId" = ${viewerId} AND l."channelId" = mc."channelId"
       LEFT JOIN daily_watch dw ON dw."channelId" = mc."channelId"
       LEFT JOIN follow_rows f ON f."channelId" = mc."channelId"
-      WHERE c.id IS NOT NULL OR vcs."channelId" IS NOT NULL
     `);
   } catch (error) {
     // rescore-2 #15：只有 schema 未就緒（summary 表/欄位不存在）才回退重建；

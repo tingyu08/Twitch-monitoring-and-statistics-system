@@ -24,7 +24,6 @@ export {
   MAX_FOLLOWED_CHANNELS_RETURNED,
 } from "./viewer-followed-channels.service";
 export {
-  refreshViewerChannelSummaryForChannels,
   refreshViewerChannelSummaryForViewer,
   resetSummarySyncThrottleForTests,
   syncSummaryStatsFromLifetime,

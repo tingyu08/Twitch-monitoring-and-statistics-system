@@ -100,6 +100,7 @@ interface Loaded {
   // 其他
   initializeFollowSyncMaintenance: MockFn;
   flushPendingFollowSyncMaintenance: MockFn;
+  getFailedStartupComponents: () => string[];
   autoJoinStop: MockFn;
 }
 
@@ -132,6 +133,7 @@ function loadJobs(): Loaded {
     flushPendingFollowSyncMaintenance: require("../../services/summary-refresh-queue.service")
       .flushPendingFollowSyncMaintenance,
     autoJoinStop: require("../auto-join-live-channels.job").autoJoinLiveChannelsJob.stop,
+    getFailedStartupComponents: require("../../utils/startup-state").getFailedStartupComponents,
   };
 }
 
@@ -361,11 +363,11 @@ describe("jobs/index 排程註冊（VZ / TEST-4）", () => {
     expect(m.channelStatsStart).not.toHaveBeenCalled();
   });
 
-  it("多實例宣告與分散式模式在啟動時大聲警告，預設不警告", () => {
+  it("多實例宣告拒絕啟動 cron（AEP #54），分散式模式 warn，預設照常", () => {
     process.env.BACKEND_INSTANCE_COUNT = "3";
     process.env.ENABLE_DISTRIBUTED_MODE = "true";
     const m = loadJobs();
-    m.startAllJobs();
+    expect(m.startAllJobs()).toBe(false);
     expect(m.logger.error).toHaveBeenCalledWith(
       "Jobs",
       expect.stringContaining("BACKEND_INSTANCE_COUNT=3")
@@ -374,13 +376,29 @@ describe("jobs/index 排程註冊（VZ / TEST-4）", () => {
       "Jobs",
       expect.stringContaining("ENABLE_DISTRIBUTED_MODE=true")
     );
+    // 推進假時鐘超過階段 3（10 分鐘）：延遲階段也不可啟動任何 job
+    jest.advanceTimersByTime(11 * MIN);
+    for (const fn of [
+      m.streamStatusStart,
+      m.updateLiveStatusStart,
+      m.cronSchedule,
+      ...stage2Starts(m),
+      ...stage3Starts(m),
+    ]) {
+      expect(fn).not.toHaveBeenCalled();
+    }
+    // health 可見：cronJobs 記為 startup failure（degraded）
+    expect(m.getFailedStartupComponents()).toEqual(["cronJobs"]);
+    // follow-sync 維護初始化照常（登入仍會觸發該佇列）
+    expect(m.initializeFollowSyncMaintenance).toHaveBeenCalledTimes(1);
     m.stopAllJobs();
 
     delete process.env.BACKEND_INSTANCE_COUNT;
     delete process.env.ENABLE_DISTRIBUTED_MODE;
     const m2 = loadJobs();
-    m2.startAllJobs();
+    expect(m2.startAllJobs()).toBe(true);
     expect(m2.logger.error).not.toHaveBeenCalled();
+    expect(m2.getFailedStartupComponents()).toEqual([]);
     m2.stopAllJobs();
   });
 

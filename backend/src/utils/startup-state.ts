@@ -8,7 +8,8 @@
  */
 
 // 第 6 輪審查 DJ N1："tokenManagement" 已移除（該啟動步驟是死碼）。
-export type StartupComponent = "backgroundInit" | "twitch" | "eventsub";
+// AEP #54：cronJobs = 多實例宣告時 cron 被拒絕啟動，health 須 degraded 可見。
+export type StartupComponent = "backgroundInit" | "twitch" | "eventsub" | "cronJobs";
 
 const failedComponents = new Set<StartupComponent>();
 
