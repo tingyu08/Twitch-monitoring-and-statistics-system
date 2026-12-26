@@ -1461,6 +1461,41 @@ describe("ViewerMessageRepository flush batch emits", () => {
     });
   });
 
+  // ADM（rescore-2 #1）：drain 開始時 watch-time 重算已在進行中，drain 必須等它
+  // 跑完（watchTimeFlushPromise），不能只看 pending 是否為空。
+  it("drainForShutdown waits for in-flight watch-time recalculation (ADM)", async () => {
+    const repo = new ViewerMessageRepository();
+    let resolveUpdate!: (ok: boolean) => void;
+    (updateViewerWatchTime as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          resolveUpdate = resolve;
+        })
+    );
+    (repo as any).enqueueWatchTimeTargets([
+      { viewerId: "v1", channelId: "c", date: new Date("2026-02-26T00:00:00.000Z") },
+    ]);
+    const flushPromise = (repo as any).flushPendingWatchTimeTargets() as Promise<number>;
+    await jest.advanceTimersByTimeAsync(0);
+    expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
+    expect((repo as any).pendingWatchTimeTargets.size).toBe(0);
+
+    let drainSettled = false;
+    const drainPromise = repo.drainForShutdown(60_000).then((result) => {
+      drainSettled = true;
+      return result;
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(drainSettled).toBe(false);
+
+    resolveUpdate(true);
+    await expect(drainPromise).resolves.toEqual({ dropped: 0 });
+    await expect(flushPromise).resolves.toBe(0);
+    expect(updateViewerWatchTime).toHaveBeenCalledTimes(1);
+    (updateViewerWatchTime as jest.Mock).mockReset();
+    (updateViewerWatchTime as jest.Mock).mockResolvedValue(true);
+  });
+
   // VB：暫時性 DB 錯誤放回 pending 不消耗 attempts，改記 transientAttempts
   it("requeues transient watch-time failures without consuming attempts (VB)", async () => {
     const repo = new ViewerMessageRepository();
