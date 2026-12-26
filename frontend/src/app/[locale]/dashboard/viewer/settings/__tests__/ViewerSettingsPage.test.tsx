@@ -274,9 +274,10 @@ describe("ViewerSettingsPage", () => {
     await user.click(
       screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" })
     );
+    // ACP：busy 用 aria-disabled 保留焦點，非原生 disabled
     expect(
       screen.getByRole("button", { name: "settings.dataManagement.exporting" })
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
     resolveExport?.({ jobId: "job-2", status: "completed" });
     await waitFor(() => {
       expect(
@@ -397,12 +398,48 @@ describe("ViewerSettingsPage", () => {
       ).toBeInTheDocument();
     });
     expect(screen.getByText("settings.dataManagement.exportCompleted")).toBeInTheDocument();
+    const statusBanner = screen.getByRole("status");
 
     await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
     expect(fetchWithRefresh).toHaveBeenCalledWith("/api/viewer/privacy/export/job-1/download", {
       credentials: "include",
       signal: expect.any(AbortSignal),
     });
+    // ACP：下載完成訊息沿用同一 status 節點（live region 文字變更
+    // 才可靠播報；key 只依 type 翻轉，不依 text）
+    await waitFor(() => {
+      expect(
+        screen.getByText("settings.dataManagement.exportDownloadCompleted")
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByRole("status")).toBe(statusBanner);
+  });
+
+  it("replaces the status banner with a fresh alert node when download fails (ACP)", async () => {
+    const user = userEvent.setup();
+    (fetchWithRefresh as jest.Mock).mockResolvedValue({ ok: false, status: 500 });
+    render(<ViewerSettingsPage />);
+    await screen.findByText("settings.dataManagement.title");
+    await user.click(
+      screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" })
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "📥 settings.dataManagement.download" })
+      ).toBeInTheDocument();
+    });
+    const statusBanner = screen.getByRole("status");
+
+    await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
+    // key 依 type 翻轉：alert 是新節點而非 status 節點改 role，
+    // 播報才可靠
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "settings.dataManagement.exportDownloadFailed"
+      );
+    });
+    expect(screen.getByRole("alert")).not.toBe(statusBanner);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("shows export errors", async () => {
@@ -888,9 +925,10 @@ describe("ViewerSettingsPage export polling resilience", () => {
       await advance(2000);
     }
     expect(screen.queryByText("settings.dataManagement.exportFailed")).not.toBeInTheDocument();
+    // ACP：busy 用 aria-disabled 保留焦點，非原生 disabled
     expect(
       screen.getByRole("button", { name: "settings.dataManagement.exporting" })
-    ).toBeDisabled();
+    ).toHaveAttribute("aria-disabled", "true");
 
     await advance(2000);
     expect(screen.getByText("settings.dataManagement.exportFailed")).toBeInTheDocument();
@@ -975,6 +1013,7 @@ describe("settings.dataManagement status message keys", () => {
     "downloading",
     "exportFailed",
     "exportDownloadFailed",
+    "exportDownloadCompleted",
     "exportUnavailable",
     "exportSessionExpired",
     "exportStillProcessing",

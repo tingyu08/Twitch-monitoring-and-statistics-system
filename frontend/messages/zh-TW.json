@@ -360,6 +360,7 @@
       "exportProcessing": "資料匯出處理中，請稍候…",
       "exportFailed": "匯出失敗，請稍後再試",
       "exportDownloadFailed": "下載失敗，請稍後再試",
+      "exportDownloadCompleted": "檔案已下載，請查看瀏覽器的下載項目",
       "exportUnavailable": "匯出檔案已失效，請重新匯出",
       "exportSessionExpired": "登入已失效，請重新登入後再試",
       "exportStillProcessing": "匯出仍在處理中，請稍後再試",

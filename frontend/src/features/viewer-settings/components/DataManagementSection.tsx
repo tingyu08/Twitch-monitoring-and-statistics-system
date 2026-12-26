@@ -43,8 +43,17 @@ export function DataManagementSection({
             <p className="text-sm theme-text-muted">{t("settings.dataManagement.exportDesc")}</p>
           </div>
           <button
-            onClick={exportStatus.downloadReady ? handleDownload : handleExport}
-            disabled={exportStatus.isExporting || isDownloading}
+            // ACP：busy 用 aria-disabled 而非原生 disabled（比照 ACA
+            // TimeRangeSelector）——被聚焦的鈕變 disabled 會掉焦點到
+            // body 且無還原，aria-disabled 保留焦點與 tab 位置，按鈕
+            // 名稱變「正在準備匯出.../正在下載...」也多一條播報管道；
+            // onClick guard 擋觸發（hook ref 防重入為第二層）。
+            aria-disabled={exportStatus.isExporting || isDownloading || undefined}
+            onClick={() => {
+              if (exportStatus.isExporting || isDownloading) return;
+              if (exportStatus.downloadReady) handleDownload();
+              else handleExport();
+            }}
             className={`flex-shrink-0 px-6 py-2 rounded-lg font-medium transition-colors ${
               exportStatus.isExporting || isDownloading
                 ? "bg-gray-400 dark:bg-gray-600 cursor-not-allowed"

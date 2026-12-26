@@ -86,6 +86,11 @@ export default function ViewerSettingsPage() {
         {/* Message Alert */}
         {message && (
           <div
+            // ACP：key 依 type 翻轉強制新節點——success 橫幅（匯出中/
+            // 下載中）被 error 取代時若沿用同一節點只改 role/aria-live/
+            // 文字，alert 播報不可靠；同 type 文字變更沿用節點才是
+            // live region 的可靠播報路徑。日後改常駐容器須移除此 key。
+            key={message.type}
             role={message.type === "success" ? "status" : "alert"}
             aria-live={message.type === "success" ? "polite" : "assertive"}
             className={`p-4 rounded-xl backdrop-blur-sm border ${

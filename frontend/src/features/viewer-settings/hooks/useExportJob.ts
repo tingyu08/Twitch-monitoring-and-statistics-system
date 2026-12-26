@@ -35,6 +35,7 @@ const EXPORT_OUTCOME_MESSAGE_KEYS = {
   failed: "settings.dataManagement.exportFailed",
   stillProcessing: "settings.dataManagement.exportStillProcessing",
   sessionExpired: "settings.dataManagement.exportSessionExpired",
+  unavailable: "settings.dataManagement.exportUnavailable",
 } as const;
 
 type ExportPollOutcome = keyof typeof EXPORT_OUTCOME_MESSAGE_KEYS | "aborted";
@@ -103,8 +104,15 @@ async function pollExportJob(
     if (job.downloadReady || job.status === "completed") {
       return "completed";
     }
-    if (job.status === "failed" || job.status === "expired") {
+    if (job.status === "failed") {
       return "failed";
+    }
+    // ACP：expired 是後端明示終態（檔案已失效、主要來自清除訊息把
+    // processing job 標 expired），動作是重新匯出而非稍後再試，比照
+    // 下載 404/410 用 exportUnavailable。只認 job.status 欄位；HTTP
+    // 404 維持重試（ABZ 定案，勿把 404 接到 unavailable）。
+    if (job.status === "expired") {
+      return "unavailable";
     }
   }
   return "stillProcessing";
@@ -227,7 +235,12 @@ export function useExportJob(setMessage: SetSettingsMessage) {
     // job 非本人（他分頁換帳號的短窗），動作同為重新匯出、不另開 key。
     let failureKey = "settings.dataManagement.exportDownloadFailed";
     let clearStatusOnFailure = false;
-    setMessage(null); // 清掉舊失敗訊息
+    // ACP：下載開始送 success 訊息播報（比照 exportProcessing，無
+    // 清除排程、下載有 180 秒上限不會永駐），同時清掉舊失敗訊息；
+    // 成功改送 exportDownloadCompleted、失敗由既有 error 訊息取代，
+    // 不雙播。原 setMessage(null) 只清不播，SR 使用者按了下載後
+    // 按鈕變 disabled（焦點掉回 body）且文字變化不播，長下載全程無聲。
+    setMessage({ type: "success", text: t("settings.dataManagement.downloading") });
     try {
       // ABV：signal 在 try 內建立（同步拋錯也走 catch/finally，
       // downloadingRef 不會卡住）；自帶 signal 不用預設 60 秒。
@@ -253,6 +266,17 @@ export function useExportJob(setMessage: SetSettingsMessage) {
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
+      // ACP：成功播報（a.click 只交給瀏覽器，文案指向下載項目）；
+      // 守衛只包訊息不包 click——卸載/新匯出取代後檔案照存，只不
+      // 覆寫訊息（比照失敗路徑的 generation+unmounted 守衛）。
+      if (!unmountedRef.current && generation === exportGenerationRef.current) {
+        const message: SettingsMessage = {
+          type: "success",
+          text: t("settings.dataManagement.exportDownloadCompleted"),
+        };
+        setMessage(message);
+        scheduleMessageClear(setMessage, message, 3000);
+      }
     } catch {
       // 下載中卸載後失敗：不再送訊息、也不新設無人取消的 timer。
       // 期間已開始新匯出：晚回失敗不清新狀態、不覆寫新訊息。
