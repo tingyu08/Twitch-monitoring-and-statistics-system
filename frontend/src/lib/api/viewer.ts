@@ -335,9 +335,15 @@ export function isChannelDetailResponse(data: unknown): data is Schemas["Channel
   return (
     (channelStats === null ||
       (isRecord(channelStats) && arrayField(channelStats, "dailyStats", true))) &&
+    // ACK：dailyBreakdown 存在時必須是物件陣列。只驗 isRecord 時
+    // 非陣列（{}、"abc"、{length:1}）放行，MessageTrendChart 同步
+    // 只看 length、等 SafeResponsiveContainer 尺寸到達後 recharts
+    // 才 throw（實測 chartData.slice/data.map is not a function），
+    // 輪詢每輪 reset 都先收錯誤卡再延遲重掛、alert 重播。擋下後
+    // 整包 channel-detail 判失敗，與 dailyStats 現行做法一致。
     (data.messageStats === undefined ||
       data.messageStats === null ||
-      isRecord(data.messageStats)) &&
+      (isRecord(data.messageStats) && arrayField(data.messageStats, "dailyBreakdown"))) &&
     (data.gameStats === undefined || data.gameStats === null || isRecordArray(data.gameStats)) &&
     (data.viewerTrends === undefined ||
       data.viewerTrends === null ||

@@ -92,6 +92,21 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(guard("<html>")).toBe(false);
   });
 
+  // ACK：dailyBreakdown 非物件陣列擋下（放行會讓 recharts 尺寸
+  // 到達後延遲 throw、輪詢每輪錯誤卡重播）；缺席仍放行（子集）。
+  it("channel-detail dailyBreakdown 非物件陣列擋下", () => {
+    const base = { channelStats: { dailyStats: [] } };
+    expect(isChannelDetailResponse({ ...base, messageStats: {} })).toBe(true);
+    expect(isChannelDetailResponse({ ...base, messageStats: { dailyBreakdown: [] } })).toBe(true);
+    expect(isChannelDetailResponse({ ...base, messageStats: { dailyBreakdown: {} } })).toBe(false);
+    expect(isChannelDetailResponse({ ...base, messageStats: { dailyBreakdown: "abc" } })).toBe(
+      false
+    );
+    expect(isChannelDetailResponse({ ...base, messageStats: { dailyBreakdown: [null] } })).toBe(
+      false
+    );
+  });
+
   it("channels 非陣列擋下（以前 normalize 成 [] 當成功清空清單）", () => {
     expect(isFollowedChannelsResponse({ channels: [] })).toBe(false);
   });

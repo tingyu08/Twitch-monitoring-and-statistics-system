@@ -219,6 +219,32 @@ describe("ChartChunkBoundary ACF", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 
+  // ACK：延遲 throw 的預期語意（自抓資料面板：reset 後先 spinner
+  // 健康 commit 收卡、資料到達才 throw）——新卡重掛重新播報，
+  // 這是使用者觸發路徑的正確回饋，不做寬限（見 HOC 註解查證）。
+  it("延遲 throw（先健康 commit 才壞）：收卡後新卡重新播報", () => {
+    const Chart = withChartBoundary(
+      ({ phase }: { phase: "bad" | "loading" | "bad-again" }) => {
+        if (phase !== "loading") throw new Error("bad data");
+        return <div>spinner</div>;
+      },
+      "revenue-overview",
+      "h-32",
+      ["phase"]
+    );
+    const { rerender } = render(<Chart phase="bad" />);
+    const firstCard = screen.getByRole("alert");
+
+    rerender(<Chart phase="loading" />);
+    expect(screen.getByText("spinner")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    rerender(<Chart phase="bad-again" />);
+    const secondCard = screen.getByRole("alert");
+    expect(secondCard).not.toBe(firstCard);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+  });
+
   it("resetSignal 變化觸發重置（revenue 同步 epoch 用）", () => {
     let shouldThrow = true;
     const Chart = withChartBoundary(
