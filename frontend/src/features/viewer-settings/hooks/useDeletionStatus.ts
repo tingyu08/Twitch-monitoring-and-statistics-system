@@ -73,7 +73,12 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
       };
       setMessage(message);
     } catch (error) {
-      message = { type: "error", text: t("settings.dataManagement.deleteRequestFailed") };
+      // ACU：失敗時對話框維持開啟，訊息標 scope 進對話框內顯示/播報。
+      message = {
+        type: "error",
+        text: t("settings.dataManagement.deleteRequestFailed"),
+        scope: "deleteDialog",
+      };
       setMessage(message);
     } finally {
       await refreshDeletionStatus();

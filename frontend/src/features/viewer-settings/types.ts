@@ -15,6 +15,10 @@ export type PrivacySettings = Partial<Record<ConsentCollectKey, boolean>> & {
 export interface SettingsMessage {
   type: "success" | "error";
   text: string;
+  // ACU：刪除失敗時對話框不關，頁面橫幅在 aria-modal 外（inert 且
+  // 被遮罩蓋住）看不到也播不到；標 scope 的訊息改顯示在對話框內，
+  // 對話框已關閉時才回頁面橫幅。未標者一律走頁面橫幅。
+  scope?: "deleteDialog";
 }
 
 // ABM：放寬為 useState setter 本來的型別，清訊息 timer 才能用

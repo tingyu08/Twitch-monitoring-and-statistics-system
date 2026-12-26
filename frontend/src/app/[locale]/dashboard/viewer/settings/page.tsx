@@ -18,6 +18,7 @@ import { PrivacyCategoriesSection } from "@/features/viewer-settings/components/
 import { DataSummarySection } from "@/features/viewer-settings/components/DataSummarySection";
 import { DataManagementSection } from "@/features/viewer-settings/components/DataManagementSection";
 import { DeleteAccountModal } from "@/features/viewer-settings/components/DeleteAccountModal";
+import { SettingsMessageBanner } from "@/features/viewer-settings/components/SettingsMessageBanner";
 import type { SettingsMessage } from "@/features/viewer-settings/types";
 
 export default function ViewerSettingsPage() {
@@ -56,6 +57,11 @@ export default function ViewerSettingsPage() {
   }
 
   const viewerUser = isViewer(user) ? user : null;
+  // ACU：刪除失敗訊息在對話框開著時只進對話框（頁面橫幅在
+  // aria-modal 外 inert）；對話框關閉後同一則改走頁面橫幅。
+  const dialogMessage =
+    deletion.showDeleteModal && message?.scope === "deleteDialog" ? message : null;
+  const pageMessage = dialogMessage ? null : message;
 
   return (
     <main className="theme-main-bg theme-text-primary">
@@ -82,72 +88,57 @@ export default function ViewerSettingsPage() {
         </div>
       </header>
 
-      <div className="max-w-4xl mx-auto px-4 py-8 space-y-6">
-        {/* Message Alert */}
-        {message && (
-          <div
-            // ACP：key 依 type 翻轉強制新節點——success 橫幅（匯出中/
-            // 下載中）被 error 取代時若沿用同一節點只改 role/aria-live/
-            // 文字，alert 播報不可靠；同 type 文字變更沿用節點才是
-            // live region 的可靠播報路徑。日後改常駐容器須移除此 key。
-            key={message.type}
-            role={message.type === "success" ? "status" : "alert"}
-            aria-live={message.type === "success" ? "polite" : "assertive"}
-            className={`p-4 rounded-xl backdrop-blur-sm border ${
-              message.type === "success"
-                ? "bg-green-50 text-green-800 border-green-300 dark:bg-green-500/20 dark:text-green-300 dark:border-green-500/30"
-                : "bg-red-50 text-red-800 border-red-300 dark:bg-red-500/20 dark:text-red-300 dark:border-red-500/30"
-            }`}
-          >
-            {message.text}
+      <div className="max-w-4xl mx-auto px-4 py-8">
+        {/* ACU：常駐雙 live region（SettingsMessageBanner），
+            放在 space-y 外避免空 region 撐出間距 */}
+        <SettingsMessageBanner message={pageMessage} className="mb-6" />
+        <div className="space-y-6">
+          <PendingDeletionBanner
+            deletionStatus={deletion.deletionStatus}
+            deletionActionInFlight={deletion.deletionActionInFlight}
+            onCancelDeletion={deletion.handleCancelDeletion}
+          />
+
+          <ProfileSection viewerUser={viewerUser} />
+
+          <PauseCollectionSection
+            pauseCollection={privacy.pauseCollection}
+            pauseSaving={privacy.pauseSaving}
+            pauseLoaded={privacy.pauseLoaded}
+            pauseLoadError={privacy.pauseLoadError}
+            onToggle={privacy.handlePauseToggle}
+          />
+
+          <PrivacyCategoriesSection
+            settings={privacy.settings}
+            isSaving={privacy.isSaving}
+            consentLoaded={privacy.consentLoaded}
+            consentLoadError={privacy.consentLoadError}
+            onToggle={privacy.handleToggle}
+          />
+
+          <DataSummarySection dataSummary={dataSummary} privacyLoading={privacyLoading} />
+
+          <DataManagementSection
+            exportStatus={exportJob.exportStatus}
+            isDownloading={exportJob.isDownloading}
+            onExport={exportJob.handleExport}
+            onDownload={exportJob.handleDownload}
+            onLogout={logout}
+            deletionStatus={deletion.deletionStatus}
+            deletionStatusError={deletion.deletionStatusError}
+            onRequestDelete={() => deletion.setShowDeleteModal(true)}
+          />
+
+          {/* 隱私政策連結 */}
+          <div className="text-center text-sm">
+            <a
+              href="/privacy-policy"
+              className="text-purple-700 hover:text-purple-800 dark:text-purple-300 dark:hover:text-purple-200 underline"
+            >
+              {t("settings.privacyPolicy")}
+            </a>
           </div>
-        )}
-
-        <PendingDeletionBanner
-          deletionStatus={deletion.deletionStatus}
-          deletionActionInFlight={deletion.deletionActionInFlight}
-          onCancelDeletion={deletion.handleCancelDeletion}
-        />
-
-        <ProfileSection viewerUser={viewerUser} />
-
-        <PauseCollectionSection
-          pauseCollection={privacy.pauseCollection}
-          pauseSaving={privacy.pauseSaving}
-          pauseLoaded={privacy.pauseLoaded}
-          pauseLoadError={privacy.pauseLoadError}
-          onToggle={privacy.handlePauseToggle}
-        />
-
-        <PrivacyCategoriesSection
-          settings={privacy.settings}
-          isSaving={privacy.isSaving}
-          consentLoaded={privacy.consentLoaded}
-          consentLoadError={privacy.consentLoadError}
-          onToggle={privacy.handleToggle}
-        />
-
-        <DataSummarySection dataSummary={dataSummary} privacyLoading={privacyLoading} />
-
-        <DataManagementSection
-          exportStatus={exportJob.exportStatus}
-          isDownloading={exportJob.isDownloading}
-          onExport={exportJob.handleExport}
-          onDownload={exportJob.handleDownload}
-          onLogout={logout}
-          deletionStatus={deletion.deletionStatus}
-          deletionStatusError={deletion.deletionStatusError}
-          onRequestDelete={() => deletion.setShowDeleteModal(true)}
-        />
-
-        {/* 隱私政策連結 */}
-        <div className="text-center text-sm">
-          <a
-            href="/privacy-policy"
-            className="text-purple-700 hover:text-purple-800 dark:text-purple-300 dark:hover:text-purple-200 underline"
-          >
-            {t("settings.privacyPolicy")}
-          </a>
         </div>
       </div>
 
@@ -156,6 +147,7 @@ export default function ViewerSettingsPage() {
         deletionActionInFlight={deletion.deletionActionInFlight}
         onClose={() => deletion.setShowDeleteModal(false)}
         onConfirmDelete={deletion.handleDeleteAccount}
+        message={dialogMessage}
       />
     </main>
   );

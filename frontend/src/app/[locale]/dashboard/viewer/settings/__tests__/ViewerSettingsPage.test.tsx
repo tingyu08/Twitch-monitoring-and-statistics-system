@@ -1,4 +1,4 @@
-import { act, render as rtlRender, screen, waitFor } from "@testing-library/react";
+import { act, render as rtlRender, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // 第 6 輪審查 VQ（ARC-6）：頁面改 useQuery/useMutation，render 需
@@ -398,24 +398,28 @@ describe("ViewerSettingsPage", () => {
       ).toBeInTheDocument();
     });
     expect(screen.getByText("settings.dataManagement.exportCompleted")).toBeInTheDocument();
-    const statusBanner = screen.getByRole("status");
+    // ACU：status/alert region 常駐，成功只進 status、alert 為空
+    const statusRegion = screen.getByRole("status");
+    expect(statusRegion).toHaveTextContent("settings.dataManagement.exportCompleted");
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
 
     await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
     expect(fetchWithRefresh).toHaveBeenCalledWith("/api/viewer/privacy/export/job-1/download", {
       credentials: "include",
       signal: expect.any(AbortSignal),
     });
-    // ACP：下載完成訊息沿用同一 status 節點（live region 文字變更
-    // 才可靠播報；key 只依 type 翻轉，不依 text）
+    // ACU：下載完成訊息進同一個常駐 status region（節點不換，
+    // 橫幅子節點換新觸發播報）
     await waitFor(() => {
       expect(
         screen.getByText("settings.dataManagement.exportDownloadCompleted")
       ).toBeInTheDocument();
     });
-    expect(screen.getByRole("status")).toBe(statusBanner);
+    expect(screen.getByRole("status")).toBe(statusRegion);
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
   });
 
-  it("replaces the status banner with a fresh alert node when download fails (ACP)", async () => {
+  it("routes download failure into the persistent alert region (ACU)", async () => {
     const user = userEvent.setup();
     (fetchWithRefresh as jest.Mock).mockResolvedValue({ ok: false, status: 500 });
     render(<ViewerSettingsPage />);
@@ -428,18 +432,19 @@ describe("ViewerSettingsPage", () => {
         screen.getByRole("button", { name: "📥 settings.dataManagement.download" })
       ).toBeInTheDocument();
     });
-    const statusBanner = screen.getByRole("status");
+    const statusRegion = screen.getByRole("status");
+    const alertRegion = screen.getByRole("alert");
+    expect(alertRegion).toBeEmptyDOMElement();
 
     await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
-    // key 依 type 翻轉：alert 是新節點而非 status 節點改 role，
-    // 播報才可靠
+    // ACU：失敗進先前就存在的 alert region（不是插入新節點），
+    // status 清空但節點常駐不卸載
     await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "settings.dataManagement.exportDownloadFailed"
-      );
+      expect(alertRegion).toHaveTextContent("settings.dataManagement.exportDownloadFailed");
     });
-    expect(screen.getByRole("alert")).not.toBe(statusBanner);
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBe(alertRegion);
+    expect(screen.getByRole("status")).toBe(statusRegion);
+    expect(statusRegion).toBeEmptyDOMElement();
   });
 
   it("shows export errors", async () => {
@@ -551,9 +556,108 @@ describe("ViewerSettingsPage", () => {
     );
     await user.click(screen.getByRole("button", { name: "settings.deleteModal.confirmButton" }));
 
+    // ACU：失敗時對話框不關，訊息必須在 alertdialog 內（頁面橫幅
+    // 在 aria-modal 外看不到也播不到），且全頁只有一份不雙播
+    const dialog = await screen.findByRole("alertdialog");
     await waitFor(() => {
-      expect(screen.getByText("settings.dataManagement.deleteRequestFailed")).toBeInTheDocument();
+      expect(
+        within(dialog).getByText("settings.dataManagement.deleteRequestFailed")
+      ).toBeInTheDocument();
     });
+    expect(screen.getAllByText("settings.dataManagement.deleteRequestFailed")).toHaveLength(1);
+    const firstFailure = within(dialog).getByText("settings.dataManagement.deleteRequestFailed");
+
+    // 連續失敗同文案：橫幅節點換新（mutation 重播），仍只有一份
+    await user.click(
+      within(dialog).getByRole("button", { name: "settings.deleteModal.confirmButton" })
+    );
+    await waitFor(() => {
+      expect(within(dialog).getByText("settings.dataManagement.deleteRequestFailed")).not.toBe(
+        firstFailure
+      );
+    });
+    expect(screen.getAllByText("settings.dataManagement.deleteRequestFailed")).toHaveLength(1);
+
+    // 關閉對話框後同一則改走頁面 alert region
+    await user.click(within(dialog).getByRole("button", { name: "common.cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "settings.dataManagement.deleteRequestFailed"
+    );
+    expect(screen.getAllByText("settings.dataManagement.deleteRequestFailed")).toHaveLength(1);
+  });
+
+  it("shows delete failure on the page when the dialog was closed mid-flight (ACU)", async () => {
+    const user = userEvent.setup();
+    let rejectDelete: ((error: Error) => void) | undefined;
+    (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
+      if (url === "/api/viewer/pref/status" && !options?.method)
+        return Promise.resolve({ settings: {} });
+      if (url === "/api/viewer/privacy/deletion-status")
+        return Promise.resolve({ hasPendingDeletion: false });
+      if (url === "/api/viewer/privacy/delete-account" && options?.method === "POST") {
+        return new Promise((_resolve, reject) => {
+          rejectDelete = reject;
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<ViewerSettingsPage />);
+    await screen.findByText("settings.dataManagement.title");
+    await user.click(
+      screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "settings.deleteModal.confirmButton" })
+    );
+    // 送出中關閉對話框，失敗晚回時訊息走頁面橫幅而非消失
+    await user.click(within(dialog).getByRole("button", { name: "common.cancel" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    });
+    await act(async () => {
+      rejectDelete?.(new Error("delete failed"));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "settings.dataManagement.deleteRequestFailed"
+      );
+    });
+    expect(screen.getAllByText("settings.dataManagement.deleteRequestFailed")).toHaveLength(1);
+  });
+
+  it("re-announces the same saved text on consecutive toggles (ACU)", async () => {
+    const user = userEvent.setup();
+    render(<ViewerSettingsPage />);
+    await screen.findByText("settings.privacy.title");
+
+    // 無訊息時兩 region 已常駐為空（首則訊息不是插入新節點）
+    const statusRegion = screen.getByRole("status");
+    expect(statusRegion).toBeEmptyDOMElement();
+    expect(screen.getByRole("alert")).toBeEmptyDOMElement();
+
+    const toggles = screen.getAllByRole("switch");
+    await waitFor(() => expect(toggles[0]).toBeEnabled());
+    await user.click(toggles[0]); // pause toggle
+    await waitFor(() => {
+      expect(screen.getByText("settings.dataManagement.settingsSaved")).toBeInTheDocument();
+    });
+    const firstBanner = screen.getByText("settings.dataManagement.settingsSaved");
+
+    // 清除窗（3 秒）內再切 consent，同文案 settingsSaved：
+    // region 不換、橫幅節點必須換新，否則無 mutation 不重播
+    await waitFor(() => expect(toggles[1]).toBeEnabled());
+    await user.click(toggles[1]);
+    await waitFor(() => {
+      expect(screen.getByText("settings.dataManagement.settingsSaved")).not.toBe(firstBanner);
+    });
+    expect(screen.getByRole("status")).toBe(statusRegion);
+    expect(screen.getAllByText("settings.dataManagement.settingsSaved")).toHaveLength(1);
   });
 
   // 第 6 輪審查 BQ：以前這裡把「deletion-status 讀取失敗仍可按刪除」寫成預期

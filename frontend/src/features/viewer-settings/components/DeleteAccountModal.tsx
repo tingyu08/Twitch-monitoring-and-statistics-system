@@ -3,12 +3,17 @@
 import { useId, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { DialogPanel } from "@/components/ui/DialogPanel";
+import { SettingsMessageBanner } from "./SettingsMessageBanner";
+import type { SettingsMessage } from "../types";
 
 interface DeleteAccountModalProps {
   showDeleteModal: boolean;
   deletionActionInFlight: boolean;
   onClose: () => void;
   onConfirmDelete: () => void;
+  // ACU：刪除失敗訊息（scope=deleteDialog）顯示在對話框內；
+  // 頁面橫幅在 aria-modal 外播不到。無訊息時常駐空 region 不佔版面。
+  message?: SettingsMessage | null;
 }
 
 export function DeleteAccountModal({
@@ -16,6 +21,7 @@ export function DeleteAccountModal({
   deletionActionInFlight,
   onClose,
   onConfirmDelete,
+  message = null,
 }: DeleteAccountModalProps) {
   const t = useTranslations();
   const warningId = useId();
@@ -34,10 +40,10 @@ export function DeleteAccountModal({
             ariaDescribedBy={warningId}
             onClose={() => setShowDeleteModal(false)}
             initialFocusRef={cancelButtonRef}
-            className="bg-gray-800 rounded-lg p-6 max-w-md w-full space-y-4 border border-white/10"
+            className="bg-gray-800 rounded-lg p-6 max-w-md w-full border border-white/10"
           >
             <h3 className="text-xl font-bold text-red-400">⚠️ {t("settings.deleteModal.title")}</h3>
-            <div id={warningId} className="space-y-2 text-gray-300">
+            <div id={warningId} className="space-y-2 text-gray-300 mt-4">
               <p>{t("settings.deleteModal.warning")}</p>
               <ul className="list-disc list-inside text-sm space-y-1">
                 <li>{t("settings.deleteModal.point1")}</li>
@@ -45,7 +51,8 @@ export function DeleteAccountModal({
                 <li>{t("settings.deleteModal.point3")}</li>
               </ul>
             </div>
-            <div className="flex gap-3 pt-4">
+            <SettingsMessageBanner message={message} className="mt-4" />
+            <div className="flex gap-3 pt-4 mt-4">
               <button
                 ref={cancelButtonRef}
                 onClick={() => setShowDeleteModal(false)}
