@@ -42,8 +42,8 @@ function dayKey(daysAgo: number): string {
 
 async function insertViewer(id: string): Promise<void> {
   await pg.exec(
-    `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "updatedAt")
-     VALUES ($1, $2, $3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+    `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
+     VALUES ($1, $2, $3, CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP)`,
     [id, `twitch-${id}`, id]
   );
 }

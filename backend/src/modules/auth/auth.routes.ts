@@ -7,6 +7,7 @@ import type { Response } from "express";
 import { resolveMeProfile } from "./me-profile.service";
 import { getFollowedChannels } from "../../services/viewer-followed-channels.service";
 import { logger } from "../../utils/logger";
+import { hasValidConsent } from "../../services/privacy-consent.service";
 import { webSocketGateway } from "../../services/websocket.gateway";
 import { revokeTwitchTokensBestEffort } from "../../services/twitch-token-revocation";
 import {
@@ -54,11 +55,11 @@ async function resolveViewerConsent(viewerId: string | undefined) {
 
   const viewerRecord = await getViewerAuthSnapshotById(viewerId);
 
-  // snapshot 經 Redis 快取 JSON 化後 consentedAt 會是字串，不能直接 .toISOString()
-  const consentedAt = viewerRecord?.consentedAt
-    ? new Date(viewerRecord.consentedAt).toISOString()
-    : null;
-  const consentVersion = viewerRecord?.consentVersion ?? null;
+  // 同意無效（舊版自動寫入）時時間回 null，設定頁不顯示舊日期。
+  const valid = hasValidConsent(viewerRecord?.consentedAt, viewerRecord?.consentVersion);
+  const consentedAt =
+    valid && viewerRecord?.consentedAt ? new Date(viewerRecord.consentedAt).toISOString() : null;
+  const consentVersion = valid ? (viewerRecord?.consentVersion ?? null) : null;
 
   return { consentedAt, consentVersion };
 }

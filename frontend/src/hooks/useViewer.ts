@@ -293,6 +293,7 @@ export function useChannelDetail(
       messageStats: ViewerMessageStatsResponse | null;
       gameStats: GameStats[] | null;
       viewerTrends: ViewerTrendPoint[] | null;
+      hiddenSections?: string[];
     } | null,
     Error
   >({

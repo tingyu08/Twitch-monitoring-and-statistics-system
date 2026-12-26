@@ -6,6 +6,8 @@ import { channelExists, getViewerMessageStats } from "./viewer-message-stats.ser
 import { getSingleStringValue } from "../../utils/request-values";
 import { parseStatsDate } from "../../utils/iso-date";
 import { MAX_STATS_RANGE_DAYS } from "../../constants";
+import { privacyConsentService } from "../../services/privacy-consent.service";
+import { maskMessageStats } from "../../services/privacy-masking.service";
 
 // 日期格式/範圍驗證自 getMessageStats 抽出（純搬移，
 // 檢查順序與錯誤訊息不變）；回錯誤訊息，合法回 null。
@@ -67,12 +69,17 @@ export class ViewerMessageStatsController {
         return sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
       }
 
-      const result = await getViewerMessageStats(viewerId, channelId, startDateStr, endDateStr);
+      const [result, settings] = await Promise.all([
+        getViewerMessageStats(viewerId, channelId, startDateStr, endDateStr),
+        privacyConsentService.getCollectSettings(viewerId),
+      ]);
+      // 遮罩在快取外、複製後修改，不污染快取原始物件。
+      const masked = maskMessageStats(result, settings);
 
       const totalTime = Date.now() - startTime;
       logger.debug("ViewerMessageStats", `Stats retrieved in ${totalTime}ms`);
 
-      return res.json(result);
+      return res.json(masked);
     } catch (error) {
       logger.error("ViewerMessageStats", "Error getting stats", error);
       return sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");

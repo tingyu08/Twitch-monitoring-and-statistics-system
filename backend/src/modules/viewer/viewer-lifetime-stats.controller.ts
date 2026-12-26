@@ -64,6 +64,7 @@ export class ViewerLifetimeStatsController {
             rankings: { watchTimePercentile: 0, messagePercentile: 0 },
           },
           badges: [],
+          hiddenSections: result?.hiddenSections ?? [],
           radarScores: {
             watchTime: 0,
             interaction: 0,

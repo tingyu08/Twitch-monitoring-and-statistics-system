@@ -24,6 +24,10 @@ function hasChannelStats(result: ReturnType<typeof useChannelDetail>["data"]): b
   return !!result?.channelStats;
 }
 
+function hiddenSectionsFor(result: ReturnType<typeof useChannelDetail>["data"]): string[] {
+  return result?.hiddenSections ?? [];
+}
+
 // 自 [channelId]/page.tsx 抽出。時間範圍狀態、頻道詳細
 // query 與退回邏輯是一個迴圈（範圍決定 query key、錯誤決定退回），
 // 同住一個 hook；effect 內容與依賴逐字搬移，順序不變。
@@ -81,6 +85,7 @@ export function useChannelDetailRange(
   const messageStats = shown?.messageStats || null;
   const gameStats = shown?.gameStats || null;
   const viewerTrends = shown?.viewerTrends || null;
+  const hiddenSections = hiddenSectionsFor(shown);
 
   // 目前範圍成功載入（非 placeholder、無錯誤）就記下來
   useEffect(() => {
@@ -148,6 +153,7 @@ export function useChannelDetailRange(
     messageStats,
     gameStats,
     viewerTrends,
+    hiddenSections,
     loading,
     showSpinner,
     pageError,

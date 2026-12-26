@@ -1,5 +1,5 @@
 import { toUtcDateKey } from "../utils/iso-date";
-import { Prisma } from "@prisma/client";
+import { Prisma, type ViewerChannelLifetimeStats } from "@prisma/client";
 import { z } from "zod";
 
 import { parseRawRows, rawBigIntToNumber } from "../db/raw-rows";
@@ -852,28 +852,35 @@ export class LifetimeStatsAggregatorService {
     // 自動重排，本句冪等可重跑，包 retry 避免排名停舊值到隔天。
     const changedRows = await retryDatabaseOperation(() =>
       prisma.$executeRaw(Prisma.sql`
-      WITH base AS (
-        SELECT id, "totalWatchTimeMinutes", "totalMessages"
-        FROM viewer_channel_lifetime_stats
-        WHERE "channelId" = ${channelId}
-      ),
-      ranked AS (
+      WITH ranked AS (
         SELECT
-          id,
-          PERCENT_RANK() OVER (ORDER BY "totalWatchTimeMinutes") * 100.0 AS "watchPercentile",
-          PERCENT_RANK() OVER (ORDER BY "totalMessages") * 100.0 AS "messagePercentile"
-        FROM base
+          ls.id,
+          PERCENT_RANK() OVER (ORDER BY ls."totalWatchTimeMinutes") * 100.0 AS "watchPercentile",
+          PERCENT_RANK() OVER (ORDER BY ls."totalMessages") * 100.0 AS "messagePercentile"
+        FROM viewer_channel_lifetime_stats ls
+        WHERE ls."channelId" = ${channelId}
+          -- 排名開關關閉者不進母體：排除條件放在算 PERCENT_RANK
+          -- 的這一層，LEFT JOIN 回全頻道後其百分位變 NULL。
+          AND NOT EXISTS (
+            SELECT 1 FROM viewer_privacy_consents c
+            WHERE c."viewerId" = ls."viewerId" AND c."collectRankings" = false
+          )
+      ), desired AS (
+        SELECT ls.id, r."watchPercentile", r."messagePercentile"
+        FROM viewer_channel_lifetime_stats ls
+        LEFT JOIN ranked r ON r.id = ls.id
+        WHERE ls."channelId" = ${channelId}
       )
       UPDATE viewer_channel_lifetime_stats AS target
       SET
-        "watchTimePercentile" = ranked."watchPercentile",
-        "messagePercentile" = ranked."messagePercentile"
-      FROM ranked
-      WHERE target.id = ranked.id
+        "watchTimePercentile" = desired."watchPercentile",
+        "messagePercentile" = desired."messagePercentile"
+      FROM desired
+      WHERE target.id = desired.id
         AND target."channelId" = ${channelId}
         AND (
-          target."watchTimePercentile" IS DISTINCT FROM ranked."watchPercentile"
-          OR target."messagePercentile" IS DISTINCT FROM ranked."messagePercentile"
+          target."watchTimePercentile" IS DISTINCT FROM desired."watchPercentile"
+          OR target."messagePercentile" IS DISTINCT FROM desired."messagePercentile"
         )
       `)
     );
@@ -882,6 +889,29 @@ export class LifetimeStatsAggregatorService {
       "LifetimeStats",
       `Updated rankings for channel ${channelId} (${changedRows} rows changed)`
     );
+  }
+
+  /**
+   * 排名開關與已存百分位不一致的頻道（兩個方向）：每日 job 只
+   * 重算有變動的頻道，冷門頻道切換開關後若不另外挑出，百分位
+   * 與母體永遠停在舊狀態。
+   */
+  public async findRankingInconsistentChannelIds(limit = 500): Promise<string[]> {
+    const rows = await prisma.$queryRaw<Array<Pick<ViewerChannelLifetimeStats, "channelId">>>(
+      Prisma.sql`
+      SELECT DISTINCT ls."channelId" AS "channelId"
+      FROM viewer_channel_lifetime_stats ls
+      LEFT JOIN viewer_privacy_consents c ON c."viewerId" = ls."viewerId"
+      WHERE (c."collectRankings" = false
+             AND (ls."watchTimePercentile" IS NOT NULL
+                  OR ls."messagePercentile" IS NOT NULL))
+         OR (COALESCE(c."collectRankings", true) = true
+             AND (ls."watchTimePercentile" IS NULL
+                  OR ls."messagePercentile" IS NULL))
+      LIMIT ${limit}
+      `
+    );
+    return rows.map((row) => row.channelId);
   }
 }
 

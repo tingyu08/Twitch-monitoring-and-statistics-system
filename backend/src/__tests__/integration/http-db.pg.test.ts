@@ -40,6 +40,12 @@ jest.mock("../../jobs/sync-user-follows.job", () => ({
   triggerFollowSyncForUser: jest.fn().mockResolvedValue(undefined),
   queueViewerSummaryRefresh: jest.fn(),
 }));
+// 同意完成會觸發追蹤同步（真打 Helix），整合測試只驗同意落庫，mock 掉觸發
+jest.mock("../../services/follow-sync.service", () => ({
+  ...jest.requireActual("../../services/follow-sync.service"),
+  triggerFollowSyncForUser: jest.fn().mockResolvedValue(undefined),
+  triggerFollowSyncAfterConsent: jest.fn().mockResolvedValue(undefined),
+}));
 
 import axios from "axios";
 import request from "supertest";
@@ -242,6 +248,13 @@ describePg("HTTP → 真 PostgreSQL 整合", () => {
   it("登入 → /me：DB 落列、Twitch token 加密、/me 以 DB 為準", async () => {
     const session = await login({ id: "900001", login: "httpdb_login", displayName: "登入測試" });
 
+    // 明確同意模式：登入不寫同意，主動同意才寫現行版本
+    const consent = await request(app)
+      .post("/api/viewer/consent")
+      .set("Cookie", session.cookie)
+      .send({ consented: true, consentVersion: 2 });
+    expect(consent.status).toBe(200);
+
     // twitch_tokens 真落庫且加密：解密要能還原成 Twitch 發的明文
     const tokenRows = await prisma.twitchToken.findMany({
       where: { viewerId: session.viewerId },
@@ -286,6 +299,13 @@ describePg("HTTP → 真 PostgreSQL 整合", () => {
 
   it("心跳 → 清單：flush 後清單快取失效、觀看分鐘更新", async () => {
     const session = await login({ id: "900002", login: "httpdb_hb", displayName: "心跳測試" });
+
+    // 未同意心跳回 ignored paused，先完成明確同意才會真的收集
+    const consent = await request(app)
+      .post("/api/viewer/consent")
+      .set("Cookie", session.cookie)
+      .send({ consented: true, consentVersion: 2 });
+    expect(consent.status).toBe(200);
 
     // 種子：被追蹤的外部頻道（名稱小寫，heartbeat 查詢轉小寫精確比對）
     const channel = await prisma.channel.create({

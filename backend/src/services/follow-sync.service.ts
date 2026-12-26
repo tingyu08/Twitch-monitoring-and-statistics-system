@@ -34,6 +34,8 @@ import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { AccountType, type AccountTypeValue } from "../types/db-values";
 import { scheduleLiveStatusRefresh, scheduleSummaryRefresh } from "./summary-refresh-queue.service";
+import { hasValidConsent } from "./privacy-consent.service";
+import { decryptToken } from "../utils/crypto.utils";
 
 type TransactionClient = Prisma.TransactionClient;
 
@@ -179,6 +181,8 @@ export interface SyncFollowsForOwnerResult {
   ownerIneligible: boolean;
   /** collectionPaused 暫停收集而略過同步（未抓 Twitch、未刪既有追蹤） */
   collectionPaused: boolean;
+  /** 尚未明確同意而略過同步（未抓 Twitch、未刪既有追蹤） */
+  consentMissing: boolean;
   /**
    * 整批 upsert 失敗或找不到頻道而未寫入的
    * 追蹤筆數。>0 代表部分失敗，呼叫端不可記成功；下輪同步冪等
@@ -574,6 +578,7 @@ export async function syncFollowsForOwner(
     fetchedCount: 0,
     ownerIneligible: false,
     collectionPaused: false,
+    consentMissing: false,
     writeFailures: 0,
   };
   let wrote = false;
@@ -602,12 +607,17 @@ export async function syncFollowsForOwner(
       const viewer = await withDbRetry(() =>
         prisma.viewer.findUnique({
           where: { id: ownerId },
-          select: { collectionPaused: true },
+          select: { collectionPaused: true, consentedAt: true, consentVersion: true },
         })
       );
       if (viewer?.collectionPaused) {
         result.collectionPaused = true;
         logger.debug("Jobs", `暫停收集中，略過追蹤同步：user=${hashLogId(twitchUserId)}`);
+        return result;
+      }
+      if (viewer && !hasValidConsent(viewer.consentedAt, viewer.consentVersion)) {
+        result.consentMissing = true;
+        logger.debug("Jobs", `尚未明確同意，略過追蹤同步：user=${hashLogId(twitchUserId)}`);
         return result;
       }
     }
@@ -745,6 +755,25 @@ export async function syncFollowsForOwner(
 }
 
 /**
+ * 同意完成後立即同步一次追蹤清單：登入時因未同意略過的同步，
+ * 不等下一個整點 cron。用已存的 active token 解密後走登入版
+ * trigger；失敗只記 log，不影響同意回應。
+ */
+export async function triggerFollowSyncAfterConsent(viewerId: string): Promise<void> {
+  try {
+    const token = await prisma.twitchToken.findFirst({
+      where: { viewerId, status: "active" },
+      orderBy: { createdAt: "desc" },
+      select: { accessToken: true },
+    });
+    if (!token) return;
+    await triggerFollowSyncForUser(viewerId, decryptToken(token.accessToken));
+  } catch (error) {
+    logger.warn("Jobs", "同意後追蹤同步失敗（下輪 cron 會補）", error);
+  }
+}
+
+/**
  * 為單一使用者觸發追蹤名單同步（登入時使用，薄包裝：核心在
  * syncFollowsForOwner；登入版用靜態 access token，另排開台狀態刷新）
  * @param viewerId - Viewer ID
@@ -789,7 +818,7 @@ export async function triggerFollowSyncForUser(
 
     logger.info("Jobs", `📋 從 Twitch 取得 ${result.fetchedCount} 個追蹤頻道`);
 
-    if (result.ownerIneligible || result.collectionPaused) {
+    if (result.ownerIneligible || result.collectionPaused || result.consentMissing) {
       // 已刪除/匿名化/暫停收集：核心已停止且未排摘要刷新，開台刷新也不必排
       return;
     }

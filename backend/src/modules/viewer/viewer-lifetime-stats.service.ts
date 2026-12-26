@@ -3,9 +3,43 @@ import { badgeService } from "../../services/badge.service";
 import { lifetimeStatsAggregator } from "../../services/lifetime-stats-aggregator.service";
 import type { ViewerChannelLifetimeStats } from "@prisma/client";
 import { LifetimeStatsChannelNotFoundError } from "./viewer-lifetime-stats.errors";
+import {
+  privacyConsentService,
+  type CollectSettings,
+} from "../../services/privacy-consent.service";
+import { maskLifetimeStats } from "../../services/privacy-masking.service";
 
 export class ViewerLifetimeStatsService {
-  async getStats(viewerId: string, channelId: string) {
+  async getStats(viewerId: string, channelId: string, settings?: CollectSettings) {
+    const collect = settings ?? (await privacyConsentService.getCollectSettings(viewerId));
+    if (!collect.collectFootprintData) {
+      // 足跡停用：保留頻道存在檢查與頻道名，不觸發彙總、不回數值。
+      const channel = await prisma.channel.findUnique({
+        where: { id: channelId },
+        select: { id: true, channelName: true },
+      });
+      if (!channel) {
+        throw new LifetimeStatsChannelNotFoundError(channelId);
+      }
+      return maskLifetimeStats(
+        {
+          channelId,
+          channelName: channel.channelName,
+          channelDisplayName: channel.channelName,
+          lifetimeStats: null as null,
+          badges: [],
+          radarScores: {
+            watchTime: 0,
+            interaction: 0,
+            loyalty: 0,
+            activity: 0,
+            contribution: 0,
+            community: 0,
+          },
+        },
+        collect
+      );
+    }
     // 1. 先查詢已彙總的 lifetime stats
     let stat = await prisma.viewerChannelLifetimeStats.findUnique({
       where: { viewerId_channelId: { viewerId, channelId } },
@@ -45,9 +79,24 @@ export class ViewerLifetimeStatsService {
       // 仍然沒有資料代表該 viewer 與 channel 尚未建立有效統計，
       // 回傳帶頻道名的空標記，交由上層組空結構。
       return {
-        channelId,
-        channelName: emptyChannelName ?? "",
-        channelDisplayName: emptyChannelName ?? "",
+        ...maskLifetimeStats(
+          {
+            channelId,
+            channelName: emptyChannelName ?? "",
+            channelDisplayName: emptyChannelName ?? "",
+            lifetimeStats: null as null,
+            badges: [],
+            radarScores: {
+              watchTime: 0,
+              interaction: 0,
+              loyalty: 0,
+              activity: 0,
+              contribution: 0,
+              community: 0,
+            },
+          },
+          collect
+        ),
         lifetimeStats: null as null,
       };
     }
@@ -58,47 +107,59 @@ export class ViewerLifetimeStatsService {
     // 4. 計算雷達圖分數
     const radarScores = this.calculateRadarScores(stat);
 
-    return {
-      channelId: stat.channelId,
-      channelName: stat.channel.channelName,
-      // channel model has no displayName, using channelName or need to join Streamer
-      // Schema: Channel has streamerId. We can include streamer to get displayName.
-      // Let's modify include above.
+    const masked = maskLifetimeStats(
+      {
+        channelId: stat.channelId,
+        channelName: stat.channel.channelName,
+        // channel model has no displayName, using channelName or need to join Streamer
+        // Schema: Channel has streamerId. We can include streamer to get displayName.
+        // Let's modify include above.
 
-      lifetimeStats: {
-        watchTime: {
-          totalMinutes: stat.totalWatchTimeMinutes,
-          totalHours: Math.floor(stat.totalWatchTimeMinutes / 60),
-          avgSessionMinutes: stat.avgSessionMinutes,
-          firstWatchedAt: stat.firstWatchedAt,
-          lastWatchedAt: stat.lastWatchedAt,
+        lifetimeStats: {
+          watchTime: {
+            totalMinutes: stat.totalWatchTimeMinutes,
+            totalHours: Math.floor(stat.totalWatchTimeMinutes / 60),
+            avgSessionMinutes: stat.avgSessionMinutes,
+            firstWatchedAt: stat.firstWatchedAt,
+            lastWatchedAt: stat.lastWatchedAt,
+          },
+          messages: {
+            totalMessages: stat.totalMessages,
+            chatMessages: stat.totalChatMessages,
+            subscriptions: stat.totalSubscriptions,
+            cheers: stat.totalCheers,
+            totalBits: stat.totalBits,
+          },
+          loyalty: {
+            trackingDays: stat.trackingDays,
+            longestStreakDays: stat.longestStreakDays,
+            currentStreakDays: stat.currentStreakDays,
+          },
+          activity: {
+            activeDaysLast30: stat.activeDaysLast30,
+            activeDaysLast90: stat.activeDaysLast90,
+            mostActiveMonth: stat.mostActiveMonth,
+            mostActiveMonthCount: stat.mostActiveMonthCount,
+          },
+          rankings: {
+            watchTimePercentile: stat.watchTimePercentile || 0,
+            messagePercentile: stat.messagePercentile || 0,
+          },
         },
-        messages: {
-          totalMessages: stat.totalMessages,
-          chatMessages: stat.totalChatMessages,
-          subscriptions: stat.totalSubscriptions,
-          cheers: stat.totalCheers,
-          totalBits: stat.totalBits,
-        },
-        loyalty: {
-          trackingDays: stat.trackingDays,
-          longestStreakDays: stat.longestStreakDays,
-          currentStreakDays: stat.currentStreakDays,
-        },
-        activity: {
-          activeDaysLast30: stat.activeDaysLast30,
-          activeDaysLast90: stat.activeDaysLast90,
-          mostActiveMonth: stat.mostActiveMonth,
-          mostActiveMonthCount: stat.mostActiveMonthCount,
-        },
-        rankings: {
-          watchTimePercentile: stat.watchTimePercentile || 0,
-          messagePercentile: stat.messagePercentile || 0,
-        },
+        badges,
+        radarScores,
       },
-      badges,
-      radarScores,
-    };
+      collect
+    );
+    // 百分位尚未計算（NULL）時畫面不可顯示「前 100%」假值：
+    // 比照排名關閉隱藏卡片，值維持佔位 0。
+    if (
+      (stat.watchTimePercentile === null || stat.messagePercentile === null) &&
+      !masked.hiddenSections.includes("rankings")
+    ) {
+      masked.hiddenSections.push("rankings");
+    }
+    return masked;
   }
 
   private calculateRadarScores(stats: ViewerChannelLifetimeStats) {

@@ -765,11 +765,13 @@ describe("viewer hooks", () => {
       messageStats: ViewerMessageStatsResponse | null;
       gameStats: GameStats[] | null;
       viewerTrends: ViewerTrendPoint[] | null;
+      hiddenSections: [];
     } = {
       channelStats: {} as never,
       messageStats: null,
       gameStats: null,
       viewerTrends: null,
+      hiddenSections: [],
     };
 
     mockedViewerApi.getChannelDetailAll.mockResolvedValue(payload);
@@ -794,6 +796,7 @@ describe("viewer hooks", () => {
       messageStats: null,
       gameStats: [],
       viewerTrends: [],
+      hiddenSections: [] as never[],
     };
     let resolveSecond!: (value: typeof first) => void;
     mockedViewerApi.getChannelDetailAll
@@ -826,6 +829,7 @@ describe("viewer hooks", () => {
       messageStats: null,
       gameStats: [],
       viewerTrends: [],
+      hiddenSections: [] as never[],
     };
     mockedViewerApi.getChannelDetailAll
       .mockResolvedValueOnce(first)

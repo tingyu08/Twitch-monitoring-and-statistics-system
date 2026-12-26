@@ -152,7 +152,12 @@ describe("extension.middleware", () => {
       viewerId: "viewer-2",
       tokenVersion: 3,
     });
-    (getViewerAuthSnapshotById as jest.Mock).mockResolvedValue({ tokenVersion: 3 });
+    (getViewerAuthSnapshotById as jest.Mock).mockResolvedValue({
+      tokenVersion: 3,
+      collectionPaused: false,
+      consentedAt: new Date(),
+      consentVersion: 2,
+    });
 
     const req = makeReq({ headers: { authorization: "Bearer good-token" } });
     const res = makeRes();
@@ -160,7 +165,7 @@ describe("extension.middleware", () => {
 
     await extensionAuthMiddleware(req, res, next);
 
-    expect(req.extensionUser).toEqual({ viewerId: "viewer-2" });
+    expect(req.extensionUser).toEqual({ viewerId: "viewer-2", collectionPaused: false });
     expect(next).toHaveBeenCalledTimes(1);
     expect(res.status).not.toHaveBeenCalled();
     expect(res.json).not.toHaveBeenCalled();

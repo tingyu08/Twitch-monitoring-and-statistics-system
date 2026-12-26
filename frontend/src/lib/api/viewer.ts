@@ -137,6 +137,7 @@ export type ViewerChannelStats = Omit<Schemas["ViewerChannelStatsResponse"], "ti
  * yaml 欄位改名時編譯期會爆，不手寫欄位名。
  */
 type ViewerChannelStatsInput = Pick<Schemas["ViewerChannelStatsResponse"], "dailyStats"> & {
+  hiddenSections?: Schemas["ViewerChannelStatsResponse"]["hiddenSections"];
   channel?: Schemas["ViewerChannelStatsResponse"]["channel"] | null;
   summary?: Partial<Schemas["ViewerChannelStatsResponse"]["summary"]>;
 };
@@ -224,6 +225,7 @@ function normalizeViewerChannelStats(
     channel: targetChannel,
     dailyStats,
     summary,
+    hiddenSections: Array.isArray(input.hiddenSections) ? input.hiddenSections : [],
   };
 }
 
@@ -484,7 +486,10 @@ export function isChannelDetailResponse(data: unknown): data is Schemas["Channel
       (Array.isArray(data.partialFailures) &&
         data.partialFailures.every(
           (v) => v === "messageStats" || v === "gameStats" || v === "viewerTrends"
-        )))
+        ))) &&
+    (data.hiddenSections === undefined ||
+      (Array.isArray(data.hiddenSections) &&
+        data.hiddenSections.every((v) => typeof v === "string")))
   );
 }
 
@@ -504,7 +509,7 @@ export async function getFollowedChannels(options?: {
 }
 
 export const viewerApi = {
-  async submitConsent(consented: boolean, consentVersion = 1): Promise<ViewerConsentResponse> {
+  async submitConsent(consented: boolean, consentVersion = 2): Promise<ViewerConsentResponse> {
     return httpClient<ViewerConsentResponse>("/api/viewer/consent", {
       method: "POST",
       body: JSON.stringify({ consented, consentVersion }),
@@ -664,6 +669,7 @@ export const viewerApi = {
     gameStats: GameStats[] | null;
     viewerTrends: ViewerTrendPoint[] | null;
     partialFailures?: ("messageStats" | "gameStats" | "viewerTrends")[];
+    hiddenSections: Schemas["ChannelDetailResponse"]["hiddenSections"];
   } | null> {
     try {
       const response = await httpClient<Schemas["ChannelDetailResponse"]>(

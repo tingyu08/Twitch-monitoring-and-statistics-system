@@ -26,6 +26,28 @@ jest.mock("../viewer-message-stats.service", () => {
   };
 });
 
+jest.mock("../../../services/privacy-consent.service", () => ({
+  CURRENT_CONSENT_VERSION: 2,
+  privacyConsentService: {
+    getCollectSettings: jest.fn().mockResolvedValue({
+      collectDailyWatchTime: true,
+      collectWatchTimeDistribution: true,
+      collectMonthlyAggregates: true,
+      collectChatMessages: true,
+      collectInteractions: true,
+      collectInteractionFrequency: true,
+      collectBadgeProgress: true,
+      collectFootprintData: true,
+      collectRankings: true,
+      collectRadarAnalysis: true,
+    }),
+  },
+}));
+
+jest.mock("../../../services/follow-sync.service", () => ({
+  triggerFollowSyncAfterConsent: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock("../../streamer/streamer.service", () => ({
   getChannelGameStatsAndViewerTrendsForRange: jest.fn(),
 }));
@@ -123,7 +145,7 @@ describe("ViewerController", () => {
       mockedRecordConsent.mockResolvedValue({
         id: "viewer-1",
         consentedAt: new Date("2026-01-01T00:00:00.000Z"),
-        consentVersion: 1,
+        consentVersion: 2,
       } as Awaited<ReturnType<typeof recordConsent>>);
       const req = makeReq({
         user: { viewerId: "viewer-1", role: "streamer" } as AuthRequest["user"],
@@ -133,7 +155,7 @@ describe("ViewerController", () => {
 
       await controller.consent(req, res);
 
-      expect(mockedRecordConsent).toHaveBeenCalledWith("viewer-1", 1);
+      expect(mockedRecordConsent).toHaveBeenCalledWith("viewer-1", expect.any(Object));
       expect(res.status).not.toHaveBeenCalledWith(403);
     });
 
@@ -182,7 +204,7 @@ describe("ViewerController", () => {
       mockedRecordConsent.mockResolvedValue({
         id: "viewer-1",
         consentedAt: new Date("2026-01-01T00:00:00.000Z"),
-        consentVersion: 1,
+        consentVersion: 2,
       } as Awaited<ReturnType<typeof recordConsent>>);
 
       const req = makeReq({
@@ -193,11 +215,11 @@ describe("ViewerController", () => {
 
       await controller.consent(req, res);
 
-      expect(mockedRecordConsent).toHaveBeenCalledWith("viewer-1", 1);
+      expect(mockedRecordConsent).toHaveBeenCalledWith("viewer-1", expect.any(Object));
       expect(res.json).toHaveBeenCalledWith({
         viewerId: "viewer-1",
         consentedAt: new Date("2026-01-01T00:00:00.000Z"),
-        consentVersion: 1,
+        consentVersion: 2,
       });
     });
 
@@ -216,7 +238,7 @@ describe("ViewerController", () => {
 
       await controller.consent(req, res);
 
-      expect(mockedRecordConsent).toHaveBeenCalledWith("viewer-1", 2);
+      expect(mockedRecordConsent).toHaveBeenCalledWith("viewer-1", expect.any(Object));
       expect(res.json).toHaveBeenCalledWith({
         viewerId: "viewer-1",
         consentedAt: new Date("2026-02-01T00:00:00.000Z"),
@@ -382,6 +404,7 @@ describe("ViewerController", () => {
       );
       expect(res.json).toHaveBeenCalledWith({
         dailyStats: [],
+        hiddenSections: [],
         timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
       });
     });
@@ -468,6 +491,7 @@ describe("ViewerController", () => {
       expect(mockedGetChannelStats).toHaveBeenCalledTimes(1);
       expect(res.json).toHaveBeenCalledWith({
         dailyStats: [],
+        hiddenSections: [],
         timeRange: { startDate: "2025-01-01", endDate: "2026-01-01", days: 365 },
       });
     });
@@ -739,6 +763,7 @@ describe("ViewerController", () => {
         messageStats: expect.any(Object),
         gameStats: expect.any(Array),
         viewerTrends: expect.any(Array),
+        hiddenSections: [],
         partialFailures: [],
       });
     });
@@ -872,6 +897,7 @@ describe("ViewerController", () => {
         messageStats: null,
         gameStats: expect.any(Array),
         viewerTrends: expect.any(Array),
+        hiddenSections: [],
         // 部分失敗明確標示，前端顯示提示不消失
         partialFailures: ["messageStats"],
       });

@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { HttpClientError, httpClient } from "@/lib/api/httpClient";
 import { isHasConsentResponse } from "@/lib/api/privacy";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { grantGaConsent } from "@/components/GoogleAnalyticsGate";
 
 export function isHttpClient401Instance(error: unknown) {
   return error instanceof HttpClientError && error.status === 401;
@@ -19,18 +20,26 @@ export function buildConsentBannerHandlers(args: {
   router: { push: (path: string) => void };
   setShowBanner: (value: boolean) => void;
 }) {
+  const handleDecline = () => {
+    sessionStorage.setItem("consent_banner_declined", "true");
+    args.setShowBanner(false);
+  };
+
   const handleCustomize = () => {
     localStorage.setItem("consent_banner_shown", "true");
     args.setShowBanner(false);
     args.router.push("/dashboard/viewer/settings?mode=privacy");
   };
 
-  return { handleCustomize };
+  return { handleCustomize, handleDecline };
 }
+
+export const CONSENT_GRANTED_EVENT = "privacy-consent-granted";
 
 interface ConsentBannerProps {
   onAcceptAll: () => void;
   onCustomize: () => void;
+  onDecline?: () => void;
   // 接受失敗的可見提示與進行中狀態。
   acceptError?: string | null;
   accepting?: boolean;
@@ -41,6 +50,7 @@ interface ConsentBannerProps {
 export function ConsentBanner({
   onAcceptAll,
   onCustomize,
+  onDecline,
   acceptError = null,
   accepting = false,
   acceptRetryable = true,
@@ -79,6 +89,15 @@ export function ConsentBanner({
             >
               {accepting ? t("accepting") : acceptError ? t("retryAccept") : t("acceptAll")}
             </button>
+            {onDecline ? (
+              <button
+                onClick={onDecline}
+                disabled={accepting}
+                className="px-6 py-3 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-colors"
+              >
+                {t("decline")}
+              </button>
+            ) : null}
             <button
               onClick={onCustomize}
               // 送出期間停用自訂：晚到的 opt-all 會覆蓋使用者在設定頁的選擇。
@@ -99,6 +118,7 @@ export function ConsentBanner({
  */
 export function ConsentBannerWrapper() {
   const router = useRouter();
+  const pathname = usePathname();
   const t = useTranslations("common.consentBanner");
   const apiErrorMessage = useApiErrorMessage();
   const [showBanner, setShowBanner] = useState(false);
@@ -122,7 +142,12 @@ export function ConsentBannerWrapper() {
           validate: isHasConsentResponse,
         });
 
-        if (!data.hasConsent) {
+        // 暫不同意只隱藏本次工作階段；同意頁本身不顯示橫幅。
+        if (
+          !data.hasConsent &&
+          sessionStorage.getItem("consent_banner_declined") !== "true" &&
+          !window.location.pathname.includes("/auth/viewer/consent")
+        ) {
           setShowBanner(true);
         }
       } catch (error) {
@@ -136,11 +161,14 @@ export function ConsentBannerWrapper() {
     };
 
     void checkConsent();
+    const onGranted = () => setShowBanner(false);
+    window.addEventListener(CONSENT_GRANTED_EVENT, onGranted);
+    return () => window.removeEventListener(CONSENT_GRANTED_EVENT, onGranted);
   }, []);
 
   const handleAcceptAll = async () => {
     // 防連點；失敗可見提示且可重試，不寫 localStorage、
-    // 不隱藏 banner（同意語意不變，待使用者決策）。
+    // 不隱藏 banner，讓使用者可重試。
     if (acceptingRef.current) return;
     acceptingRef.current = true;
     setAccepting(true);
@@ -151,10 +179,10 @@ export function ConsentBannerWrapper() {
       });
 
       localStorage.setItem("consent_banner_shown", "true");
-      // GA 同意閘門訊號（專屬 key，與 banner_shown 分開；
-      // 自訂設定路徑不寫，見 GoogleAnalyticsGate 檔頭缺口說明）
-      localStorage.setItem("ga_consent", "granted");
-      window.dispatchEvent(new Event("ga-consent-granted"));
+      // 接受全部文案點名 GA，一併授權（專屬 key，與
+      // banner_shown 分開；自訂設定路徑不寫，設定頁另有 GA 開關）
+      grantGaConsent(process.env.NEXT_PUBLIC_GA_ID);
+      window.dispatchEvent(new Event(CONSENT_GRANTED_EVENT));
       setShowBanner(false);
     } catch (error) {
       console.error("接受同意失敗:", error);
@@ -178,7 +206,14 @@ export function ConsentBannerWrapper() {
     }).handleCustomize();
   };
 
-  if (isLoading || !showBanner) {
+  const handleDecline = () => {
+    buildConsentBannerHandlers({
+      router,
+      setShowBanner,
+    }).handleDecline();
+  };
+
+  if (isLoading || !showBanner || pathname?.includes("/auth/viewer/consent")) {
     return null;
   }
 
@@ -186,6 +221,7 @@ export function ConsentBannerWrapper() {
     <ConsentBanner
       onAcceptAll={handleAcceptAll}
       onCustomize={handleCustomize}
+      onDecline={handleDecline}
       acceptError={acceptError}
       accepting={accepting}
       acceptRetryable={acceptRetryable}

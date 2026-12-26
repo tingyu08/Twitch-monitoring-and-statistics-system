@@ -20,9 +20,11 @@ commit message（`fix(review-r6-XX): …`，查法見
   （`deploy/vps/README.md`）、VPS compose 與 env 範本
   （`deploy/vps/docker-compose.example.yml`、`.env.example`）。
 - CSP 報告收集端點（Report-Only 違規回報）。
-- 多項待決策功能的工程準備開關（預設不啟用）：GA 同意閘門、
-  同意模式、exchange 強制密鑰、非 root 容器；
-  決策點見 `docs/technical/pending-decisions.md`。
+- 多項功能的工程準備開關：exchange 強制密鑰、非 root 容器
+  預設不啟用；主動告警、GA 同意閘門、明確同意模式、session
+  絕對上限（30 天）、保留清理（cheer 身分 365 天、稽核 IP
+  90 天）與孤兒頻道清除已定案預設啟用。決策與改回方式見
+  `docs/technical/pending-decisions.md`。
 
 ### Changed
 
@@ -48,6 +50,13 @@ commit message（`fix(review-r6-XX): …`，查法見
 - session 絕對上限預設 30 天、cheer 身分保留 365 天、稽核
   IP 保留 90 天、刪帳孤兒頻道清除預設啟用（清除不可逆；
   設 0 或 false 可關，見 pending-decisions）。
+- 明確同意改為預設：登入不再自動寫同意，未同意期間暫停收集
+  （觀看、聊天、追蹤清單同步；Cheer 改匿名），舊版登入同意
+  會重新徵求；橫幅接受全部、自訂確認或同意頁主動同意才寫入。
+- 隱私開關 10 項全生效：2 項收集開關停收新資料，8 項顯示
+  開關關閉後遮罩隱藏、排名不納入計算。
+- Google Analytics 同意閘門預設啟用：未同意與匿名訪客不載入，
+  設定頁可另行開關。
 
 ## 維護規則
 
@@ -56,6 +65,6 @@ commit message（`fix(review-r6-XX): …`，查法見
   （文件整理、狀態標示）不記。
 - 發布（推上 main 並確認部署完成）後，把 Unreleased 內容
   移到以日期為標題的段落，標明線上 commit（REVISION）。
-- 待使用者拍板的事項（GDPR 同意流程等）不要寫成本檔的
+- 待使用者拍板的事項（CSP 強制、scope 拆分等）不要寫成本檔的
   已完成變更；現況見
   `PROJECT-STATUS.md` 待使用者事項。

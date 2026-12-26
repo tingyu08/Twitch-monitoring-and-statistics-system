@@ -15,6 +15,7 @@ import { PendingDeletionBanner } from "@/features/viewer-settings/components/Pen
 import { ProfileSection } from "@/features/viewer-settings/components/ProfileSection";
 import { PauseCollectionSection } from "@/features/viewer-settings/components/PauseCollectionSection";
 import { PrivacyCategoriesSection } from "@/features/viewer-settings/components/PrivacyCategoriesSection";
+import { GaConsentSection } from "@/features/viewer-settings/components/GaConsentSection";
 import { DataSummarySection } from "@/features/viewer-settings/components/DataSummarySection";
 import { DataManagementSection } from "@/features/viewer-settings/components/DataManagementSection";
 import { DeleteAccountModal } from "@/features/viewer-settings/components/DeleteAccountModal";
@@ -119,8 +120,13 @@ export default function ViewerSettingsPage() {
             isSaving={privacy.isSaving}
             consentLoaded={privacy.consentLoaded}
             consentLoadError={privacy.consentLoadError}
+            hasConsent={privacy.hasConsent}
+            confirmingConsent={privacy.confirmingConsent}
+            onConfirmConsent={privacy.handleConfirmConsent}
             onToggle={privacy.handleToggle}
           />
+
+          <GaConsentSection />
 
           <DataSummarySection dataSummary={dataSummary} privacyLoading={privacyLoading} />
 

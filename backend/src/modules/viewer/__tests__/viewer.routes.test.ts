@@ -12,6 +12,17 @@ jest.mock("../viewer.service", () => ({
   seedChannelStats: jest.fn(),
 }));
 
+// 頻道統計 handler 會讀隱私開關遮罩；本檔只測路由，開關固定全開
+jest.mock("../../../services/privacy-consent.service", () => {
+  const actual = jest.requireActual("../../../services/privacy-consent.service");
+  return {
+    ...actual,
+    privacyConsentService: {
+      getCollectSettings: jest.fn().mockResolvedValue({ ...actual.DEFAULT_COLLECT_SETTINGS }),
+    },
+  };
+});
+
 // Mock middleware (Auth)
 jest.mock("../../auth/auth.middleware", () => ({
   requireAuth:
@@ -161,7 +172,7 @@ describe("Viewer Routes", () => {
       const res = await request(app).get("/api/viewer/stats/7f3c2a10-1b2c-4d5e-8f90-123456789abc");
 
       expect(res.status).toBe(200);
-      expect(res.body).toEqual(payload);
+      expect(res.body).toEqual({ ...payload, hiddenSections: [] });
     });
 
     // 清全部訊息不接受任何參數，誤用一律 400 不進 controller

@@ -65,7 +65,11 @@ describe("syncFollowsForOwner", () => {
     (prisma.userFollow.deleteMany as jest.Mock).mockResolvedValue({ count: 0 });
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({ collectionPaused: false });
+    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({
+      collectionPaused: false,
+      consentedAt: new Date(),
+      consentVersion: 2,
+    });
   });
 
   it("skips upsert when followedAt is unchanged and updates when it changed", async () => {
@@ -458,7 +462,11 @@ describe("syncFollowsForOwner", () => {
   });
 
   it("AEX #29: collectionPaused 略過同步，不抓 Twitch、不刪既有追蹤", async () => {
-    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({ collectionPaused: true });
+    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({
+      collectionPaused: true,
+      consentedAt: new Date(),
+      consentVersion: 2,
+    });
     const fetchFollows = jest.fn();
     const onFollowsWritten = jest.fn();
     const result = await syncFollowsForOwner({

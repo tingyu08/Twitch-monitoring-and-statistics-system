@@ -1,41 +1,41 @@
 // 隱私設定類別定義 (Simplified for i18n)
-// 只有 collectDailyWatchTime 與 collectChatMessages 真的有
-// 強制執行（後端寫入路徑的資格檢查）；其餘 8 個沒有獨立的寫入路徑，都是從
-// 同一批原始資料算出來的，開關先設成 disabled 並標示「尚未生效」。
+// collectDailyWatchTime 與 collectChatMessages 是收集開關（後端
+// 寫入路徑資格檢查）；其餘 8 個是顯示開關（衍生資料無獨立收集
+// 表，關閉後後端遮罩回傳並以 hiddenSections 標示、前端隱藏區塊）。
 import type { ConsentCollectKey } from "@/lib/api/privacy";
 
 export const privacyCategories: {
   id: string;
-  settings: { key: ConsentCollectKey; enforced: boolean }[];
+  settings: { key: ConsentCollectKey; effect: "collect" | "display" }[];
 }[] = [
   {
     id: "watchTime",
     settings: [
-      { key: "collectDailyWatchTime", enforced: true },
-      { key: "collectWatchTimeDistribution", enforced: false },
-      { key: "collectMonthlyAggregates", enforced: false },
+      { key: "collectDailyWatchTime", effect: "collect" },
+      { key: "collectWatchTimeDistribution", effect: "display" },
+      { key: "collectMonthlyAggregates", effect: "display" },
     ],
   },
   {
     id: "messages",
     settings: [
-      { key: "collectChatMessages", enforced: true },
-      { key: "collectInteractions", enforced: false },
-      { key: "collectInteractionFrequency", enforced: false },
+      { key: "collectChatMessages", effect: "collect" },
+      { key: "collectInteractions", effect: "display" },
+      { key: "collectInteractionFrequency", effect: "display" },
     ],
   },
   {
     id: "badges",
     settings: [
-      { key: "collectBadgeProgress", enforced: false },
-      { key: "collectFootprintData", enforced: false },
+      { key: "collectBadgeProgress", effect: "display" },
+      { key: "collectFootprintData", effect: "display" },
     ],
   },
   {
     id: "analytics",
     settings: [
-      { key: "collectRankings", enforced: false },
-      { key: "collectRadarAnalysis", enforced: false },
+      { key: "collectRankings", effect: "display" },
+      { key: "collectRadarAnalysis", effect: "display" },
     ],
   },
 ];

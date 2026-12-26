@@ -86,9 +86,11 @@ const WatchTimeTrendChart = withChartBoundary(
 export function ChannelChatSection({
   t,
   messageStats,
+  hiddenSections = [],
 }: {
   t: (key: string, values?: Record<string, string | number | Date>) => string;
   messageStats: ViewerMessageStatsResponse | null;
+  hiddenSections?: readonly string[];
 }) {
   // null 只代表子查詢失敗（成功必回物件），顯示提示
   // 不讓區塊直接消失。純文字不搶 alert 槽位（多卡同文案重複播報）。
@@ -108,16 +110,23 @@ export function ChannelChatSection({
     <div className="mb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <h2 className="text-lg font-semibold theme-text-gradient mb-4">{t("stats.chatAnalysis")}</h2>
 
-      <MessageStatsSummary summary={messageStats.summary} />
+      <MessageStatsSummary
+        summary={messageStats.summary}
+        hideFrequency={hiddenSections.includes("interactionFrequency")}
+      />
 
       <div className="grid gap-6 md:grid-cols-3 mt-6">
-        <div className="md:col-span-2">
-          <MessageTrendChart data={messageStats.dailyBreakdown} />
-        </div>
+        {!hiddenSections.includes("interactionFrequency") && (
+          <div className="md:col-span-2">
+            <MessageTrendChart data={messageStats.dailyBreakdown} />
+          </div>
+        )}
 
-        <div>
-          <InteractionBreakdownChart data={messageStats.interactionBreakdown} />
-        </div>
+        {!hiddenSections.includes("interactions") && (
+          <div>
+            <InteractionBreakdownChart data={messageStats.interactionBreakdown} />
+          </div>
+        )}
       </div>
     </div>
   );

@@ -9,11 +9,19 @@ jest.mock("../../../services/privacy-consent.service", () => ({
   // viewer.schema.ts and viewer-privacy.controller.ts iterate the real field list at load time.
   PRIVACY_COLLECT_FIELDS: jest.requireActual("../../../services/privacy-consent.service")
     .PRIVACY_COLLECT_FIELDS,
+  CURRENT_CONSENT_VERSION: 2,
+  DEFAULT_COLLECT_SETTINGS: jest.requireActual("../../../services/privacy-consent.service")
+    .DEFAULT_COLLECT_SETTINGS,
+  hasValidConsent: jest.requireActual("../../../services/privacy-consent.service").hasValidConsent,
   privacyConsentService: {
     getAllConsentStatus: jest.fn(),
     updateConsent: jest.fn(),
     createDefaultConsent: jest.fn(),
   },
+}));
+
+jest.mock("../../../services/follow-sync.service", () => ({
+  triggerFollowSyncAfterConsent: jest.fn().mockResolvedValue(undefined),
 }));
 
 jest.mock("../../../services/account-deletion.service", () => ({
@@ -47,6 +55,9 @@ jest.mock("../../../db/prisma", () => {
     viewer: {
       findUnique: jest.fn(),
       update: jest.fn(),
+    },
+    viewerPrivacyConsent: {
+      upsert: jest.fn().mockResolvedValue({ consentVersion: "v2.0" }),
     },
     privacyAuditLog: {
       create: jest.fn(),
@@ -188,7 +199,7 @@ const MOCK_VIEWER = {
   consentedAt: new Date("2024-01-01"),
   isAnonymized: false,
   collectionPaused: false,
-  consentVersion: 1,
+  consentVersion: 2,
 };
 
 // ---- Helper ----
@@ -390,7 +401,7 @@ describe("ViewerPrivacyController – full coverage", () => {
   describe("POST /api/viewer/pref/opt-all", () => {
     it("accepts all consents (happy path)", async () => {
       (privacyConsentService.createDefaultConsent as jest.Mock).mockResolvedValue({
-        consentVersion: 1,
+        consentVersion: 2,
       });
       (mockPrisma.viewer.update as jest.Mock).mockResolvedValue({});
       (mockPrisma.privacyAuditLog.create as jest.Mock).mockResolvedValue({});
@@ -417,7 +428,7 @@ describe("ViewerPrivacyController – full coverage", () => {
     });
 
     it("returns 500 on db error", async () => {
-      (privacyConsentService.createDefaultConsent as jest.Mock).mockRejectedValue(
+      (mockPrisma.viewerPrivacyConsent.upsert as jest.Mock).mockRejectedValueOnce(
         new Error("fail")
       );
       const res = await request(app).post("/api/viewer/pref/opt-all");

@@ -97,6 +97,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
             id: "viewer-1",
             twitchUserId,
             consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+            consentVersion: 2,
             privacyConsent: null,
           }));
         }
@@ -809,6 +810,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
           id: "viewer-retry",
           twitchUserId: "tu-retry",
           consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+          consentVersion: 2,
           privacyConsent: null,
         },
       ]);
@@ -2201,6 +2203,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
             id: `v-${twitchUserId}`,
             twitchUserId,
             consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+            consentVersion: 2,
             privacyConsent: null,
           }))
     );
@@ -2268,6 +2271,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
         id: "v1",
         twitchUserId: "tu-consent",
         consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+        consentVersion: 2,
         privacyConsent: null,
       },
     ]);
@@ -2322,6 +2326,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
                 id: `v-${twitchUserId}`,
                 twitchUserId,
                 consentedAt: new Date("2026-02-01T00:00:00.000Z"),
+                consentVersion: 2,
                 privacyConsent: null,
               }))
             )

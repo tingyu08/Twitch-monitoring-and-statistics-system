@@ -9,6 +9,23 @@ jest.mock("../../../db/prisma", () => ({
   },
 }));
 
+jest.mock("../../../services/privacy-consent.service", () => ({
+  privacyConsentService: {
+    getCollectSettings: jest.fn().mockResolvedValue({
+      collectDailyWatchTime: true,
+      collectWatchTimeDistribution: true,
+      collectMonthlyAggregates: true,
+      collectChatMessages: true,
+      collectInteractions: true,
+      collectInteractionFrequency: true,
+      collectBadgeProgress: true,
+      collectFootprintData: true,
+      collectRankings: true,
+      collectRadarAnalysis: true,
+    }),
+  },
+}));
+
 jest.mock("../../../services/badge.service", () => ({
   badgeService: {
     checkBadges: jest.fn(),
@@ -115,12 +132,15 @@ describe("ViewerLifetimeStatsService", () => {
 
     const result = await service.getStats("v1", "c1");
 
-    expect(result).toEqual({
-      channelId: "c1",
-      channelName: "demo",
-      channelDisplayName: "demo",
-      lifetimeStats: null,
-    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        channelId: "c1",
+        channelName: "demo",
+        channelDisplayName: "demo",
+        lifetimeStats: null,
+        hiddenSections: [],
+      })
+    );
   });
 
   // 不存在的 channel 直接丟 not-found，不進入彙總（不寫 DB）

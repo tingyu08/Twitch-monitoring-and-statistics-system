@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { Providers } from "@/components/Providers";
 import "./globals.css";
 
-// Google Analytics（同意閘門機制，預設不啟用、行為不變）
+// Google Analytics（同意閘門預設啟用：未同意不載入）
 import { GoogleAnalyticsGate } from "@/components/GoogleAnalyticsGate";
 
 // Font Optimization with next/font
@@ -56,7 +56,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           <GoogleAnalyticsGate
             gaId={process.env.NEXT_PUBLIC_GA_ID}
             nonce={nonce}
-            requireConsent={process.env.NEXT_PUBLIC_GA_REQUIRE_CONSENT === "true"}
+            requireConsent={process.env.NEXT_PUBLIC_GA_REQUIRE_CONSENT !== "false"}
           />
         )}
       </body>

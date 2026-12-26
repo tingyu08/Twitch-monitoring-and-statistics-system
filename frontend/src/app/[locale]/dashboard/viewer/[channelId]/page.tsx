@@ -34,6 +34,7 @@ export default function ViewerChannelStatsPage() {
     messageStats,
     gameStats,
     viewerTrends,
+    hiddenSections,
     loading,
     showSpinner,
     pageError,
@@ -159,16 +160,18 @@ export default function ViewerChannelStatsPage() {
 
         {/* 聊天與互動統計 */}
 
-        <ChannelChatSection t={t} messageStats={messageStats} />
+        <ChannelChatSection t={t} messageStats={messageStats} hiddenSections={hiddenSections} />
 
         {/* 觀看時數趨勢圖 */}
 
-        <ChannelWatchTrend
-          t={t}
-          chartData={chartData}
-          timeRange={timeRange}
-          displayDays={displayDays}
-        />
+        {!hiddenSections.includes("watchTimeDistribution") && (
+          <ChannelWatchTrend
+            t={t}
+            chartData={chartData}
+            timeRange={timeRange}
+            displayDays={displayDays}
+          />
+        )}
 
         {/* 遊戲與分類統計 */}
 

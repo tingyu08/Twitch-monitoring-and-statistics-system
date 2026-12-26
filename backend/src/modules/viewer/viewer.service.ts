@@ -16,6 +16,9 @@ import { cacheManager } from "../../utils/cache-manager";
 import { CacheKeys } from "../../constants";
 import { PrivacyAuditAction } from "../../types/db-values";
 import { invalidateViewerAuthSnapshot } from "../../services/viewer-auth-snapshot.service";
+import { CURRENT_CONSENT_VERSION } from "../../services/privacy-consent.service";
+import type { Prisma } from "@prisma/client";
+import { omitUndefined } from "../../utils/omit-undefined";
 
 export { getChannelStats } from "./viewer-channel-stats.service";
 export {
@@ -40,19 +43,46 @@ export type {
 /**
  * 記錄觀看者同意條款
  */
-export async function recordConsent(viewerId: string, version: number = 1) {
-  // 同意與稽核同 tx
+export async function recordConsent(
+  viewerId: string,
+  audit: { ipAddress?: string; userAgent?: string } = {}
+) {
+  // 版本一律由伺服器寫現行值，不存 client 送來的值：存了過大
+  // 版本，未來升版時此人永遠不會被重新徵求同意。
+  const version = CURRENT_CONSENT_VERSION;
   const updated = await prisma.$transaction(async (tx) => {
+    const before = await tx.viewer.findUnique({
+      where: { id: viewerId },
+      select: { consentVersion: true, privacyConsent: true },
+    });
     const row = await tx.viewer.update({
       where: { id: viewerId },
       data: { consentedAt: new Date(), consentVersion: version },
     });
+    // 同意當下的十項設定一併進稽核，事後可還原同意範圍；
+    // 設定列的 consentGivenAt/版本同步，避免匯出自相矛盾。
+    if (before?.privacyConsent) {
+      await tx.viewerPrivacyConsent.update({
+        where: { viewerId },
+        data: { consentVersion: "v2.0", consentGivenAt: row.consentedAt ?? new Date() },
+      });
+    }
     await tx.privacyAuditLog.create({
-      data: {
+      data: omitUndefined<Prisma.PrivacyAuditLogUncheckedCreateInput>({
         viewerId,
         action: PrivacyAuditAction.CONSENT_RECORDED,
-        details: JSON.stringify({ consentVersion: version }),
-      },
+        details: JSON.stringify({
+          consentVersion: version,
+          previousConsentVersion: before?.consentVersion ?? null,
+          settings: before?.privacyConsent
+            ? Object.fromEntries(
+                Object.entries(before.privacyConsent).filter(([k]) => k.startsWith("collect"))
+              )
+            : null,
+        }),
+        ipAddress: audit.ipAddress,
+        userAgent: audit.userAgent,
+      }),
     });
     return row;
   });

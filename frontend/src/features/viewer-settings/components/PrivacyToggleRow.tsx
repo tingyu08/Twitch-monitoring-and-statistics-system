@@ -6,7 +6,7 @@ interface PrivacyToggleRowProps {
   label: string;
   description: string;
   checked: boolean;
-  /** 未載入／尚未生效：維持原生 disabled，不進 tab 序。 */
+  /** 未載入：維持原生 disabled，不進 tab 序。 */
   disabled: boolean;
   /**
    * 儲存中（暫時狀態）改 aria-disabled+guard，匯出鈕——
@@ -15,7 +15,7 @@ interface PrivacyToggleRowProps {
    */
   busy?: boolean;
   onToggle: () => void;
-  /** 說明文字下方的提示（載入錯誤／尚未生效／Impact 警告）。 */
+  /** 說明文字下方的提示（載入錯誤／Impact 警告）。 */
   children?: ReactNode;
 }
 

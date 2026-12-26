@@ -93,7 +93,12 @@ describe("SyncUserFollowsJob resilience", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
-    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({ twitchUserId: "twitch-viewer-1" });
+    (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({
+      twitchUserId: "twitch-viewer-1",
+      collectionPaused: false,
+      consentedAt: new Date("2026-01-01T00:00:00.000Z"),
+      consentVersion: 2,
+    });
     (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);

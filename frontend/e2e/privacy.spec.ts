@@ -38,7 +38,7 @@ test.describe("Viewer Privacy Settings", () => {
           avatarUrl: "https://static-cdn.jtvnw.net/jtv_user_pictures/test-avatar-70x70.png",
           role: "viewer",
           consentedAt: "2025-01-01T00:00:00Z",
-          consentVersion: 1,
+          consentVersion: 2,
         } satisfies Schemas["AuthMeResponse"]),
       });
     });

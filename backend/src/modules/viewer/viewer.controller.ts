@@ -14,6 +14,7 @@ import {
 import type { AuthRequest } from "../auth/auth.middleware";
 import type { ConsentDto } from "./viewer.schema";
 import { logger } from "../../utils/logger";
+import { omitUndefined } from "../../utils/omit-undefined";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
@@ -23,6 +24,10 @@ import {
   viewerMessageStatsResultSchema,
 } from "./viewer-message-stats.service";
 import { parseStatsDate } from "../../utils/iso-date";
+import { CURRENT_CONSENT_VERSION } from "../../services/privacy-consent.service";
+import { triggerFollowSyncAfterConsent } from "../../services/follow-sync.service";
+import { privacyConsentService } from "../../services/privacy-consent.service";
+import { maskChannelStats, maskMessageStats } from "../../services/privacy-masking.service";
 import { BffTimeoutError, ChannelStatsUnavailableError } from "../../utils/errors";
 
 // BFF 慢查詢門檻：低於此不記慢查詢 log，避免正常延遲洗版（可用 env 調整）
@@ -86,7 +91,19 @@ export class ViewerController {
       return sendError(res, 400, "BAD_REQUEST", "consent is required");
     }
 
-    const updated = await recordConsent(req.user.viewerId, consentVersion ?? 1);
+    // client 帶的版本只作新鮮度檢查：與現行不符代表看到的是舊
+    // 文案，回 409 請重新整理，不把舊版本存進同意紀錄。
+    if (consentVersion !== undefined && consentVersion !== CURRENT_CONSENT_VERSION) {
+      return sendError(res, 409, "CONSENT_VERSION_STALE", "Consent version is outdated");
+    }
+    const updated = await recordConsent(
+      req.user.viewerId,
+      omitUndefined<{ ipAddress?: string; userAgent?: string }>({
+        ipAddress: req.ip,
+        userAgent: req.get?.("User-Agent"),
+      })
+    );
+    void triggerFollowSyncAfterConsent(req.user.viewerId);
     return res.json({
       viewerId: updated.id,
       consentedAt: updated.consentedAt,
@@ -154,7 +171,10 @@ export class ViewerController {
     }
 
     try {
-      const stats = await getChannelStats(req.user.viewerId, channelId, days, startDate, endDate);
+      const [stats, settings] = await Promise.all([
+        getChannelStats(req.user.viewerId, channelId, days, startDate, endDate),
+        privacyConsentService.getCollectSettings(req.user.viewerId),
+      ]);
       // 頻道不存在回 404（service 已不快取），不再回 200 假零資料。
       if (stats.channel === null) {
         return sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
@@ -166,7 +186,7 @@ export class ViewerController {
         logger.warn("ViewerAPI", `查詢偏慢：頻道 ${channelId} 耗時 ${duration}ms`);
       }
 
-      return res.json(stats);
+      return res.json(maskChannelStats(stats, settings));
     } catch (err) {
       logger.error("ViewerAPI", "取得觀眾統計失敗", err);
       return sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
@@ -345,7 +365,22 @@ export class ViewerController {
         logger.warn("BFF", `BFF 查詢偏慢：頻道 ${channelId} 耗時 ${duration}ms`);
       }
 
-      return res.json(result);
+      // 遮罩在 BFF 快取外套用（快取存未遮罩原始值，開關變更
+      // 立即生效）；hiddenSections 放最外層，前端 normalize 不丟。
+      const settings = await privacyConsentService.getCollectSettings(viewerId);
+      const channelStats = result.channelStats
+        ? maskChannelStats(result.channelStats, settings)
+        : result.channelStats;
+      const messageStats = result.messageStats
+        ? maskMessageStats(result.messageStats, settings)
+        : result.messageStats;
+      const hiddenSections = [
+        ...new Set([
+          ...(channelStats?.hiddenSections ?? []),
+          ...(messageStats?.hiddenSections ?? []),
+        ]),
+      ];
+      return res.json({ ...result, channelStats, messageStats, hiddenSections });
     } catch (err) {
       if (err instanceof ChannelStatsUnavailableError) {
         return sendError(res, 503, "SERVICE_UNAVAILABLE", "Channel stats unavailable");

@@ -7,6 +7,7 @@
 
 import { Request, Response } from "express";
 import {
+  hasValidConsent,
   privacyConsentService,
   PRIVACY_COLLECT_FIELDS,
   type PrivacySettingsUpdate,
@@ -23,6 +24,7 @@ import { getRecordField, getSingleStringValue } from "../../utils/request-values
 import { getViewerAuthSnapshotByTwitchUserId } from "../../services/viewer-auth-snapshot.service";
 import { invalidateViewerAuthSnapshot } from "../../services/viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "../../services/viewer-message.repository";
+import { triggerFollowSyncAfterConsent } from "../../services/follow-sync.service";
 import * as fs from "fs";
 import * as path from "path";
 import { clearMessageData } from "../../services/message-clear.service";
@@ -68,8 +70,10 @@ export class ViewerPrivacyController {
       res.json({
         success: true,
         settings,
-        hasConsent: !!viewer.consentedAt,
-        consentGivenAt: viewer.consentedAt,
+        hasConsent: hasValidConsent(viewer.consentedAt, viewer.consentVersion),
+        consentGivenAt: hasValidConsent(viewer.consentedAt, viewer.consentVersion)
+          ? viewer.consentedAt
+          : null,
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "獲取隱私同意設定失敗:", error);
@@ -162,6 +166,8 @@ export class ViewerPrivacyController {
       viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
       // auth snapshot 的 consentedAt 也要失效
       invalidateViewerAuthSnapshot(viewer.id, viewer.twitchUserId);
+      // 登入時因未同意略過的追蹤同步立即補跑，不等整點 cron。
+      void triggerFollowSyncAfterConsent(viewer.id);
 
       res.json({
         success: true,
@@ -523,7 +529,9 @@ export class ViewerPrivacyController {
 
       res.json({
         pauseCollection: viewer.collectionPaused,
-        consentGivenAt: viewer.consentedAt,
+        consentGivenAt: hasValidConsent(viewer.consentedAt, viewer.consentVersion)
+          ? viewer.consentedAt
+          : null,
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "獲取隱私設定失敗:", error);

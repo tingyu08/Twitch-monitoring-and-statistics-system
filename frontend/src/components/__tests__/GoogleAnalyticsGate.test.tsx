@@ -1,11 +1,17 @@
 /**
  * GoogleAnalyticsGate 測試
- * 預設（requireConsent=false）行為不變直接載入；開啟時未同意不載入，
- * 收到同意事件才載入。
+ * 同意閘門預設啟用：未同意不載入，收到同意事件才載入；
+ * requireConsent=false 才退回設了就載入。
  */
 import { act, render } from "@testing-library/react";
 
-import { GA_CONSENT_EVENT, GoogleAnalyticsGate, shouldLoadGa } from "../GoogleAnalyticsGate";
+import {
+  GA_CONSENT_EVENT,
+  GoogleAnalyticsGate,
+  grantGaConsent,
+  revokeGaConsent,
+  shouldLoadGa,
+} from "../GoogleAnalyticsGate";
 
 jest.mock("next/script", () => ({
   __esModule: true,
@@ -30,7 +36,7 @@ describe("GoogleAnalyticsGate (AEY #28)", () => {
     localStorage.clear();
   });
 
-  it("renders GA immediately when requireConsent is false (current behavior)", () => {
+  it("renders GA immediately when requireConsent is false (opt-out fallback)", () => {
     const { getByTestId } = render(<GoogleAnalyticsGate gaId="G-TEST" requireConsent={false} />);
     expect(getByTestId("ga")).toHaveTextContent(
       "https://www.googletagmanager.com/gtag/js?id=G-TEST"
@@ -53,5 +59,47 @@ describe("GoogleAnalyticsGate (AEY #28)", () => {
     localStorage.setItem("ga_consent", "granted");
     const { getByTestId } = render(<GoogleAnalyticsGate gaId="G-TEST" requireConsent={true} />);
     expect(getByTestId("ga")).toBeInTheDocument();
+  });
+});
+
+describe("grantGaConsent / revokeGaConsent", () => {
+  const win = window as unknown as Record<string, unknown>;
+
+  beforeEach(() => {
+    localStorage.clear();
+    delete win["ga-disable-G-TEST"];
+    document.cookie = "_ga=abc; path=/";
+    document.cookie = "_ga_XYZ=def; path=/";
+    document.cookie = "_gid=ghi; path=/";
+  });
+
+  it("grant writes the signal, clears ga-disable and dispatches the event", () => {
+    win["ga-disable-G-TEST"] = true;
+    const onGrant = jest.fn();
+    window.addEventListener(GA_CONSENT_EVENT, onGrant);
+    grantGaConsent("G-TEST");
+    window.removeEventListener(GA_CONSENT_EVENT, onGrant);
+    expect(localStorage.getItem("ga_consent")).toBe("granted");
+    expect(win["ga-disable-G-TEST"]).toBeUndefined();
+    expect(onGrant).toHaveBeenCalledTimes(1);
+  });
+
+  it("revoke removes the signal, sets ga-disable and deletes GA cookies", () => {
+    localStorage.setItem("ga_consent", "granted");
+    revokeGaConsent("G-TEST");
+    expect(localStorage.getItem("ga_consent")).toBeNull();
+    expect(win["ga-disable-G-TEST"]).toBe(true);
+    expect(document.cookie).not.toContain("_ga=");
+    expect(document.cookie).not.toContain("_ga_XYZ=");
+    expect(document.cookie).not.toContain("_gid=");
+  });
+
+  it("off then on in the same page restores GA (disable flag cleared)", () => {
+    grantGaConsent("G-TEST");
+    revokeGaConsent("G-TEST");
+    expect(win["ga-disable-G-TEST"]).toBe(true);
+    grantGaConsent("G-TEST");
+    expect(win["ga-disable-G-TEST"]).toBeUndefined();
+    expect(localStorage.getItem("ga_consent")).toBe("granted");
   });
 });

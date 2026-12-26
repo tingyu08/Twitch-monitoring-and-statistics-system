@@ -80,6 +80,7 @@ describe("ViewerSettingsPage", () => {
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
       if (url === "/api/viewer/pref/status" && !options?.method) {
         return Promise.resolve({
+          hasConsent: true,
           settings: {
             collectDailyWatchTime: true,
             collectWatchTimeDistribution: false,
@@ -363,8 +364,7 @@ describe("ViewerSettingsPage", () => {
     });
 
     (httpClient as jest.Mock).mockRejectedValueOnce(new Error("nope"));
-    // toggles[2]、[3] 是未生效的 disabled 開關（collectWatchTimeDistribution、
-    // collectMonthlyAggregates），點了不會觸發儲存；要用下一個 enforced 的
+    // 用下一個開關觸發儲存失敗回滾
     // collectChatMessages（toggles[4]）驗證失敗回滾。
     await user.click(toggles[4]!);
     await waitFor(() => {
@@ -372,17 +372,17 @@ describe("ViewerSettingsPage", () => {
     });
   });
 
-  it("disables switches that are not yet effective (H1)", async () => {
+  it("all ten privacy switches are effective", async () => {
     render(<ViewerSettingsPage />);
     await screen.findByText("settings.privacy.title");
 
     const toggles = screen.getAllByRole("switch");
-    // pause + collectDailyWatchTime + collectChatMessages 可用，其餘 8 個 disabled
     expect(toggles).toHaveLength(11);
     await waitFor(() => {
-      expect(toggles.filter((button) => (button as HTMLButtonElement).disabled)).toHaveLength(8);
+      expect(toggles.filter((button) => (button as HTMLButtonElement).disabled)).toHaveLength(0);
     });
-    expect(screen.getAllByText("settings.privacy.notYetEffective")).toHaveLength(8);
+    expect(screen.getAllByText("settings.privacy.collectEffect")).toHaveLength(2);
+    expect(screen.getAllByText("settings.privacy.displayEffect")).toHaveLength(8);
   });
 
   it("exports data and downloads completed exports", async () => {

@@ -37,7 +37,7 @@ const viewerWithoutConsent = {
 const viewerWithConsent = {
   ...viewerWithoutConsent,
   consentedAt: "2025-01-01T00:00:00Z",
-  consentVersion: 1,
+  consentVersion: 2,
 } satisfies Schemas["AuthMeResponse"];
 
 const streamerWithViewerAccess = {
@@ -49,7 +49,7 @@ const streamerWithViewerAccess = {
   channelUrl: "https://twitch.tv/teststreamer",
   role: "streamer",
   consentedAt: "2025-01-01T00:00:00Z",
-  consentVersion: 1,
+  consentVersion: 2,
 } satisfies Schemas["AuthMeResponse"];
 
 const shroudChannel = {

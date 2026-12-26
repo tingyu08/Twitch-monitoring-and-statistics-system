@@ -6,9 +6,14 @@ import { formatDateOrDash } from "@/lib/utils/format-date";
 interface MessageStatsSummaryProps {
   summary: SummaryType;
   isLoading?: boolean;
+  hideFrequency?: boolean;
 }
 
-export function MessageStatsSummary({ summary, isLoading }: MessageStatsSummaryProps) {
+export function MessageStatsSummary({
+  summary,
+  isLoading,
+  hideFrequency,
+}: MessageStatsSummaryProps) {
   const t = useTranslations();
   const locale = useLocale();
 
@@ -55,12 +60,13 @@ export function MessageStatsSummary({ summary, isLoading }: MessageStatsSummaryP
     },
   ];
 
+  const visibleItems = hideFrequency ? items.filter((_, i) => i === 0 || i === 3) : items;
   return (
     <section
       className="grid gap-4 md:grid-cols-2 lg:grid-cols-4"
       aria-label="Message Statistics Summary"
     >
-      {items.map((item, index) => (
+      {visibleItems.map((item, index) => (
         <div
           key={index}
           className="rounded-xl border border-border bg-card text-card-foreground shadow"

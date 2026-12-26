@@ -155,9 +155,9 @@ describePg("syncFollowsForOwner 追蹤同步寫入（PostgreSQL）", () => {
   beforeAll(async () => {
     await pg.init();
     await pg.exec(
-      `INSERT INTO viewers (id, "twitchUserId", "displayName", "updatedAt")
-       VALUES ($1, $2, 'FollowSyncPg', CURRENT_TIMESTAMP),
-              ($3, $4, 'FollowSyncOtherPg', CURRENT_TIMESTAMP)`,
+      `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
+       VALUES ($1, $2, 'FollowSyncPg', CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP),
+              ($3, $4, 'FollowSyncOtherPg', CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP)`,
       [OWNER_ID, `twitch-${OWNER_ID}`, OTHER_OWNER_ID, `twitch-${OTHER_OWNER_ID}`]
     );
   });

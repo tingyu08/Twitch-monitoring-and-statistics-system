@@ -61,7 +61,7 @@ jest.mock("../db/prisma", () => {
     isAnonymized: false,
     collectionPaused: false,
     consentedAt: now,
-    consentVersion: 1,
+    consentVersion: 2,
     tokenVersion: 1,
     currentViewerCount: 42,
     currentTitle: "Live title",
@@ -613,7 +613,7 @@ jest.mock("../services/viewer-auth-snapshot.service", () => ({
     tokenVersion: 1,
     collectionPaused: false,
     consentedAt: new Date("2026-03-01T00:00:00Z"),
-    consentVersion: 1,
+    consentVersion: 2,
   })),
   getViewerAuthSnapshotById: jest.fn(async () => ({
     id: "00000000-0000-4000-8000-000000000001",
@@ -622,7 +622,7 @@ jest.mock("../services/viewer-auth-snapshot.service", () => ({
     tokenVersion: 1,
     collectionPaused: false,
     consentedAt: new Date("2026-03-01T00:00:00Z"),
-    consentVersion: 1,
+    consentVersion: 2,
   })),
 }));
 
@@ -858,7 +858,7 @@ const CASES: SuccessCase[] = [
     status: 200,
     kind: "json",
     auth: S,
-    body: { consented: true, consentVersion: 1 },
+    body: { consented: true, consentVersion: 2 },
   },
   {
     method: "get",
@@ -875,6 +875,8 @@ const CASES: SuccessCase[] = [
     status: 200,
     kind: "json",
     auth: S,
+    // 全開時 hiddenSections 為空陣列（items 由遮罩單元測試覆蓋）
+    allowEmptyPaths: [".hiddenSections"],
   },
   {
     method: "get",
@@ -885,7 +887,7 @@ const CASES: SuccessCase[] = [
     auth: S,
     // partialFailures 為 optional：舊快取缺欄位不違反合約
     optionalTopLevel: ["partialFailures"],
-    allowEmptyPaths: [".partialFailures"],
+    allowEmptyPaths: [".partialFailures", ".hiddenSections"],
   },
   {
     method: "get",
@@ -894,6 +896,8 @@ const CASES: SuccessCase[] = [
     status: 200,
     kind: "json",
     auth: S,
+    // 全開時 hiddenSections 為空陣列（items 由遮罩單元測試覆蓋）
+    allowEmptyPaths: [".hiddenSections"],
   },
   {
     method: "get",
@@ -902,6 +906,8 @@ const CASES: SuccessCase[] = [
     status: 200,
     kind: "json",
     auth: S,
+    // 全開時 hiddenSections 為空陣列（items 由遮罩單元測試覆蓋）
+    allowEmptyPaths: [".hiddenSections"],
   },
   {
     method: "post",

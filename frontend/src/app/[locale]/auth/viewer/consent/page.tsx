@@ -25,7 +25,8 @@ export default function ViewerConsentPage() {
     try {
       setSubmitting(true);
       setError(null);
-      await viewerApi.submitConsent(true);
+      await viewerApi.submitConsent(true, 2);
+      window.dispatchEvent(new Event("privacy-consent-granted"));
       if (mountedRef.current) router.push("/dashboard/viewer");
     } catch (err) {
       // 原直接顯示英文 message，改依 code/status 在地化
@@ -79,6 +80,7 @@ export default function ViewerConsentPage() {
               <li>您在各頻道的觀看時數統計</li>
               <li>您的聊天室互動記錄（留言數、表情符號使用）</li>
               <li>您追蹤的實況主資訊</li>
+              <li>訂閱、Cheer 等互動統計（未同意時 Cheer 改以匿名記錄）</li>
             </ul>
           </div>
 
@@ -101,8 +103,8 @@ export default function ViewerConsentPage() {
           </div>
 
           <p className="text-sm text-gray-500">
-            點擊「同意並繼續」表示您已閱讀並同意我們的資料使用政策。
-            如果您不同意，將會登出並返回首頁。
+            在您同意之前，我們暫停收集上述資料。點擊「同意並繼續」表示您已閱讀並同意我們的資料使用政策；
+            您也可以先至隱私設定自訂各項開關。如果您不同意，將會登出並返回首頁。
           </p>
         </div>
 

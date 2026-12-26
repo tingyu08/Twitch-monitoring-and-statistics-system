@@ -35,8 +35,8 @@ function dateKeyOf(ms: number): string {
 async function seedViewerChannel(viewerId: string, channelId: string): Promise<string> {
   const channelName = `hb-${channelId}`;
   await pg.exec(
-    `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "updatedAt")
-     VALUES ($1, $2, $1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+    `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
+     VALUES ($1, $2, $1, CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP)`,
     [viewerId, `twitch-${viewerId}`]
   );
   await pg.exec(

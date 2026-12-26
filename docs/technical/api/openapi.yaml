@@ -170,7 +170,7 @@ paths:
       tags:
         - Viewer
       summary: 記錄用戶同意
-      description: 記錄觀眾的隱私同意狀態。錯誤回應：400 內容不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 consented 非 true（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）
+      description: 記錄觀眾的隱私同意狀態。錯誤回應：400 內容不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 consented 非 true（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）；409 consentVersion 不是現行版本（CONSENT_VERSION_STALE）
       security:
         - cookieAuth: []
       requestBody:
@@ -188,7 +188,7 @@ paths:
                   type: integer
                   minimum: 1
                   maximum: 1000
-                  example: 1
+                  example: 2
               required:
                 - consented
       responses:
@@ -204,6 +204,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -2874,7 +2876,7 @@ components:
     ViewerChannelStatsResponse:
       type: object
       description: 觀眾頻道統計回應結構
-      required: [dailyStats, timeRange, channel, summary]
+      required: [dailyStats, timeRange, channel, summary, hiddenSections]
       properties:
         dailyStats:
           type: array
@@ -2886,6 +2888,20 @@ components:
           $ref: "#/components/schemas/ChannelInfo"
         summary:
           $ref: "#/components/schemas/ViewerStatsSummary"
+        hiddenSections:
+          type: array
+          description: 隱私顯示開關關閉而遮罩的區塊；對應數值為佔位（0/[]/null），前端只看此欄位決定隱藏
+          items:
+            type: string
+            enum:
+              - watchTimeDistribution
+              - monthlyAggregates
+              - interactions
+              - interactionFrequency
+              - badges
+              - footprint
+              - rankings
+              - radar
     # ===== 前端/extension 在用端點的 request/response schema =====
     # request 對照 backend Zod schema；response 對照 controller 回傳與 frontend lib/api 型別。
     MessageResponse:
@@ -3201,7 +3217,8 @@ components:
         cheers: { type: integer }
     ViewerMessageStatsResponse:
       type: object
-      required: [channelId, timeRange, summary, interactionBreakdown, dailyBreakdown]
+      required:
+        [channelId, timeRange, summary, interactionBreakdown, dailyBreakdown, hiddenSections]
       properties:
         channelId: { type: string }
         timeRange:
@@ -3218,6 +3235,20 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/MessageDailyStat"
+        hiddenSections:
+          type: array
+          description: 隱私顯示開關關閉而遮罩的區塊；對應數值為佔位（0/[]/null），前端只看此欄位決定隱藏
+          items:
+            type: string
+            enum:
+              - watchTimeDistribution
+              - monthlyAggregates
+              - interactions
+              - interactionFrequency
+              - badges
+              - footprint
+              - rankings
+              - radar
     GameStats:
       type: object
       required: [gameName, totalHours, avgViewers, peakViewers, streamCount, percentage]
@@ -3251,7 +3282,7 @@ components:
     # channelStats 必在且非 null；其餘三欄子查詢失敗時為 null。
     ChannelDetailResponse:
       type: object
-      required: [channelStats, messageStats, gameStats, viewerTrends]
+      required: [channelStats, messageStats, gameStats, viewerTrends, hiddenSections]
       properties:
         channelStats:
           $ref: "#/components/schemas/ViewerChannelStatsResponse"
@@ -3277,6 +3308,20 @@ components:
           items:
             type: string
             enum: [messageStats, gameStats, viewerTrends]
+        hiddenSections:
+          type: array
+          description: 隱私顯示開關關閉而遮罩的區塊；對應數值為佔位（0/[]/null），前端只看此欄位決定隱藏
+          items:
+            type: string
+            enum:
+              - watchTimeDistribution
+              - monthlyAggregates
+              - interactions
+              - interactionFrequency
+              - badges
+              - footprint
+              - rankings
+              - radar
     # 巢狀五組與 radarScores 後端組裝全欄必回（正常與空結構路徑
     # 一致），補 required；badges 抽具名 LifetimeBadge（前端別名 Badge）。
     # channelDisplayName 僅空結構路徑回、正常路徑不回，維持選填。
@@ -3291,7 +3336,7 @@ components:
         progress: { type: number }
     LifetimeStatsResponse:
       type: object
-      required: [channelId, channelName, lifetimeStats, badges, radarScores]
+      required: [channelId, channelName, lifetimeStats, badges, radarScores, hiddenSections]
       properties:
         channelId: { type: string }
         channelName: { type: string }
@@ -3353,6 +3398,20 @@ components:
             activity: { type: number }
             contribution: { type: number }
             community: { type: number }
+        hiddenSections:
+          type: array
+          description: 隱私顯示開關關閉而遮罩的區塊；對應數值為佔位（0/[]/null），前端只看此欄位決定隱藏
+          items:
+            type: string
+            enum:
+              - watchTimeDistribution
+              - monthlyAggregates
+              - interactions
+              - interactionFrequency
+              - badges
+              - footprint
+              - rankings
+              - radar
     StreamerSummary:
       type: object
       required:

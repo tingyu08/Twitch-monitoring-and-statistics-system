@@ -641,16 +641,16 @@ describe("LifetimeStatsAggregatorService", () => {
     // 全頻道重算，不再只寫近期變動的列；只寫值有變的列
     expect(queryText).not.toContain("JOIN changed");
     expect(queryText).toContain(
-      'target."watchTimePercentile" IS DISTINCT FROM ranked."watchPercentile"'
+      'target."watchTimePercentile" IS DISTINCT FROM desired."watchPercentile"'
     );
     expect(queryText).toContain(
-      'target."messagePercentile" IS DISTINCT FROM ranked."messagePercentile"'
+      'target."messagePercentile" IS DISTINCT FROM desired."messagePercentile"'
     );
     // 無視窗 cutoff，SQL 不帶日期參數
     expect(sqlArg.values).not.toContainEqual(expect.any(Date));
     // 同分同名次，PERCENT_RANK 的 ORDER BY 不得帶 id tie-breaker
-    expect(queryText).toContain('PERCENT_RANK() OVER (ORDER BY "totalWatchTimeMinutes")');
-    expect(queryText).toContain('PERCENT_RANK() OVER (ORDER BY "totalMessages")');
+    expect(queryText).toContain('PERCENT_RANK() OVER (ORDER BY ls."totalWatchTimeMinutes")');
+    expect(queryText).toContain('PERCENT_RANK() OVER (ORDER BY ls."totalMessages")');
     expect(queryText).not.toMatch(/PERCENT_RANK\(\) OVER \(ORDER BY [^)]*, id\)/);
   });
 

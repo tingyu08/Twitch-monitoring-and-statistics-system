@@ -14,7 +14,7 @@ const mockViewerUser = {
   viewerId: "v-123",
   twitchUserId: "t-123",
   consentedAt: "2025-01-01T00:00:00Z",
-  consentVersion: 1,
+  consentVersion: 2,
 } satisfies Schemas["AuthMeResponse"];
 
 const mockLifetimeStats = {
@@ -76,6 +76,7 @@ const mockLifetimeStats = {
     contribution: 45,
     community: 67,
   },
+  hiddenSections: [],
 } satisfies Schemas["LifetimeStatsResponse"];
 
 test.describe("Viewer Footprint Dashboard", () => {

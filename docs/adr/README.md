@@ -8,9 +8,10 @@
 
 每篇至少包含：狀態（已決策／待決策／已被取代）、背景、
 決策（或待決選項）、後果。**待使用者拍板的事項只能寫成
-「待決策」並列選項，不可寫成已決策**——例如 GDPR 同意流程
-目前未定案（觀看時數單一來源 ADR-0002、LICENSE MIT 已定案，
-見 `docs/technical/pending-decisions.md` #96），
+「待決策」並列選項，不可寫成已決策**——例如 CSP nonce 強制
+目前未定案（GDPR 同意流程、觀看時數單一來源 ADR-0002、
+LICENSE MIT 已定案，見 `docs/technical/pending-decisions.md`
+#21、#52、#96），
 現況清單見根目錄 `PROJECT-STATUS.md` 待使用者事項。
 
 | 編號 | 標題 | 狀態 |

@@ -28,10 +28,32 @@ export type PrivacyCollectField = (typeof PRIVACY_COLLECT_FIELDS)[number];
 // 隱私設定更新 DTO
 export type PrivacySettingsUpdate = Partial<Record<PrivacyCollectField, boolean>>;
 
+export {
+  CURRENT_CONSENT_VERSION,
+  consentVersionThreshold,
+  hasValidConsent,
+} from "../config/consent-version";
+
+/** 十個開關的完整形狀（無同意記錄時全開，收集仍受同意閘門擋）。 */
+export type CollectSettings = Record<PrivacyCollectField, boolean>;
+
+export const DEFAULT_COLLECT_SETTINGS: CollectSettings = {
+  collectDailyWatchTime: true,
+  collectWatchTimeDistribution: true,
+  collectMonthlyAggregates: true,
+  collectChatMessages: true,
+  collectInteractions: true,
+  collectInteractionFrequency: true,
+  collectBadgeProgress: true,
+  collectFootprintData: true,
+  collectRankings: true,
+  collectRadarAnalysis: true,
+};
+
 export class PrivacyConsentService {
   /**
-   * 為觀眾建立預設的隱私同意設定
-   * 首次登入時呼叫，所有收集項目預設為啟用 (Opt-Out 模式)
+   * 為觀眾建立預設的隱私同意設定（目前無正式程式呼叫，保留給
+   * 需要預建同意列的路徑）；既有列不動（update:{}）
    */
   async createDefaultConsent(
     viewerId: string,
@@ -97,20 +119,8 @@ export class PrivacyConsentService {
     const consent = await this.getConsent(viewerId);
 
     if (!consent) {
-      // 返回預設值（全部啟用）
-      return {
-        consentVersion: "v1.0",
-        collectDailyWatchTime: true,
-        collectWatchTimeDistribution: true,
-        collectMonthlyAggregates: true,
-        collectChatMessages: true,
-        collectInteractions: true,
-        collectInteractionFrequency: true,
-        collectBadgeProgress: true,
-        collectFootprintData: true,
-        collectRankings: true,
-        collectRadarAnalysis: true,
-      };
+      // 無記錄回預設全開（同意前收集閘門擋住，不會真的收集）
+      return { consentVersion: "v1.0", ...DEFAULT_COLLECT_SETTINGS };
     }
 
     return {
@@ -126,6 +136,16 @@ export class PrivacyConsentService {
       collectRankings: consent.collectRankings,
       collectRadarAnalysis: consent.collectRadarAnalysis,
     };
+  }
+
+  /** 讀取遮罩用的完整開關形狀（無記錄＝預設全開）。 */
+  async getCollectSettings(viewerId: string): Promise<CollectSettings> {
+    const status = await this.getAllConsentStatus(viewerId);
+    const settings = { ...DEFAULT_COLLECT_SETTINGS };
+    for (const field of PRIVACY_COLLECT_FIELDS) {
+      settings[field] = status[field] ?? true;
+    }
+    return settings;
   }
 }
 

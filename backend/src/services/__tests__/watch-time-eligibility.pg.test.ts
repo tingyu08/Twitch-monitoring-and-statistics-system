@@ -66,9 +66,9 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
       const viewerId = `viewer-wt-elig-${seed.key}`;
       await pg.exec(
         `INSERT INTO viewers
-           (id, "twitchUserId", "displayName", "consentedAt", "collectionPaused",
+           (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "collectionPaused",
             "isAnonymized", "updatedAt")
-         VALUES ($1, $2, $3, $4::timestamp, $5, $6, CURRENT_TIMESTAMP)`,
+         VALUES ($1, $2, $3, $4::timestamp, 2, $5, $6, CURRENT_TIMESTAMP)`,
         [
           viewerId,
           `twitch-${viewerId}`,
@@ -209,8 +209,8 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
     // 別 viewer 同頻道同日待辦
     const bystander = "viewer-wt-elig-bystander";
     await pg.exec(
-      `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "updatedAt")
-       VALUES ($1, $2, $1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
+       VALUES ($1, $2, $1, CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP)`,
       [bystander, `twitch-${bystander}`]
     );
     await pg.exec(
@@ -245,8 +245,8 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
   it("下修同步只動本配對：別頻道/別 viewer 的 lifetime/summary 不動", async () => {
     const viewerId = "viewer-wt-elig-downward";
     await pg.exec(
-      `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "updatedAt")
-       VALUES ($1, $2, $1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
+       VALUES ($1, $2, $1, CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP)`,
       [viewerId, `twitch-${viewerId}`]
     );
     await pg.exec(

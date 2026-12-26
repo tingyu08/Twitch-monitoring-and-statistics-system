@@ -53,7 +53,7 @@ export default function PrivacyPolicyPage() {
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">觀看統計</h3>
                   <p className="text-sm text-gray-300">
-                    觀看時間、時段分佈習慣、以及長期的月度聚合數據。
+                    觀看時間、逐日觀看趨勢、以及長期的月度聚合數據。
                   </p>
                 </div>
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
@@ -190,7 +190,7 @@ export default function PrivacyPolicyPage() {
                     },
                     {
                       name: "控制權",
-                      desc: "隨時開啟或關閉特定資料的收集",
+                      desc: "隨時開啟或關閉特定資料的收集與顯示；暫停收集等同撤回收集同意，未完成明確同意前我們暫停收集",
                       action: "隱私設定",
                     },
                   ].map((row, i) => (
@@ -224,9 +224,11 @@ export default function PrivacyPolicyPage() {
             <section>
               <h3 className="text-xl font-bold text-white mb-4">Cookie 與追蹤</h3>
               <p className="text-sm text-gray-300 leading-relaxed">
-                我們僅使用必要的 Cookie 來維持您的登入狀態與偏好設定。我們不使用第三方追蹤
+                我們使用必要的 Cookie 來維持您的登入狀態與偏好設定。Google Analytics 分析 Cookie
+                僅在您同意後才載入（同意橫幅接受全部或隱私設定中的 GA
+                開關），未同意與匿名瀏覽都不載入；您可隨時在隱私設定關閉並刪除其
                 Cookie。除您主動安裝的瀏覽器擴充功能會依上文回報 twitch.tv
-                的觀看行為外，我們不會進行跨網站追蹤。
+                的觀看行為外，我們不會進行其他跨網站追蹤。
               </p>
             </section>
             <section>

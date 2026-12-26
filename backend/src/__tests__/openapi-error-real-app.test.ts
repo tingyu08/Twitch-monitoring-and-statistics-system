@@ -709,6 +709,7 @@ describe("viewer 錯誤回應符合 openapi schema（ZD）", () => {
     expectResponseMatchesSchema(doc, "get", pathName, 403, forbidden.body);
 
     const prisma = loadPrisma();
+    jest.spyOn(prisma.viewerPrivacyConsent, "findUnique").mockResolvedValue(null as never);
     jest.spyOn(prisma.viewerChannelLifetimeStats, "findUnique").mockResolvedValue(null as never);
     jest.spyOn(prisma.channel, "findUnique").mockResolvedValue(null as never);
     const missing = await request(app)

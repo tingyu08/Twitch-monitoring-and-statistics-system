@@ -208,7 +208,7 @@ describe("viewer api", () => {
 
       expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/consent", {
         method: "POST",
-        body: JSON.stringify({ consented: false, consentVersion: 1 }),
+        body: JSON.stringify({ consented: false, consentVersion: 2 }),
         validate: expect.any(Function),
       });
     });
@@ -270,6 +270,7 @@ describe("viewer api", () => {
           // 01-02 沒有觀看（0h），不再當作最後觀看日
           lastWatchDate: "2025-01-01",
         },
+        hiddenSections: [],
       });
     });
 
@@ -310,6 +311,7 @@ describe("viewer api", () => {
           firstWatchDate: "2025-01-03",
           lastWatchDate: "2025-01-03",
         },
+        hiddenSections: [],
       });
     });
 
@@ -349,6 +351,7 @@ describe("viewer api", () => {
           firstWatchDate: "",
           lastWatchDate: "",
         },
+        hiddenSections: [],
       });
     });
 

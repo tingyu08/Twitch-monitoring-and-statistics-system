@@ -254,7 +254,7 @@ export const NUMERIC_RANGE_EXCLUSIONS: readonly {
   {
     table: "viewers",
     column: "consentVersion",
-    reason: "版本號，程式只比相等，負值本身不代表錯誤，且位在 auth 路徑",
+    reason: "版本號，程式只比門檻大小，負值視同未同意，不代表資料錯誤",
   },
   {
     table: "refresh_token_families",

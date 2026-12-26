@@ -48,13 +48,13 @@
 | **聊天互動分析** | 留言趨勢圖、互動類型分佈（訂閱/Cheer/Raid 等）     |
 | **足跡總覽**     | 🏆 成就徽章系統 + 六維雷達圖分析觀眾投入畫像       |
 | **可拖拽佈局**   | 使用 `react-grid-layout` 實現自訂儀表板排版        |
-| **隱私控制**     | 收集開關（10 項中 2 項實際生效：每日觀看時數、聊天訊息；其餘 8 項標示「尚未生效」）、資料匯出、帳號刪除 |
+| **隱私控制**     | 明確同意（未同意暫停收集）、收集開關 2 項（每日觀看時數、聊天訊息）＋顯示開關 8 項（關閉後遮罩隱藏、排名不納入計算）、資料匯出、帳號刪除 |
 
 ### 🤖 自動化資料收集
 
 | 功能                 | 說明                                                  |
 | -------------------- | ----------------------------------------------------- |
-| **自動追蹤同步**     | 登入即自動同步 Twitch 追蹤清單，並每小時背景更新      |
+| **自動追蹤同步**     | 同意後自動同步 Twitch 追蹤清單（登入後或同意完成時觸發），並每小時背景更新 |
 | **開台監控**         | 輪詢 + EventSub 監測追蹤頻道的開台狀態、觀眾數與遊戲分類 |
 | **擴充功能心跳**     | Chrome 擴充功能每 30 秒心跳回報實測觀看時長（見 `extension/README.md`） |
 | **觀看時間推算**     | 透過聊天室活動智慧推算實際觀看時數（分段計時邏輯）    |
@@ -74,7 +74,7 @@
 - **Twitch OAuth 2.0** 整合登入
 - **JWT Token** 搭配 HttpOnly Cookie
 - **雙重角色機制**：實況主自動獲得觀眾身份
-- **同意紀錄**：目前登入即寫入同意時間（`consentedAt`）；同意是否需獨立明確流程屬待使用者決策的 GDPR 事項，尚未定案
+- **同意紀錄**：明確同意已定案為預設（`CONSENT_MODE=explicit`）：登入不寫同意，橫幅接受全部、自訂確認或同意頁主動同意才寫入現行版本；未同意期間暫停收集（觀看、聊天、追蹤清單同步，Cheer 改匿名）。舊版登入自動寫入的同意不算明確同意，會重新徵求。定案與改法見 `docs/technical/pending-decisions.md`
 - **Refresh token 輪換**：family + 代次輪換與重用撤銷，舊版 refresh token 一律拒絕（上線後需重新登入）；CSP nonce 以 Report-Only 先行。機制見 [`docs/technical/architecture/fullstack-architecture.md`](./docs/technical/architecture/fullstack-architecture.md) 與 [`front-end-architecture.md`](./docs/technical/architecture/front-end-architecture.md)，部署影響見 [`deploy/vps/README.md`](./deploy/vps/README.md)
 
 ---
@@ -215,11 +215,11 @@ Epic 文件本身是歷史規劃紀錄（檔內有現況標頭），
 | 10 | 瀏覽器擴充功能（觀看時長追蹤） | ✅ 已完成 |
 
 深色/淺色主題與多語言（next-intl）已實作；PWA 目前僅 manifest，
-無 service worker，離線支援未實作。Google Analytics 程式已實作，
-僅在 build 時設定 `NEXT_PUBLIC_GA_ID` 時載入；同意閘門
-`NEXT_PUBLIC_GA_REQUIRE_CONSENT=true` 已備但預設未開，未開時同意橫幅不控制；
-是否啟用待使用者決策，若啟用須先修訂隱私政策「僅使用必要的
-Cookie」敘述，見 `PROJECT-STATUS.md` 待使用者事項。自動備份：
+無 service worker，離線支援未實作。Google Analytics 僅在 build
+時設定 `NEXT_PUBLIC_GA_ID` 時才可能載入，且同意閘門預設啟用：
+未同意（橫幅接受全部或設定頁 GA 開關）不載入，匿名訪客不載入；
+`NEXT_PUBLIC_GA_REQUIRE_CONSENT=false` 才退回設了就載入（不建議）。
+自動備份：
 repo 已備每日備份腳本與 crontab 範例，VPS 是否啟用與演練
 待確認（見 `deploy/vps/README.md`「DB 備份與還原」）。
 

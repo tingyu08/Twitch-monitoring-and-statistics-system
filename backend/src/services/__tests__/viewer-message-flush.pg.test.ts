@@ -154,8 +154,8 @@ describePg("訊息 flush + 每日重算（PostgreSQL）", () => {
   beforeAll(async () => {
     await pg.init();
     await pg.exec(
-      `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "updatedAt")
-       VALUES ($1, $2, 'FlushPg', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
+       VALUES ($1, $2, 'FlushPg', CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP)`,
       [VIEWER_ID, TWITCH_USER_ID]
     );
     await pg.exec(

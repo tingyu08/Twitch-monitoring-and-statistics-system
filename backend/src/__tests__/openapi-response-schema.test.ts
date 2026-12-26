@@ -22,7 +22,12 @@ jest.mock("../db/prisma", () => {
     $executeRaw: jest.fn().mockResolvedValue(0),
     $transaction: jest.fn(),
     subscriptionSnapshot: { findFirst: jest.fn() },
-    viewer: { update: jest.fn() },
+    viewer: {
+      update: jest.fn(),
+      findUnique: jest.fn().mockResolvedValue({ consentVersion: 1, privacyConsent: null }),
+    },
+    viewerPrivacyConsent: { update: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
+    twitchToken: { findFirst: jest.fn().mockResolvedValue(null) },
     privacyAuditLog: { create: jest.fn() },
   };
   (mockPrisma.$transaction as jest.Mock).mockImplementation(
@@ -206,7 +211,7 @@ beforeEach(() => {
     id: "viewer-1",
     twitchUserId: "222",
     consentedAt: new Date("2026-03-30T00:00:00Z"),
-    consentVersion: 1,
+    consentVersion: 2,
   });
   mockPrisma.privacyAuditLog.create.mockResolvedValue({});
 });
@@ -287,7 +292,7 @@ describe("viewer consent 回應符合 openapi schema", () => {
     const res = await request(app)
       .post("/api/viewer/consent")
       .set("Cookie", viewerCookie)
-      .send({ consented: true, consentVersion: 1 });
+      .send({ consented: true, consentVersion: 2 });
     expect(res.status).toBe(200);
     expectResponseMatchesSchema(doc, "post", "/api/viewer/consent", 200, res.body);
   });

@@ -144,7 +144,9 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
   // 未暫停維持實名（舊行為）
   it("anonymizes cheer from collection-paused viewer, keeps named otherwise (UX)", async () => {
     const queryRaw = prisma.$queryRaw as jest.Mock;
-    queryRaw.mockResolvedValue([{ collectionPaused: true }]);
+    queryRaw.mockResolvedValue([
+      { collectionPaused: true, consentedAt: new Date(), consentVersion: 2 },
+    ]);
 
     await service.handleChannelCheer({
       broadcasterId: "b-1",
@@ -165,7 +167,9 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
     });
 
     db.cheerEvent.create.mockClear();
-    queryRaw.mockResolvedValue([{ collectionPaused: false }]);
+    queryRaw.mockResolvedValue([
+      { collectionPaused: false, consentedAt: new Date(), consentVersion: 2 },
+    ]);
     await service.handleChannelCheer({
       broadcasterId: "b-1",
       broadcasterDisplayName: "SomeStreamer",

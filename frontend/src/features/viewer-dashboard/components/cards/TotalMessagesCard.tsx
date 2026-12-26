@@ -5,6 +5,7 @@ import { DashboardCardWrapper } from "../DashboardCardWrapper";
 interface Props {
   count: number;
   chatCount: number;
+  hideChatRatio?: boolean;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -12,7 +13,7 @@ interface Props {
 export const TotalMessagesCard = React.forwardRef<
   HTMLDivElement,
   Props & React.HTMLAttributes<HTMLDivElement>
->(({ count, chatCount, ...props }, ref) => {
+>(({ count, chatCount, hideChatRatio, ...props }, ref) => {
   const t = useTranslations("footprint");
 
   return (
@@ -23,11 +24,13 @@ export const TotalMessagesCard = React.forwardRef<
             {count.toLocaleString()}
           </span>
         </div>
-        <div className="text-xs text-slate-500 mt-1">
-          {t("chatRatio", {
-            percent: count > 0 ? Math.round((chatCount / count) * 100) : 0,
-          })}
-        </div>
+        {!hideChatRatio && (
+          <div className="text-xs text-slate-500 mt-1">
+            {t("chatRatio", {
+              percent: count > 0 ? Math.round((chatCount / count) * 100) : 0,
+            })}
+          </div>
+        )}
       </div>
     </DashboardCardWrapper>
   );

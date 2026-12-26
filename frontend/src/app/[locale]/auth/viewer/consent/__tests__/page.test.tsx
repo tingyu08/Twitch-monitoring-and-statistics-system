@@ -6,7 +6,7 @@ import { useAuthSession } from "@/features/auth/AuthContext";
 import { HttpClientError } from "@/lib/api/httpClient";
 
 // 同意頁原無頁面測試。只鎖現行行為、不改
-// 同意流程（GDPR 同意設計待使用者決策）。mock 在 httpClient 邊界，
+// 同意流程（明確同意已定案）。mock 在 httpClient 邊界，
 // viewerApi.submitConsent 用真實作，斷言實際 POST body。
 
 const mockPush = jest.fn();
@@ -90,7 +90,7 @@ describe("ViewerConsentPage", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("同意成功 POST {consented:true, consentVersion:1} 後導向 viewer dashboard", async () => {
+  it("同意成功 POST {consented:true, consentVersion:2} 後導向 viewer dashboard", async () => {
     render(<ViewerConsentPage />);
     await userEvent.click(screen.getByRole("button", { name: "同意並繼續" }));
 
@@ -99,7 +99,7 @@ describe("ViewerConsentPage", () => {
     const [url, options] = mockHttpClient.mock.calls[0];
     expect(url).toContain("/api/viewer/consent");
     expect(options.method).toBe("POST");
-    expect(JSON.parse(options.body)).toEqual({ consented: true, consentVersion: 1 });
+    expect(JSON.parse(options.body)).toEqual({ consented: true, consentVersion: 2 });
   });
 
   it("同意失敗顯示在地化錯誤、不導向；重試成功清掉錯誤", async () => {

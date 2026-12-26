@@ -16,6 +16,7 @@ jest.mock("@/lib/api/httpClient");
 // Mock useRouter
 jest.mock("next/navigation", () => ({
   useRouter: jest.fn(),
+  usePathname: jest.fn(() => "/zh-TW/dashboard"),
 }));
 
 describe("ConsentBanner", () => {

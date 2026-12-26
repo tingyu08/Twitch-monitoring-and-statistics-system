@@ -344,17 +344,29 @@ describe("auth.service", () => {
       const result = await handleStreamerTwitchCallback("oauth-code");
 
       expect(result.streamer.avatarUrl).toBe("");
-      // consentedAt 為 null 的既有列在登入時補寫首次同意時間
-      expect(prisma.viewer.update).toHaveBeenCalledWith({
-        where: { id: "viewer-1" },
-        data: { consentedAt: expect.any(Date), consentVersion: 1 },
-      });
+      // 預設 explicit：登入不補寫同意，等橫幅/自訂確認主動同意
+      expect(prisma.viewer.update).not.toHaveBeenCalled();
       expect(signAccessToken).toHaveBeenCalledWith(
-        expect.objectContaining({
-          consentedAt: "2025-01-01T00:00:00.000Z",
-          consentVersion: 1,
-        })
+        expect.objectContaining({ consentedAt: null, consentVersion: null })
       );
+    });
+
+    it("login 回滾模式才在登入補寫舊版同意", async () => {
+      process.env.CONSENT_MODE = "login";
+      try {
+        (prisma.viewer.upsert as jest.Mock).mockResolvedValue({
+          ...viewerRecord,
+          consentedAt: null,
+          consentVersion: null,
+        });
+        await handleStreamerTwitchCallback("oauth-code");
+        expect(prisma.viewer.update).toHaveBeenCalledWith({
+          where: { id: "viewer-1" },
+          data: { consentedAt: expect.any(Date), consentVersion: 1 },
+        });
+      } finally {
+        delete process.env.CONSENT_MODE;
+      }
     });
 
     // 不再請求 user:read:email，也不寫入 Streamer.email；

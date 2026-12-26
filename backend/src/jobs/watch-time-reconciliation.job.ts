@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { parseRawRows, rawBigIntToNumber } from "../db/raw-rows";
 import { prisma } from "../db/prisma";
+import { consentVersionThreshold } from "../services/privacy-consent.service";
 import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { withQueryLabel } from "../db/query-label";
 import { logger } from "../utils/logger";
@@ -208,7 +209,7 @@ export class WatchTimeReconciliationJob {
             AND d.source = 'chat'
             AND v."collectionPaused" = false
             AND v."isAnonymized" = false
-            AND v."consentedAt" IS NOT NULL
+            AND v."consentedAt" IS NOT NULL AND COALESCE(v."consentVersion", 1) >= ${consentVersionThreshold()}
             AND NOT EXISTS (
               SELECT 1 FROM viewer_privacy_consents c
               WHERE c."viewerId" = v.id AND c."collectDailyWatchTime" = false

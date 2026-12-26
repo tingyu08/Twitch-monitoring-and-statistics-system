@@ -92,8 +92,8 @@ describePg("CleanupExtensionHeartbeatDedupJob（PostgreSQL）", () => {
     await pg.exec(`DELETE FROM viewers WHERE id = 'viewer-1'`);
     await pg.exec(`DELETE FROM channels WHERE id = 'channel-1'`);
     await pg.exec(
-      `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "updatedAt")
-       VALUES ('viewer-1', 'twitch-viewer-1', 'viewer-1', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`
+      `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
+       VALUES ('viewer-1', 'twitch-viewer-1', 'viewer-1', CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP)`
     );
     await pg.exec(
       `INSERT INTO channels (id, "twitchChannelId", "channelName", "updatedAt")

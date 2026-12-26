@@ -322,13 +322,15 @@ const FIELDS = {
     numericField(400, { min: 0, max: TIMER_MAX_MS }),
     NON_NEGATIVE_HINT
   ),
-  // GDPR 同意模式。login＝現行（登入即
-  // 寫 consentedAt）；explicit＝登入不寫、等同意橫幅/同意頁主動接受。
-  // 預設 login 不變，是否切換待使用者拍板（陷阱與過渡見
-  // docs/technical/pending-decisions.md）。打錯字 fail-fast，避免
-  // 以為已切 explicit 其實沒有。
+  // GDPR 同意模式，已定案 explicit 為預設：登入不寫同意，等同意
+  // 橫幅接受全部、自訂確認或同意頁主動接受才寫。login 僅保留為
+  // 緊急回滾——切回後未同意者下次登入會被補寫成已同意，不是
+  // 無害回滾（定案與改法見 docs/technical/pending-decisions.md）。
+  // 打錯字 fail-fast，避免以為已切 explicit 其實沒有。
   CONSENT_MODE: strict(
-    z.union([z.undefined(), z.enum(["login", "explicit"])]).transform((value) => value ?? "login"),
+    z
+      .union([z.undefined(), z.enum(["login", "explicit"])])
+      .transform((value) => value ?? "explicit"),
     "只能是 login 或 explicit"
   ),
 

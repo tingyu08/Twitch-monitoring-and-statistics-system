@@ -23,11 +23,9 @@
   （舊 `/api/monitoring` 僅轉址）、CSP nonce Report-Only。
 - 待使用者事項（文件不假裝已解決）：DB 備份腳本已備但 VPS
   是否啟用/演練待確認、LICENSE 已定案 MIT（push 後不可撤回，
-  見 pending-decisions #96）、GDPR 同意流程待決策、隱私開關
-  10 項中 8 項尚未生效（盤點與其餘待決工程準備見
-  `docs/technical/pending-decisions.md`）、容器非 root 待確認 volume 權限、
-  隱私政策聯絡信箱已改為已公開作者信箱（push 部署後上線）、
-  GA 是否啟用待確認、
+  見 pending-decisions #96）、容器非 root 待確認 volume 權限、
+  隱私政策聯絡信箱已改為已公開作者信箱（push 部署後上線、
+  待寄測試信確認收得到）、
   觀看時數單一來源已定案並實作拆欄（2026-12-27，待套 migration
   與全量重算，見 `docs/technical/watch-time-single-source.md`）、
   主動告警已定案預設啟用（log 通道；webhook URL 與外部 uptime
@@ -35,8 +33,10 @@
   CSP nonce 何時由 Report-Only 轉強制待決策（report-uri 收集端點
   已備）、登入逾時已定案後端 35 秒/前端 75 秒（Vercel 函式上限
   與 VPS 代理 120 秒建議待使用者確認，見 pending-decisions #69）、
-  上述與 GA 同意閘門、scope 拆分等事項（共 22 項，多數已
-  定案實作、逐項記錄可改回）的工程準備與決定點同見該文件、收益
+  上述與 scope 拆分等待拍板項、以及已定案項的部署前確認
+  （VPS 後端 env 未設 `CONSENT_MODE=login`、Vercel
+  `NEXT_PUBLIC_GA_REQUIRE_CONSENT` 不是 `false`、部署金鑰遷移與
+  CI 閘門首次全綠）見 `docs/technical/pending-decisions.md`、收益
   overview／subscriptions／bits／top-supporters／CSV 與 PDF 匯出
   查詢上限 25 秒（寫死）與 sync 預設 25 秒（`REVENUE_SYNC_TIMEOUT`
   可調）是否短於 Vercel rewrite 與 VPS 反向代理逾時待確認；串流
@@ -394,7 +394,7 @@
 ### 2025-12-20 ~ 2026-01-12 (Phase 1 Foundation)
 
 - 完成深色模式、PWA 離線支援、i18n 繁中/英文多語系。（歷史紀錄：現況僅有 PWA manifest，無 service worker，離線支援未實作）
-- 整合 Google Analytics 4 (GA4) 與錯誤追蹤。（歷史紀錄：現況 GA 僅在設定 `NEXT_PUBLIC_GA_ID` 時載入、是否啟用待確認；前端 render 錯誤已回報後端 log（`POST /api/client-error`），未接外部追蹤服務）
+- 整合 Google Analytics 4 (GA4) 與錯誤追蹤。（歷史紀錄：現況 GA 僅在設定 `NEXT_PUBLIC_GA_ID` 且使用者同意後載入（同意閘門預設啟用）；前端 render 錯誤已回報後端 log（`POST /api/client-error`），未接外部追蹤服務）
 </details>
 
 ---

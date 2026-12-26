@@ -4,6 +4,7 @@ import {
   type ViewerChannelMessage,
   type ViewerMessageClearMarker,
 } from "@prisma/client";
+import { consentVersionThreshold } from "./privacy-consent.service";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { MessageType } from "../types/db-values";
 import {
@@ -217,14 +218,14 @@ async function filterEligible(
   // 本批的 lifetime delta。鎖序 advisory → FOR SHARE 與心跳一致。
   await lockViewerWrites(tx, batchViewerIds);
   // collectChatMessages = false 的 viewer 不寫入。
-  // 沒有同意記錄 = 全部同意（opt-out），所以用 NOT EXISTS；子查詢不
+  // 沒有設定列 = 開關預設全開（同意由版本閘門擋），所以用 NOT EXISTS；子查詢不
   // 影響 FOR SHARE 與刪除 tx 的互斥（FOR SHARE 只鎖 FROM 的 viewers）。
   const eligibleRows = await tx.$queryRaw<Array<Pick<Viewer, "id">>>(Prisma.sql`
     SELECT id FROM viewers
     WHERE id IN (${Prisma.join(batchViewerIds.map((id) => Prisma.sql`${id}::text`))})
       AND "collectionPaused" = false
       AND "isAnonymized" = false
-      AND "consentedAt" IS NOT NULL
+      AND "consentedAt" IS NOT NULL AND COALESCE("consentVersion", 1) >= ${consentVersionThreshold()}
       AND NOT EXISTS (
         SELECT 1 FROM viewer_privacy_consents c
         WHERE c."viewerId" = viewers.id AND c."collectChatMessages" = false

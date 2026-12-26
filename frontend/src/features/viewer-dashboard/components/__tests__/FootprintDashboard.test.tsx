@@ -143,6 +143,7 @@ const mockStats: LifetimeStatsResponse = {
   channelId: "c1",
   channelName: "test-channel",
   channelDisplayName: "Test Channel",
+  hiddenSections: [],
   lifetimeStats: {
     watchTime: {
       totalMinutes: 100,
@@ -475,7 +476,11 @@ describe("FootprintDashboard", () => {
     render(<FootprintDashboard stats={stats} channelId="c1" />);
 
     expect(cardPropsRef.current.TotalWatchTimeCard).toEqual({ minutes: 101 });
-    expect(cardPropsRef.current.TotalMessagesCard).toEqual({ count: 51, chatCount: 41 });
+    expect(cardPropsRef.current.TotalMessagesCard).toEqual({
+      count: 51,
+      chatCount: 41,
+      hideChatRatio: false,
+    });
     expect(cardPropsRef.current.TrackingDaysCard).toEqual({
       days: 11,
       startDate: "2024-01-02T00:00:00.000Z",

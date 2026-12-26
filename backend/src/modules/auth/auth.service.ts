@@ -407,7 +407,7 @@ async function completeStreamerLogin(
     prisma.viewer.upsert({
       where: { twitchUserId: user.id },
       // 不要每次登入覆寫 consentedAt，保留首次同意時間（稽核語意）；
-      // 既有列 consentedAt 為 null 時在下方補寫。
+      // 僅 login 回滾模式下，既有列 consentedAt 為 null 時在下方補寫。
       update: omitUndefined<Prisma.ViewerUpdateInput>({
         displayName: user.display_name,
         avatarUrl: user.profile_image_url,
@@ -416,8 +416,8 @@ async function completeStreamerLogin(
         twitchUserId: user.id,
         displayName: user.display_name,
         avatarUrl: user.profile_image_url,
-        // CONSENT_MODE=explicit 時登入不寫同意，等橫幅/
-        // 同意頁主動接受才寫（預設 login 行為不變）。
+        // 預設 explicit：登入不寫同意，等橫幅接受全部、自訂確認
+        // 或同意頁主動接受才寫。login 僅緊急回滾用。
         ...(readEnv("CONSENT_MODE") === "explicit"
           ? {}
           : { consentedAt: new Date(), consentVersion: 1 }),
@@ -487,8 +487,8 @@ async function completeStreamerLogin(
       }
 
       // explicit 模式不補寫；切回 login 後下次登入會補寫，
-      // 等於把未同意者記成已同意——切換/回滾都須使用者拍板（見
-      // docs/technical/pending-decisions.md）。
+      // 等於把未同意者記成已同意——login 僅緊急回滾（見
+      // docs/technical/pending-decisions.md 已定案節）。
       if (!viewerRecord.consentedAt && readEnv("CONSENT_MODE") !== "explicit") {
         const consentedAt = new Date();
         await tx.viewer.update({

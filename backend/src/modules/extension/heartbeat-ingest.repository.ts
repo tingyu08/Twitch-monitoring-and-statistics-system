@@ -14,6 +14,7 @@ import {
 } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { prisma } from "../../db/prisma";
+import { consentVersionThreshold } from "../../services/privacy-consent.service";
 import { MAX_HEARTBEAT_DURATION_SECONDS } from "../../types/db-values";
 import { logger } from "../../utils/logger";
 import { lockViewerWrites } from "../../utils/viewer-write-lock";
@@ -113,14 +114,14 @@ async function filterEligibleHeartbeats(
   // UPDATE viewers 互斥（advisory lock 保留：它還負責序列化同一 viewer
   // 的並行 flush，dedup 區間重疊計算依賴它）。
   // collectDailyWatchTime = false 的 viewer 不寫入。
-  // 沒有同意記錄 = 全部同意（opt-out），所以用 NOT EXISTS；子查詢不影響
+  // 沒有設定列 = 開關預設全開（同意由版本閘門擋），所以用 NOT EXISTS；子查詢不影響
   // FOR SHARE 與刪除 tx 的互斥。
   const eligibleRows = await tx.$queryRaw<Array<Pick<Viewer, "id">>>(Prisma.sql`
   SELECT id FROM viewers
   WHERE id IN (${Prisma.join(viewerIds.map((id) => Prisma.sql`${id}::text`))})
     AND "collectionPaused" = false
     AND "isAnonymized" = false
-    AND "consentedAt" IS NOT NULL
+    AND "consentedAt" IS NOT NULL AND COALESCE("consentVersion", 1) >= ${consentVersionThreshold()}
     AND NOT EXISTS (
       SELECT 1 FROM viewer_privacy_consents c
       WHERE c."viewerId" = viewers.id AND c."collectDailyWatchTime" = false

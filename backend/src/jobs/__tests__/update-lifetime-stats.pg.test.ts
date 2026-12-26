@@ -42,8 +42,8 @@ async function insertPair(key: string): Promise<{ viewerId: string; channelId: s
   const viewerId = `viewer-ljob-${key}`;
   const channelId = `channel-ljob-${key}`;
   await pg.exec(
-    `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "updatedAt")
-     VALUES ($1, $2, $3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+    `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
+     VALUES ($1, $2, $3, CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP)`,
     [viewerId, `twitch-${viewerId}`, viewerId]
   );
   await pg.exec(

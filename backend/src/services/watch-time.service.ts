@@ -10,6 +10,7 @@ import { Prisma, type Viewer, type ViewerChannelDailyStat } from "@prisma/client
 import { z } from "zod";
 
 import { parseRawRows } from "../db/raw-rows";
+import { consentVersionThreshold } from "./privacy-consent.service";
 import { logger } from "../utils/logger";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { isTransientDbError } from "../utils/db-errors";
@@ -470,7 +471,7 @@ export async function updateViewerWatchTime(
         WHERE id = ${viewerId}::text
           AND "collectionPaused" = false
           AND "isAnonymized" = false
-          AND "consentedAt" IS NOT NULL
+          AND "consentedAt" IS NOT NULL AND COALESCE("consentVersion", 1) >= ${consentVersionThreshold()}
           AND NOT EXISTS (
             SELECT 1 FROM viewer_privacy_consents c
             WHERE c."viewerId" = viewers.id AND c."collectDailyWatchTime" = false

@@ -12,6 +12,19 @@ jest.mock("../../../db/prisma", () => ({
 }));
 
 jest.mock("../../../services/privacy-consent.service", () => ({
+  CURRENT_CONSENT_VERSION: 2,
+  DEFAULT_COLLECT_SETTINGS: {
+    collectDailyWatchTime: true,
+    collectWatchTimeDistribution: true,
+    collectMonthlyAggregates: true,
+    collectChatMessages: true,
+    collectInteractions: true,
+    collectInteractionFrequency: true,
+    collectBadgeProgress: true,
+    collectFootprintData: true,
+    collectRankings: true,
+    collectRadarAnalysis: true,
+  },
   privacyConsentService: {
     updateConsent: jest.fn(),
     createDefaultConsent: jest.fn(),
@@ -29,12 +42,14 @@ import {
 
 const mockTransaction = prisma.$transaction as jest.Mock;
 const mockUpdateConsent = privacyConsentService.updateConsent as jest.Mock;
-const mockCreateDefaultConsent = privacyConsentService.createDefaultConsent as jest.Mock;
 
 function makeTx() {
   return {
     privacyAuditLog: { create: jest.fn().mockResolvedValue({}) },
     viewer: { update: jest.fn().mockResolvedValue({}) },
+    viewerPrivacyConsent: {
+      upsert: jest.fn().mockResolvedValue({ consentVersion: "v2.0" }),
+    },
   };
 }
 
@@ -87,7 +102,6 @@ describe("viewer-privacy.service", () => {
 
   it("acceptAllConsentWithAudit 同 tx 寫同意、viewer 時間與稽核", async () => {
     const tx = makeTx();
-    mockCreateDefaultConsent.mockResolvedValue({ consentVersion: 1 });
     mockTransaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) => fn(tx));
 
     const result = await acceptAllConsentWithAudit("viewer-1", {
@@ -95,10 +109,21 @@ describe("viewer-privacy.service", () => {
       userAgent: undefined,
     });
 
-    expect(result).toEqual({ consentVersion: 1 });
+    expect(result).toEqual({ consentVersion: "v2.0" });
+    // 接受全部覆寫十項全開並同步設定列版本/時間
+    expect(tx.viewerPrivacyConsent.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { viewerId: "viewer-1" },
+        update: expect.objectContaining({
+          consentVersion: "v2.0",
+          collectRankings: true,
+          collectRadarAnalysis: true,
+        }),
+      })
+    );
     expect(tx.viewer.update).toHaveBeenCalledWith({
       where: { id: "viewer-1" },
-      data: { consentedAt: expect.any(Date), consentVersion: 1 },
+      data: { consentedAt: expect.any(Date), consentVersion: 2 },
     });
     expect(tx.privacyAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ action: "consent_accepted" }),

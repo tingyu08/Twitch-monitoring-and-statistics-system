@@ -2,12 +2,31 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { viewerApi } from "@/lib/api/viewer";
-import { updateConsentSetting, type ConsentCollectKey } from "@/lib/api/privacy";
+import {
+  updateConsentSetting,
+  updateConsentSettings,
+  type ConsentCollectKey,
+} from "@/lib/api/privacy";
+import { CONSENT_GRANTED_EVENT } from "@/features/privacy/components/ConsentBanner";
 import { scheduleMessageClear } from "../settingsMessage";
 import type { PrivacySettings, SetSettingsMessage, SettingsMessage } from "../types";
 import type { PrivacyDataSource } from "./usePrivacyData";
+
+/**
+ * 橫幅「接受全部」在設定頁上完成時，後端已十項全開；不重抓
+ * 會繼續顯示未同意與全關草稿，再按確認會蓋掉剛才的選擇。
+ */
+function useConsentGrantedInvalidation(queryClient: ReturnType<typeof useQueryClient>) {
+  useEffect(() => {
+    const onGranted = () => {
+      void queryClient.invalidateQueries({ queryKey: ["viewer", "privacy-data"] });
+    };
+    window.addEventListener(CONSENT_GRANTED_EVENT, onGranted);
+    return () => window.removeEventListener(CONSENT_GRANTED_EVENT, onGranted);
+  }, [queryClient]);
+}
 
 /**
  * 同意設定與暫停收集開關（自 page.tsx 拆出）。
@@ -16,10 +35,10 @@ import type { PrivacyDataSource } from "./usePrivacyData";
  */
 export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSettingsMessage) {
   const t = useTranslations();
+  const queryClient = useQueryClient();
   const [settings, setSettings] = useState<PrivacySettings>({});
   const [isSaving, setIsSaving] = useState(false);
-  // pauseCollection 是目前唯一全面生效的開關（所有寫入路徑
-  // 都有強制執行），但之前設定頁沒有 UI；補上。
+  // pauseCollection：暫停等同撤回收集同意。
   const [pauseCollection, setPauseCollection] = useState(false);
   const [pauseSaving, setPauseSaving] = useState(false);
   // 以前 privacy settings 讀取失敗都靜默吞掉，開關顯示預設值
@@ -37,6 +56,10 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
   const consentSavingRef = useRef(false);
   const pauseSavingRef = useRef(false);
   const [consentLoadError, setConsentLoadError] = useState(false);
+  // 未完成明確同意時開關是本機草稿（初始全關，不預先勾選）：
+  // 切換只改草稿，按確認才 PATCH 完整十項再 POST 同意確認。
+  const [hasConsent, setHasConsent] = useState<boolean | null>(null);
+  const [confirmingConsent, setConfirmingConsent] = useState(false);
 
   const privacyData = source.data;
   const privacyDataUpdatedAt = source.dataUpdatedAt;
@@ -45,7 +68,17 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
     const { consentData, privacySettings } = privacyData;
     // 只有拿到 settings 物件才算載入成功。
     if (consentData && consentData.settings && typeof consentData.settings === "object") {
-      setSettings(consentData.settings);
+      setHasConsent(consentData.hasConsent);
+      // 未同意：草稿全關，不沿用 DB 預設全開（預先勾選無效）。
+      setSettings(
+        consentData.hasConsent
+          ? consentData.settings
+          : Object.fromEntries(
+              Object.keys(consentData.settings)
+                .filter((key) => key.startsWith("collect"))
+                .map((key) => [key, false])
+            )
+      );
       setConsentLoaded(true);
       setConsentLoadError(false);
     } else {
@@ -61,6 +94,8 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [privacyDataUpdatedAt]);
+
+  useConsentGrantedInvalidation(queryClient);
 
   // 整批載入拋錯：consent 與 pause 都視為未載入。
   const privacyErrorUpdatedAt = source.errorUpdatedAt;
@@ -84,6 +119,11 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
   const handleToggle = async (key: ConsentCollectKey) => {
     // 狀態未載入成功時不可切換（不知道目前值）。
     if (!consentLoaded) return;
+    if (hasConsent === false) {
+      // 草稿模式：只改本機狀態，確認時才送出。
+      setSettings({ ...settings, [key]: !settings[key] });
+      return;
+    }
     if (consentSavingRef.current) return;
     consentSavingRef.current = true;
     const newValue = !settings[key];
@@ -94,6 +134,8 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
     let message: SettingsMessage | null = null;
     try {
       await toggleConsentMutation.mutateAsync({ key, value: newValue });
+      // 開關變更後舊遮罩結果不可閃現：直接移除頻道詳細快取。
+      queryClient.removeQueries({ queryKey: ["viewer", "channel-detail"] });
 
       message = { type: "success", text: t("settings.dataManagement.settingsSaved") };
       setMessage(message);
@@ -109,7 +151,33 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
     }
   };
 
-  // 切換暫停收集（1：唯一全面生效的開關）
+  const handleConfirmConsent = async () => {
+    if (hasConsent !== false || confirmingConsent) return;
+    setConfirmingConsent(true);
+    let message: SettingsMessage | null = null;
+    try {
+      // 兩步：先 PATCH 完整十項，再 POST 同意確認。第二步失敗
+      // 仍是未同意、收集閘門擋住，不會誤收。
+      const draft = Object.fromEntries(
+        Object.entries(settings).filter(([key]) => key.startsWith("collect"))
+      ) as Partial<Record<ConsentCollectKey, boolean>>;
+      await updateConsentSettings(draft);
+      await viewerApi.submitConsent(true, 2);
+      queryClient.removeQueries({ queryKey: ["viewer", "channel-detail"] });
+      setHasConsent(true);
+      window.dispatchEvent(new Event(CONSENT_GRANTED_EVENT));
+      message = { type: "success", text: t("settings.dataManagement.settingsSaved") };
+      setMessage(message);
+    } catch (error) {
+      message = { type: "error", text: t("settings.dataManagement.settingsSaveFailed") };
+      setMessage(message);
+    } finally {
+      setConfirmingConsent(false);
+      if (message) scheduleMessageClear(setMessage, message, 3000);
+    }
+  };
+
+  // 切換暫停收集（等同撤回收集同意）
   const handlePauseToggle = async () => {
     // 狀態未載入成功時不可切換（不知道目前值）。
     if (!pauseLoaded) return;
@@ -147,6 +215,9 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
     consentLoaded,
     consentLoadError,
     handleToggle,
+    hasConsent,
+    confirmingConsent,
+    handleConfirmConsent,
     pauseCollection,
     pauseSaving,
     pauseLoaded,

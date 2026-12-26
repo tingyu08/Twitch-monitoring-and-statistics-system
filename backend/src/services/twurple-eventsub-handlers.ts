@@ -23,6 +23,7 @@ import { WriteGuardKeys } from "../constants";
 import { invalidateLiveChannelsSnapshot } from "./viewer-live-snapshot.service";
 import { cacheManager } from "../utils/cache-manager";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
+import { hasValidConsent } from "./privacy-consent.service";
 import { EVENTSUB_WRITES_SESSION, withDbRetry } from "./twurple-eventsub-context";
 
 // Types for database query results
@@ -512,12 +513,20 @@ export class EventSubEventHandlers {
           // viewer → streamer 與刪帳 tx 一致，避免死鎖反轉。
           let anonymize = event.isAnonymous;
           if (!anonymize && event.userId) {
-            const rows = await tx.$queryRaw<Array<Pick<Viewer, "collectionPaused">>>`
-              SELECT "collectionPaused" FROM viewers
+            const rows = await tx.$queryRaw<
+              Array<Pick<Viewer, "collectionPaused" | "consentedAt" | "consentVersion">>
+            >`
+              SELECT "collectionPaused", "consentedAt", "consentVersion" FROM viewers
               WHERE "twitchUserId" = ${event.userId}
               FOR SHARE
             `;
-            if (rows[0]?.collectionPaused) {
+            // 已註冊但暫停或尚未明確同意者改匿名，bits 照存；
+            // 從未註冊者無列可查，維持實名（殘餘，見待決文件）。
+            if (
+              rows[0] &&
+              (rows[0].collectionPaused ||
+                !hasValidConsent(rows[0].consentedAt, rows[0].consentVersion))
+            ) {
               anonymize = true;
             }
           }

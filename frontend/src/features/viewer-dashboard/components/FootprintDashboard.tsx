@@ -235,8 +235,18 @@ function FootprintHeader({ channelLabel, onReset }: { channelLabel: string; onRe
   );
 }
 
+const CARD_HIDDEN_SECTION: Record<string, string> = {
+  "radar-chart": "radar",
+  badges: "badges",
+  "most-active-month": "monthlyAggregates",
+  ranking: "rankings",
+};
+
 export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) => {
   const t = useTranslations();
+  const hiddenSections = stats.hiddenSections ?? [];
+  const isCardHidden = (key: string) =>
+    hiddenSections.includes(CARD_HIDDEN_SECTION[key] as (typeof hiddenSections)[number]);
   // Ensure initialLayout is compatible or fallback to default
   const [layout, setLayout] = useState<DashboardGridItem[]>(() => {
     if (initialLayout && Array.isArray(initialLayout) && initialLayout.length > 0) {
@@ -245,6 +255,9 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
     return DEFAULT_LAYOUT;
   });
   const viewport = useDashboardViewport();
+  // 隱藏卡片不進格線（格線會丟掉無子元素的版面項目），存檔時
+  // 依 id 併回，使用者版面不因暫時隱藏而遺失。
+  const visibleLayout = layout.filter((item) => !isCardHidden(item.i));
 
   // Debounced save
   const saveLayout = useMemo(
@@ -273,7 +286,7 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
   }, [saveLayout]);
 
   const isMobile = !viewport.isDraggable;
-  const mobileLayout = useMemo(() => toMobileLayout(layout), [layout]);
+  const mobileLayout = useMemo(() => toMobileLayout(visibleLayout), [visibleLayout]);
 
   const handleLayoutChange = useCallback(
     (newLayout: unknown) => {
@@ -282,10 +295,12 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
         return;
       }
 
-      const nextLayout = normalizeLayoutItems(newLayout);
-      if (nextLayout.length === 0) {
+      const visibleNext = normalizeLayoutItems(newLayout);
+      if (visibleNext.length === 0) {
         return;
       }
+      // 併回隱藏卡片的原版面項目再存檔。
+      const nextLayout = [...visibleNext, ...layout.filter((item) => isCardHidden(item.i))];
 
       setLayout((prev) => {
         if (isSameLayout(prev, nextLayout)) {
@@ -295,7 +310,8 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
         return nextLayout;
       });
     },
-    [saveLayout, isMobile]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- isCardHidden 只依 hiddenSections
+    [saveLayout, isMobile, layout, hiddenSections]
   );
 
   const handleReset = async () => {
@@ -314,6 +330,15 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
     }
   };
 
+  if (hiddenSections.includes("footprint")) {
+    return (
+      <div className="theme-card p-8 text-center space-y-2">
+        <h2 className="text-xl font-bold theme-text-primary">{t("footprint.disabledTitle")}</h2>
+        <p className="theme-text-muted text-sm">{t("footprint.disabledDesc")}</p>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <FootprintHeader
@@ -324,7 +349,7 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
       <div id="dashboard-container" className="w-full relative min-h-[500px]">
         <GridLayoutAny
           className="layout"
-          layout={isMobile ? mobileLayout : layout}
+          layout={isMobile ? mobileLayout : visibleLayout}
           cols={isMobile ? 1 : 12}
           rowHeight={100}
           width={viewport.width}
@@ -342,6 +367,7 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
             <TotalMessagesCard
               count={stats.lifetimeStats.messages.totalMessages}
               chatCount={stats.lifetimeStats.messages.chatMessages}
+              hideChatRatio={hiddenSections.includes("interactions")}
             />
           </div>
           <div key="tracking-days" className="h-full">
@@ -357,25 +383,33 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
             />
           </div>
 
-          <div key="radar-chart" className="h-full">
-            <RadarChartCard scores={stats.radarScores} />
-          </div>
-          <div key="badges" className="h-full">
-            <BadgesCard badges={stats.badges} />
-          </div>
+          {!isCardHidden("radar-chart") && (
+            <div key="radar-chart" className="h-full">
+              <RadarChartCard scores={stats.radarScores} />
+            </div>
+          )}
+          {!isCardHidden("badges") && (
+            <div key="badges" className="h-full">
+              <BadgesCard badges={stats.badges} />
+            </div>
+          )}
 
-          <div key="most-active-month" className="h-full">
-            <MostActiveMonthCard
-              month={stats.lifetimeStats.activity.mostActiveMonth}
-              count={stats.lifetimeStats.activity.mostActiveMonthCount}
-            />
-          </div>
-          <div key="ranking" className="h-full">
-            <RankingCard
-              watchPercentile={stats.lifetimeStats.rankings.watchTimePercentile}
-              msgPercentile={stats.lifetimeStats.rankings.messagePercentile}
-            />
-          </div>
+          {!isCardHidden("most-active-month") && (
+            <div key="most-active-month" className="h-full">
+              <MostActiveMonthCard
+                month={stats.lifetimeStats.activity.mostActiveMonth}
+                count={stats.lifetimeStats.activity.mostActiveMonthCount}
+              />
+            </div>
+          )}
+          {!isCardHidden("ranking") && (
+            <div key="ranking" className="h-full">
+              <RankingCard
+                watchPercentile={stats.lifetimeStats.rankings.watchTimePercentile}
+                msgPercentile={stats.lifetimeStats.rankings.messagePercentile}
+              />
+            </div>
+          )}
           <div key="avg-session" className="h-full">
             <AvgSessionCard minutes={stats.lifetimeStats.watchTime.avgSessionMinutes} />
           </div>

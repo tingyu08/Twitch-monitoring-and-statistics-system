@@ -10,7 +10,10 @@ jest.mock("../viewer-message-stats.service", () => ({
 }));
 
 jest.mock("../../../db/prisma", () => ({
-  prisma: { channel: { findUnique: jest.fn().mockResolvedValue({ id: "channel1" }) } },
+  prisma: {
+    channel: { findUnique: jest.fn().mockResolvedValue({ id: "channel1" }) },
+    viewerPrivacyConsent: { findUnique: jest.fn().mockResolvedValue(null) },
+  },
 }));
 
 jest.mock("../../../utils/logger", () => ({
@@ -159,7 +162,7 @@ describe("ViewerMessageStatsController unit", () => {
       new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10),
       undefined
     );
-    expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });
+    expect(res.json).toHaveBeenCalledWith({ channelId: "channel1", hiddenSections: [] });
   });
 
   // start>end / 超過 365 天回 400，且不查頻道、不呼叫 service。
@@ -203,7 +206,7 @@ describe("ViewerMessageStatsController unit", () => {
       query.startDate,
       query.endDate
     );
-    expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });
+    expect(res.json).toHaveBeenCalledWith({ channelId: "channel1", hiddenSections: [] });
   });
 
   describe("single-sided date bounds (XB, fixed clock)", () => {
@@ -311,7 +314,7 @@ describe("ViewerMessageStatsController unit", () => {
     expect((prisma.channel.findUnique as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
       (getViewerMessageStats as jest.Mock).mock.invocationCallOrder[0]!
     );
-    expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });
+    expect(res.json).toHaveBeenCalledWith({ channelId: "channel1", hiddenSections: [] });
   });
 
   // 存在檢查 throw 回 500 且不呼叫 stats（驗 logger 同一 error 防假綠）
@@ -352,7 +355,7 @@ describe("ViewerMessageStatsController unit", () => {
     await controller.getMessageStats(req, res);
 
     expect(getViewerMessageStats).toHaveBeenCalledWith("viewer1", "channel1", undefined, undefined);
-    expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });
+    expect(res.json).toHaveBeenCalledWith({ channelId: "channel1", hiddenSections: [] });
     expect(res.status).not.toHaveBeenCalled();
   });
 });

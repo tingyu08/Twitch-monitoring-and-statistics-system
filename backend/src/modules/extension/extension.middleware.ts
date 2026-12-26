@@ -8,6 +8,7 @@ import { Request, Response, NextFunction } from "express";
 import { verifyExtensionToken, type ExtensionJWTPayload } from "../../utils/jwt.utils";
 import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
 import { logger } from "../../utils/logger";
+import { hasValidConsent } from "../../services/privacy-consent.service";
 
 // Extend Express Request to include extension user。
 // body 泛型化，handler 標 ExtensionAuthRequest<Dto> 後
@@ -69,7 +70,9 @@ export async function extensionAuthMiddleware(
     // Attach viewer info to request
     req.extensionUser = {
       viewerId: payload.viewerId,
-      collectionPaused: viewer.collectionPaused,
+      // 未明確同意比照暫停：心跳回 ignored paused，不收集。
+      collectionPaused:
+        viewer.collectionPaused || !hasValidConsent(viewer.consentedAt, viewer.consentVersion),
     };
 
     next();

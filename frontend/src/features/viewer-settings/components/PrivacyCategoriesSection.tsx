@@ -11,15 +11,21 @@ interface PrivacyCategoriesSectionProps {
   isSaving: boolean;
   consentLoaded: boolean;
   consentLoadError: boolean;
+  hasConsent?: boolean | null;
+  confirmingConsent?: boolean;
+  onConfirmConsent?: () => void;
   onToggle: (key: ConsentCollectKey) => void;
 }
 
-/** Privacy Settings Section (New 2.5 Features)；8 個尚未生效開關原樣搬移。 */
+/** 隱私開關區：收集開關停收、顯示開關遮罩隱藏，兩者都生效。 */
 export function PrivacyCategoriesSection({
   settings,
   isSaving,
   consentLoaded,
   consentLoadError,
+  hasConsent = true,
+  confirmingConsent = false,
+  onConfirmConsent,
   onToggle,
 }: PrivacyCategoriesSectionProps) {
   const t = useTranslations();
@@ -29,6 +35,26 @@ export function PrivacyCategoriesSection({
         {t("settings.privacy.title")}
       </h2>
       {/* 同意設定載入失敗提示 */}
+      {hasConsent === false && (
+        <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-300 dark:border-yellow-700 rounded-lg p-4 mb-4">
+          <h3 className="font-semibold theme-text-primary">
+            {t("settings.privacy.consentPendingTitle")}
+          </h3>
+          <p className="theme-text-muted text-sm mt-1">
+            {t("settings.privacy.consentPendingDesc")}
+          </p>
+          <button
+            type="button"
+            onClick={onConfirmConsent}
+            disabled={confirmingConsent || !consentLoaded}
+            className="mt-3 px-5 py-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-colors"
+          >
+            {confirmingConsent
+              ? t("settings.privacy.confirmingConsent")
+              : t("settings.privacy.confirmConsent")}
+          </button>
+        </div>
+      )}
       {consentLoadError && (
         <div role="alert" className="text-red-700 dark:text-red-200 text-sm mb-4">
           {t("settings.privacy.consentLoadError")}
@@ -54,15 +80,17 @@ export function PrivacyCategoriesSection({
                   label={t(`settings.privacy.${setting.key}`)}
                   description={t(`settings.privacy.${setting.key}Desc`)}
                   checked={!!settings[setting.key]}
-                  disabled={!setting.enforced || !consentLoaded}
+                  disabled={!consentLoaded}
                   busy={isSaving}
                   onToggle={() => onToggle(setting.key)}
                 >
-                  {!setting.enforced && (
-                    <div className="theme-text-muted text-xs mt-1">
-                      {t("settings.privacy.notYetEffective")}
-                    </div>
-                  )}
+                  <div className="theme-text-muted text-xs mt-1">
+                    {t(
+                      setting.effect === "collect"
+                        ? "settings.privacy.collectEffect"
+                        : "settings.privacy.displayEffect"
+                    )}
+                  </div>
                   {consentLoaded && !settings[setting.key] && (
                     <div className="text-yellow-800 dark:text-yellow-400 text-xs mt-1">
                       ⚠️ {t(`settings.privacy.${setting.key}Impact`)}

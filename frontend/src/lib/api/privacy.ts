@@ -146,11 +146,17 @@ export function getConsentSettings(signal?: AbortSignal): Promise<ConsentSetting
   });
 }
 
-export function updateConsentSetting(key: string, value: boolean): Promise<unknown> {
+export function updateConsentSettings(
+  settings: Partial<Record<ConsentCollectKey, boolean>>
+): Promise<unknown> {
   return httpClient("/api/viewer/pref/status", {
     method: "PATCH",
-    body: JSON.stringify({ [key]: value }),
+    body: JSON.stringify(settings),
   });
+}
+
+export function updateConsentSetting(key: string, value: boolean): Promise<unknown> {
+  return updateConsentSettings({ [key]: value } as Partial<Record<ConsentCollectKey, boolean>>);
 }
 
 export function getDeletionStatus(signal?: AbortSignal): Promise<DeletionStatusResponse> {

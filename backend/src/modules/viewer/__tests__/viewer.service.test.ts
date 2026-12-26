@@ -20,7 +20,9 @@ jest.mock("../../../db/prisma", () => ({
 
     viewer: {
       update: jest.fn(),
+      findUnique: jest.fn().mockResolvedValue({ consentVersion: 1, privacyConsent: null }),
     },
+    viewerPrivacyConsent: { update: jest.fn() },
     privacyAuditLog: { create: jest.fn() },
     viewerChannelDailyStat: {
       findMany: jest.fn(),
@@ -136,7 +138,7 @@ describe("viewer.service", () => {
         where: { id: "viewer-1" },
         data: {
           consentedAt: expect.any(Date),
-          consentVersion: 1,
+          consentVersion: 2,
         },
       });
     });

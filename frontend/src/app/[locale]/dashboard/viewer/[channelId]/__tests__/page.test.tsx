@@ -318,7 +318,8 @@ describe("ViewerChannelStatsPage range errors", () => {
     await user.click(dayButton(container, DAY_C));
     await waitFor(() => expect(failedRangeCalls).toBe(2));
     expect(await screen.findByRole("alert")).toHaveTextContent("timeRange.loadFailed");
-  });
+    // userEvent 步驟多，全套平行跑時單案可能超過預設 5 秒
+  }, 15000);
 
   // custom → preset 失敗退回 custom——清內部選取的是 active effect
   // 而非 resetKey，標籤同樣須顯示生效範圍。

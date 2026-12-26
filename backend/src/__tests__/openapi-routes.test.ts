@@ -264,7 +264,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
     );
   });
 
-  it("YE+YV+ZD+ZM+ZO+AET handler 專屬非 401 狀態碼清單只增不減（124 個全受刪除保護）", () => {
+  it("YE+YV+ZD+ZM+ZO+AET handler 專屬非 401 狀態碼清單只增不減（125 個全受刪除保護）", () => {
     const documented = new Set(
       listErrorResponses(doc).map((e) => `${e.method} ${e.pathName} ${e.status}`)
     );
@@ -273,6 +273,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "get /auth/twitch/callback 403",
       "post /api/viewer/consent 400",
       "post /api/viewer/consent 403",
+      "post /api/viewer/consent 409",
       "get /api/viewer/channels 403",
       "get /api/viewer/stats/{channelId} 400",
       "get /api/viewer/stats/{channelId} 403",
@@ -398,10 +399,10 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "post /api/streamer/settings 429",
       "post /api/streamer/settings 502",
     ];
-    expect(required).toHaveLength(124);
+    expect(required).toHaveLength(125);
     expect(required.filter((key) => !documented.has(key))).toEqual([]);
     for (const key of required) {
-      const [method, pathName, status] = key.split("");
+      const [method, pathName, status] = key.split(" ");
       expect(responseSchema(doc, method!, pathName!, Number(status))).toBeTruthy();
     }
   });

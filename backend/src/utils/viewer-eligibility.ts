@@ -1,5 +1,6 @@
 import { Prisma, type Streamer, type Viewer } from "@prisma/client";
 import { AccountType, type AccountTypeValue } from "../types/db-values";
+import { consentVersionThreshold } from "../config/consent-version";
 
 /**
  * 刪帳匿名化後 twitchUserId 的前綴（viewer 與 streamer 共用）。
@@ -46,13 +47,16 @@ export async function lockFollowOwnerEligible(
     if (!options?.requireCollectionActive) {
       return lockViewerEligible(tx, userId);
     }
-    // 追蹤同步寫入交易內重查暫停狀態（抓取途中暫停也不寫入）。
-    // 只給 follow-sync 用；登入/彙總等其他呼叫端不加此條件。
+    // 追蹤同步寫入交易內重查暫停與同意狀態（抓取途中暫停或
+    // 尚未明確同意也不寫入）。只給 follow-sync 用；登入/彙總等
+    // 其他呼叫端不加此條件。
     const rows = await tx.$queryRaw<Array<Pick<Viewer, "id">>>(Prisma.sql`
       SELECT id FROM viewers
       WHERE id = ${userId}::text
         AND "isAnonymized" = false
         AND "collectionPaused" = false
+        AND "consentedAt" IS NOT NULL
+        AND COALESCE("consentVersion", 1) >= ${consentVersionThreshold()}
       FOR SHARE
     `);
     return rows.length > 0;

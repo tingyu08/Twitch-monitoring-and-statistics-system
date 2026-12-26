@@ -229,6 +229,7 @@ describe("ViewerLifetimeStatsController", () => {
           rankings: { watchTimePercentile: 0, messagePercentile: 0 },
         },
         badges: [],
+        hiddenSections: [],
         radarScores: {
           watchTime: 0,
           interaction: 0,

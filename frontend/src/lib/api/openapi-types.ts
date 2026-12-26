@@ -180,7 +180,7 @@ export interface paths {
         put?: never;
         /**
          * 記錄用戶同意
-         * @description 記錄觀眾的隱私同意狀態。錯誤回應：400 內容不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 consented 非 true（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）
+         * @description 記錄觀眾的隱私同意狀態。錯誤回應：400 內容不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 consented 非 true（BAD_REQUEST）；403 沒有 viewer 身分（FORBIDDEN）；409 consentVersion 不是現行版本（CONSENT_VERSION_STALE）
          */
         post: {
             parameters: {
@@ -194,7 +194,7 @@ export interface paths {
                     "application/json": {
                         /** @example true */
                         consented: boolean;
-                        /** @example 1 */
+                        /** @example 2 */
                         consentVersion?: number;
                     };
                 };
@@ -212,6 +212,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                409: components["responses"]["Conflict"];
                 500: components["responses"]["InternalError"];
             };
         };
@@ -3942,6 +3943,8 @@ export interface components {
             timeRange: components["schemas"]["TimeRange"];
             channel: components["schemas"]["ChannelInfo"];
             summary: components["schemas"]["ViewerStatsSummary"];
+            /** @description 隱私顯示開關關閉而遮罩的區塊；對應數值為佔位（0/[]/null），前端只看此欄位決定隱藏 */
+            hiddenSections: ("watchTimeDistribution" | "monthlyAggregates" | "interactions" | "interactionFrequency" | "badges" | "footprint" | "rankings" | "radar")[];
         };
         MessageResponse: {
             message: string;
@@ -4160,6 +4163,8 @@ export interface components {
             summary: components["schemas"]["MessageStatsSummary"];
             interactionBreakdown: components["schemas"]["InteractionBreakdown"];
             dailyBreakdown: components["schemas"]["MessageDailyStat"][];
+            /** @description 隱私顯示開關關閉而遮罩的區塊；對應數值為佔位（0/[]/null），前端只看此欄位決定隱藏 */
+            hiddenSections: ("watchTimeDistribution" | "monthlyAggregates" | "interactions" | "interactionFrequency" | "badges" | "footprint" | "rankings" | "radar")[];
         };
         GameStats: {
             gameName: string;
@@ -4190,6 +4195,8 @@ export interface components {
             gameStats: components["schemas"]["GameStats"][] | null;
             viewerTrends: components["schemas"]["ViewerTrendPoint"][] | null;
             partialFailures?: ("messageStats" | "gameStats" | "viewerTrends")[];
+            /** @description 隱私顯示開關關閉而遮罩的區塊；對應數值為佔位（0/[]/null），前端只看此欄位決定隱藏 */
+            hiddenSections: ("watchTimeDistribution" | "monthlyAggregates" | "interactions" | "interactionFrequency" | "badges" | "footprint" | "rankings" | "radar")[];
         };
         LifetimeBadge: {
             id: string;
@@ -4246,6 +4253,8 @@ export interface components {
                 contribution: number;
                 community: number;
             };
+            /** @description 隱私顯示開關關閉而遮罩的區塊；對應數值為佔位（0/[]/null），前端只看此欄位決定隱藏 */
+            hiddenSections: ("watchTimeDistribution" | "monthlyAggregates" | "interactions" | "interactionFrequency" | "badges" | "footprint" | "rankings" | "radar")[];
         };
         StreamerSummary: {
             /** @enum {string} */

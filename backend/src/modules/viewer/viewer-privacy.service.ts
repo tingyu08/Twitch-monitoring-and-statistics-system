@@ -9,6 +9,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import {
+  CURRENT_CONSENT_VERSION,
+  DEFAULT_COLLECT_SETTINGS,
   privacyConsentService,
   type PrivacySettingsUpdate,
 } from "../../services/privacy-consent.service";
@@ -37,6 +39,8 @@ export async function updateConsentWithAudit(
   audit: AuditContext
 ) {
   return runConsentTx(async (tx) => {
+    // 只改開關不寫同意：未同意者關掉一項不等於同意其餘項目。
+    // 明確同意由接受全部或同意確認端點寫入。
     const consent = await privacyConsentService.updateConsent(viewerId, settings, tx);
     await tx.privacyAuditLog.create({
       data: omitUndefined<Prisma.PrivacyAuditLogUncheckedCreateInput>({
@@ -54,10 +58,24 @@ export async function updateConsentWithAudit(
 /** 同意記錄、viewer 時間與稽核同 tx。 */
 export async function acceptAllConsentWithAudit(viewerId: string, audit: AuditContext) {
   return runConsentTx(async (tx) => {
-    const created = await privacyConsentService.createDefaultConsent(viewerId, tx);
+    // 接受全部＝十項全開：既有自訂關閉也要覆寫，不能只建預設列。
+    const created = await tx.viewerPrivacyConsent.upsert({
+      where: { viewerId },
+      create: {
+        viewerId,
+        consentVersion: "v2.0",
+        consentGivenAt: new Date(),
+        ...DEFAULT_COLLECT_SETTINGS,
+      },
+      update: {
+        consentVersion: "v2.0",
+        consentGivenAt: new Date(),
+        ...DEFAULT_COLLECT_SETTINGS,
+      },
+    });
     await tx.viewer.update({
       where: { id: viewerId },
-      data: { consentedAt: new Date(), consentVersion: 1 },
+      data: { consentedAt: new Date(), consentVersion: CURRENT_CONSENT_VERSION },
     });
     await tx.privacyAuditLog.create({
       data: omitUndefined<Prisma.PrivacyAuditLogUncheckedCreateInput>({

@@ -35,7 +35,7 @@ const MOCK_VIEWER = {
   displayName: "TestViewer",
   avatarUrl: "https://static-cdn.jtvnw.net/user-default-pictures-uv/placeholder.png",
   consentedAt: "2026-01-01T00:00:00.000Z",
-  consentVersion: 1,
+  consentVersion: 2,
 } satisfies Schemas["AuthMeResponse"];
 
 // 所有 mock 都要帶 contentType application/json。缺了會被 httpClient

@@ -15,6 +15,7 @@ describe("lifetime-stats api", () => {
       channelId: "channel-1",
       channelName: "demo-channel",
       channelDisplayName: "Demo Channel",
+      hiddenSections: [],
       lifetimeStats: {
         watchTime: {
           totalMinutes: 600,

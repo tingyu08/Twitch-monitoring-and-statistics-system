@@ -665,8 +665,14 @@ async function runIncrementalUpdate(state: LifetimeRunState, limit: LimitRunner)
 }
 
 async function updateRankings(state: LifetimeRunState, limit: LimitRunner): Promise<void> {
-  // 批次更新受影響頻道的 Ranking
-  // 使用 p-limit 限制並行度
+  // 排名開關切換過的冷門頻道不在受影響清單裡，另外挑出併入，
+  // 否則百分位與母體永遠停在舊狀態。查詢失敗不擋本輪排名。
+  try {
+    const inconsistent = await lifetimeStatsAggregator.findRankingInconsistentChannelIds();
+    for (const channelId of inconsistent) state.affectedChannels.add(channelId);
+  } catch (error) {
+    logger.warn("CronJob", "挑選排名不一致頻道失敗，本輪只更新受影響頻道", error);
+  }
   logger.info("CronJob", `正在更新 ${state.affectedChannels.size} 個頻道的排名...`);
   const channelArray = Array.from(state.affectedChannels);
 

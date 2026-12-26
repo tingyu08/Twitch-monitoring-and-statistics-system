@@ -71,6 +71,7 @@ const mockChannelStats = {
     firstWatchDate: day1,
     lastWatchDate: day2,
   },
+  hiddenSections: [],
 } satisfies components["schemas"]["ViewerChannelStatsResponse"];
 
 // mock 改合約形狀並以 satisfies 鎖住（舊形狀
@@ -99,6 +100,7 @@ const mockMessageStats = {
     raids: 0,
     totalBits: 0,
   },
+  hiddenSections: [],
 } satisfies components["schemas"]["ViewerMessageStatsResponse"];
 
 // 外層回應也以 satisfies 鎖合約（ChannelDetailResponse）。
@@ -107,6 +109,7 @@ const mockChannelDetail = {
   messageStats: mockMessageStats,
   gameStats: [],
   viewerTrends: [],
+  hiddenSections: [],
 } satisfies components["schemas"]["ChannelDetailResponse"];
 
 test.describe("Viewer Stats & Charts", () => {

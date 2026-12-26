@@ -5,6 +5,7 @@ import { retryDatabaseOperation } from "../utils/db-retry";
 import { withTimeout } from "../utils/timeout.utils";
 import { createThrottledWarn } from "../utils/throttled-warn";
 import { CacheKeys } from "../constants";
+import { consentVersionThreshold, hasValidConsent } from "./privacy-consent.service";
 import {
   BufferedMessage,
   CACHE_NULL_SENTINEL,
@@ -225,6 +226,7 @@ export class ViewerLookupBatcher {
                 id: true,
                 twitchUserId: true,
                 consentedAt: true,
+                consentVersion: true,
                 // collectChatMessages = false 的 viewer 視為不收；
                 // 沒有同意記錄 = 全部同意。
                 privacyConsent: { select: { collectChatMessages: true } },
@@ -240,7 +242,11 @@ export class ViewerLookupBatcher {
         const cacheKey = CacheKeys.viewerLookup(entry.twitchUserId);
         const epochChanged = cacheManager.getKeyEpoch(cacheKey) !== entry.epoch;
         const row = rowByTwitchUserId.get(entry.twitchUserId);
-        if (!row || !row.consentedAt || row.privacyConsent?.collectChatMessages === false) {
+        if (
+          !row ||
+          !hasValidConsent(row.consentedAt, row.consentVersion) ||
+          row.privacyConsent?.collectChatMessages === false
+        ) {
           if (epochChanged) return { kind: "unknown" };
           cacheManager.set(cacheKey, CACHE_NULL_SENTINEL, VIEWER_NULL_LOOKUP_TTL_SECONDS, {
             localOnly: true,
@@ -293,6 +299,10 @@ export async function resolveViewerIds(
     where: {
       twitchUserId: { in: twitchUserIds },
       consentedAt: { not: null },
+      OR: [
+        { consentVersion: { gte: consentVersionThreshold() } },
+        ...(consentVersionThreshold() <= 1 ? [{ consentVersion: null }] : []),
+      ],
       // 暫停收集 / 已匿名化的 viewer 不再收訊息
       collectionPaused: false,
       isAnonymized: false,
