@@ -106,16 +106,34 @@ function optionalNumericField(options: NumericOptions = {}): z.ZodType<number | 
 }
 
 /**
- * 布林欄位：只收 "true"/"false"，未設回 defaultValue（預設 false）。
- * 不放寬大小寫或 1/yes：server.ts、jobs/index.ts 仍以 === "true" 判斷
- * （本批不能改），放寬會讓兩邊判斷不一致；設錯字直接啟動失敗，
- * 好過悄悄當 false 或悄悄啟用。預設 true 的欄位留空等於啟用，
- * 要關閉必須明寫 false。
+ * 布林欄位：只收 "true"/"false"，未設（或空字串，入口正規化）
+ * 回 defaultValue（預設 false）。不放寬大小寫或 1/yes：server.ts、
+ * jobs/index.ts 仍以 === "true" 判斷，放寬會讓兩邊判斷不一致；
+ * 設錯字直接啟動失敗，好過悄悄當 false 或悄悄啟用。預設 true
+ * 的欄位（主動告警、孤兒頻道清除）留空等於啟用，要關閉必須
+ * 明寫 false。
  */
 function booleanField(defaultValue = false): z.ZodType<boolean> {
   return z
     .union([z.undefined(), z.enum(["true", "false"])])
     .transform((value) => (value === undefined ? defaultValue : value === "true"));
+}
+
+/** 告警 webhook URL：未設回 undefined；有設必須是合法 https URL（URL 常含 token）。 */
+function httpsUrlField(): z.ZodType<string | undefined> {
+  return z.union([
+    z.undefined(),
+    z.string().refine(
+      (value) => {
+        try {
+          return new URL(value).protocol === "https:";
+        } catch {
+          return false;
+        }
+      },
+      { message: "必須是合法 https URL" }
+    ),
+  ]);
 }
 
 /**
@@ -721,13 +739,16 @@ const FIELDS = {
   // 今天被忽略的無效值就啟動失敗，風險不對稱。NODE_ENV 檢查留呼叫端。
   TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: lenient(booleanField(), BOOLEAN_HINT, false),
 
-  // ── 待使用者拍板項的工程準備與已定案預設。
-  // 告警預設關、exchange secret 預設不強制（啟用順序見文件，
-  // 先兩邊設好 secret 才開 REQUIRED）；session 絕對上限 30 天、
-  // 保留天數 365/90 天、孤兒頻道清除預設啟用（2026-12-27 定案，
-  // 設 0 或 false 可關，見 docs/technical/pending-decisions.md）。
-  ALERT_ENABLED: strict(booleanField(), BOOLEAN_HINT),
-  ALERT_WEBHOOK_URL: strict(z.string().optional(), "https URL 字串"),
+  // ── 待使用者拍板項的工程準備與已定案預設（2026-12-27 定案，
+  // 見 docs/technical/pending-decisions.md）。
+  // 主動告警預設開（log 通道；webhook 另設 ALERT_WEBHOOK_URL），
+  // 明寫 ALERT_ENABLED=false 才關。webhook URL 在此驗證 https，
+  // 部署換版前預檢就會擋下寫錯的 URL，不等啟動後才崩。
+  // exchange secret 預設不強制（啟用順序見文件，先兩邊設好
+  // secret 才開 REQUIRED）；session 絕對上限 30 天、保留天數
+  // 365/90 天、孤兒頻道清除預設啟用（設 0 或 false 可關）。
+  ALERT_ENABLED: strict(booleanField(true), BOOLEAN_HINT),
+  ALERT_WEBHOOK_URL: strict(httpsUrlField(), "https URL 字串"),
   ALERT_EVALUATION_INTERVAL_MS: strict(
     numericField(5 * 60 * 1000, { positive: true, max: TIMER_MAX_MS }),
     POSITIVE_HINT

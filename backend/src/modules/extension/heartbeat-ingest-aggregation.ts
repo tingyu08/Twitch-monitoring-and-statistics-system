@@ -1,6 +1,5 @@
 /**
  * Heartbeat 區間聯集與純聚合（拆分自 heartbeat-ingest.service）。
- * 時數裁剪/聚合語意逐字搬移、未做任何調整（合併規則待拍板）。
  */
 
 import type {
@@ -109,11 +108,11 @@ export function aggregateCountableHeartbeats(
   return aggregated;
 }
 
-// 純函式：daily 變化量 → lifetime 分鐘增量（floor 差）+ 負變化量配對集合。
+// 純函式：daily 有效值變化量 → lifetime 分鐘增量（floor 差）。
 export function buildLifetimeIncrements(
   clamped: PendingHeartbeat[],
   dailyDeltas: DailyStatDelta[]
-): { lifetimeIncrements: LifetimeIncrement[]; negativePairs: Set<string> } {
+): LifetimeIncrement[] {
   const deltaByKey = new Map(
     dailyDeltas.map((row) => [
       `${row.viewerId}:${row.channelId}:${new Date(row.date).toISOString().slice(0, 10)}`,
@@ -123,12 +122,11 @@ export function buildLifetimeIncrements(
   // lifetime 分鐘增量用 floor 差，不要每批 ROUND(delta/60)。
   // 舊寫法每批四捨五入，30 秒一批會變 1 分鐘，頻繁短 flush 系統性灌水。
   // floor(new/60)-floor(old/60) 讓累計增量恰好等於 daily 總秒數的 floor，
-  // 餘數留在 daily 列裡自然結轉。變化量可能為負（實測秒數小於被取代的
-  // 估算值、或每日上限裁剪）：lifetime 不往下修，取 max(0, ...)。
+  // 餘數留在 daily 列裡自然結轉。有效值取實測/推算較大者、心跳
+  // 只累加實測，有效值不下降；max(0, ...) 是防禦（上限裁剪等）。
   // 既有灌水部署後手動跑一次 runLifetimeStatsUpdate(true) 清掉。
   // 同一配對本批跨兩天時先按配對聚合，避免同一 INSERT ... ON CONFLICT
   // 出現重複 conflict key（PostgreSQL "cannot affect row a second time"）。
-  const negativePairs = new Set<string>();
   const lifetimeByPair = new Map<string, LifetimeIncrement>();
   for (const pending of clamped) {
     const key = `${pending.viewerId}:${pending.channelId}:${pending.date.toISOString().slice(0, 10)}`;
@@ -136,9 +134,6 @@ export function buildLifetimeIncrements(
     const oldWatchSeconds = delta?.oldWatchSeconds ?? 0;
     const newWatchSeconds = delta?.newWatchSeconds ?? pending.watchSeconds;
     const rawDeltaMinutes = Math.floor(newWatchSeconds / 60) - Math.floor(oldWatchSeconds / 60);
-    if (rawDeltaMinutes < 0) {
-      negativePairs.add(`${pending.viewerId}:${pending.channelId}`);
-    }
     const watchMinutes = Math.max(0, rawDeltaMinutes);
     const pairKey = `${pending.viewerId}:${pending.channelId}`;
     const existing = lifetimeByPair.get(pairKey);
@@ -156,5 +151,5 @@ export function buildLifetimeIncrements(
       });
     }
   }
-  return { lifetimeIncrements: Array.from(lifetimeByPair.values()), negativePairs };
+  return Array.from(lifetimeByPair.values());
 }

@@ -6,8 +6,9 @@
 > CHECK 約束不在 Prisma 建模，見 `backend/prisma/migrations/README.md`。
 
 共 34 個 model。日欄位統一 PostgreSQL `date`（UTC 日）。
-觀看時數三份儲存（daily / lifetime / summary）
-的單一來源方案尚未拍板，見 [`../adr/0002-watch-time-single-source-pending.md`](../adr/0002-watch-time-single-source-pending.md)。
+觀看時數以 daily 為唯一權威來源（measured/estimated 拆欄、
+有效值取較大），lifetime / summary 仍增量同步，見
+[`../adr/0002-watch-time-single-source-pending.md`](../adr/0002-watch-time-single-source-pending.md)。
 
 ```mermaid
 erDiagram

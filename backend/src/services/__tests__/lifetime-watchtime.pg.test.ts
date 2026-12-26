@@ -538,7 +538,7 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(await lifetimeAndSummaryMinutes()).toEqual({ lifetime: 110, summary: 110 });
     });
 
-    it("extension 實測列不被訊息推算覆寫", async () => {
+    it("extension 實測列：推算更新 estimated 欄、有效值不低於實測", async () => {
       await pg.exec(
         `UPDATE viewer_channel_daily_stats SET source = 'extension', "watchSeconds" = 5000
         WHERE "viewerId" = $1 AND "channelId" = $2 AND date = $3::timestamp`,
@@ -549,6 +549,44 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       });
       expect(ok).toBe(true);
       expect(await dailyWatch()).toEqual({ watchSeconds: 5000, source: "extension" });
+      const split = await pg.query<{
+        measuredWatchSeconds: number;
+        estimatedWatchSeconds: number;
+      }>(
+        `SELECT "measuredWatchSeconds", "estimatedWatchSeconds"
+         FROM viewer_channel_daily_stats
+        WHERE "viewerId" = $1 AND "channelId" = $2 AND date = $3::timestamp`,
+        [WATCH_VIEWER, WATCH_CHANNEL, `${dayKey(1)} 00:00:00`]
+      );
+      // 舊碼列（兩欄 0、watch 5000）正規化為 measured；推算重算 3000 進 estimated
+      expect(split).toEqual([{ measuredWatchSeconds: 5000, estimatedWatchSeconds: 3000 }]);
+    });
+
+    it("推算下修到實測以下：有效值停在實測，lifetime/summary 同步下修", async () => {
+      await pg.exec(
+        `UPDATE viewer_channel_daily_stats
+         SET source = 'extension', "watchSeconds" = 7200,
+             "measuredWatchSeconds" = 5000, "estimatedWatchSeconds" = 7200
+        WHERE "viewerId" = $1 AND "channelId" = $2 AND date = $3::timestamp`,
+        [WATCH_VIEWER, WATCH_CHANNEL, `${dayKey(1)} 00:00:00`]
+      );
+      await pg.exec(
+        `UPDATE viewer_channel_lifetime_stats SET "totalWatchTimeMinutes" = 180
+        WHERE "viewerId" = $1 AND "channelId" = $2`,
+        [WATCH_VIEWER, WATCH_CHANNEL]
+      );
+      await pg.exec(
+        `UPDATE viewer_channel_summary SET "totalWatchMin" = 180
+        WHERE "viewerId" = $1 AND "channelId" = $2`,
+        [WATCH_VIEWER, WATCH_CHANNEL]
+      );
+      const ok = await updateViewerWatchTime(WATCH_VIEWER, WATCH_CHANNEL, day, {
+        allowOverwrite: true,
+      });
+      expect(ok).toBe(true);
+      // 推算重算 3000、實測 5000，有效值 5000；(5000 + 3600) / 60 = 143
+      expect(await dailyWatch()).toEqual({ watchSeconds: 5000, source: "extension" });
+      expect(await lifetimeAndSummaryMinutes()).toEqual({ lifetime: 143, summary: 143 });
     });
 
     it("清除標記當天走 GREATEST：推算較低也不下修，lifetime 只升同步（WN C-1）", async () => {
@@ -570,8 +608,8 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(ok).toBe(true);
       expect((await dailyWatch()).watchSeconds).toBe(7200);
       // 清除標記日不精確覆寫，但只升同步讓 lifetime 跟上 daily
-      // 保留值。before 為 110，(7200 + 3600) / 60 = 180。
-      expect(before).toEqual({ lifetime: 110, summary: 110 });
+      // 保留值。before 為 143，(7200 + 3600) / 60 = 180。
+      expect(before).toEqual({ lifetime: 143, summary: 143 });
       expect(await lifetimeAndSummaryMinutes()).toEqual({ lifetime: 180, summary: 180 });
     });
 

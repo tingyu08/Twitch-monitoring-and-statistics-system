@@ -2,9 +2,10 @@
 
 本文件是「工程已備、決定未做」事項的**單一權威清單**，共 22 項，
 編號沿用評分扣分項編號。每項寫明：現況、已做的工程準備（開關/env
-名與預設）、需使用者決定的選項、建議值、啟用順序與風險。未拍板前
-不要自行切換任何一項；2026-12-27 使用者指示 24 項「直接修」，依各節
-建議選項定案實作者，於該節標「已定案」並記錄如何改回，供事後調整。
+名與預設）、需使用者決定的選項、建議值、啟用順序與風險。未標
+「已定案」的機制預設不啟用或維持現行行為，未拍板前不要自行切換
+任何一項；2026-12-27 使用者指示待決事項「直接修」，依各節建議
+選項定案實作者，於該節標「已定案」並記錄如何改回，供事後調整。
 數字與檔名以
 2026-12-27 的 repo 實際內容為準，會隨後續批次變動的數字
 （#19、#40）附查法、不要當固定值引用。
@@ -13,7 +14,7 @@
 
 | #   | 主題                             | 類型       | 建議（待確認）                       |
 | --- | -------------------------------- | ---------- | ------------------------------------ |
-| 19  | 待套 migration 套用              | VPS 操作   | 定案：分兩段，前 8 支先套、phase 2 另開（待親手執行） |
+| 19  | 待套 migration 套用              | VPS 操作   | 定案：分三段，前 8 支、phase 2、拆欄（待親手執行） |
 | 21  | GDPR 同意模式                    | 產品/法遵  | 先決定登入是否算同意                 |
 | 22  | CSP nonce 強制切換               | 安全       | 先看 CSP_REPORT 違規再三選一         |
 | 23  | 容器非 root                      | VPS 操作   | volume 確認通過後切 node             |
@@ -30,9 +31,9 @@
 | 37  | git 歷史中的匯出 zip             | 法遵/操作  | 先確認內容性質再決定是否改寫歷史     |
 | 40  | push 後 CI 與部署確認            | 操作       | 兩次 push 結果已記錄，下次 push 再查 |
 | 42  | 前端/e2e 紅燈擋部署              | CI 政策    | 已定案：三 job 全擋部署              |
-| 52  | 觀看時數單一來源                 | 資料模型   | 先 C 後 B，§5 六項逐項拍板           |
-| 63  | 主動告警通道                     | 可觀測性   | 選一個 webhook 通道 + 外部 uptime    |
-| 69  | 登入逾時預算                     | 平台確認   | 先確認 Vercel/代理上限再調前端       |
+| 52  | 觀看時數單一來源                 | 資料模型   | 已定案：取較大、拆欄已實作（待套 migration） |
+| 63  | 主動告警通道                     | 可觀測性   | 已定案：預設開（log），webhook 待設 URL |
+| 69  | 登入逾時預算                     | 平台確認   | 已定案：35/75 秒，代理建議 120 秒（待確認） |
 | 96  | LICENSE 條款                     | 法務       | 定案：MIT（push 後不可撤回）         |
 | 97  | GDPR/隱私文件宣稱與現況對齊      | 法遵/文件  | 文案先誠實標示，拍板後同步修訂       |
 
@@ -42,15 +43,16 @@
 
 ## #19 待套 migration 套用（VPS 操作）
 
-- 現況：`PROJECT-STATUS.md`（2026-12-27）列 9 支近期 migration 是否已在
+- 現況：`PROJECT-STATUS.md`（2026-12-27）列 10 支近期 migration 是否已在
   VPS 套用待確認。前 7 支已隨審查 commit push 至 origin/main
   （#40），但 CI/部署結果未確認前，不可假設已送上 VPS；
-  fix_guards 與 phase 2 兩支只在未 push 的本地 commit 裡。
-  是否已套以部署 log 的 `pending migrations:` 與 VPS
-  `~/twitch/REVISION` 為準；health 回 200 只代表執行中映像
-  自洽，部署中止時舊容器照樣回 200。注意：用舊映像跑
-  `prisma migrate status` 看不到映像之後新增的 migration
-  （支數依映像版本而定），會誤報「無待套用」：
+  第 8、9、10 支（`20261227010000`、`20261227020000`、
+  `20261227030000`）只在未 push 的本地 commit 裡。是否已套以
+  部署 log 的 `pending migrations:` 與 VPS `~/twitch/REVISION`
+  為準；health 回 200 只代表執行中映像自洽，部署中止時舊容器
+  照樣回 200。注意：用舊映像跑 `prisma migrate status` 看不到
+  映像之後新增的 migration（支數依映像版本而定），會誤報
+  「無待套用」：
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
   `20261225120000_add_refresh_token_families`、
@@ -65,43 +67,49 @@
   正式環境等同 no-op，排在前一支之後套）、
   `20261227020000_dead_fields_phase2`（死欄/死表刪除與日欄位轉
   `date`，約束總數 70→64；須待 phase 1 版上線穩定、備份與唯讀
-  盤點後另開離峰窗口，不與 phase 1 同批，排在前一支之後）。
+  盤點後另開離峰窗口，不與 phase 1 同批，排在前一支之後）、
+  `20261227030000_watch_time_measured_estimated_split`（觀看時數
+  拆欄，約束總數 64→66，見 #52；排在 phase 2 之後，套用後
+  盡快換版，換版後照 migrations README 跑一次補修 UPDATE）。
 - 已備：`deploy/vps/deploy_entry.sh` 不跑 migration、換版前檢查未套用
   migration 並中止；production 健康檢查比對映像內 migrations 目錄與
   `_prisma_migrations`，有未套用時 `/api/health` 回 503 並自動回滾。
   套用/復原步驟見 `backend/prisma/migrations/README.md`（含 CHECK 兩支的
-  盤點查詢與 `migrate resolve` 復原、phase 2 前置盤點與套用順序）。
-- 待決選項：(a) 先 push 並部署不含 phase 2 的版本（前 8 支）
-  確認 phase 1 穩定，再 push 含 phase 2 的 commit 離峰套第
-  9 支——含 phase 2 的 release 一旦 `migrate deploy` 就一次
-  套完、不套則部署入口中止，兩批不可一起 push；(b) 分批套
-  （先索引/佇列/
-  family，CHECK 兩支另開離峰窗口）；(c) 延後——但延後等於新碼不能部署
-  （新版入口換版前中止；VPS 若還是舊入口則健康檢查擋下並回滾），且
-  #40 的 commit 繼續累積。套用做法只依 migrations README
-  「9 支待套 migration 精確套用順序」的兩段式專用目錄流程；
-  不要把未 push 兩支綁成一批套，也不要「先 push 讓部署中止」
-  再套（中止訊息印的指令會一次套完 9 支）。
+  盤點查詢與 `migrate resolve` 復原、phase 2 前置盤點與套用順序、
+  拆欄補修 UPDATE）。
+- 待決選項：(a) 分三段——先 push 並部署不含 phase 2 與拆欄的
+  版本（前 8 支）確認 phase 1 穩定，再 push 含 phase 2 不含
+  拆欄的 commit 離峰套第 9 支，最後 push 含拆欄的 commit 套
+  第 10 支——含 phase 2 或拆欄的 release 一旦 `migrate deploy`
+  就一次套完、不套則部署入口中止，三段不可一起 push；(b) 分批套
+  （先索引/佇列/family，CHECK 兩支另開離峰窗口）；(c) 延後——但
+  延後等於新碼不能部署（新版入口換版前中止；VPS 若還是舊入口
+  則健康檢查擋下並回滾），且 #40 的 commit 繼續累積。套用做法
+  只依 migrations README「10 支待套 migration 精確套用順序」的
+  分段專用目錄流程；不要把未 push 三支綁成一批套，也不要
+  「先 push 讓部署中止」再套（中止訊息印的指令會一次套完
+  10 支）。
 - 建議：(a) 或 (b)，套用前先確認 #26 備份可用；CHECK 兩支套用前後依
-  migrations README 盤點約束齊全（第二支套完共 70 個 CHECK）。
+  migrations README 盤點約束齊全（CHECK 兩支套完共 70 個，phase 2 後共 64 個，拆欄 migration 後共 66 個）。
 - 風險：`20261225120000` 上線後舊版無 fid/gen 的 refresh token 一律
   拒絕、全員需重新登入一次；先套 CHECK、還沒換新碼的窗口內，舊碼未夾
   負時長的關台寫入可能被 CHECK 擋下，套用與換版間隔要短；回滾只換
   映像、不倒回 schema。
 - 定案（2026-12-27 依使用者「直接修」指示代為定案，使用者未逐項
-  選擇）：選 (a) 分兩段——第一段離峰一次依序套完前 8 支並部署
-  確認 phase 1 穩定，第二段另開離峰套第 9 支 phase 2，兩批
-  不可一起 push。精確指令、順序、前置盤點、失敗復原與
-  phase 2 門檻見 `backend/prisma/migrations/README.md`
-  「9 支待套 migration 精確套用順序」——重點：套用目錄用專用目錄
-  （不要用 `~/twitch-release`，其內容停在舊版、照套會假成功）、
-  第一段套前確認目錄含 `20261227010000` 且不含
-  `20261227020000`、`migrate status` 列出的必須是前 8 支的
-  尾段、備份先行（#26）、不與備份重疊、第一段套後逐名比對
-  70 個 CHECK 且 `convalidated` 為 true（phase 2 後共 64 個）。
-  狀態：repo 文件已備；套用本身需使用者在 VPS 親手執行，
-  未執行、未驗證。事後改法：套用前可改選 (b) 分批；套用後
-  schema 不可倒回（回滾只換映像）。
+  選擇）：選 (a) 分三段——第一段離峰一次依序套完前 8 支並部署
+  確認 phase 1 穩定，第二段另開離峰套第 9 支 phase 2，第三段
+  套第 10 支觀看時數拆欄，三段不可一起 push。精確指令、順序、
+  前置盤點、失敗復原與 phase 2 門檻見
+  `backend/prisma/migrations/README.md`
+  「10 支待套 migration 精確套用順序」——重點：套用目錄用專用
+  目錄（不要用 `~/twitch-release`，其內容停在舊版、照套會假
+  成功）、第一段套前確認目錄含 `20261227010000` 且不含
+  `20261227020000` 與 `20261227030000`、`migrate status` 列出
+  的必須是前 8 支的尾段、備份先行（#26）、不與備份重疊、
+  第一段套後逐名比對 70 個 CHECK 且 `convalidated` 為 true
+  （phase 2 後共 64 個、拆欄後共 66 個）。狀態：repo 文件已備；
+  套用本身需使用者在 VPS 親手執行，未執行、未驗證。事後改法：
+  套用前可改選 (b) 分批；套用後 schema 不可倒回（回滾只換映像）。
 
 ## #21 GDPR 同意模式
 
@@ -379,7 +387,7 @@
   commit；`deploy-backend` needs 含 backend，該次應未部署。
 - 待確認：該次 push 其餘 CI 結果（audit、e2e、deploy-backend 是否
   如預期被擋下）、
-  VPS `~/twitch/REVISION` 是否已更新為新版、#19 的 9 支 migration（分兩段）
+  VPS `~/twitch/REVISION` 是否已更新為新版、#19 的 10 支 migration（分三段）
   是否已套用、VPS `.env` 與 env-schema 新增 strict 欄位是否相容
   （非法值會 fail-fast 中止部署）、deploy_entry.sh 是否需人工重裝
   （CI 不會自動更新入口）。health 回 200 不可單獨當部署成功證據
@@ -427,61 +435,96 @@
 - 首次部署前確認三 job 在 main 上都綠過，否則會與待套 migration
   一起卡住部署。
 
-## #52 觀看時數單一來源
+## #52 觀看時數單一來源（已定案 2026-12-27）
 
-- 現況：觀看時數有 daily／lifetime／summary 三份儲存、多個寫入者，讀取
-  面不一致（頻道列表取三者 GREATEST，足跡/徽章只讀 lifetime）。完整
-  方案、現況表與分階段步驟見 `docs/technical/watch-time-single-source.md`。
-- 已備：C 階段（收斂寫入）已完成——C-1 chat 上修同步（WN）、C-2 全量
-  重算受控入口（`backend/src/scripts/recompute-lifetime-stats.ts`，需
-  `--confirm-full-recompute`）、C-3 重算佇列落 DB（migration 見 #19）；
-  每日唯讀對帳 job（台北時間 06:10，`WATCH_TIME_RECONCILIATION_CRON`
-  可覆寫）只 log 不改資料。B 階段（daily 唯一權威 + measured/estimated
-  拆欄）未做，需 migration 與回填。
-- 待決選項（方案文件 §5 六項）：(1) 同日 chat 估算 vs extension 實測以
-  誰為準（建議取較大 `MAX(measured, estimated)`）；(2) 歷史總數可否
-  下降（建議允許，但只透過受控全量重算）；(3) 舊 `source` 標籤處理
-  （建議回填分類、B-4 後改導出值）；(4) 清訊息是否刪推算時數（建議
-  維持保留，需確認與 GDPR 刪除預期一致）；(5) 多頻道同時觀看計法
-  （建議各頻道獨立計）；(6) UI 是否標示估算/實測（建議 B-2 後足跡頁
-  標示）。
-- 建議：先 C 後 B（C 已完成）；§5 逐項拍板後才做 B-1 拆欄 migration。
-- 風險：B 需回填歷史列（舊列依 `source` 分類）；合併規則選錯會讓使用者
-  看到的總數跳動或下降。
+- 定案（使用者指示直接修，依方案文件建議選項；事後可改）：
+  (1) 同日有效值取較大 `MAX(measured, estimated)`，實測不蓋推算、
+  推算不被實測列擋下；(2) 歷史總數下降只走受控全量重算，日常
+  增量只升不降（聊天重算下修同步精確覆寫為既有例外，明寫於
+  方案文件）；(3) 舊列回填：`extension` 歸 measured、其餘歸
+  estimated（`source` 後加、早期列全標 chat 且可能有秒數，不可
+  假設 chat 列為 0），`source` 改導出標示（有實測 extension、
+  已推算 message、建列未重算 chat）；(4) 清訊息維持保留推算
+  時數；(5) 多頻道各計；(6) 足跡總時數卡標示「可能含依聊天
+  訊息推估的時數」（來源比例未做）。
+- 已實作：daily 新增 `measuredWatchSeconds` /
+  `estimatedWatchSeconds`（migration
+  `20261227030000_watch_time_measured_estimated_split`，含回填與
+  兩欄非負 CHECK；刻意不加等式 CHECK——舊映像回滾只寫
+  `watchSeconds` 會撞約束丟心跳，等新版穩定後後續 migration
+  再加）；心跳只累加 measured、每日上限只算實測（推算不佔
+  額度）；聊天重算只更新 estimated；舊碼在 migration 後寫的
+  不一致列寫入時正規化；對帳 job 加拆欄不一致筆數（不計入
+  drift）；匯出加兩欄。lifetime/summary 維持增量同步、讀取面
+  GREATEST 未拿掉（B-3 未完成：先離峰跑受控全量重算
+  `db:recompute:lifetime-stats --confirm-full-recompute` 清歷史
+  偏高、對帳偏高歸零後，再拿掉 GREATEST）。
+- 需使用者操作：依 #19 套用 migration 後盡快換版；換版後照
+  `backend/prisma/migrations/README.md` 跑一次補修 UPDATE
+  （清舊碼寫的不一致列）；離峰跑一次全量重算（總數可能下降，
+  跑前先看對帳 log 偏高規模）。
+- 改回方式：合併規則改實測優先需改心跳/重算寫入與有效值導出
+  並重算歷史，屬新決策，不要只改文件。
 
-## #63 主動告警通道
+## #63 主動告警通道（已定案 2026-12-27）
 
-- 現況：job/佇列異常只有 log 與 admin performance 路由可查，無主動通知。
-- 已備：`ALERT_ENABLED=true`（預設關）後每 `ALERT_EVALUATION_INTERVAL_MS`
-  （預設 5 分鐘）評估 job 狀態與收益/匯出佇列，告警經 log 通道，
-  `ALERT_WEBHOOK_URL` 有設時另送 webhook（只接受 https、不跟隨轉址、
-  10 秒逾時；payload 同時帶 Discord `content`、Slack `text` 與通用
-  `alerts`）。同 key 冷卻 `ALERT_COOLDOWN_MS`（預設 1 小時）去重，送出
-  失敗不消耗冷卻、下輪重送，恢復後清除狀態。規則：job 卡住
-  （JOB_STUCK）立即 critical；job 連續 `ALERT_JOB_CONSECUTIVE_FAILURES`
-  （預設 3，每日 job 為 1）輪 `failed>0` 告警（只截斷/跳過的 partial
-  不計）；佇列等待/active 年齡與失敗率門檻與 admin performance 路由共用。
-- 待決選項：通道選 Discord / Slack / 其他 webhook，或只留 log；是否需要
-  內網 http webhook（目前 https only，URL 常含 token）；門檻與冷卻是否
-  調整。
-- 建議：選一個常用通道開 webhook，並另設外部 uptime 檢查——程序本身
-  掛掉時發不出告警。
-- 風險：webhook URL 含 token，勿進版控/log；門檻太敏感會告警疲勞。
+- 定案（使用者指示直接修）：告警**預設啟用**，log 通道永遠開；
+  webhook 通道待使用者設 URL（未設時告警只寫 log、沒有人收到
+  通知，啟動 log 會明說——這是殘餘，不是已完成對外告警）。
+  門檻維持建議值：每 5 分鐘評估、同 key 冷卻 1 小時、job 連續
+  失敗 3 輪告警（每日 job 1 輪、有補跑的每日 job 維持 3）、
+  JOB_STUCK 立即 critical、佇列門檻與 admin performance 路由
+  共用（失敗率另要求失敗數至少 3，避免小樣本每小時重報）。
+- 已實作：`ALERT_ENABLED` 未設（或空字串）= 開，明寫 `false`
+  才關；`ALERT_WEBHOOK_URL` 在 env-schema 驗證合法 https，
+  部署換版前預檢就擋下寫錯的 URL（不再啟動後才崩）；webhook
+  payload 截斷至 Discord 2000 字元上限內（同時帶 Discord
+  `content`、Slack `text` 與通用 `alerts`，不跟隨轉址、
+  10 秒逾時）。
+- 需使用者操作（VPS `.env`，精確清單）：
+  1. 建一個 Discord 或 Slack incoming webhook（或自架 https
+     接收端），把 URL 設為 `ALERT_WEBHOOK_URL=<https URL>`
+     （含 token，勿進版控/log）。不設則維持只有 log。
+  2. 選用調整：`ALERT_EVALUATION_INTERVAL_MS`（預設 300000）、
+     `ALERT_COOLDOWN_MS`（預設 3600000）、
+     `ALERT_JOB_CONSECUTIVE_FAILURES`（預設 3）；要關告警設
+     `ALERT_ENABLED=false`。
+  3. 另設外部 uptime 檢查（打 `/api/health`）——程序本身掛掉
+     時發不出告警，外部監控無法由程式代設。
+- 風險：門檻太敏感會告警疲勞（冷卻 1 小時緩解）；webhook
+  送出失敗下輪重送、log 通道會一併重印。每日 job 失敗訊號
+  留到隔天那輪，冷卻 1 小時等於一天重報約 24 次，接 webhook
+  時可調高 `ALERT_COOLDOWN_MS`；job 狀態只在記憶體，重啟/
+  部署後未處理的失敗告警會消失；告警只報失敗、不報「刪太
+  多」——保留清理與孤兒清除部署後第一個台北 03:00 執行，
+  要人工看 data-retention log 筆數；備份失敗不在告警範圍
+  （#26）。webhook 建議首次部署前設好，否則首日失敗只在 log。
 
-## #69 登入逾時預算
+## #69 登入逾時預算（已定案 2026-12-27）
 
-- 現況：前端交換逾時預設 75 秒（`AUTH_EXCHANGE_TIMEOUT_MS` 可調，
-  1000–300000 整數，非法值 fallback 75000 並 warn）。
-- 已備（已生效，非開關）：後端登入 OAuth 總預算 35 秒（token 交換 +
-  userinfo 共用 deadline），35 + DB 交易最壞約 21 = 56 秒，一般情況下
-  60 秒代理也放得下。代價：OAuth 花 35–60 秒才會成功的登入改為失敗。
-- 待確認（使用者/VPS）：Vercel 函式上限、VPS 反向代理
-  `proxy_read_timeout` 實際值。若代理是 60 秒，前端調高逾時無效；平台
-  上限若落在 75–90 秒，調高預設會把友善導回變成平台錯誤頁。
-- 建議：確認兩個上限前不調高前端預設；同類待確認還有收益查詢 25 秒、
-  串流設定 90 秒、匯出 zip 下載 180 秒是否被 Vercel rewrite 與代理
-  容許（見 `PROJECT-STATUS.md`）。
-- 風險：逾時鏈任一層先切斷，友善錯誤文案就看不到。
+- 定案值（使用者指示直接修）：後端登入 OAuth 總預算 35 秒、
+  前端交換逾時預設 75 秒維持不變（35 + token 交易最壞約 21
+  = 56 秒 < 75 秒，守衛測試鎖住；56 秒是一般情況，upsert
+  等連線/鎖的極端情況可再疊加）。程式不寫死 Vercel
+  `maxDuration`（超過方案上限可能部署失敗，寫小又低於 75 秒）。
+- 需使用者確認/設定（精確清單）：
+  1. Vercel 函式上限（只有登入 callback 走函式）：在 Vercel
+     專案 Settings → Functions 查實際上限/Fluid 設定，確認
+     >= 90 秒；若上限 < 75 秒，先調高方案/函式設定或把
+     `AUTH_EXCHANGE_TIMEOUT_MS`（Vercel server-only env）調到
+     上限以內，不要讓平台先切斷。
+  2. VPS 反向代理：先查實際代理種類與現值（nginx
+     `proxy_read_timeout` / Caddy / Cloudflare 等），建議
+     `proxy_read_timeout 120s;`（涵蓋串流設定前端 90 秒；
+     該值算兩次讀取間隔、非總時長，匯出 180 秒不必設到
+     180）。若前面有 Cloudflare 代理，另有其自身逾時上限
+     需一併確認。
+  3. rewrite 路徑（收益查詢 25 秒、串流設定 90 秒、匯出 zip
+     下載 180 秒）不走函式 `maxDuration`，受 Vercel 外部轉發
+     逾時與 VPS 代理逾時限制，查法同上；代理設 120 秒後
+     串流設定 90 秒放得下，匯出靠讀取間隔不超限。
+- 風險：逾時鏈任一層先切斷，友善錯誤文案就看不到；調高前端
+  逾時前必須先完成上面兩項確認。
 
 ## #96 LICENSE 條款
 
@@ -513,7 +556,8 @@
   隱私政策寫「不使用第三方追蹤 Cookie」，但 GA 只要設
   `NEXT_PUBLIC_GA_ID` 就會載入（#28，同意閘門已備、預設關）；同意流程
   是登入即寫 `consentedAt`、橫幅不出現（#21）；隱私開關 10 項中 8 項
-  未生效（#29）；聯絡信箱為佔位地址（#25）；`README.md` 功能表
+  未生效（#29）；聯絡信箱已換作者信箱、push 後上線（#25）；
+  `README.md` 功能表
   「2.5 隱私與授權控制 (GDPR) ✅」未標示上述待決事項。
 - 已備：`README.md` 已部分誠實標示（同意紀錄待決策、GA 啟用須先修訂
   隱私政策、自動備份待確認）；隱私政策已揭露審計 IP/UA 與擴充功能

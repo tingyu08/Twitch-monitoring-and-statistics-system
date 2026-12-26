@@ -1,8 +1,8 @@
 /**
  * Extension 心跳 flush CTE 的真 PostgreSQL 整合測試。
  *
- * 驗證 daily 列的取代/相加/上限語意與 lifetime 分鐘增量（floor 差）：
- * 這些都在一條 INSERT ... ON CONFLICT ... LEAST(CASE ...) 裡，mock 掉
+ * 驗證 daily 拆欄（measured/estimated、有效值取較大）/上限語意與
+ * lifetime 分鐘增量（floor 差）：這些都在一條 INSERT ... ON CONFLICT 裡，mock 掉
  * prisma 的單元測試驗不到。TEST_POSTGRES_URL 有設定時才執行（CI 已設），
  * 在獨立 schema 重放 migrations 建表，走公開入口 postHeartbeatHandler +
  * flushHeartbeatBuffer。每日上限用 env 縮到 120 秒，方便驗證裁剪。
@@ -106,13 +106,22 @@ async function postAndFlush(
 async function dailyRow(
   viewerId: string,
   channelId: string
-): Promise<{ watchSeconds: number; source: string; messageCount: number }> {
+): Promise<{
+  watchSeconds: number;
+  measuredWatchSeconds: number;
+  estimatedWatchSeconds: number;
+  source: string;
+  messageCount: number;
+}> {
   const rows = await pg.query<{
     watchSeconds: number;
+    measuredWatchSeconds: number;
+    estimatedWatchSeconds: number;
     source: string;
     messageCount: number;
   }>(
-    `SELECT "watchSeconds", source, "messageCount" FROM viewer_channel_daily_stats
+    `SELECT "watchSeconds", "measuredWatchSeconds", "estimatedWatchSeconds",
+            source, "messageCount" FROM viewer_channel_daily_stats
       WHERE "viewerId" = $1 AND "channelId" = $2`,
     [viewerId, channelId]
   );
@@ -148,7 +157,7 @@ describePg("extension 心跳 flush（PostgreSQL）", () => {
     heartbeatService._resetHeartbeatStateForTesting();
   });
 
-  it("message 估算列被實測取代，負差時 lifetime 與摘要同步下修", async () => {
+  it("少量實測不蓋掉 message 推算，lifetime 與摘要不下降", async () => {
     const channelName = await seedViewerChannel("viewer-hb-msg", "channel-hb-msg");
     await seedDaily("viewer-hb-msg", "channel-hb-msg", 3600, "message", 5);
     await seedLifetime("viewer-hb-msg", "channel-hb-msg", 60);
@@ -162,23 +171,27 @@ describePg("extension 心跳 flush（PostgreSQL）", () => {
 
     await postAndFlush("viewer-hb-msg", channelName, baseMs, 60);
 
-    // 取代而非相加：60 不是 3660；messageCount 不被心跳動到
+    // 拆欄：實測 60 進 measured、推算 3600 保留，有效值取較大；
+    // seed 列是舊碼形狀（兩欄 0），寫入時正規化併回 estimated。
+    // messageCount 不被心跳動到。
     expect(await dailyRow("viewer-hb-msg", "channel-hb-msg")).toEqual({
-      watchSeconds: 60,
+      watchSeconds: 3600,
+      measuredWatchSeconds: 60,
+      estimatedWatchSeconds: 3600,
       source: "extension",
       messageCount: 5,
     });
-    // floor(60/60) - floor(3600/60) 為負：lifetime 與摘要以 daily 總和覆寫下修
-    expect(await lifetimeMinutes("viewer-hb-msg", "channel-hb-msg")).toBe(1);
+    // 有效值不變：lifetime 與摘要不下降
+    expect(await lifetimeMinutes("viewer-hb-msg", "channel-hb-msg")).toBe(60);
     const summary = await pg.query<{ totalWatchMin: number }>(
       `SELECT "totalWatchMin" FROM viewer_channel_summary
         WHERE "viewerId" = $1 AND "channelId" = $2`,
       ["viewer-hb-msg", "channel-hb-msg"]
     );
-    expect(summary[0]!.totalWatchMin).toBe(1);
+    expect(summary[0]!.totalWatchMin).toBe(60);
   });
 
-  it("chat 列被實測取代（不疊加聊天估算秒數）", async () => {
+  it("chat 列推算保留，實測進 measured 欄", async () => {
     const channelName = await seedViewerChannel("viewer-hb-chat", "channel-hb-chat");
     await seedDaily("viewer-hb-chat", "channel-hb-chat", 45, "chat", 3);
     await seedLifetime("viewer-hb-chat", "channel-hb-chat", 7);
@@ -186,11 +199,13 @@ describePg("extension 心跳 flush（PostgreSQL）", () => {
     await postAndFlush("viewer-hb-chat", channelName, baseMs, 30);
 
     expect(await dailyRow("viewer-hb-chat", "channel-hb-chat")).toEqual({
-      watchSeconds: 30,
+      watchSeconds: 45,
+      measuredWatchSeconds: 30,
+      estimatedWatchSeconds: 45,
       source: "extension",
       messageCount: 3,
     });
-    // floor(30/60) - floor(45/60) = 0，lifetime 不動
+    // 有效值 45 不變，lifetime 不動
     expect(await lifetimeMinutes("viewer-hb-chat", "channel-hb-chat")).toBe(7);
   });
 
@@ -226,5 +241,20 @@ describePg("extension 心跳 flush（PostgreSQL）", () => {
     expect((await dailyRow("viewer-hb-30s", "channel-hb-30s")).watchSeconds).toBe(90);
     // 每批 ROUND(30/60)=1 的舊寫法這裡會是 3
     expect(await lifetimeMinutes("viewer-hb-30s", "channel-hb-30s")).toBe(1);
+  });
+
+  it("其他頻道的高推算不壓縮實測上限額度", async () => {
+    const channelName = await seedViewerChannel("viewer-hb-est", "channel-hb-est-a");
+    await pg.exec(
+      `INSERT INTO channels (id, "twitchChannelId", "channelName", "updatedAt")
+       VALUES ('channel-hb-est-b', 'twitch-channel-hb-est-b', 'hb-channel-hb-est-b', CURRENT_TIMESTAMP)`
+    );
+    void channelName;
+    // 頻道 A 推算 3600 秒（遠超上限 120），頻道 B 心跳 60 秒應全額計入
+    await seedDaily("viewer-hb-est", "channel-hb-est-a", 3600, "message", 5);
+    await postAndFlush("viewer-hb-est", "hb-channel-hb-est-b", baseMs, 60);
+    const row = await dailyRow("viewer-hb-est", "channel-hb-est-b");
+    expect(row.measuredWatchSeconds).toBe(60);
+    expect(row.watchSeconds).toBe(60);
   });
 });

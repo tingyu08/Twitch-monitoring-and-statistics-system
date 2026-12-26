@@ -26,11 +26,12 @@ const QUERY_TIMEOUT_MS = 10 * 60 * 1000;
  * 觀看時數每日唯讀對帳（方案見
  * docs/technical/watch-time-single-source.md）。
  *
- * daily（viewer_channel_daily_stats.watchSeconds）規劃為唯一權威來源；
- * lifetime / summary 目前各自增量維護，會與 FLOOR(SUM(daily)/60) 漂移
- * （chat 上修不同步、每日 job 只升不降等）。本 job 只量測漂移規模：
- * 統計偏高/偏低筆數與最大差異，另查「有訊息但從未重算的已關閉日」
- * （chat 重算佇列只在記憶體，重啟遺失的痕跡）。只 log 彙總告警，
+ * daily 為唯一權威來源（measured/estimated 拆欄、有效值取較大）；
+ * lifetime / summary 仍各自增量維護，會與 FLOOR(SUM(daily)/60) 漂移
+ * （每日 job 只升不降、歷史偏高待受控全量重算）。本 job 只量測
+ * 漂移規模：統計偏高/偏低筆數與最大差異，另查「有訊息但從未
+ * 重算的已關閉日」與拆欄不一致列（舊碼在 migration 後寫的列，
+ * 寫入時會正規化、換版後補修 SQL 清零）。只 log 彙總告警，
  * 不改任何資料、不記 viewer 明文（只記筆數與差異分鐘）。
  */
 
@@ -58,6 +59,8 @@ export interface WatchTimeReconciliationResult {
   lifetime: WatchTimeTableReconciliation;
   summary: WatchTimeTableReconciliation;
   zeroWatchClosedDays: number;
+  /** watchSeconds 與 GREATEST(measured, estimated) 不一致的列數（不計入 hasDrift） */
+  splitInconsistentRows: number;
   hasDrift: boolean;
 }
 
@@ -178,7 +181,7 @@ export class WatchTimeReconciliationJob {
       const todayUtcMidnight = new Date(
         Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
       );
-      // 兩支重查詢循序跑、各自 withTimeout（原三支平行搶連線池，
+      // 三支查詢循序跑、各自 withTimeout（原平行搶連線池，
       // 且單一 timeout 涵蓋總和會誤殺合法慢查詢）。
       const { lifetime, summary } = await withTimeout(
         reconcileTables(),
@@ -217,6 +220,22 @@ export class WatchTimeReconciliationJob {
         )
       );
       const zeroWatchClosedDays = toNumber(zeroRows[0]?.count ?? 0);
+      const splitRows = parseRawRows(
+        "watch-time-reconciliation-split-rows",
+        z.object({ count: rawBigIntToNumber }),
+        await withTimeout(
+          withQueryLabel("watch-time-reconciliation:split-rows", () =>
+            prisma.$queryRaw(Prisma.sql`
+          SELECT COUNT(*) AS count
+          FROM viewer_channel_daily_stats
+          WHERE "watchSeconds" <> GREATEST("measuredWatchSeconds", "estimatedWatchSeconds")
+        `)
+          ),
+          QUERY_TIMEOUT_MS,
+          "watch-time reconciliation split-rows query timed out"
+        )
+      );
+      const splitInconsistentRows = toNumber(splitRows[0]?.count ?? 0);
       const hasDrift =
         lifetime.higherPairs > 0 ||
         lifetime.lowerPairs > 0 ||
@@ -227,6 +246,7 @@ export class WatchTimeReconciliationJob {
         lifetime,
         summary,
         zeroWatchClosedDays,
+        splitInconsistentRows,
         hasDrift,
       };
       const describe = (r: WatchTimeTableReconciliation): string =>
@@ -234,7 +254,8 @@ export class WatchTimeReconciliationJob {
         `偏低 ${r.lowerPairs}（最大 ${r.maxLowerDiffMinutes} 分）、缺列 ${r.missingStoredPairs}`;
       const message =
         `觀看時數對帳：${describe(lifetime)}；${describe(summary)}；` +
-        `有訊息但從未重算的已關閉日 ${zeroWatchClosedDays} 筆`;
+        `有訊息但從未重算的已關閉日 ${zeroWatchClosedDays} 筆，` +
+        `拆欄不一致列 ${splitInconsistentRows} 筆`;
       if (hasDrift) {
         logger.warn("Jobs", `${message}（唯讀對帳，未修改資料）`);
       } else {

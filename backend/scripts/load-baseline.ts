@@ -193,10 +193,12 @@ async function seed(client: Client, options: BaselineOptions): Promise<void> {
   // 觀眾近 90 天 daily 統計（前 20 個頻道，背景資料量）
   await client.query(
     `INSERT INTO viewer_channel_daily_stats
-       (id, "viewerId", "channelId", date, "watchSeconds", "messageCount", source, "updatedAt")
+       (id, "viewerId", "channelId", date, "watchSeconds", "estimatedWatchSeconds",
+        "messageCount", source, "updatedAt")
      SELECT 'perf-daily-' || u || '-' || c || '-' || d,
             'perf-viewer-' || u, 'perf-channel-' || c,
-            (CURRENT_DATE - d) ::timestamp, 1800 + ((u + c + d) % 3600), (u + c + d) % 50,
+            (CURRENT_DATE - d) ::timestamp, 1800 + ((u + c + d) % 3600),
+            1800 + ((u + c + d) % 3600), (u + c + d) % 50,
             'message', CURRENT_TIMESTAMP
        FROM generate_series(1, $1) AS u, generate_series(1, 20) AS c,
             generate_series(0, 89) AS d`,

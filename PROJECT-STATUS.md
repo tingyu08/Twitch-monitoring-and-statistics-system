@@ -28,13 +28,15 @@
   `docs/technical/pending-decisions.md`）、容器非 root 待確認 volume 權限、
   隱私政策聯絡信箱已改為已公開作者信箱（push 部署後上線）、
   GA 是否啟用待確認、
-  觀看時數單一來源 §5 決策待拍板（見 `docs/technical/watch-time-single-source.md`）、
+  觀看時數單一來源已定案並實作拆欄（2026-12-27，待套 migration
+  與全量重算，見 `docs/technical/watch-time-single-source.md`）、
+  主動告警已定案預設啟用（log 通道；webhook URL 與外部 uptime
+  待使用者設定，見 pending-decisions #63）、
   CSP nonce 何時由 Report-Only 轉強制待決策（report-uri 收集端點
-  已備）、OAuth callback 前端逾時預設 75 秒
-  （`AUTH_EXCHANGE_TIMEOUT_MS`）是否被 Vercel 函式上限與 VPS 反向
-  代理逾時容許待確認（後端登入 OAuth 總預算已壓到 35 秒）、
-  上述與 GA 同意閘門、scope 拆分、部署 environment、CI 閘門等
-  待拍板項（共 22 項）的工程準備與決定點同見該文件、收益
+  已備）、登入逾時已定案後端 35 秒/前端 75 秒（Vercel 函式上限
+  與 VPS 代理 120 秒建議待使用者確認，見 pending-decisions #69）、
+  上述與 GA 同意閘門、scope 拆分等事項（共 22 項，多數已
+  定案實作、逐項記錄可改回）的工程準備與決定點同見該文件、收益
   overview／subscriptions／bits／top-supporters／CSV 與 PDF 匯出
   查詢上限 25 秒（寫死）與 sync 預設 25 秒（`REVENUE_SYNC_TIMEOUT`
   可調）是否短於 Vercel rewrite 與 VPS 反向代理逾時待確認；串流
@@ -53,14 +55,16 @@
   套用狀態待確認：以 GitHub Actions run 結果、部署 log 的
   `pending migrations:` 與 VPS `~/twitch/REVISION` 是否為新版
   為準（health 回 200 只代表執行中映像自洽，部署中止時舊容器
-  照樣回 200，不可單獨當證據）。近期 9 支 migration 是否已在
-  VPS 套用待確認（前 7 支已隨 push 送出、fix_guards 與
-  phase 2 兩支只在未 push 的本地 commit；舊映像跑
+  照樣回 200，不可單獨當證據）。近期 10 支 migration 是否已在
+  VPS 套用待確認（前 7 支已隨 push 送出、fix_guards、
+  phase 2 與觀看時數拆欄三支只在未 push 的本地 commit；舊映像跑
   `prisma migrate status` 看不到映像之後新增的 migration、
-  支數依映像版本而定，會誤報無待套用；含 phase 2 的 commit
-  不可與前批一起 push：須先部署不含 phase 2 的版本（前
-  8 支）確認 phase 1 穩定，再 push 套第 9 支，否則
-  `migrate deploy` 一次套完），未套用部署會中止，詳見
+  支數依映像版本而定，會誤報無待套用；含 phase 2 或拆欄的
+  commit 不可與第一段一起 push：須先部署不含 phase 2 與拆欄
+  的版本（前 8 支）確認 phase 1 穩定，再 push 含 phase 2
+  不含拆欄的版本套第 9 支，最後 push 含拆欄的版本套第
+  10 支，否則 `migrate deploy` 一次套完跳過觀察期），未套用
+  部署會中止，詳見
   `docs/technical/pending-decisions.md` #19/#40：
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
@@ -78,8 +82,10 @@
   conname 的漏建；正式環境等同 no-op）、
   `20261227020000_dead_fields_phase2`（死欄/死表刪除與日欄位轉
   `date`；須待 phase 1 版上線穩定、備份與唯讀盤點後，另開離峰
-  窗口套用，不與 phase 1 同批，排在前一支之後）。共 9 支，套用
-  順序與復原步驟見
+  窗口套用，不與 phase 1 同批，排在前一支之後）、
+  `20261227030000_watch_time_measured_estimated_split`（觀看時數
+  measured/estimated 拆欄與回填，套用後盡快換版並跑補修 UPDATE）。
+  共 10 支，套用順序與復原步驟見
   `backend/prisma/migrations/README.md`。
 - 下方「最新發布」起至歷史更新紀錄為 2026-02-14 以前的歷史紀錄，
   其中的百分比、時程與功能宣稱不代表現況（已逐處標示更正）。

@@ -169,6 +169,7 @@ describe("performance.routes", () => {
       (revenueSyncQueue.getStatus as jest.Mock).mockResolvedValue({
         oldestWaitingMs: 0,
         failedRatioPercent: 10,
+        failed: 3,
       });
       const res = await request(app).get("/api/admin/performance/stats");
       expect(res.status).toBe(200);
@@ -179,6 +180,7 @@ describe("performance.routes", () => {
       (dataExportQueue.getStatus as jest.Mock).mockResolvedValue({
         oldestWaitingMs: 0,
         failedRatioPercent: 15,
+        failed: 3,
       });
       const res = await request(app).get("/api/admin/performance/stats");
       expect(res.status).toBe(200);

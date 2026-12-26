@@ -120,7 +120,7 @@ describe("aggregateCountableHeartbeats", () => {
 describe("buildLifetimeIncrements", () => {
   it("uses floor difference of daily totals, not per-batch rounding", () => {
     const clamped = [pending({ watchSeconds: 80 })];
-    const { lifetimeIncrements, negativePairs } = buildLifetimeIncrements(clamped, [
+    const lifetimeIncrements = buildLifetimeIncrements(clamped, [
       {
         viewerId: "v1",
         channelId: "c1",
@@ -133,12 +133,11 @@ describe("buildLifetimeIncrements", () => {
     expect(lifetimeIncrements).toEqual([
       expect.objectContaining({ viewerId: "v1", channelId: "c1", watchMinutes: 2 }),
     ]);
-    expect(negativePairs.size).toBe(0);
   });
 
-  it("clamps negative deltas to zero and reports the pair for reconciliation", () => {
+  it("clamps negative deltas to zero (defensive; effective value never decreases)", () => {
     const clamped = [pending({ watchSeconds: 50 })];
-    const { lifetimeIncrements, negativePairs } = buildLifetimeIncrements(clamped, [
+    const lifetimeIncrements = buildLifetimeIncrements(clamped, [
       {
         viewerId: "v1",
         channelId: "c1",
@@ -148,7 +147,6 @@ describe("buildLifetimeIncrements", () => {
       },
     ]);
     expect(lifetimeIncrements[0]!.watchMinutes).toBe(0);
-    expect(negativePairs).toEqual(new Set(["v1:c1"]));
   });
 
   it("aggregates same pair across two dates and falls back when delta is missing", () => {
@@ -159,7 +157,7 @@ describe("buildLifetimeIncrements", () => {
       date: new Date("2026-12-26T00:00:00.000Z"),
       lastWatchedAt: new Date(T0.getTime() + 3_600_000),
     });
-    const { lifetimeIncrements } = buildLifetimeIncrements([day1, day2], []);
+    const lifetimeIncrements = buildLifetimeIncrements([day1, day2], []);
     expect(lifetimeIncrements).toHaveLength(1);
     expect(lifetimeIncrements[0]!.watchMinutes).toBe(3);
     expect(lifetimeIncrements[0]!.lastWatchedAt).toEqual(day2.lastWatchedAt);

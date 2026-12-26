@@ -112,6 +112,8 @@ interface TxMockOptions {
     channelId: string;
     date: Date;
     watchSeconds: number;
+    measuredWatchSeconds?: number;
+    estimatedWatchSeconds?: number;
     source: string;
   }>;
   // daily upsert CTE 回傳取代前後的秒數，
@@ -166,7 +168,12 @@ function makeTxMock({
         return overlapRows;
       }
       if (sqlText.includes("FROM viewer_channel_daily_stats")) {
-        return dailyRows;
+        // 未明寫拆欄時依 source 推導（舊碼列形狀，寫入時正規化）
+        return dailyRows.map((row) => ({
+          measuredWatchSeconds: row.source === "extension" ? row.watchSeconds : 0,
+          estimatedWatchSeconds: row.source === "extension" ? 0 : row.watchSeconds,
+          ...row,
+        }));
       }
       return [];
     }),
@@ -507,8 +514,9 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
   });
 
   it("does not let a chat-source row compress the extension quota", async () => {
-    // Existing daily row for ch-cap1 is source='chat' with 80s. It will be
-    // overwritten by this batch, so its 80s free up quota: 60 + 40 = 100.
+    // Existing daily row for ch-cap1 is source='chat' with 80s estimated.
+    // The cap only counts measured seconds, so estimates take no quota:
+    // 60 + 40 = 100.
     const todayUtc = new Date();
     todayUtc.setUTCHours(0, 0, 0, 0);
     const ts1 = new Date(Date.now() - 60_000).toISOString();
@@ -569,8 +577,7 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
   });
 
   it("does not let a message-source row compress the extension quota", async () => {
-    // 'message' 列（訊息推算的估算值）與 'chat' 列一樣會被
-    // 本批覆寫，所以它的 80s 也要扣回額度：60 + 40 = 100。
+    // 'message' 列的 80s 是推算，上限只算實測、不佔額度：60 + 40 = 100。
     const todayUtc = new Date();
     todayUtc.setUTCHours(0, 0, 0, 0);
     const ts1 = new Date(Date.now() - 60_000).toISOString();
@@ -599,9 +606,9 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
     expect(written.map((w) => w.watchSeconds).sort((a, b) => a - b)).toEqual([40, 60]);
   });
 
-  it("replaces message rows in the daily upsert and credits lifetime only the delta", async () => {
-    // 實測秒數取代估算值、不要疊加；lifetime 只加 daily 列
-    // 的變化量（且不往下修），不是原始秒數。
+  it("keeps estimated seconds in the daily upsert and credits lifetime only the effective delta", async () => {
+    // 實測只累加 measured 欄、推算保留，有效值取較大；
+    // lifetime 只加有效值變化量，不是原始秒數。
     const todayUtc = new Date();
     todayUtc.setUTCHours(0, 0, 0, 0);
     const ts1 = new Date(Date.now() - 60_000).toISOString();
@@ -618,14 +625,14 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
           source: "message",
         },
       ],
-      // 實測 60s 取代估算 3600s：floor 差為負，下修 lifetime。
+      // 實測 60s 小於推算 3600s：有效值不變，lifetime 增量 0。
       dailyDeltaRows: [
         {
           viewerId: "viewer-delta",
           channelId: "ch-deltachannel1",
           date: todayUtc,
           oldWatchSeconds: 3600,
-          newWatchSeconds: 60,
+          newWatchSeconds: 3600,
         },
       ],
     });
@@ -634,21 +641,23 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
     expect(written).toHaveLength(1);
     expect(written[0]!.watchSeconds).toBe(60);
 
-    // daily upsert 的取代規則涵蓋 'chat' 與 'message'
+    // daily upsert 拆欄：measured 累加、estimated 保留、有效值取較大
     const dailyCteCall = txMock.$queryRaw.mock.calls.find(([sql]) =>
       JSON.stringify(sql).includes("INSERT INTO viewer_channel_daily_stats")
     );
     expect(dailyCteCall).toBeDefined();
-    expect(JSON.stringify(dailyCteCall![0])).toContain("IN ('chat', 'message')");
+    const dailySql = JSON.stringify(dailyCteCall![0]);
+    expect(dailySql).toContain("measuredWatchSeconds");
+    expect(dailySql).toContain("estimatedWatchSeconds");
+    expect(dailySql).toContain("GREATEST");
 
-    // 負變化另以 daily 總和下修 lifetime 與 summary
+    // 有效值不變：lifetime 增量 0，且不再有負差下修 summary 的路徑
     const allSql = txMock.$executeRaw.mock.calls.map(([sql]) => JSON.stringify(sql));
-    expect(allSql.some((x) => x.includes("UPDATE viewer_channel_lifetime_stats"))).toBe(true);
-    expect(allSql.some((x) => x.includes("UPDATE viewer_channel_summary"))).toBe(true);
+    expect(allSql.some((x) => x.includes("UPDATE viewer_channel_summary"))).toBe(false);
   });
 
   it("credits lifetime the positive daily delta, not the raw pending seconds", async () => {
-    // daily 列從 119s 被取代成 12300s，
+    // daily 有效值從 119s 變成 12300s，
     // lifetime 分鐘增量 = floor(12300/60) - floor(119/60) = 205 - 1 = 204。
     // 204 與 ROUND/floor(變化量/60)=203、退回原始秒數的 1 都不同，
     // 能唯一證明走的是 floor 差路徑。

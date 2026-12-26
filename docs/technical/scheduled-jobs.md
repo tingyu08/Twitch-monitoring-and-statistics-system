@@ -27,7 +27,7 @@ production 的 `startAllJobs` 在程序啟動約 60 秒後才跑
 | 1 | 立即 | stream-status、update-live-status、validate-tokens |
 | 2 | 延遲 5 分鐘 | aggregate-daily-messages、update-lifetime-stats、channel-stats-sync（另有記憶體守衛延遲） |
 | 3 | 延遲 10 分鐘 | data-retention、sync-user-follows、sync-videos、sync-subscriptions、cleanup-extension-heartbeat-dedup、watch-time-reconciliation |
-| 其他 | server.ts 在 Twitch 初始化後 | auto-join-live-channels（不經 `startAllJobs` 啟動、task 有登記，`stopAllJobs` 另外 `stop()` 清 handle）；alert-evaluation（setInterval 非 cron，`ALERT_ENABLED` 預設關閉） |
+| 其他 | server.ts 在 Twitch 初始化後 | auto-join-live-channels（不經 `startAllJobs` 啟動、task 有登記，`stopAllJobs` 另外 `stop()` 清 handle）；alert-evaluation（setInterval 非 cron，`ALERT_ENABLED` 預設啟用、明寫 false 才關；webhook 未設只寫 log） |
 
 ## Job 清單
 

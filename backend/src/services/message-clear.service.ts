@@ -33,8 +33,8 @@ const invalidateViewerCache = async (viewerId: string): Promise<void> => {
  *   最小值的精確結果）；daily messageCount/emoteCount 歸零並更新
  *   updatedAt，增量 job 隔天重算 trackingDays/streak/activeDays（直接覆寫
  *   可下降）；純聊天日（watchSeconds=0）與純聊天配對列直接刪除。
- * - source='chat' 的 watchSeconds 是聊天推估觀看時間，是否屬訊息衍生
- *   待產品決定，本次不動。
+ * - 推算時數（estimatedWatchSeconds）定案保留、不隨訊息清除
+ *   （行為彙總、非訊息內容）；純聊天日刪除只刪有效值 0 的列。
  */
 export const clearMessageData = async (
   viewerId: string,

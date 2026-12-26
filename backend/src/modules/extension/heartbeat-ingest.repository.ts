@@ -1,8 +1,9 @@
 /**
  * Heartbeat flush transaction 與統計 SQL 寫入
  * （拆分自 heartbeat-ingest.service）。
- * dedup、每日上限、daily/lifetime 寫入全部在此；時數計算與
- * 覆蓋語意逐字搬移、未做任何調整（合併規則待拍板）。
+ * dedup、每日上限、daily/lifetime 寫入全部在此。daily 拆
+ * measured（實測）/estimated（聊天推算）兩欄，有效值取較大，
+ * 實測累積不蓋掉推算（方案見 docs/technical/watch-time-single-source.md）。
  */
 
 import {
@@ -13,7 +14,7 @@ import {
 } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { prisma } from "../../db/prisma";
-import { DailyStatSource, MAX_HEARTBEAT_DURATION_SECONDS } from "../../types/db-values";
+import { MAX_HEARTBEAT_DURATION_SECONDS } from "../../types/db-values";
 import { logger } from "../../utils/logger";
 import { lockViewerWrites } from "../../utils/viewer-write-lock";
 import {
@@ -48,9 +49,8 @@ function toUtcTimestampString(date: Date): string {
  *    消耗，下次 flush 可重算，不遺失。
  * 4. 區間聯集裁剪：可計秒數 = 區段長度 − 與既有聯集（含本批已接受區段）的重疊。
  *    亂序重試沒問題（periodic 提交先送新區段、再重送舊區段是正常路徑）。
- * 5. 每日上限（每 viewer 每日總量）：查出本批 viewer 在相關日期的全部 daily 列，
- *    依序裁剪；source='chat' 或 'message' 的列會被覆寫，額度要扣掉本批會碰到的
- *    所有這類列現值。
+ * 5. 每日上限（每 viewer 每日實測總量）：查出本批 viewer 在相關日期的全部
+ *    daily 列 measured 總和，依序裁剪；推算不佔實測額度。
  * 6. 寫入 daily + lifetime（同一裁剪後秒數，保持一致）。
  */
 export async function flushEntries(
@@ -195,47 +195,46 @@ async function clampToDailyCap(
   tx: Prisma.TransactionClient,
   aggregated: PendingHeartbeat[]
 ): Promise<PendingHeartbeat[]> {
-  // 6. 每日上限（每 viewer 每日總量）：查出本批 viewer 在相關日期的全部 daily 列。
-  //    source='chat' 或 'message' 的列會被覆寫，額度要扣掉本批會寫入的這類列現值總和；
-  //    依序處理時，已被本批寫入的列視為 extension 列（用剩餘額度累扣）。
-  //    注意：LEAST 只限制單列，擋不住 viewer 總量；聊天寫入路徑也拿
-  //    同一把 advisory lock 序列化同 viewer 寫入，但 chat 估算本身不受此
-  //    上限約束（之後重算仍可把當天推高），所以總量上限是近似精確、非絕對保證。
+  // 每日上限只約束實測（measured）總量：上限防的是跨頻道偽造心跳，
+  // 聊天推算本來就不受它限制；若推算也佔額度，推算總和超過上限時
+  // 其他頻道的真心跳會被整批裁掉且 dedup key 已消耗、救不回來。
+  // 既有列先正規化再計：拆欄 migration 與換版之間舊碼只寫
+  // watchSeconds，source='extension' 且 watchSeconds 大於兩欄較大者
+  // 的列，watchSeconds 就是當時的實測總量。
   const dailyViewerIds = Array.from(new Set(aggregated.map((p) => p.viewerId)));
   const dailyDates = Array.from(new Set(aggregated.map((p) => p.date.toISOString().slice(0, 10))));
   const existingDailyRows = await tx.$queryRaw<
     Array<
-      Pick<ViewerChannelDailyStat, "viewerId" | "channelId" | "date" | "watchSeconds" | "source">
+      Pick<
+        ViewerChannelDailyStat,
+        | "viewerId"
+        | "date"
+        | "watchSeconds"
+        | "measuredWatchSeconds"
+        | "estimatedWatchSeconds"
+        | "source"
+      >
     >
   >(Prisma.sql`
-  SELECT "viewerId", "channelId", date, "watchSeconds", source
+  SELECT "viewerId", date, "watchSeconds", "measuredWatchSeconds",
+         "estimatedWatchSeconds", source
   FROM viewer_channel_daily_stats
   WHERE "viewerId" IN (${Prisma.join(dailyViewerIds.map((id) => Prisma.sql`${id}::text`))})
     AND date IN (${Prisma.join(dailyDates.map((d) => Prisma.sql`${d}::date`))})
 `);
-  const aggregatedKeys = new Set(
-    aggregated.map((p) => `${p.viewerId}:${p.channelId}:${p.date.toISOString().slice(0, 10)}`)
-  );
-  const dayTotals = new Map<string, number>();
-  const chatCreditByDay = new Map<string, number>();
+  const measuredByDay = new Map<string, number>();
   for (const row of existingDailyRows) {
     const dayKey = `${row.viewerId}:${new Date(row.date).toISOString().slice(0, 10)}`;
-    dayTotals.set(dayKey, (dayTotals.get(dayKey) ?? 0) + row.watchSeconds);
-    if (
-      (row.source === DailyStatSource.CHAT || row.source === DailyStatSource.MESSAGE) &&
-      aggregatedKeys.has(
-        `${row.viewerId}:${row.channelId}:${new Date(row.date).toISOString().slice(0, 10)}`
-      )
-    ) {
-      chatCreditByDay.set(dayKey, (chatCreditByDay.get(dayKey) ?? 0) + row.watchSeconds);
-    }
+    const normalizedMeasured =
+      row.source === "extension" &&
+      row.watchSeconds > Math.max(row.measuredWatchSeconds, row.estimatedWatchSeconds)
+        ? Math.max(row.measuredWatchSeconds, row.watchSeconds)
+        : row.measuredWatchSeconds;
+    measuredByDay.set(dayKey, (measuredByDay.get(dayKey) ?? 0) + normalizedMeasured);
   }
   const remainingByDay = new Map<string, number>();
-  for (const [dayKey, total] of dayTotals) {
-    remainingByDay.set(
-      dayKey,
-      HEARTBEAT_DAILY_VIEWER_CAP_SECONDS - (total - (chatCreditByDay.get(dayKey) ?? 0))
-    );
+  for (const [dayKey, measured] of measuredByDay) {
+    remainingByDay.set(dayKey, HEARTBEAT_DAILY_VIEWER_CAP_SECONDS - measured);
   }
   const clamped: PendingHeartbeat[] = [];
   for (const pending of aggregated) {
@@ -256,57 +255,80 @@ async function writeDailyAndLifetime(
   clamped: PendingHeartbeat[]
 ): Promise<void> {
   const dailyDeltas = await upsertDailyStats(tx, clamped);
-  const { lifetimeIncrements, negativePairs } = buildLifetimeIncrements(clamped, dailyDeltas);
+  const lifetimeIncrements = buildLifetimeIncrements(clamped, dailyDeltas);
   await upsertLifetimeStats(tx, lifetimeIncrements);
-  await reconcileNegativePairs(tx, negativePairs);
 }
 
 async function upsertDailyStats(
   tx: Prisma.TransactionClient,
   clamped: PendingHeartbeat[]
 ): Promise<DailyStatDelta[]> {
-  // 7. 寫入 daily + lifetime（同一裁剪後秒數，保持一致）
-  // 實測秒數取代估算值，不要疊加。'chat' 列（flush 建列時
-  // watchSeconds=0）與 'message' 列（訊息推算的估算值）都直接被取代；
-  // 已是 'extension' 的列才相加。反之 watch-time 也不覆寫 'extension' 列
-  //（見 watch-time.service.ts 的 WHERE source <> 'extension'）。
-  // 已知限制：同一天「早上聊天估算 + 晚上 extension 實測」時，早上的估算
-  // 會被實測取代而遺失；要兩者兼得需分欄（estimatedSeconds /
-  // measuredSeconds）加 migration，超出本階段範圍。
+  // 實測只累加 measured 欄，estimated 保留不動，有效值取較大：
+  // 早上聊天推算、晚上少量實測時，總數不會被少量實測蓋小。
+  // 寫入前先正規化既有列：拆欄 migration 與換版（或回滾）之間
+  // 舊碼只寫 watchSeconds，watchSeconds 大於兩欄較大者代表兩欄
+  // 過期，依 source 把 watchSeconds 併回對應欄，否則新碼一寫
+  // 就把舊時數蓋掉。SET 右側讀到的是舊值，運算式須完整重複。
+  // measured 以 GREATEST 包 LEAST：上限調低時既有實測不下降。
   const dailyRows = clamped.map(
     (pending) =>
       Prisma.sql`(${randomUUID()}::text, ${pending.viewerId}::text, ${pending.channelId}::text, ${pending.date}::date, ${
         pending.watchSeconds
-      }::integer, ${"extension"}::text, ${new Date()}::timestamptz)`
+      }::integer, ${pending.watchSeconds}::integer, ${"extension"}::text, ${new Date()}::timestamptz)`
   );
   const dailyKeys = clamped.map(
     (pending) =>
       Prisma.sql`(${pending.viewerId}::text, ${pending.channelId}::text, ${pending.date}::date)`
   );
+  const normalizedMeasured = Prisma.sql`CASE
+    WHEN viewer_channel_daily_stats.source = 'extension'
+      AND viewer_channel_daily_stats."watchSeconds" > GREATEST(
+        viewer_channel_daily_stats."measuredWatchSeconds",
+        viewer_channel_daily_stats."estimatedWatchSeconds"
+      )
+      THEN GREATEST(
+        viewer_channel_daily_stats."measuredWatchSeconds",
+        viewer_channel_daily_stats."watchSeconds"
+      )
+    ELSE viewer_channel_daily_stats."measuredWatchSeconds"
+  END`;
+  const normalizedEstimated = Prisma.sql`CASE
+    WHEN viewer_channel_daily_stats.source <> 'extension'
+      AND viewer_channel_daily_stats."watchSeconds" > GREATEST(
+        viewer_channel_daily_stats."measuredWatchSeconds",
+        viewer_channel_daily_stats."estimatedWatchSeconds"
+      )
+      THEN viewer_channel_daily_stats."watchSeconds"
+    ELSE viewer_channel_daily_stats."estimatedWatchSeconds"
+  END`;
+  const newMeasured = Prisma.sql`GREATEST(
+    ${normalizedMeasured},
+    LEAST(
+      (${normalizedMeasured}) + excluded."measuredWatchSeconds",
+      ${HEARTBEAT_DAILY_VIEWER_CAP_SECONDS}::integer
+    )
+  )`;
 
-  // lifetime 改加 daily 列的「變化量」，不是原始秒數。
-  // 舊寫法在 daily 被取代時仍把完整秒數加進 lifetime，多算的部分永遠
-  // 不自癒（nightly lifetime job 用 preventDecreases、不會往下修）。
+  // lifetime 加 daily 有效值的變化量（floor 差），不是原始秒數：
+  // 推算大於實測時有效值不變、增量為 0，實測追過推算後才開始計。
   // old 與 up 在同一條語句、共用一個 snapshot，old 看到的是寫入前的值。
   return tx.$queryRaw<DailyStatDelta[]>(Prisma.sql`
   WITH old AS (
-    SELECT "viewerId", "channelId", date, "watchSeconds"
+    SELECT "viewerId", "channelId", date,
+      GREATEST("watchSeconds", "measuredWatchSeconds", "estimatedWatchSeconds")
+        AS "watchSeconds"
     FROM viewer_channel_daily_stats
     WHERE ("viewerId", "channelId", date) IN (VALUES ${Prisma.join(dailyKeys)})
   ),
   up AS (
     INSERT INTO viewer_channel_daily_stats
-      (id, "viewerId", "channelId", date, "watchSeconds", source, "updatedAt")
+      (id, "viewerId", "channelId", date, "watchSeconds", "measuredWatchSeconds",
+       source, "updatedAt")
     VALUES ${Prisma.join(dailyRows)}
     ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
-      "watchSeconds" = LEAST(
-        CASE
-          WHEN viewer_channel_daily_stats.source IN ('chat', 'message')
-            THEN excluded."watchSeconds"
-          ELSE viewer_channel_daily_stats."watchSeconds" + excluded."watchSeconds"
-        END,
-        ${HEARTBEAT_DAILY_VIEWER_CAP_SECONDS}::integer
-      ),
+      "measuredWatchSeconds" = ${newMeasured},
+      "estimatedWatchSeconds" = ${normalizedEstimated},
+      "watchSeconds" = GREATEST(${newMeasured}, ${normalizedEstimated}),
       source = 'extension',
       "updatedAt" = excluded."updatedAt"
     RETURNING "viewerId", "channelId", date, "watchSeconds"
@@ -372,35 +394,4 @@ async function upsertLifetimeStats(
       viewer_channel_lifetime_stats."totalWatchTimeMinutes" + excluded."totalWatchTimeMinutes",
     "updatedAt" = CURRENT_TIMESTAMP
 `);
-}
-
-async function reconcileNegativePairs(
-  tx: Prisma.TransactionClient,
-  negativePairs: Set<string>
-): Promise<void> {
-  // 負變化量（估算被實測取代）時以 daily 總和覆寫 lifetime，
-  // 否則後續正增量會重複累加已計入的估算分鐘
-  for (const pairKey of negativePairs) {
-    const [viewerId, channelId] = pairKey.split(":");
-    await tx.$executeRaw(Prisma.sql`
-    UPDATE viewer_channel_lifetime_stats
-    SET "totalWatchTimeMinutes" = COALESCE((
-      SELECT FLOOR(SUM("watchSeconds") / 60)::integer
-      FROM viewer_channel_daily_stats
-      WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
-    ), 0),
-    "updatedAt" = CURRENT_TIMESTAMP
-    WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
-  `);
-    // 摘要表同步下修，避免列表 GREATEST 選到舊高值
-    await tx.$executeRaw(Prisma.sql`
-    UPDATE viewer_channel_summary
-    SET "totalWatchMin" = COALESCE((
-      SELECT FLOOR(SUM("watchSeconds") / 60)::integer
-      FROM viewer_channel_daily_stats
-      WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
-    ), 0)
-    WHERE "viewerId" = ${viewerId}::text AND "channelId" = ${channelId}::text
-  `);
-  }
 }

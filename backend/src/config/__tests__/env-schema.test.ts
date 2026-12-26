@@ -143,7 +143,7 @@ describe("env-schema defaults (WA/WM/XX/YF)", () => {
     TWITCH_CHAT_BOT_STREAMER_ID: undefined,
     TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: false,
     // ──  ──
-    ALERT_ENABLED: false,
+    ALERT_ENABLED: true,
     ALERT_WEBHOOK_URL: undefined,
     ALERT_EVALUATION_INTERVAL_MS: 5 * 60 * 1000,
     ALERT_COOLDOWN_MS: 60 * 60 * 1000,
@@ -192,6 +192,19 @@ describe("env-schema valid values (WA)", () => {
     expect(readEnv("REDIS_CIRCUIT_BREAKER_MS", { REDIS_CIRCUIT_BREAKER_MS: "0" })).toBe(0);
     expect(readEnv("JOB_WRITE_GAP_MS", { JOB_WRITE_GAP_MS: "0" })).toBe(0);
     expect(readEnv("MEMORY_WARNING_MB", { MEMORY_WARNING_MB: "512" })).toBe(512);
+  });
+
+  it("alert defaults on, explicit false turns it off, webhook must be https", () => {
+    expect(readEnv("ALERT_ENABLED", {})).toBe(true);
+    expect(readEnv("ALERT_ENABLED", { ALERT_ENABLED: "" })).toBe(true);
+    expect(readEnv("ALERT_ENABLED", { ALERT_ENABLED: "false" })).toBe(false);
+    expect(readEnv("ALERT_WEBHOOK_URL", { ALERT_WEBHOOK_URL: "https://example.com/hook" })).toBe(
+      "https://example.com/hook"
+    );
+    expect(() =>
+      readEnv("ALERT_WEBHOOK_URL", { ALERT_WEBHOOK_URL: "http://example.com/hook" })
+    ).toThrow();
+    expect(() => readEnv("ALERT_WEBHOOK_URL", { ALERT_WEBHOOK_URL: "not-a-url" })).toThrow();
   });
 
   it("parses booleans strictly", () => {

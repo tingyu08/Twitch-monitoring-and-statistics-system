@@ -102,12 +102,22 @@ describe("alerting", () => {
     expect(
       queueAlerts(
         "Export",
-        { oldestWaitingMs: 300001, failedRatioPercent: 11 },
+        { oldestWaitingMs: 300001, failedRatioPercent: 11, failed: 3 },
         300000,
         1800000,
         10
       )
     ).toHaveLength(2);
+    // 小樣本失敗率不報：失敗數未滿 3 只剩等待年齡一條
+    expect(
+      queueAlerts(
+        "Export",
+        { oldestWaitingMs: 300001, failedRatioPercent: 20, failed: 1 },
+        300000,
+        1800000,
+        10
+      )
+    ).toHaveLength(1);
   });
 
   it("dispatcher dedups within cooldown, resends after failure, clears on recovery", async () => {
@@ -145,5 +155,10 @@ describe("alerting", () => {
     expect(body.content).toContain("k");
     expect(body.text).toBe(body.content);
     expect(body.alerts).toHaveLength(1);
+    // Discord content 上限 2000 字元：過長截斷保送達
+    await channel.send([{ key: "k", severity: "warning", message: "x".repeat(5000) }]);
+    const longBody = JSON.parse(fetchFn.mock.calls[1][1].body);
+    expect(longBody.content.length).toBeLessThanOrEqual(2000);
+    expect(longBody.content).toContain("已截斷");
   });
 });

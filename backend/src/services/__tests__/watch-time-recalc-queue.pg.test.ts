@@ -162,7 +162,7 @@ describePg("watch-time 重算待辦持久化（PostgreSQL，WN）", () => {
     expect(lifetime[0]!.totalWatchTimeMinutes).toBe(Math.floor((daily?.watchSeconds ?? 0) / 60));
   });
 
-  it("extension 日與不合資格者的待辦在提早 return 前刪除", async () => {
+  it("extension 日無訊息與不合資格者的待辦都會刪除、不動既有列", async () => {
     const extViewer = "viewer-queue-ext";
     await insertViewer(extViewer);
     await insertDaily(extViewer, 1, 5000, "extension");
@@ -239,7 +239,7 @@ describePg("watch-time 重算待辦持久化（PostgreSQL，WN）", () => {
       `SELECT "totalWatchTimeMinutes" FROM viewer_channel_lifetime_stats WHERE "viewerId" = $1`,
       [viewer]
     );
-    // SUM(daily)/60 = 120 < 999，只升同步不下降（§5-2 未拍板）
+    // SUM(daily)/60 = 120 < 999，只升同步不下降（§5-2 已定案取較大）
     expect(rows[0]!.totalWatchTimeMinutes).toBe(999);
 
     await pg.exec(

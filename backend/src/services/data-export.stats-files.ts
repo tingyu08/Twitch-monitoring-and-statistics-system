@@ -17,7 +17,10 @@ export async function generateDailyStatsFiles(
   const csvStream = writer.create(csvPath);
   try {
     await writer.writeLine(jsonStream, "[\n");
-    await writer.writeLine(csvStream, "\ufeff日期,頻道,觀看秒數,觀看分鐘,留言數,表情數\n");
+    await writer.writeLine(
+      csvStream,
+      "\ufeff日期,頻道,觀看秒數,觀看分鐘,留言數,表情數,實測秒數,推估秒數\n"
+    );
 
     let isFirst = true;
     let cursorId: string | undefined;
@@ -37,6 +40,8 @@ export async function generateDailyStatsFiles(
           date: stat.date,
           channelName: stat.channel?.channelName,
           watchSeconds: stat.watchSeconds,
+          measuredWatchSeconds: stat.measuredWatchSeconds,
+          estimatedWatchSeconds: stat.estimatedWatchSeconds,
           messageCount: stat.messageCount,
           emoteCount: stat.emoteCount,
           source: stat.source,
@@ -54,7 +59,7 @@ export async function generateDailyStatsFiles(
           csvStream,
           `${toUtcDateKey(stat.date)},${stat.channel?.channelName || ""},${
             stat.watchSeconds
-          },${Math.round(stat.watchSeconds / 60)},${stat.messageCount},${stat.emoteCount}\n`
+          },${Math.round(stat.watchSeconds / 60)},${stat.messageCount},${stat.emoteCount},${stat.measuredWatchSeconds},${stat.estimatedWatchSeconds}\n`
         );
       }
 

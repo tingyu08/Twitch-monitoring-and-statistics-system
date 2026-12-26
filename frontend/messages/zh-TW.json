@@ -243,6 +243,7 @@
     "trackingDays": "追蹤天數",
     "hours": "小時",
     "accumulatedMinutes": "累積觀看 {minutes} 分鐘",
+    "watchTimeEstimateNote": "可能含依聊天訊息推估的時數",
     "totalMessages": "總留言數",
     "chatRatio": "聊天參與率 {percent}%",
     "days": "天",

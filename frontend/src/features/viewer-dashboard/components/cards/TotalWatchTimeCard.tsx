@@ -26,6 +26,7 @@ export const TotalWatchTimeCard = React.forwardRef<
         <div className="text-xs text-slate-500 mt-1">
           {t("accumulatedMinutes", { minutes: minutes.toLocaleString() })}
         </div>
+        <div className="text-xs text-slate-500">{t("watchTimeEstimateNote")}</div>
       </div>
     </DashboardCardWrapper>
   );

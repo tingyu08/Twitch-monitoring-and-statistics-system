@@ -6,14 +6,13 @@
  */
 
 import { prisma } from "../db/prisma";
-import { Prisma, type Viewer } from "@prisma/client";
+import { Prisma, type Viewer, type ViewerChannelDailyStat } from "@prisma/client";
 import { z } from "zod";
 
 import { parseRawRows } from "../db/raw-rows";
 import { logger } from "../utils/logger";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { isTransientDbError } from "../utils/db-errors";
-import { DailyStatSource } from "../types/db-values";
 import { readEnv } from "../config/env-schema";
 
 // 配置常數
@@ -317,17 +316,16 @@ async function upsertDailyAndSyncTotals(params: {
 }): Promise<void> {
   const { tx, viewerId, channelId, dayStart, totalWatchSeconds, totalMessages, prevWatchSeconds } =
     params;
-  // 更新資料庫
-  // 訊息推算的 watchSeconds 是估算值，不能覆寫 extension
-  // 實測的秒數。單一 raw upsert 加 WHERE source <> 'extension'，不要先讀
-  // 列再寫（read-then-write 會競爭；起本 tx 已先 lockViewerWrites
-  // 上 advisory lock 序列化同 viewer 寫入，upsert 仍以單一語句保原子）。列已是 extension 時，
-  // upsert 不做任何事（ON CONFLICT 的 WHERE 不成立時不更新、不報錯）。
-  // 6 殘留窗口：同一 tx 內先以 FOR SHARE 鎖住 viewer 列再
-  // 檢查資格——刪除 tx 的第一條語句是 UPDATE viewers（鎖列），兩邊互斥；
-  // 若刪除先走，FOR SHARE 等它提交後再讀到 isAnonymized=true 而跳過。
+  // 聊天推算只更新 estimated 欄，measured 保留不動，有效值取
+  // 較大：實測日照樣重算推算（推算追過實測時有效值跟著升），
+  // 推算下修也不會把有效值壓到實測以下。寫入前先正規化既有
+  // 列：拆欄 migration 與換版（或回滾）之間舊碼只寫
+  // watchSeconds，watchSeconds 大於兩欄較大者代表兩欄過期，
+  // 依 source 把 watchSeconds 併回對應欄。source 改導出標示：
+  // 有實測標 extension，否則 message。
+  // 清除標記當天推算只升不降（清訊息保留推算時數的定案）；
+  // 其餘允許重算修正偏高推算。
   const totalWatchSecondsRounded = Math.round(totalWatchSeconds);
-  // 只有當天有清除標記才 GREATEST 保留，其餘允許重算修正偏高值
   const clearMarker = await tx.viewerMessageClearMarker.findFirst({
     where: {
       viewerId,
@@ -336,34 +334,58 @@ async function upsertDailyAndSyncTotals(params: {
     },
     select: { id: true },
   });
-  const watchSecondsExpr = clearMarker
-    ? Prisma.sql`GREATEST(viewer_channel_daily_stats."watchSeconds", excluded."watchSeconds")`
-    : Prisma.sql`excluded."watchSeconds"`;
-  await tx.$executeRaw(Prisma.sql`
+  const normalizedMeasured = Prisma.sql`CASE
+    WHEN viewer_channel_daily_stats.source = 'extension'
+      AND viewer_channel_daily_stats."watchSeconds" > GREATEST(
+        viewer_channel_daily_stats."measuredWatchSeconds",
+        viewer_channel_daily_stats."estimatedWatchSeconds"
+      )
+      THEN GREATEST(
+        viewer_channel_daily_stats."measuredWatchSeconds",
+        viewer_channel_daily_stats."watchSeconds"
+      )
+    ELSE viewer_channel_daily_stats."measuredWatchSeconds"
+  END`;
+  const normalizedEstimated = Prisma.sql`CASE
+    WHEN viewer_channel_daily_stats.source <> 'extension'
+      AND viewer_channel_daily_stats."watchSeconds" > GREATEST(
+        viewer_channel_daily_stats."measuredWatchSeconds",
+        viewer_channel_daily_stats."estimatedWatchSeconds"
+      )
+      THEN viewer_channel_daily_stats."watchSeconds"
+    ELSE viewer_channel_daily_stats."estimatedWatchSeconds"
+  END`;
+  const newEstimated = clearMarker
+    ? Prisma.sql`GREATEST(${normalizedEstimated}, excluded."estimatedWatchSeconds")`
+    : Prisma.sql`excluded."estimatedWatchSeconds"`;
+  const upserted = await tx.$queryRaw<
+    Array<Pick<ViewerChannelDailyStat, "watchSeconds">>
+  >(Prisma.sql`
     INSERT INTO viewer_channel_daily_stats
-      (id, "viewerId", "channelId", date, "watchSeconds", "messageCount", "emoteCount", source, "createdAt", "updatedAt")
-    VALUES (gen_random_uuid()::text, ${viewerId}::text, ${channelId}::text, ${dayStart}::date, ${totalWatchSecondsRounded}::integer, ${totalMessages}::integer, 0, ${MESSAGE_DRIVEN_SOURCE}::text, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      (id, "viewerId", "channelId", date, "watchSeconds", "estimatedWatchSeconds",
+       "messageCount", "emoteCount", source, "createdAt", "updatedAt")
+    VALUES (gen_random_uuid()::text, ${viewerId}::text, ${channelId}::text, ${dayStart}::date, ${totalWatchSecondsRounded}::integer, ${totalWatchSecondsRounded}::integer, ${totalMessages}::integer, 0, ${MESSAGE_DRIVEN_SOURCE}::text, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     ON CONFLICT("viewerId", "channelId", date) DO UPDATE SET
-      "watchSeconds" = ${watchSecondsExpr},
-      source = excluded.source,
+      "measuredWatchSeconds" = ${normalizedMeasured},
+      "estimatedWatchSeconds" = ${newEstimated},
+      "watchSeconds" = GREATEST(${normalizedMeasured}, ${newEstimated}),
+      source = CASE
+        WHEN (${normalizedMeasured}) > 0 THEN 'extension'
+        ELSE excluded.source
+      END,
       "updatedAt" = CURRENT_TIMESTAMP
-    WHERE viewer_channel_daily_stats.source <> 'extension'
+    RETURNING "watchSeconds"
   `);
-  // 訊息路徑同步 lifetime 與摘要（prevDaily 為 extension 時呼叫端已
-  // 提早 return，不必再查 source）：
-  // - 下修：無清除標記且新秒數較低時，以 daily 總和精確
-  //   覆寫，lifetime/summary 跟著降。
-  // - 其餘：無條件只升不降同步。以前上修
-  //   不同步，足跡/徽章（只讀 lifetime）要等每日 job、與列表
-  // （三者 GREATEST）差約一天。只升不降不牴觸決策 §5-2
-  //   （歷史總數下降只走 C-2 受控全量重算）；無條件而非只在上修
-  //   時，順帶治癒既有落後（如清除流程刪掉 lifetime 列、flush
-  //   以 0 分重建後，清除標記日走 GREATEST 不算上修的情境）。
-  //   col < minutes 條件讓無變化時不寫入；列不存在時 UPDATE
-  //   0 列不建列（建列是 flush/follow-sync 的事）。足跡當天起
-  //   含估算值，第一筆心跳取代估算時可能當天下降，屬決策 §5-1。
+  const newWatchSeconds = upserted[0]?.watchSeconds ?? totalWatchSecondsRounded;
+  // 訊息路徑同步 lifetime 與摘要（以有效值變化判斷）：
+  // - 下修：無清除標記且新有效值較低時，以 daily 總和精確
+  //   覆寫，lifetime/summary 跟著降（歷史偏高部分一併修正，
+  //   是「下降只走受控全量重算」的既有例外）。
+  // - 其餘：無條件只升不降同步，避免足跡/徽章（只讀 lifetime）
+  //   與列表（取較大）差約一天；無變化時 col < minutes 不寫入，
+  //   列不存在時 UPDATE 0 列不建列（建列是 flush/follow-sync 的事）。
   const isDownwardRevision =
-    !clearMarker && prevWatchSeconds !== null && totalWatchSecondsRounded < prevWatchSeconds;
+    !clearMarker && prevWatchSeconds !== null && newWatchSeconds < prevWatchSeconds;
   for (const table of ["viewer_channel_lifetime_stats", "viewer_channel_summary"]) {
     const isLifetime = table.endsWith("lifetime_stats");
     const col = isLifetime ? "totalWatchTimeMinutes" : "totalWatchMin";
@@ -458,7 +480,7 @@ export async function updateViewerWatchTime(
         // 重算待辦在同 tx 刪除。位置關鍵：
         // 必須在 FOR SHARE 之後（刪帳 tx 先 UPDATE viewers 再刪待辦，
         // 放前面會互等死鎖），且在所有提早 return 之前（不合資格、
-        // extension 日、無訊息都不會再重算，留著會被補撈無限重排）。
+        // 無訊息都不會再重算，留著會被補撈無限重排）。
         // flush 與重算同持 per-viewer advisory lock 序列化：重算取得
         // 鎖之前 commit 的訊息一定被本次讀到，之後的 flush 會再 INSERT
         // 新待辦，所以不需要 generation guard；tx rollback 時待辦保留。
@@ -471,18 +493,25 @@ export async function updateViewerWatchTime(
       `);
         if (eligible.length === 0) return;
 
-        // 當日列已是 extension 實測時，upsertDailyAndSyncTotals 內 upsert 的
-        // WHERE source <> 'extension' 保證不更新任何列，讀 session、
-        // 全部訊息與計算都是白做（裝了 extension 的觀眾發言後每 60 秒
-        // debounce 重算一次，訊息越多讀得越多）。先讀 prevDaily 提早
-        // 返回；本 tx 已持 lockViewerWrites，心跳 flush 共用同一把鎖，
-        // 鎖內 source 不會被改掉。upsert 的 WHERE 仍保留，擋不拿這把
-        // 鎖的寫入者。prevDaily 之後還用於下修同步，一併提前讀。
+        // 實測日也照樣重算推算（推算欄與實測欄分開存、有效值取
+        // 較大），代價是裝了 extension 的觀眾發言後恢復每 60 秒
+        // debounce 重算一次。prevDaily 讀舊有效值供下修同步判斷；
+        // 本 tx 已持 lockViewerWrites，心跳 flush 共用同一把鎖。
         const prevDaily = await tx.viewerChannelDailyStat.findFirst({
           where: { viewerId, channelId, date: dayStart },
-          select: { watchSeconds: true, source: true },
+          select: {
+            watchSeconds: true,
+            measuredWatchSeconds: true,
+            estimatedWatchSeconds: true,
+          },
         });
-        if (prevDaily?.source === DailyStatSource.EXTENSION) return;
+        const prevWatchSeconds = prevDaily
+          ? Math.max(
+              prevDaily.watchSeconds,
+              prevDaily.measuredWatchSeconds,
+              prevDaily.estimatedWatchSeconds
+            )
+          : null;
 
         const streamSessions = await loadStreamSessions({
           tx,
@@ -526,7 +555,7 @@ export async function updateViewerWatchTime(
           dayStart,
           totalWatchSeconds,
           totalMessages,
-          prevWatchSeconds: prevDaily?.watchSeconds ?? null,
+          prevWatchSeconds,
         });
       },
       { maxWait: 6000, timeout: 15000 }

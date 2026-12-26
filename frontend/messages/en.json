@@ -243,6 +243,7 @@
     "trackingDays": "Tracking Days",
     "hours": "Hours",
     "accumulatedMinutes": "Watched {minutes} minutes total",
+    "watchTimeEstimateNote": "May include watch time estimated from chat messages",
     "totalMessages": "Total Messages",
     "chatRatio": "Chat Participation {percent}%",
     "days": "Days",

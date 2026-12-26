@@ -945,6 +945,8 @@ describe("DataExportService", () => {
             date: new Date("2026-02-22T00:00:00.000Z"),
             channel: null,
             watchSeconds: 125,
+            measuredWatchSeconds: 100,
+            estimatedWatchSeconds: 125,
             messageCount: 4,
             emoteCount: 1,
           },
@@ -966,9 +968,11 @@ describe("DataExportService", () => {
         path.join(exportDir, "json", "watch-time-stats.json"),
         "utf8"
       );
-      expect(csv).toContain("\ufeff日期,頻道,觀看秒數,觀看分鐘,留言數,表情數");
-      expect(csv).toContain("2026-02-22,,125,2,4,1");
+      expect(csv).toContain("\ufeff日期,頻道,觀看秒數,觀看分鐘,留言數,表情數,實測秒數,推估秒數");
+      expect(csv).toContain("2026-02-22,,125,2,4,1,100,125");
       expect(json).toContain('"watchSeconds": 125');
+      expect(json).toContain('"measuredWatchSeconds": 100');
+      expect(json).toContain('"estimatedWatchSeconds": 125');
 
       await fs.promises.rm(exportDir, { recursive: true, force: true });
     });

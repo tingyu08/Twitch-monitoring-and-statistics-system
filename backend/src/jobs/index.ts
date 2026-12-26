@@ -152,8 +152,8 @@ function validateCronExpressions(): void {
 /** 回傳是否已排程 cron；多實例宣告拒絕時回 false。 */
 export function startAllJobs(): boolean {
   validateCronExpressions();
-  // 告警評估在多實例拒絕 cron 之前啟動（預設關，啟用時
-  // 多實例正是需要告警的時候）；webhook URL 非 https 在此 throw。
+  // 告警評估在多實例拒絕 cron 之前啟動（預設開，多實例正是
+  // 需要告警的時候）；webhook URL 已在 env-schema 驗證 https。
   startAlertEvaluation();
   if (shouldRefuseCronForMultiInstance()) {
     // 不 throw：production 在啟動 60 秒後 timer 裡跑，throw 會變

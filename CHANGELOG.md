@@ -19,9 +19,9 @@ commit message（`fix(review-r6-XX): …`，查法見
 - 維運文件：人工回滾、DB 備份還原、金鑰輪換與事故處理步驟
   （`deploy/vps/README.md`）、VPS compose 與 env 範本
   （`deploy/vps/docker-compose.example.yml`、`.env.example`）。
-- 多項待決策功能的工程準備開關（預設全不啟用）：告警評估、
-  CSP 報告收集、GA 同意閘門、同意模式、session 絕對上限、
-  exchange 強制密鑰、保留清理與孤兒頻道清除、非 root 容器；
+- CSP 報告收集端點（Report-Only 違規回報）。
+- 多項待決策功能的工程準備開關（預設不啟用）：GA 同意閘門、
+  同意模式、exchange 強制密鑰、非 root 容器；
   決策點見 `docs/technical/pending-decisions.md`。
 
 ### Changed
@@ -40,6 +40,14 @@ commit message（`fix(review-r6-XX): …`，查法見
   還原演練待人工執行，見 `deploy/vps/README.md`。
 - 隱私政策聯絡信箱改為已公開的作者信箱（原為佔位地址）。
 - 補上 MIT `LICENSE` 檔（恢復 README 先前宣稱的授權條款）。
+- 觀看時數改拆 measured（實測）/estimated（推算）兩欄取較大，
+  足跡卡標示可能含推估，資料匯出加兩欄；待套 migration 與
+  全量重算，見 `docs/technical/watch-time-single-source.md`。
+- 主動告警預設啟用（log 通道；設 `ALERT_WEBHOOK_URL` https
+  URL 後外送，明寫 `ALERT_ENABLED=false` 才關）。
+- session 絕對上限預設 30 天、cheer 身分保留 365 天、稽核
+  IP 保留 90 天、刪帳孤兒頻道清除預設啟用（清除不可逆；
+  設 0 或 false 可關，見 pending-decisions）。
 
 ## 維護規則
 
@@ -48,6 +56,6 @@ commit message（`fix(review-r6-XX): …`，查法見
   （文件整理、狀態標示）不記。
 - 發布（推上 main 並確認部署完成）後，把 Unreleased 內容
   移到以日期為標題的段落，標明線上 commit（REVISION）。
-- 待使用者拍板的事項（GDPR 同意流程、觀看時數
-  單一來源等）不要寫成本檔的已完成變更；現況見
+- 待使用者拍板的事項（GDPR 同意流程等）不要寫成本檔的
+  已完成變更；現況見
   `PROJECT-STATUS.md` 待使用者事項。

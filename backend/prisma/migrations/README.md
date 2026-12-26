@@ -184,7 +184,7 @@ CHECK 約束（值集合見 `backend/src/types/db-values.ts`）。Prisma schema
    migration 本身仍算套用成功。
 3. 套用後確認 9 個約束都在且已驗證（AAD 的
    `20261226030000` 套用後同一查詢會列出共 70 個，含數值範圍
-   約束 61 個，見下一節）：
+   約束 61 個（phase 2 後共 64 個、拆欄 migration 後共 66 個），見下一節）：
 
    ```sql
    SELECT rel.relname, con.conname, con.convalidated
@@ -209,14 +209,15 @@ CHECK 約束（值集合見 `backend/src/types/db-values.ts`）。Prisma schema
    寫入；驗證失敗代表有非法值，先清理再 VALIDATE，不要留下
    NOT VALID 約束），建好後
    `npx prisma migrate resolve --applied 20261226020000_add_db_value_check_constraints`
-   並以第 3 步查詢確認齊全（AAD 套用後共 70 個）。
+   並以第 3 步查詢確認齊全（AAD 套用後共 70 個，phase 2 後 64 個、拆欄後 66 個）。
 
 ## 數值範圍 CHECK 約束 migration（20261226030000，AAD）套用與復原
 
 `20261226030000_add_numeric_range_check_constraints` 為 61 個數值
-欄位、20 張表加每欄一個範圍約束（範圍見
-`backend/src/types/db-values.ts` 的 `NUMERIC_RANGE_CHECKS`；排除
-4 欄與理由見同檔 `NUMERIC_RANGE_EXCLUSIONS`）。與 ZU 相同，
+欄位、20 張表加每欄一個範圍約束（現行清單見
+`backend/src/types/db-values.ts` 的 `NUMERIC_RANGE_CHECKS`：
+phase 2 刪 6 欄、拆欄加 2 欄後共 57 欄、19 表；排除
+3 欄與理由見同檔 `NUMERIC_RANGE_EXCLUSIONS`）。與 ZU 相同，
 Prisma 不建模 CHECK，套用前後都要人工確認；排在 ZU 之後、挑
 離峰套用（20 張表，撞等鎖逾時的機會比 ZU 高，失敗重跑從第一
 張表開始、區塊冪等）。
@@ -229,9 +230,9 @@ Prisma 不建模 CHECK，套用前後都要人工確認；排在 ZU 之後、挑
 
    ```sql
    SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("bitsAmount" >= 0)) AS "bitsAmount" FROM "viewer_channel_messages";
-   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("watchSeconds" >= 0)) AS "watchSeconds", count(*) FILTER (WHERE NOT ("messageCount" >= 0)) AS "messageCount", count(*) FILTER (WHERE NOT ("emoteCount" >= 0)) AS "emoteCount" FROM "viewer_channel_daily_stats";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("watchSeconds" >= 0)) AS "watchSeconds", count(*) FILTER (WHERE NOT ("measuredWatchSeconds" >= 0)) AS "measuredWatchSeconds", count(*) FILTER (WHERE NOT ("estimatedWatchSeconds" >= 0)) AS "estimatedWatchSeconds", count(*) FILTER (WHERE NOT ("messageCount" >= 0)) AS "messageCount", count(*) FILTER (WHERE NOT ("emoteCount" >= 0)) AS "emoteCount" FROM "viewer_channel_daily_stats";
    SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("totalMessages" >= 0)) AS "totalMessages", count(*) FILTER (WHERE NOT ("chatMessages" >= 0)) AS "chatMessages", count(*) FILTER (WHERE NOT ("subscriptions" >= 0)) AS "subscriptions", count(*) FILTER (WHERE NOT ("cheers" >= 0)) AS "cheers", count(*) FILTER (WHERE NOT ("giftSubs" >= 0)) AS "giftSubs", count(*) FILTER (WHERE NOT ("raids" >= 0)) AS "raids", count(*) FILTER (WHERE NOT ("totalBits" >= 0)) AS "totalBits" FROM "viewer_channel_message_daily_aggs";
-   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("viewerCount" >= 0)) AS "viewerCount", count(*) FILTER (WHERE NOT ("chatCount" >= 0)) AS "chatCount" FROM "stream_metrics";
+   SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("viewerCount" >= 0)) AS "viewerCount" FROM "stream_metrics";
    SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("avgViewers" >= 0)) AS "avgViewers", count(*) FILTER (WHERE NOT ("peakViewers" >= 0)) AS "peakViewers", count(*) FILTER (WHERE NOT ("durationSeconds" >= 0)) AS "durationSeconds" FROM "stream_sessions";
    SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("streamSeconds" >= 0)) AS "streamSeconds", count(*) FILTER (WHERE NOT ("streamCount" >= 0)) AS "streamCount", count(*) FILTER (WHERE NOT ("avgViewers" >= 0)) AS "avgViewers", count(*) FILTER (WHERE NOT ("peakViewers" >= 0)) AS "peakViewers", count(*) FILTER (WHERE NOT ("subsTotal" >= 0)) AS "subsTotal" FROM "channel_daily_stats";
    SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("totalWatchTimeMinutes" >= 0)) AS "totalWatchTimeMinutes", count(*) FILTER (WHERE NOT ("totalSessions" >= 0)) AS "totalSessions", count(*) FILTER (WHERE NOT ("avgSessionMinutes" >= 0)) AS "avgSessionMinutes", count(*) FILTER (WHERE NOT ("totalMessages" >= 0)) AS "totalMessages", count(*) FILTER (WHERE NOT ("totalChatMessages" >= 0)) AS "totalChatMessages", count(*) FILTER (WHERE NOT ("totalSubscriptions" >= 0)) AS "totalSubscriptions", count(*) FILTER (WHERE NOT ("totalCheers" >= 0)) AS "totalCheers", count(*) FILTER (WHERE NOT ("totalBits" >= 0)) AS "totalBits", count(*) FILTER (WHERE NOT ("trackingDays" >= 0)) AS "trackingDays", count(*) FILTER (WHERE NOT ("longestStreakDays" >= 0)) AS "longestStreakDays", count(*) FILTER (WHERE NOT ("currentStreakDays" >= 0)) AS "currentStreakDays", count(*) FILTER (WHERE NOT ("activeDaysLast30" >= 0)) AS "activeDaysLast30", count(*) FILTER (WHERE NOT ("activeDaysLast90" >= 0)) AS "activeDaysLast90", count(*) FILTER (WHERE NOT ("mostActiveMonthCount" >= 0)) AS "mostActiveMonthCount", count(*) FILTER (WHERE NOT ("watchTimePercentile" >= 0 AND "watchTimePercentile" <= 100)) AS "watchTimePercentile", count(*) FILTER (WHERE NOT ("messagePercentile" >= 0 AND "messagePercentile" <= 100)) AS "messagePercentile" FROM "viewer_channel_lifetime_stats";
@@ -250,6 +251,16 @@ Prisma 不建模 CHECK，套用前後都要人工確認；排在 ZU 之後、挑
    SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("totalBits" >= 0)) AS "totalBits", count(*) FILTER (WHERE NOT ("eventCount" >= 0)) AS "eventCount" FROM "cheer_daily_agg";
    ```
 
+   注意：上列 20 行中 19 行由 `NUMERIC_RANGE_CHECKS` 現行
+   清單產生（57 欄；phase 2 已刪的 6 欄不在內），
+   `channel_daily_stats` 那行是 phase 2 前的額外盤點。第一段套用時
+   `20261226030000` 仍會為 `stream_metrics."chatCount"` 與
+   `channel_daily_stats` 五欄建 CHECK（共 61 個），套用前
+   另跑下面這行盤點 `chatCount`（其餘 5 欄由上列 `channel_daily_stats` 行涵蓋；phase 2 後欄位已刪、跳過）：
+   `SELECT count(*) FILTER (WHERE NOT ("chatCount" >= 0)) AS "chatCount" FROM "stream_metrics";`
+   `viewer_channel_daily_stats` 那行含拆欄兩欄，第 10 支
+   （`20261227030000`）套用前該表改跑不含兩欄的版本：
+   `SELECT count(*) AS total, count(*) FILTER (WHERE NOT ("watchSeconds" >= 0)) AS "watchSeconds", count(*) FILTER (WHERE NOT ("messageCount" >= 0)) AS "messageCount", count(*) FILTER (WHERE NOT ("emoteCount" >= 0)) AS "emoteCount" FROM "viewer_channel_daily_stats";`
    有違規的欄位先由人決定清理方式，不要自動 UPDATE。已知可能
    有歷史負值的是 `stream_sessions."durationSeconds"`（舊
    EventSub offline 未夾值）；確認要清理時可用：
@@ -273,7 +284,7 @@ Prisma 不建模 CHECK，套用前後都要人工確認；排在 ZU 之後、挑
    完整清單以第 1 步盤點為準；psql 以外的輸出多半看不到，
    PostgreSQL server log 會記），其餘表照常，migration 本身
    仍算套用成功。
-3. 套用後以上一節第 3 步的查詢確認共 70 個約束（ZU 9 個 +
+3. 套用後以上一節第 3 步的查詢確認共 70 個約束（phase 2 後 64 個、拆欄 migration 後 66 個；ZU 9 個 +
    AAD 61 個）都在且 `convalidated` 為 true。缺哪張表的約束：
    清理該表違規值後，用 psql 執行 migration.sql 中該表的區塊
    （BEGIN 到 COMMIT）補建，再重跑查詢。Prisma 不會重跑已套用
@@ -372,17 +383,19 @@ phase 2 已實作：程式移除匯出 `channel_daily_stats` raw 查詢
 日欄位加 `@db.Date`；`db-values.ts` 清單同步移除 6 個數值
 CHECK，約束總數 70→64（數值範圍 61→55 + 有限集合 9）。
 時間戳排在 `20261227010000_fix_message_text_default_and_fk_guards`
-之後：該支要先對 `messageText` 補 DEFAULT，本支才刪該欄，
-順序不可顛倒。
+之後、`20261227030000_watch_time_measured_estimated_split`
+（觀看時數拆欄）之前：fix_guards 要先對 `messageText` 補
+DEFAULT，本支才刪該欄；拆欄排在本支之後，套用順序不可顛倒。
 
 套用順序（不可跳步）：
 
 1. 確認 phase 1 版已上線穩定（新碼不再讀寫死欄/死表）。
    注意部署順序：含本支的 release 一旦 `migrate deploy` 就會
-   一次套完所有待套 migration（含本支），不套則部署入口中止；
-   所以必須先 push 並部署不含本支的版本（phase 1 + fix_guards
-   共 8 支）確認穩定，再 push 含本支的 commit 套第 9 支，
-   不可把兩批一起 push。
+   一次套完所有待套 migration（含本支與拆欄），不套則部署
+   入口中止；所以必須先 push 並部署不含本支與拆欄的版本
+   （phase 1 + fix_guards 共 8 支）確認穩定，再 push 含本支
+   不含拆欄的 commit 套第 9 支，最後才 push 含拆欄的 commit
+   套第 10 支，三段不可一起 push。
 2. 備份並確認備份可讀（見「既有正式資料庫」第 1 步）。
 3. 跑上方「phase 2 前唯讀盤點」：死欄非空/非預設須全為 0、
    日期須全為 UTC 午夜、`cheer_daily_agg.date` 須全為
@@ -424,7 +437,7 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 （第一個 schema 還在時重放第二個，斷言 FK 齊全且 phase 2
 死欄/死表已刪、日欄位為 date）。
 
-## 9 支待套 migration 精確套用順序（分兩段，2026-12-27 定案）
+## 10 支待套 migration 精確套用順序（分三段，2026-12-27 定案）
 
 待套清單（依序，`prisma migrate deploy` 會照時間戳順序套用，
 不要逐支手動跑 SQL）：
@@ -438,24 +451,31 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 7. `20261226120000_aeq_dead_fields_phase1`
 8. `20261227010000_fix_message_text_default_and_fk_guards`
 9. `20261227020000_dead_fields_phase2`（第二段，見下）
+10. `20261227030000_watch_time_measured_estimated_split`（第三段，
+    觀看時數拆欄，見「觀看時數拆欄」節）
 
-定案：分兩段——第一段離峰一次依序套完前 8 支並部署確認
+定案：分三段——第一段離峰一次依序套完前 8 支並部署確認
 phase 1 穩定，第二段才套第 9 支 phase 2（見上方
-「phase 2 套用順序」與下方門檻）。含 phase 2 的 commit
-不可與前批一起 push，否則 `migrate deploy` 一次套完
-9 支。以下指令是第一段，在 VPS 上執行；`<sha>` 是含前
-8 支、不含 phase 2 的 commit（以 push 前確認為準）。
+「phase 2 套用順序」與下方門檻），第三段套第 10 支拆欄。
+含 phase 2 或拆欄的 commit 不可與第一段一起 push，含拆欄
+的 commit 也不可與第二段一起 push，否則 `migrate deploy`
+一次套完 10 支跳過觀察期。以下指令是第一段，在 VPS 上
+執行；`<sha>` 是含前 8 支、不含 phase 2 與拆欄的 commit
+（以 push 前確認為準）。
 
 ### 前置（缺一不可）
 
 1. **備份先行**：依 `deploy/vps/README.md`「DB 備份與還原」
    跑一次備份並確認可讀；手動備份放 `~/backups/` 根目錄
    （自動備份的修剪只動 `auto/` 子目錄，不會刪它）。
-2. **CHECK 兩支唯讀盤點**：照上方兩節的盤點查詢跑完，有非法
-   既有值先由人決定清理，不要自動 UPDATE。
+2. **CHECK 兩支唯讀盤點**：照上方兩節的盤點查詢跑完（拆欄
+   兩欄在第 10 支套用前不存在，daily 那行用不含兩欄的版本），
+   有非法既有值先由人決定清理，不要自動 UPDATE。
 3. **不要與備份重疊**：前 2 支沒有 lock_timeout，會排在
-   pg_dump 後面並擋住後續查詢；CHECK 兩支與第 8 支等鎖
-   5 秒就失敗。確認備份 cron 不在套用窗口內執行。
+   pg_dump 後面並擋住後續查詢；CHECK 兩支與第 8、9、10 支
+   等鎖 5 秒就失敗，第 10 支回填期間擋 daily 寫入（最長
+   30 秒）。
+   確認備份 cron 不在套用窗口內執行。
 4. **入口腳本版本**：比對 VPS `~/bin/twitch-deploy-entry`
    的 sha256 與 repo `deploy/vps/deploy_entry.sh`，舊入口
    沒有換版前中止檢查，先依 deploy README 人工重裝。
@@ -469,16 +489,18 @@ phase 1 穩定，第二段才套第 9 支 phase 2（見上方
 從本機把該 commit 的 prisma 目錄送過去：
 
 ```sh
-# 本機：送出含前 8 支、不含 phase 2 的 prisma 目錄
+# 本機：送出含前 8 支、不含 phase 2 與拆欄的 prisma 目錄
 git archive <sha> backend/prisma | ssh ubuntu@<VPS> \
   'mkdir -p ~/twitch-migrate-<sha12> && tar -x -C ~/twitch-migrate-<sha12>'
 
-# VPS：先確認目錄含第 8 支且不含第 9 支 phase 2，不符就停（送錯版本）。
-# 必須看到 OK 才可往下；看到 STOP 就不要執行後面的 deploy
+# VPS：先確認目錄含第 8 支且不含第 9 支 phase 2 與第 10 支拆欄，
+# 不符就停（送錯版本）。必須看到 OK 才可往下；看到 STOP 就不要
+# 執行後面的 deploy
 ls ~/twitch-migrate-<sha12>/backend/prisma/migrations/20261227010000_fix_message_text_default_and_fk_guards \
-  && if [ -d ~/twitch-migrate-<sha12>/backend/prisma/migrations/20261227020000_dead_fields_phase2 ]; then \
-       echo "STOP: 目錄含 phase 2，送錯版本，不要 deploy"; \
-     else echo "OK: 含第 8 支、不含 phase 2"; fi
+  && if [ -d ~/twitch-migrate-<sha12>/backend/prisma/migrations/20261227020000_dead_fields_phase2 ] \
+       || [ -d ~/twitch-migrate-<sha12>/backend/prisma/migrations/20261227030000_watch_time_measured_estimated_split ]; then \
+       echo "STOP: 目錄含 phase 2 或拆欄，送錯版本，不要 deploy"; \
+     else echo "OK: 含第 8 支、不含 phase 2 與拆欄"; fi
 
 # VPS：看待套清單——必須是上面前 8 支的尾段（已套幾支就少幾支），
 # 出現清單外的名字或順序不符就停下調查，不要 deploy
@@ -504,33 +526,56 @@ cd ~/twitch && docker compose run --rm --no-deps \
   -w /src/backend twitch-backend npx prisma migrate status
 ```
 
-順序總則：先讓含前 8 支、不含 phase 2 的 commit 通過 CI（PR 或 push 後看
+順序總則：先讓含前 8 支、不含 phase 2 與拆欄的 commit 通過 CI（PR 或 push 後看
 CI 全綠），再備份、套 migration，最後才合併／部署新碼；
 不要「先 push 讓部署中止」——Vercel 不等 CI，新前端會先
-上線配舊後端。只推第一段的寫法：phase 2 commit 之後若已
+上線配舊後端。每一段的 `<sha>` 推之前先在分支或 PR 上
+確認 CI 全綠（`deploy-backend` 等 backend 綠燈，紅燈就
+部署不了）。只推第一段的寫法：phase 2 commit 之後若已
 疊了其他 commit，推它之前那顆：
 `git push origin <phase 2 commit 的父 commit>:main`；
-含 phase 2 的 commit 留在本地，等第一段部署穩定後再推。
+含 phase 2 與拆欄的 commit 留在本地，等第一段部署穩定後
+再依序推第二、三段。注意 phase 2 的父 commit
+（`19eafcc7`）backend 有一支過期 wiring 測試
+（`viewer.routes.wiring.test.ts` 未跟上 `channelsQuerySchema`，
+修正只在含 phase 2 的 commit 之後），直接推會 CI 紅、
+第一段部署不了：第一段 `<sha>` 須先在該 commit 之上補
+一顆只修該測試的 commit（cherry-pick 後續修正的測試檔
+即可，不含 phase 2/拆欄 migration），確認 CI 全綠再推；
+第二、三段屆時以 rebase 或 merge 接上，避免非
+fast-forward。
 
 第二段（第 9 支）套用同第一段的專用目錄做法，差別只在
-`<sha>` 換成含 phase 2 的 commit、檢查改為目錄必須含
-`20261227020000_dead_fields_phase2`（看到 OK 才 deploy）、
-`migrate status` 待套清單必須只剩第 9 支；不要用
-`~/twitch-release`（第一段部署後它也只有前 8 支，照套
-會誤報 up to date）。
+`<sha>` 換成含 phase 2 不含拆欄的 commit、檢查改為目錄
+必須含 `20261227020000_dead_fields_phase2` 且不含
+`20261227030000_watch_time_measured_estimated_split`
+（看到 OK 才 deploy）、`migrate status` 待套清單必須只剩
+第 9 支；不要用 `~/twitch-release`（第一段部署後它也只有
+前 8 支，照套會誤報 up to date）。只推第二段的寫法同理：
+`git push origin <拆欄 commit 的父 commit>:main`。
+
+第三段（第 10 支）同樣用專用目錄，`<sha>` 換成含拆欄的
+commit、檢查目錄必須含
+`20261227030000_watch_time_measured_estimated_split`、
+`migrate status` 待套清單必須只剩第 10 支；套用後盡快
+換版並跑「觀看時數拆欄」節的補修 UPDATE。
 
 ### 套後驗證
 
-1. CHECK 約束逐名比對（不能只數 70：有非法值時只留
+1. CHECK 約束逐名比對（不能只數總數：有非法值時只留
    WARNING、migration 仍算成功）：跑上方「CHECK 約束
-   migration」第 3 步的查詢，確認 70 個都在且
-   `convalidated` 全為 true；缺哪個照該節補建。
+   migration」第 3 步的查詢，逐名確認都在且 `convalidated`
+   全為 true——第一段套後共 70 個、第二段 phase 2 後共
+   64 個、第三段拆欄後共 66 個（含拆欄兩欄非負）；缺哪個
+   照該節補建。
 2. 部署新碼後：`~/twitch/REVISION` 為新版、
    `curl -fsS http://127.0.0.1:8080/api/health` 正常、
    登入抽測（全員重登屬預期）、比對 Vercel 部署 commit
    與 REVISION 一致。
 3. 套用與換版間隔要短：CHECK 已套、舊碼還在跑的窗口內，
    舊碼未夾負時長的關台寫入可能被 CHECK 擋下。
+4. 第三段換版後跑「觀看時數拆欄」節補修 UPDATE（兩句、同一交易），隔天看
+   對帳 log 的「拆欄不一致列」應歸零，再跑全量重算。
 
 ### 失敗復原
 
@@ -551,7 +596,8 @@ cd ~/twitch && docker compose run --rm --no-deps \
 ### phase 2 門檻（死欄/死表刪除與日期轉型）
 
 phase 2 已實作於未 push 的本地 commit，須另一次部署，
-不可與第一段合併 push（一次套完 9 支就跳過觀察期）。
+不可與第一段或第三段拆欄合併 push（一次套完 10 支就
+跳過觀察期）。
 套用前全數滿足才做：
 
 1. phase 1（第 7、8 支）已套用且新碼上線穩定運行一段
@@ -561,3 +607,78 @@ phase 2 已實作於未 push 的本地 commit，須另一次部署，
 3. 套用前備份完成並驗可讀（刪欄/刪表不可逆，靠備份還原）。
 4. 離峰執行；日期轉型整表重寫可能超過 statement timeout，
    先以盤點耗時估算。
+5. 套用順序以時間戳為準：本支 `20261227020000` 排在拆欄
+   `20261227030000`（第 10 支）之前，先套本支、部署確認後
+   才套拆欄；不要為了先套拆欄改時間戳，否則正式環境與
+   CI 空庫的套用順序不一致。
+
+## 觀看時數拆欄（20261227030000）套用與補修
+
+`20261227030000_watch_time_measured_estimated_split` 為
+`viewer_channel_daily_stats` 新增 `measuredWatchSeconds` /
+`estimatedWatchSeconds` 兩欄、回填（`extension` 歸 measured、
+其餘歸 estimated，只升不降、不動 `updatedAt`）並加兩欄非負
+CHECK（約束總數 64 → 66）。刻意不加
+`watchSeconds = GREATEST(measured, estimated)` 等式 CHECK：
+先套 migration 再換版、回滾只換映像，舊碼只寫 `watchSeconds`
+會撞等式約束讓心跳被丟棄；等式 CHECK 留待新版穩定後後續
+migration。
+
+套用前唯讀盤點（估回填列數與持鎖時間）：
+
+```sql
+SELECT source, count(*) AS rows,
+       count(*) FILTER (WHERE "watchSeconds" > 0) AS positive
+FROM viewer_channel_daily_stats GROUP BY source;
+```
+
+套用後盡快換版。換版後跑一次補修（兩句、同一交易），清掉
+套用與換版之間舊碼寫的不一致列（可重跑、不動 `updatedAt`；
+對帳 job 的「拆欄不一致列」應歸零）。第一句處理舊碼把
+`watchSeconds` 寫得比兩欄大；第二句處理舊碼下修
+`watchSeconds`（如舊聊天重算下修、舊心跳取代推算列）：
+非 extension 列的 estimated 跟著下修，watch 回到取較大。
+先補修、再跑全量重算（重算只修正 lifetime/summary，不改 daily 兩欄）：
+
+```sql
+BEGIN;
+LOCK TABLE viewer_channel_daily_stats IN SHARE ROW EXCLUSIVE MODE;
+UPDATE viewer_channel_daily_stats
+SET "measuredWatchSeconds" = CASE
+      WHEN source = 'extension'
+        THEN GREATEST("measuredWatchSeconds", "watchSeconds")
+      ELSE "measuredWatchSeconds"
+    END,
+    "estimatedWatchSeconds" = CASE
+      WHEN source <> 'extension'
+        THEN GREATEST("estimatedWatchSeconds", "watchSeconds")
+      ELSE "estimatedWatchSeconds"
+    END
+WHERE "watchSeconds" > GREATEST("measuredWatchSeconds", "estimatedWatchSeconds");
+UPDATE viewer_channel_daily_stats
+SET "measuredWatchSeconds" = CASE
+      WHEN source = 'extension'
+        THEN GREATEST("measuredWatchSeconds", "watchSeconds")
+      ELSE "measuredWatchSeconds"
+    END,
+    "estimatedWatchSeconds" = CASE
+      WHEN source <> 'extension'
+        THEN "watchSeconds"
+      ELSE "estimatedWatchSeconds"
+    END,
+    "watchSeconds" = CASE
+      WHEN source <> 'extension'
+        THEN GREATEST("measuredWatchSeconds", "watchSeconds")
+      ELSE GREATEST("measuredWatchSeconds", "estimatedWatchSeconds")
+    END
+WHERE "watchSeconds" < GREATEST("measuredWatchSeconds", "estimatedWatchSeconds");
+COMMIT;
+```
+
+回填交易 `statement_timeout` 30 秒；逾時大聲失敗，先
+`npx prisma migrate resolve --rolled-back 20261227030000_watch_time_measured_estimated_split`
+再挑離峰重跑 migrate deploy（加欄 IF NOT EXISTS、回填冪等、
+約束區塊 DROP IF EXISTS 後重建）。反覆逾時表示 30 秒不夠：
+用 psql 調高 `statement_timeout` 手動跑 migration.sql 三個
+區塊，再 `resolve --applied` 同名。兩欄非負約束若因非法值
+未建立，清理後以 psql 補跑 migration.sql 第三個區塊。

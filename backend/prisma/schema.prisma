@@ -2,7 +2,8 @@
 // 新表用 timestamptz、舊 timestamp 視 UTC wall time。日期轉型一律
 // col::date（不可 AT TIME ZONE，負時區 session 會少一天）。
 // 數值欄位的範圍約束不在本檔建模（Prisma 不支援 CHECK）：
-// 數值範圍 CHECK 由 migration 20261226030000 建立、死欄位移除後剩 55 個
+// 數值範圍 CHECK 由 migration 20261226030000 建立、死欄位移除與
+// 觀看時數拆欄後剩 57 個
 // 範圍約束，單一來源與排除清單見 backend/src/types/db-values.ts
 // 的 NUMERIC_RANGE_CHECKS / NUMERIC_RANGE_EXCLUSIONS。新增數值
 // 欄位時，db-values.test.ts 的完整性檢查會要求在兩清單之一做
@@ -187,20 +188,24 @@ model StreamMetric {
 }
 
 model ViewerChannelDailyStat {
-  id           String   @id @default(uuid())
-  viewerId     String
-  channelId    String
-  date         DateTime @db.Date // UTC 日
-// daily 為觀看時數規劃中的唯一權威來源，lifetime/summary
-// 應由 FLOOR(SUM(watchSeconds)/60) 重算（方案：docs/technical/watch-time-single-source.md）
-  watchSeconds Int      @default(0)
-  messageCount Int      @default(0)
-  emoteCount   Int      @default(0)
-  source       String   @default("chat") // DailyStatSource: "chat" | "message" | "extension" (CHECK viewer_channel_daily_stats_source_check)（chat=flush 建的 0 秒列、message=訊息推算估算、extension=實測優先）
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-  channel      Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
-  viewer       Viewer   @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+  id                    String   @id @default(uuid())
+  viewerId              String
+  channelId             String
+  date                  DateTime @db.Date // UTC 日
+  // daily 為觀看時數唯一權威來源：measured 為 extension 實測、
+  // estimated 為聊天推算，有效值 watchSeconds = GREATEST(measured, estimated)；
+  // lifetime/summary 由 FLOOR(SUM(watchSeconds)/60) 重算
+  //（方案：docs/technical/watch-time-single-source.md）
+  watchSeconds          Int      @default(0)
+  measuredWatchSeconds  Int      @default(0)
+  estimatedWatchSeconds Int      @default(0)
+  messageCount          Int      @default(0)
+  emoteCount            Int      @default(0)
+  source                String   @default("chat") // DailyStatSource: "chat" | "message" | "extension" (CHECK viewer_channel_daily_stats_source_check)（導出標示：chat=flush 建列未重算、message=已推算且無實測、extension=有實測）
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  channel               Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  viewer                Viewer   @relation(fields: [viewerId], references: [id], onDelete: Cascade)
 
   @@unique([viewerId, channelId, date])
   @@index([updatedAt, viewerId, channelId]) // 優化：增量查詢後續聚合欄位回表成本

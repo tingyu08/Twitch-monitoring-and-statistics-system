@@ -534,16 +534,21 @@ async function main() {
         channelId: string;
         date: Date;
         watchSeconds: number;
+        estimatedWatchSeconds: number;
+        source: string;
         messageCount: number;
         emoteCount: number;
       }> = [];
 
       for (const [dateStr, dayMsgs] of mockMsgsByDate) {
+        const seedWatchSeconds = randomInt(1800, 14400); // 30 分鐘到 4 小時
         dailyStats.push({
           viewerId: yourViewer.id,
           channelId: mockChannelId,
           date: new Date(dateStr),
-          watchSeconds: randomInt(1800, 14400), // 30 分鐘到 4 小時
+          watchSeconds: seedWatchSeconds,
+          estimatedWatchSeconds: seedWatchSeconds,
+          source: "message",
           messageCount: dayMsgs.length,
           emoteCount: Math.floor(dayMsgs.length * 0.3),
         });

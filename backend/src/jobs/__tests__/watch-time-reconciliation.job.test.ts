@@ -39,7 +39,7 @@ describe("WatchTimeReconciliationJob", () => {
   });
 
   it("無漂移時回傳彙總並記 info，不記 warn", async () => {
-    // lifetime+summary 單支合併查詢，zero-watch 循序第二支
+    // lifetime+summary 單支合併查詢，zero-watch 第二支、拆欄不一致第三支
     queryRaw
       .mockResolvedValueOnce([
         {
@@ -47,6 +47,7 @@ describe("WatchTimeReconciliationJob", () => {
           summary: tableRow({ totalPairs: 8, missingStoredPairs: 2 }),
         },
       ])
+      .mockResolvedValueOnce([{ count: BigInt(0) }])
       .mockResolvedValueOnce([{ count: BigInt(0) }]);
 
     const result = await new WatchTimeReconciliationJob().run(new Date("2026-12-25T02:40:00Z"));
@@ -79,7 +80,8 @@ describe("WatchTimeReconciliationJob", () => {
           summary: tableRow({ lowerPairs: 2, maxLowerDiffMinutes: 9 }),
         },
       ])
-      .mockResolvedValueOnce([{ count: BigInt(4) }]);
+      .mockResolvedValueOnce([{ count: BigInt(4) }])
+      .mockResolvedValueOnce([{ count: BigInt(0) }]);
 
     const result = await new WatchTimeReconciliationJob().run();
 
@@ -94,6 +96,21 @@ describe("WatchTimeReconciliationJob", () => {
     expect(message).toContain("未修改資料");
     // drift 是資料發現不是 job 失敗，仍記 success
     expect(jobEntry("watch-time-reconciliation")?.lastOutcome).toBe("success");
+  });
+
+  it("拆欄不一致列只計數不算漂移（寫入路徑會正規化）", async () => {
+    queryRaw
+      .mockResolvedValueOnce([{ lifetime: tableRow(), summary: tableRow() }])
+      .mockResolvedValueOnce([{ count: BigInt(0) }])
+      .mockResolvedValueOnce([{ count: BigInt(7) }]);
+
+    const result = await new WatchTimeReconciliationJob().run();
+
+    expect(result?.hasDrift).toBe(false);
+    expect(result?.splitInconsistentRows).toBe(7);
+    const message = (logger.info as jest.Mock).mock.calls[0][1] as string;
+    expect(message).toContain("拆欄不一致列 7 筆");
+    expect(logger.warn).not.toHaveBeenCalled();
   });
 
   it("查詢失敗時回傳 null 並記 error，不拋出", async () => {
@@ -119,6 +136,7 @@ describe("WatchTimeReconciliationJob", () => {
       expect(jobEntry("watch-time-reconciliation")?.lastOutcome).toBe("failure");
       queryRaw
         .mockResolvedValueOnce([{ lifetime: tableRow(), summary: tableRow() }])
+        .mockResolvedValueOnce([{ count: BigInt(0) }])
         .mockResolvedValueOnce([{ count: BigInt(0) }]);
       await expect(job.run()).resolves.not.toBeNull();
     } finally {

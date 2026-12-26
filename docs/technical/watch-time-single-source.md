@@ -1,14 +1,13 @@
-# 觀看時數單一來源方案（第 6 輪審查 UL）
+# 觀看時數單一來源方案
 
-狀態：**方案文件 + 每日唯讀對帳防護**。本階段不做資料模型大改、不改任何寫入
-語意；文末 6 項決策未經使用者拍板前，後續階段不得自行決定。
-（WN 更新：C-1、C-3 已完成，見 §4；C-2 受控入口已存在
-`backend/src/scripts/recompute-lifetime-stats.ts`。§1 表格為當時快照，
-§2 第 1、4 點已修、第 3 點「無入口」敘述已過時（各處有標記）。
-B 階段仍待 §5 決策。）
+狀態：**已定案並實作拆欄合併（2026-12-27 使用者指示直接修，
+依 §5 建議選項）**。daily 拆 measured/estimated 兩欄、有效值
+取較大；lifetime/summary 仍增量同步、讀取面 GREATEST 未拿掉
+（B-3 待全量重算後，見 §4）。§1 表格為當時快照，§2 各點
+現況以標記為準。
 
-範圍：觀眾觀看時數（viewer watch time）。`channel_daily_stats.streamSeconds` 與
-`stream_sessions` 是「開台時數」，不在本題。
+範圍：觀眾觀看時數（viewer watch time）。`channel_daily_stats.streamSeconds`
+（該表已於死欄位 phase 2 刪除）與 `stream_sessions` 是「開台時數」，不在本題。
 
 ## 1. 現況：三份時數、多個寫入者
 
@@ -68,8 +67,8 @@ B 階段仍待 §5 決策。）
 - 優點：實測與估算不再互相覆蓋（解不一致 2）；lifetime 可自癒重算
   （解 3）；讀取面統一（解 1）；遷移可分步、每步可回退。
 - 缺點：需要 migration 與回填（舊列依 `source` 分類：`extension`→measured，
-  `message/chat`→estimated，`chat` 的 0 秒列兩欄皆 0）；同日合併規則
-  需要使用者決策（見 §5-1）。
+  其餘→estimated；`source` 後加、早期列全標 chat 且可能有秒數，
+  不可假設 chat 列為 0）；同日合併規則已定案取較大（§5-1）。
 
 ### C. 先收斂寫入（B 的前置）
 
@@ -91,11 +90,11 @@ B 階段仍待 §5 決策。）
    （二選一，實作時依寫入量評估）。附測試。
    **已完成（WN）**：下修維持精確覆寫，其餘無條件只升不降同步
    （`UPDATE ... FROM (SELECT FLOOR(SUM/60)) WHERE col < minutes`），
-   不牴觸 §5-2；足跡當天起含估算值，第一筆心跳取代估算時可能
-   當天下降，屬 §5-1 未決事項。
+   不牴觸 §5-2；足跡當天起含估算值。拆欄後第一筆心跳不再
+   取代估算，有效值不下降。
 2. **C-2 全量重算入口**：為 `runLifetimeStatsUpdate(true)` 加受控入口
    （管理腳本，需明確參數），並在對帳告警持續偏高時手動執行；
-   是否自動允許下降屬決策 §5-2，未拍板前維持手動。
+   依 §5-2 定案維持手動受控執行。
    （入口已存在：`backend/src/scripts/recompute-lifetime-stats.ts`，
    需 `--confirm-full-recompute` 旗標。）
 3. **C-3 重算佇列持久化**：chat 重算待辦落 DB（或啟動時掃描
@@ -107,46 +106,58 @@ B 階段仍待 §5 決策。）
    （同持 per-viewer advisory lock，不需 generation guard），記憶體
    佇列每輪補撈超過 60 秒且 7 天內的待辦；overflow 只延後不遺失，
    關機沒排完的待辦重啟續跑、不計 dropped。
-4. **B-1 schema 拆欄**：daily 新增 measured/estimated 欄 + 回填 migration
-   （依 `source` 分類）；寫入端雙寫，讀取仍用 `watchSeconds`。
-5. **B-2 合併規則上線**：依 §5-1 決策由 measured/estimated 導出
-   `watchSeconds`；心跳不再取代估算、chat 不再被 extension 列擋下。
-6. **B-3 lifetime/summary 純重算**：移除增量差值維護，改同 tx 或 job
-   由 SUM(daily) 重算；讀取面拿掉 GREATEST 三方取大，統一讀重算值。
-7. **B-4 清理**：`source` 標籤退場或改為導出標示（§5-3/§5-6）；
-   對帳 job 改為長期監控（門檻內應恆為 0 告警）。
+4. **B-1 schema 拆欄（已完成）**：daily 新增 measured/estimated 欄 +
+   回填 migration（`20261227030000_watch_time_measured_estimated_split`，
+   待 VPS 套用）；刻意不加等式 CHECK（舊映像回滾只寫
+   `watchSeconds` 會撞約束丟心跳），舊碼寫的不一致列寫入時
+   正規化、換版後補修 UPDATE 清零，等式 CHECK 留後續 migration。
+5. **B-2 合併規則（已完成）**：`watchSeconds = GREATEST(measured,
+   estimated)`；心跳只累加 measured（每日上限只算實測）、
+   chat 重算只更新 estimated；`source` 改導出標示；足跡卡
+   標示可能含推估。
+6. **B-3 lifetime/summary 純重算（未完成）**：目前維持增量同步
+   與讀取面 GREATEST。先離峰跑受控全量重算清歷史偏高、對帳
+   偏高歸零後，再移除增量維護並拿掉 GREATEST。
+7. **B-4 清理（部分完成）**：`source` 已改導出標示；等式 CHECK
+   與正規化片段移除待新版穩定後後續 migration；對帳 job 為
+   長期監控（含拆欄不一致筆數，不計入 drift）。
 
-## 5. 待使用者決策（未拍板前不自行決定）
+## 5. 定案（2026-12-27 使用者指示直接修，依建議選項；事後可改）
 
 1. **同日 chat 估算 vs extension 實測以誰為準？**
    選項：實測優先（現況取代語意）／取較大／區間聯集（需存區間，成本高）。
-   建議：**取較大**（`MAX(measured, estimated)`）——實測只涵蓋有開
+   **定案：取較大**（`MAX(measured, estimated)`）——實測只涵蓋有開
    extension 的時段，估算涵蓋聊天時段，取大最不低估；聯集最準但要存
    區間且 chat 區間本身是估算，效益有限。
 2. **歷史總數可否下降？**（修正高估時 lifetime 變小，使用者看得到）
-   建議：允許，但只透過 C-2 受控全量重算、並先看對帳數字規模再執行；
-   日常增量維持只升不降，避免數字天天跳動。
+   **定案：允許，但只透過 C-2 受控全量重算**、並先看對帳數字規模
+   再執行；日常增量維持只升不降。既有例外：聊天重算下修同步
+   以 SUM(daily) 精確覆寫，歷史偏高部分會一併下降（保留現行）。
 3. **舊 `source` 標籤處理**：`'chat'`（0 秒列）與 `'message'`（估算）
-   在 B 拆欄後如何歸類/退場。建議：回填時 `chat`→兩欄皆 0、
-   `message`→estimated；B-4 後 `source` 改導出值（有 measured 標
-   extension，否則 message），不再作為寫入判斷依據。
+   在 B 拆欄後如何歸類/退場。**定案：回填 `extension`→measured、
+   其餘（含 chat）→estimated**（source 後加、早期 chat 列可能有
+   秒數）；`source` 改導出值（有 measured 標 extension、已推算
+   標 message、建列未重算標 chat），不再作為寫入判斷依據
+   （正規化舊列時除外）。
 4. **清訊息是否刪推算時數？**（現況：清除標記當天 GREATEST 保留估算；
    隱私清除另有規則，見 `viewer-privacy.controller.ts` 註解）
-   建議：維持現況（時數是行為彙總、非訊息內容），但需使用者確認
-   與 GDPR 刪除預期一致。
+   **定案：維持現況**（時數是行為彙總、非訊息內容，清除標記當天
+   推算只升不降）。
 5. **多頻道同時觀看計法**：同一時間開兩個頻道，兩邊都計滿（現況）
-   或要去重/折半？建議：維持現況（各頻道獨立計），去重需跨頻道
+   或要去重/折半？**定案：維持現況（各頻道獨立計）**，去重需跨頻道
    區間運算且與「對該頻道的忠誠度」語意不符。
 6. **UI 是否標示估算/實測？**（如「約 X 小時（推估）」）
-   建議：B-2 後在足跡頁標示來源比例或「含推估」提示，列表維持單一數字；
-   是否做由使用者決定。
+   **定案：足跡總時數卡標示「可能含依聊天訊息推估的時數」**
+   （靜態文案，不改 API；來源比例留待日後），列表維持單一數字。
 
-## 6. 對帳防護（UL 已上線）
+## 6. 對帳防護（已上線）
 
 `backend/src/jobs/watch-time-reconciliation.job.ts`：每日台北時間 06:10
 （lifetime 每日 job 之後）唯讀比對 lifetime、summary 與
 `FLOOR(SUM(daily.watchSeconds)/60)`，統計偏高/偏低筆數與最大差異
 （容忍 1 分鐘 floor 誤差），另查「有訊息但從未重算的已關閉日」筆數
 （UM：限 source='chat' 且重算資格相符者，合法 0 秒不算漂移）；
-只 log 彙總告警、不改資料、不記 viewer 明文。排程可用
+另查拆欄不一致列（`watchSeconds <> GREATEST(measured, estimated)`，
+舊碼在 migration 後寫的列；只列入訊息、不計入 drift，補修後
+應歸零）。只 log 彙總告警、不改資料、不記 viewer 明文。排程可用
 `WATCH_TIME_RECONCILIATION_CRON` 覆寫。

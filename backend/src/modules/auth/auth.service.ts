@@ -47,13 +47,13 @@ export interface Streamer {
 }
 
 const CHANNEL_UPSERT_MAX_ATTEMPTS = 5;
-// 登入 OAuth（token 交換 + userinfo）總預算 35 秒。
-// 前端交換逾時預設 75 秒（frontend callback route）；後端其後還有
-// upsert 與 token 交易（最壞約 21 秒），OAuth 壓在 35 秒內時
-// 35 + 21 = 56 秒，一般情況下連 60 秒的反向代理都放得下。
-// 代價：OAuth 花 35–60 秒才會成功的登入改為失敗（原本多半也被
-// 前端 75 秒或代理切斷）。Vercel 函式上限與 VPS 代理逾時仍待確認，
-// 見 docs/technical/pending-decisions.md。
+// 登入 OAuth（token 交換 + userinfo）總預算 35 秒（定案值）。
+// 前端交換逾時預設 75 秒（frontend callback route）；其後 token
+// 交易最壞約 21 秒，35 + 21 = 56 秒 < 75 秒（守衛測試鎖住此
+// 關係）。56 秒是一般情況而非絕對最壞：streamer/viewer upsert
+// 等連線與鎖的極端情況可再疊加，機率低、不為此放寬。代價：
+// OAuth 花 35–60 秒才會成功的登入改為失敗。Vercel 函式上限與
+// VPS 代理逾時的設定清單見 docs/technical/pending-decisions.md。
 const LOGIN_OAUTH_DEADLINE_MS = 35_000;
 const CHANNEL_UPSERT_BASE_DELAY_MS = 2000;
 

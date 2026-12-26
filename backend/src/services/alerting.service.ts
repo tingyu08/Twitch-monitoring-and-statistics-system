@@ -1,11 +1,11 @@
 /**
- * 主動告警機制骨架（工程準備，待使用者選通道）。
+ * 主動告警（定案：預設啟用，見 docs/technical/pending-decisions.md）。
  *
- * 預設不啟用（ALERT_ENABLED 未設=false，沒有計時器、沒有新 log）；
- * 啟用後定期評估 job 狀態與收益/匯出佇列訊號，經通道抽象送出：
+ * ALERT_ENABLED 未設即啟用（明寫 false 才關），定期評估 job 狀態
+ * 與收益/匯出佇列訊號，經通道抽象送出：
  * - LogAlertChannel：永遠存在（啟用時）。
  * - WebhookAlertChannel：ALERT_WEBHOOK_URL 有設才建；只接受 https
- *   （URL 常含 token，http 會明文外洩；內網 http 需求列待決）、
+ *   （URL 常含 token，http 會明文外洩，定案只接受 https）、
  *   不跟隨轉址、逾時、失敗只記錯誤名稱不記 URL（fetch 錯誤訊息
  *   可能帶完整 URL，logger 遮罩蓋不到路徑裡的 token）。
  *   payload 同時帶 content（Discord）/ text（Slack）/ alerts（通用）。
@@ -58,7 +58,10 @@ export class WebhookAlertChannel implements AlertChannel {
   }
 
   async send(alerts: Alert[]): Promise<void> {
-    const text = alerts.map((a) => `[${a.severity}] ${a.key}: ${a.message}`).join("\n");
+    const fullText = alerts.map((a) => `[${a.severity}] ${a.key}: ${a.message}`).join("\n");
+    // Discord content 上限 2000 字元，超過回 400 且每輪重送都失敗；截斷保送達。
+    const text =
+      fullText.length > 1900 ? `${fullText.slice(0, 1900)}\n…（告警過長已截斷）` : fullText;
     const response = await this.fetchFn(this.url, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -72,10 +75,19 @@ export class WebhookAlertChannel implements AlertChannel {
   }
 }
 
-/** 佇列告警判斷（原 performance.routes queueAlerts，下移共用；行為不變）。 */
+/**
+ * 佇列告警判斷（performance 路由與告警評估共用）。
+ * 失敗率另要求失敗數至少 3：佇列只保留最近完成/失敗紀錄且無
+ * 時效，小樣本（如 5 次匯出失敗 1 次 = 20%）不該每小時重報。
+ */
 export function queueAlerts(
   label: string,
-  queue: { oldestWaitingMs?: number; oldestActiveMs?: number; failedRatioPercent?: number } | null,
+  queue: {
+    oldestWaitingMs?: number;
+    oldestActiveMs?: number;
+    failedRatioPercent?: number;
+    failed?: number;
+  } | null,
   waitingMs: number,
   activeMs: number,
   failedRatio: number
@@ -88,7 +100,7 @@ export function queueAlerts(
   if ((queue.oldestActiveMs || 0) > activeMs) {
     alerts.push(`${label} queue active oldest > ${activeMs / 1000}s`);
   }
-  if ((queue.failedRatioPercent || 0) > failedRatio) {
+  if ((queue.failedRatioPercent || 0) > failedRatio && (queue.failed || 0) >= 3) {
     alerts.push(`${label} queue failed ratio > ${failedRatio}%`);
   }
   return alerts;

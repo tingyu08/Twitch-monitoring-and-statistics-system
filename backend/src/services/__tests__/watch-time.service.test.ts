@@ -20,7 +20,7 @@ import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { updateViewerWatchTime, __watchTimeTestables } from "../watch-time.service";
 
-// 實作改走 $transaction + raw upsert（WHERE source <> 'extension'）。
+// 實作改走 $transaction + raw upsert（只更新 estimated 欄、有效值取較大）。
 // 用一個 spy 記錄每次 upsert 的 watchSeconds/messageCount，讓既有的斷言形狀不變。
 const upsertSpy = jest.fn();
 
@@ -64,16 +64,15 @@ function setupTxMock(eligible = true) {
     channel: { findUnique: jest.fn().mockResolvedValue(null) },
     viewerMessageClearMarker: { findFirst: jest.fn().mockResolvedValue(null) },
     viewerChannelDailyStat: { findFirst: jest.fn().mockResolvedValue(null) },
-    // 資格查詢（FROM viewers）與段查詢（LAG(）依 SQL 文字分流
-    $queryRaw: jest.fn(async (sql: { strings?: string[] }) => {
+    // 資格查詢（FROM viewers）、段查詢（LAG(）與 daily upsert
+    // （INSERT ... RETURNING）依 SQL 文字分流
+    $queryRaw: jest.fn(async (sql: { strings?: string[]; values?: unknown[] }) => {
       const text = sql.strings ? sql.strings.join("?") : JSON.stringify(sql);
       if (text.includes("LAG(")) return segmentRows;
-      return eligible ? [{ id: "viewer-1" }] : [];
-    }),
-    $executeRaw: jest.fn(async (sql: { strings: string[]; values: unknown[] }) => {
-      if (JSON.stringify(sql).includes("INSERT INTO viewer_channel_daily_stats")) {
-        // VALUES 順序：viewerId, channelId, dayStart, watchSeconds, messageCount, source
-        const values = (sql as { values: unknown[] }).values;
+      if (text.includes("INSERT INTO viewer_channel_daily_stats")) {
+        // VALUES 順序：viewerId, channelId, dayStart, watchSeconds,
+        // estimatedWatchSeconds, messageCount, source
+        const values = sql.values ?? [];
         upsertSpy({
           where: {
             viewerId_channelId_date: { viewerId: values[0], channelId: values[1] },
@@ -82,13 +81,16 @@ function setupTxMock(eligible = true) {
             viewerId: values[0],
             channelId: values[1],
             watchSeconds: values[3],
-            messageCount: values[4],
+            estimatedWatchSeconds: values[4],
+            messageCount: values[5],
           },
           update: { watchSeconds: values[3] },
         });
+        return [{ watchSeconds: values[3] }];
       }
-      return 1;
+      return eligible ? [{ id: "viewer-1" }] : [];
     }),
+    $executeRaw: jest.fn(async () => 1),
   };
   (prisma.$transaction as jest.Mock).mockImplementation(
     async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
@@ -182,7 +184,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     ]);
     mockMessageSegments([new Date("2026-02-26T10:00:00.000Z")]);
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
-    const sqlText = (txMock.$executeRaw as jest.Mock).mock.calls
+    const sqlText = (txMock.$queryRaw as jest.Mock).mock.calls
       .map((args: unknown[]) => JSON.stringify(args))
       .join(" ");
     expect(sqlText).toContain("GREATEST");
@@ -196,7 +198,8 @@ describe("watch-time.service updateViewerWatchTime", () => {
       const txMock = setupTxMock();
       txMock.viewerChannelDailyStat.findFirst.mockResolvedValue({
         watchSeconds: 3600,
-        source: "message",
+        measuredWatchSeconds: 0,
+        estimatedWatchSeconds: 3600,
       });
       if (clearMarker) {
         txMock.viewerMessageClearMarker.findFirst.mockResolvedValue({ id: "marker-1" });
@@ -243,7 +246,8 @@ describe("watch-time.service updateViewerWatchTime", () => {
       if (prevWatchSeconds !== null) {
         txMock.viewerChannelDailyStat.findFirst.mockResolvedValue({
           watchSeconds: prevWatchSeconds,
-          source: "message",
+          measuredWatchSeconds: 0,
+          estimatedWatchSeconds: prevWatchSeconds,
         });
       }
       (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
@@ -320,7 +324,11 @@ describe("watch-time.service updateViewerWatchTime", () => {
               : "summary"
     );
     collectRaw(txMock.$queryRaw as jest.Mock, (text) =>
-      text.includes("FOR SHARE") ? "eligibility" : "segments"
+      text.includes("FOR SHARE")
+        ? "eligibility"
+        : text.includes("INSERT INTO viewer_channel_daily_stats")
+          ? "insertDaily"
+          : "segments"
     );
     events.push([
       txMock.viewerChannelDailyStat.findFirst.mock.invocationCallOrder[0]!,
@@ -358,7 +366,8 @@ describe("watch-time.service updateViewerWatchTime", () => {
       const txMock = setupTxMock();
       txMock.viewerChannelDailyStat.findFirst.mockResolvedValue({
         watchSeconds: 1500,
-        source: "message",
+        measuredWatchSeconds: 0,
+        estimatedWatchSeconds: 1500,
       });
       (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
         {
@@ -784,9 +793,9 @@ describe("watch-time.service updateViewerWatchTime", () => {
     );
   });
 
-  it("does not overwrite extension-sourced rows (H2)", async () => {
-    // 訊息推算是估算值，不能覆寫 extension 實測秒數。
-    // raw upsert 帶 WHERE source <> 'extension'。
+  it("recalculates estimated column on measured days without overwriting measured", async () => {
+    // 拆欄後實測日照樣重算推算：upsert 只更新 estimated 欄、
+    // 有效值 GREATEST(measured, estimated)，不再用 WHERE 擋掉。
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
       {
         startedAt: new Date("2026-02-26T09:00:00.000Z"),
@@ -799,39 +808,26 @@ describe("watch-time.service updateViewerWatchTime", () => {
     ]);
 
     const txMock = setupTxMock();
+    txMock.viewerChannelDailyStat.findFirst.mockResolvedValue({
+      watchSeconds: 5000,
+      measuredWatchSeconds: 5000,
+      estimatedWatchSeconds: 0,
+    });
     await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
 
-    const upsertCall = txMock.$executeRaw.mock.calls.find(([sql]) =>
+    const upsertCall = txMock.$queryRaw.mock.calls.find(([sql]) =>
       JSON.stringify(sql).includes("INSERT INTO viewer_channel_daily_stats")
     );
     expect(upsertCall).toBeDefined();
-    expect(JSON.stringify(upsertCall![0])).toContain(
-      "WHERE viewer_channel_daily_stats.source <> 'extension'"
-    );
+    const sqlText = JSON.stringify(upsertCall![0]);
+    expect(sqlText).toContain("estimatedWatchSeconds");
+    expect(sqlText).not.toContain("WHERE viewer_channel_daily_stats.source <> 'extension'");
     // 資格查詢以 FOR SHARE 鎖住 viewer 列
     const eligibilityCall = txMock.$queryRaw.mock.calls.find(([sql]) =>
       JSON.stringify(sql).includes("FROM viewers")
     );
     expect(eligibilityCall).toBeDefined();
     expect(JSON.stringify(eligibilityCall![0])).toContain("FOR SHARE");
-  });
-
-  // 當日列已是 extension 實測時提早返回，不讀 session 與全部訊息
-  //（舊行為算完整天訊息後 upsert 被 WHERE source <> 'extension' 丟棄）
-  it("skips recalculation entirely when the daily row is extension-sourced (UW)", async () => {
-    const txMock = setupTxMock();
-    txMock.viewerChannelDailyStat.findFirst.mockResolvedValue({
-      watchSeconds: 3600,
-      source: "extension",
-    });
-
-    await expect(
-      updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true })
-    ).resolves.toBe(true);
-
-    expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
-    expect(segmentQueryCalls()).toHaveLength(0);
-    expect(upsertSpy).not.toHaveBeenCalled();
   });
 
   it("skips the upsert when the viewer is ineligible (H2/M6)", async () => {

@@ -4,9 +4,11 @@
  * 靜態一致性由 db-values.test.ts 重放 migration 解析鎖定；這支在
  * TEST_POSTGRES_URL 有設定時才執行（CI 已設 postgres service），
  * 用 test-helpers/pg-test-db 在獨立 schema 重放全部 migration 後：
- * - 查 pg_constraint 斷言 64 個約束存在、convalidated：值集合
+ * - 查 pg_constraint 斷言 66 個約束存在、convalidated：值集合
  *   9 個等於 db-values 常數（稽核兩表 action 與 videos.type
- *   刻意無約束，由完整集合相等一併涵蓋），數值範圍 55 個
+ *   刻意無約束，由完整集合相等一併涵蓋），數值範圍 57 個
+ *   （數值範圍 migration 建 61 個、phase 2 刪死欄/死表 6 個、
+ *   拆欄 migration 加 2 個）
  *   以 pg_get_expr 取出運算式代入邊界值、邊界外一格、
  *   NULL、NaN、±Infinity 求值，不比對定義字串；
  * - 非法寫入回 23514 且 constraint 名稱正確，合法對照可寫入；
@@ -144,7 +146,7 @@ describePg("DB CHECK 約束（PostgreSQL）", () => {
   beforeAll(() => pg.init());
   afterAll(() => pg.teardown(prisma));
 
-  it("64 個約束存在、已驗證、值集合欄位與值集合等於常數", async () => {
+  it("66 個約束存在、已驗證、值集合欄位與值集合等於常數", async () => {
     const rows = await listCheckConstraints();
     expect(new Set(rows.map((r) => `${r.table}.${r.constraint}`))).toEqual(
       new Set([
@@ -320,7 +322,7 @@ describePg("DB CHECK 約束（PostgreSQL）", () => {
     // 不留 NOT VALID：負時長列仍可 UPDATE
     await pg.exec(`UPDATE stream_sessions SET title = 'x' WHERE id = 'sess-neg'`);
 
-    // 清理後重跑（README 復原流程），64 個全部恢復
+    // 清理後重跑（README 復原流程），66 個全部恢復
     await pg.exec(`UPDATE stream_sessions SET "durationSeconds" = 0 WHERE id = 'sess-neg'`);
     await pg.exec(migrationSql);
     rows = await listCheckConstraints();

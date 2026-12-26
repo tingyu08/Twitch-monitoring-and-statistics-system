@@ -21,9 +21,10 @@
  * 刪帳/同意/匯出交易回滾）；videos.type 是 Twitch API 原樣寫入
  * 的外部值集合，同樣不加。這三處只靠本檔常數與 schema 註解鎖定。
  *
- * 數值欄位範圍：NUMERIC_RANGE_CHECKS 是
- * migration 20261226030000_add_numeric_range_check_constraints
- * 的單一來源（61 欄、20 表，每欄一個 <table>_<column>_check）；
+ * 數值欄位範圍：NUMERIC_RANGE_CHECKS 是數值範圍 CHECK 的
+ * 單一來源（57 欄、19 表，每欄一個 <table>_<column>_check；
+ * 20261226030000 建 61 欄、phase 2 刪死欄/死表 6 欄，
+ * measured/estimated 兩欄由拆欄 migration 20261227030000 建立）；
  * 沒列入的數值欄位在 NUMERIC_RANGE_EXCLUSIONS 附理由。
  * db-values.test.ts 解析 schema 全部 Int/Float 欄位，要求每欄
  * 恰在兩清單之一，新增數值欄位時必須做決定。放寬範圍：先用新
@@ -182,6 +183,8 @@ export function numericRangeConstraintName(table: string, column: string): strin
 export const NUMERIC_RANGE_CHECKS: readonly NumericRangeCheck[] = [
   intRange("viewer_channel_messages", "bitsAmount"),
   intRange("viewer_channel_daily_stats", "watchSeconds"),
+  intRange("viewer_channel_daily_stats", "measuredWatchSeconds"),
+  intRange("viewer_channel_daily_stats", "estimatedWatchSeconds"),
   intRange("viewer_channel_daily_stats", "messageCount"),
   intRange("viewer_channel_daily_stats", "emoteCount"),
   intRange("viewer_channel_message_daily_aggs", "totalMessages"),

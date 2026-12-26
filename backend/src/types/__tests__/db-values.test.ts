@@ -273,7 +273,7 @@ describe("db-values / 數值欄位完整性（AAD）", () => {
   it("schema 每個 Int/Float 欄位恰在範圍清單或排除清單，型別一致", () => {
     const fields = schemaNumericFields();
     // 盤點總數鎖定：欄位增減時先確認清單與排除理由都更新
-    expect(fields).toHaveLength(58);
+    expect(fields).toHaveLength(60);
 
     const decided = new Map<string, string>();
     for (const check of NUMERIC_RANGE_CHECKS) {

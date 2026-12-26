@@ -28,9 +28,11 @@ type DailyWatchAggregateRow = z.infer<typeof dailyWatchAggregateRowSchema>;
  * 只在 viewer 資料變動（extension 上報、訊息 flush、隱私清除、刪帳皆清
  * viewer tag）或 TTL 到期時重算。少數寫入路徑（如 watch-time 心跳）
  * 本來就不清 tag、靠清單 TTL 兜底；加總快取同 TTL，最壞陳舊由約
- * 3 分鐘變約 6 分鐘，時數計算語意不變（單一來源仍待決策）。
- * 不用「只算近期頻道」過濾：lifetime 不保證 ≥ daily 加總（chat 上修
- * daily 不同步 lifetime、心跳逐日 floor），跳過舊頻道會讓顯示倒退；
+ * 3 分鐘變約 6 分鐘。daily 為唯一權威來源（拆欄、有效值取較大），
+ * 但 lifetime/summary 仍增量同步、歷史偏高待全量重算，讀取面
+ * 維持 GREATEST 三方取大。
+ * 不用「只算近期頻道」過濾：lifetime 不保證 ≥ daily 加總（心跳
+ * 逐日 floor、推算下修同步時點），跳過舊頻道會讓顯示倒退；
  * 且無 (viewerId, updatedAt) 索引，找近期頻道與全加總同成本。
  * watchSeconds > 0 過濾與原 SQL 的 MAX(date) FILTER 等價，SUM 排除
  * 0 秒列不影響總和（寫入端皆 clamp ≥ 0）。

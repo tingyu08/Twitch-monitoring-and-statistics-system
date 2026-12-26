@@ -4,15 +4,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveBackendOrigin } from "@/lib/server/backend-url";
 import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 
-// 交換 token 的上游 fetch 加逾時，後端卡住時不要讓登入頁無限等待
-// 原本 10 秒短於後端正常的慢路徑，慢登入會被提早 abort 而後端照跑完。
-// 更正算式：後端慢路徑原本 token 交換 20 秒 + userinfo
-// 20 秒 x 最多 3 次加退避約 61 秒，再加 DB 寫入最壞約 21 秒，可超過 75 秒。
-// 改收緊後端而非放寬前端——登入 OAuth 總預算
-// 35 秒（auth.service LOGIN_OAUTH_DEADLINE_MS），35 + 21 = 56 秒，
-// 一般情況下 60 秒代理也放得下，前端預設維持 75 秒。調高前仍須先
-// 確認 Vercel 函式上限與 VPS 反向代理逾時（皆未確認，見
-// docs/technical/pending-decisions.md）。
+// 交換 token 的上游 fetch 加逾時，後端卡住時不要讓登入頁無限等待。
+// 定案值：後端登入 OAuth 總預算 35 秒（auth.service
+// LOGIN_OAUTH_DEADLINE_MS）+ token 交易最壞約 21 秒 = 56 秒
+// （一般情況；upsert 等鎖極端情況可再疊加），前端預設 75 秒
+// 留餘裕。調高前須先確認 Vercel 函式上限與 VPS 反向代理逾時
+// （建議代理 120 秒；設定清單見 docs/technical/pending-decisions.md），
+// 否則平台先切斷、友善錯誤文案看不到。
 // 可用 server-only env AUTH_EXCHANGE_TIMEOUT_MS 調整，須為 1000..300000 的整數
 // （小數會讓 AbortSignal.timeout 同步丟 RangeError、
 // 過大值超 timer 上限溢位、把秒當毫秒的極小值會讓交換必逾時；
