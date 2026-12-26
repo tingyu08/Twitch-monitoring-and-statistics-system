@@ -31,6 +31,30 @@ jest.mock("../../db/prisma", () => ({
     cheerEvent: {
       findMany: jest.fn().mockResolvedValue([]),
     },
+    // AEF #30 新增匯出模型
+    $queryRaw: jest.fn().mockResolvedValue([]),
+    streamer: { findUnique: jest.fn().mockResolvedValue(null) },
+    channel: { findMany: jest.fn().mockResolvedValue([]) },
+    viewerDashboardLayout: { findMany: jest.fn().mockResolvedValue([]) },
+    viewerChannelSummary: { findMany: jest.fn().mockResolvedValue([]) },
+    deletionRequest: { findUnique: jest.fn().mockResolvedValue(null) },
+    dataRetentionLog: { findMany: jest.fn().mockResolvedValue([]) },
+    viewerMessageClearMarker: { findMany: jest.fn().mockResolvedValue([]) },
+    twitchToken: { findMany: jest.fn().mockResolvedValue([]) },
+    streamerSettingTemplate: { findMany: jest.fn().mockResolvedValue([]) },
+    subscriptionSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+    video: { findMany: jest.fn().mockResolvedValue([]) },
+    clip: { findMany: jest.fn().mockResolvedValue([]) },
+    cheerDailyAgg: { findMany: jest.fn().mockResolvedValue([]) },
+    streamSession: { findMany: jest.fn().mockResolvedValue([]) },
+    viewerChannelMessage: {
+      findMany: jest.fn().mockResolvedValue([]),
+      groupBy: jest.fn().mockResolvedValue([]),
+    },
+    extensionHeartbeatDedup: {
+      findMany: jest.fn().mockResolvedValue([]),
+      groupBy: jest.fn().mockResolvedValue([]),
+    },
   },
 }));
 
@@ -62,7 +86,7 @@ import * as path from "path";
 
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
-import { DataExportService } from "../data-export.service";
+import { DataExportService, EXPORT_FILE_MANIFEST } from "../data-export.service";
 
 type MockWritable = fs.WriteStream & {
   getContents: () => string;
@@ -1040,6 +1064,27 @@ describe("DataExportService", () => {
       const messageSpy = jest
         .spyOn(service as any, "generateMessageAggFiles")
         .mockResolvedValue(undefined);
+      const layoutsSpy = jest
+        .spyOn(service as any, "generateDashboardLayoutsJson")
+        .mockResolvedValue(undefined);
+      const summariesSpy = jest
+        .spyOn(service as any, "generateChannelSummariesJson")
+        .mockResolvedValue(undefined);
+      const accountSpy = jest
+        .spyOn(service as any, "generateAccountRecordsJson")
+        .mockResolvedValue(undefined);
+      const streamerSpy = jest
+        .spyOn(service as any, "generateStreamerJson")
+        .mockResolvedValue(undefined);
+      const sessionsSpy = jest
+        .spyOn(service as any, "generateStreamSessionsJson")
+        .mockResolvedValue(undefined);
+      const eventsSpy = jest
+        .spyOn(service as any, "generateMessageEventsJson")
+        .mockResolvedValue(undefined);
+      const heartbeatsSpy = jest
+        .spyOn(service as any, "generateExtensionHeartbeatsJson")
+        .mockResolvedValue(undefined);
       const readmeSpy = jest.spyOn(service as any, "generateReadme").mockResolvedValue(undefined);
       const zipSpy = jest.spyOn(service as any, "createZipArchive").mockResolvedValue(undefined);
 
@@ -1052,6 +1097,13 @@ describe("DataExportService", () => {
       expect(followsSpy).toHaveBeenCalledTimes(1);
       expect(dailySpy).toHaveBeenCalledTimes(1);
       expect(messageSpy).toHaveBeenCalledTimes(1);
+      expect(layoutsSpy).toHaveBeenCalledTimes(1);
+      expect(summariesSpy).toHaveBeenCalledTimes(1);
+      expect(accountSpy).toHaveBeenCalledTimes(1);
+      expect(streamerSpy).toHaveBeenCalledTimes(1);
+      expect(sessionsSpy).toHaveBeenCalledTimes(1);
+      expect(eventsSpy).toHaveBeenCalledTimes(1);
+      expect(heartbeatsSpy).toHaveBeenCalledTimes(1);
       expect(readmeSpy).toHaveBeenCalledTimes(1);
       expect(zipSpy).toHaveBeenCalledTimes(1);
       expect(rmSpy).toHaveBeenCalledTimes(1);
@@ -1252,6 +1304,254 @@ describe("DataExportService", () => {
         orderBy: { createdAt: "desc" },
         take: 5,
       });
+    });
+  });
+
+  // AEF（rescore-2 #30）：匯出涵蓋清單鎖定。政策不再宣稱「完整副本」，
+  // 改以 manifest + schema 分類 + 哨兵值鎖住實際涵蓋與排除。
+  describe("export coverage manifest (AEF #30)", () => {
+    it("produces exactly the manifest files and never leaks sentinel secrets", async () => {
+      const now = new Date("2026-02-20T00:00:00.000Z");
+      (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({
+        id: "viewer-12345678",
+        twitchUserId: "tw-1",
+        displayName: "Viewer One",
+        avatarUrl: "https://example.com/a.png",
+        isAnonymized: false,
+        anonymizedAt: null,
+        collectionPaused: true,
+        consentedAt: now,
+        consentVersion: 1,
+        deletedAt: null,
+        createdAt: now,
+        updatedAt: now,
+        privacyConsent: null,
+      });
+      (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({ id: "streamer-1" });
+      (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([
+        { userType: "viewer", channel: { channelName: "ch-1" }, followedAt: now, createdAt: now },
+      ]);
+      (prisma.viewerDashboardLayout.findMany as jest.Mock).mockResolvedValue([
+        { channel: { channelName: "ch-1" }, layout: "[]", updatedAt: now },
+      ]);
+      (prisma.viewerChannelSummary.findMany as jest.Mock).mockResolvedValue([
+        {
+          channelName: "ch-1",
+          displayName: "Ch One",
+          category: null,
+          lastWatched: now,
+          totalWatchMin: 10,
+          messageCount: 3,
+          isExternal: false,
+          followedAt: now,
+          updatedAt: now,
+          isLive: true,
+          viewerCount: 999,
+        },
+      ]);
+      (prisma.deletionRequest.findUnique as jest.Mock).mockResolvedValue({
+        requestedAt: now,
+        executionScheduledAt: now,
+        status: "pending",
+        executionStartedAt: null,
+      });
+      (prisma.exportJob.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: "job-0",
+          status: "completed",
+          expiresAt: now,
+          createdAt: now,
+          downloadPath: "SENTINEL_PATH",
+          errorMessage: "SENTINEL_ERR",
+        },
+      ]);
+      (prisma.viewerMessageClearMarker.findMany as jest.Mock).mockResolvedValue([
+        { channelId: null, clearedAt: now, createdAt: now },
+      ]);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        { createdAt: now, rotatedAt: now, expiresAt: now, id: "SENTINEL_FID", generation: 7 },
+      ]);
+      (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
+        {
+          ownerType: "streamer",
+          scopes: "[]",
+          status: "active",
+          expiresAt: now,
+          lastValidatedAt: now,
+          createdAt: now,
+          updatedAt: now,
+          accessToken: "SENTINEL_ACCESS",
+          refreshToken: "SENTINEL_REFRESH",
+          failureCount: 9,
+        },
+      ]);
+      (prisma.viewerChannelMessage.groupBy as jest.Mock).mockResolvedValue([{ channelId: "ch-1" }]);
+      (prisma.viewerChannelMessage.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: "msg-1",
+          channel: { channelName: "ch-1" },
+          messageType: "CHAT",
+          timestamp: now,
+          bitsAmount: null,
+          createdAt: now,
+          messageText: "SENTINEL_TEXT",
+          messageDedupKey: "SENTINEL_DEDUP",
+        },
+      ]);
+      (prisma.extensionHeartbeatDedup.groupBy as jest.Mock).mockResolvedValue([
+        { channelId: "ch-1" },
+      ]);
+      (prisma.extensionHeartbeatDedup.findMany as jest.Mock).mockResolvedValue([
+        {
+          id: "hb-1",
+          channel: { channelName: "ch-1" },
+          heartbeatTimestamp: now,
+          durationSeconds: 60,
+          createdAt: now,
+          dedupKey: "SENTINEL_HB",
+        },
+      ]);
+      (prisma.clip.findMany as jest.Mock).mockResolvedValue([
+        {
+          twitchClipId: "clip-1",
+          videoId: null,
+          gameId: null,
+          title: "Clip",
+          url: "https://example.com/c",
+          embedUrl: null,
+          thumbnailUrl: null,
+          viewCount: 1,
+          duration: 10,
+          createdAt: now,
+          creatorId: "SENTINEL_CREATOR_ID",
+          creatorName: "SENTINEL_CREATOR",
+        },
+      ]);
+      (prisma.viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValue([]);
+      (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock).mockResolvedValue([]);
+
+      let produced: string[] = [];
+      let allContents = "";
+      jest
+        .spyOn(service as any, "createZipArchive")
+        .mockImplementation(async (exportDir: string) => {
+          const walk = async (dir: string, prefix: string): Promise<void> => {
+            for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
+              const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+              if (entry.isDirectory()) await walk(path.join(dir, entry.name), rel);
+              else {
+                produced.push(rel);
+                allContents += await fs.promises.readFile(path.join(dir, entry.name), "utf8");
+              }
+            }
+          };
+          await walk(exportDir, "");
+        });
+
+      await (service as any).generateExport("viewer-12345678", "job-1");
+
+      const expected = EXPORT_FILE_MANIFEST.filter((f) => !("optional" in f && f.optional)).map(
+        (f) => f.path
+      );
+      expect(produced.sort()).toEqual([...expected].sort());
+      // 關鍵新涵蓋真的有內容（mock 空陣列假綠防護）
+      expect(allContents).toContain('"collectionPaused": true');
+      expect(allContents).toContain('"messageType": "CHAT"');
+      expect(allContents).toContain('"durationSeconds": 60');
+      expect(allContents).toContain('"status": "pending"');
+      expect(allContents).toContain("json/message-events.json");
+      expect(allContents).toContain("不儲存聊天原文");
+      expect(allContents).not.toContain("原始聊天訊息全文等資料不在本匯出範圍");
+      for (const sentinel of [
+        "SENTINEL_PATH",
+        "SENTINEL_ERR",
+        "SENTINEL_FID",
+        "SENTINEL_ACCESS",
+        "SENTINEL_REFRESH",
+        "SENTINEL_TEXT",
+        "SENTINEL_DEDUP",
+        "SENTINEL_HB",
+        "SENTINEL_CREATOR",
+        "SENTINEL_CREATOR_ID",
+      ]) {
+        expect(allContents).not.toContain(sentinel);
+      }
+    });
+
+    it("paginates message events per channel with (timestamp, id) keyset", async () => {
+      const ts = new Date("2026-02-20T00:00:00.000Z");
+      const page = Array.from({ length: 200 }, (_, i) => ({
+        id: `msg-${String(i).padStart(3, "0")}`,
+        channel: { channelName: "ch-1" },
+        messageType: "CHAT",
+        timestamp: ts,
+        bitsAmount: null,
+        createdAt: ts,
+      }));
+      (prisma.viewerChannelMessage.groupBy as jest.Mock).mockResolvedValue([{ channelId: "ch-1" }]);
+      (prisma.viewerChannelMessage.findMany as jest.Mock)
+        .mockResolvedValueOnce(page)
+        .mockResolvedValueOnce([]);
+      const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-events-"));
+      await fs.promises.mkdir(path.join(exportDir, "json"), { recursive: true });
+      await (service as any).generateMessageEventsJson(exportDir, "viewer-1");
+      const findMany = prisma.viewerChannelMessage.findMany as jest.Mock;
+      expect(findMany).toHaveBeenCalledTimes(2);
+      expect(findMany.mock.calls[1][0].where).toEqual({
+        viewerId: "viewer-1",
+        channelId: "ch-1",
+        OR: [{ timestamp: { gt: ts } }, { timestamp: ts, id: { gt: "msg-199" } }],
+      });
+      await fs.promises.rm(exportDir, { recursive: true, force: true });
+    });
+
+    it("classifies every schema model as exported, excluded, or not personal", async () => {
+      const schema = await fs.promises.readFile(
+        path.join(__dirname, "../../../prisma/schema.prisma"),
+        "utf8"
+      );
+      const models = [...schema.matchAll(/^model (\w+) \{/gm)].map((m) => m[1]);
+      // 新增 model 時必須在此分類：匯出、排除附理由、或非個人資料。
+      const classification: Record<string, string> = {
+        Streamer: "exported: streamer.json",
+        Viewer: "exported: profile.json (tokenVersion excluded: security)",
+        ViewerMessageClearMarker: "exported: account-records.json",
+        RefreshTokenFamily: "exported times only: account-records.json (fid/generation excluded)",
+        Channel: "exported own channels: streamer.json (live cache fields excluded)",
+        StreamSession: "exported: stream-sessions.json",
+        StreamMetric: "excluded: minute-level channel aggregate, daily exported",
+        ChannelDailyStat: "exported: streamer.json channels.dailyStats",
+        ViewerChannelDailyStat: "exported: watch-time-stats.json + csv",
+        WatchTimeRecalcQueue: "excluded: transient job queue, content in daily stats",
+        ViewerChannelMessage:
+          "exported: message-events.json (text never stored, dedupKey excluded)",
+        ExtensionHeartbeatDedup: "exported: extension-heartbeats.json (dedupKey excluded)",
+        ViewerChannelMessageDailyAgg: "exported: message-stats.json + csv",
+        TwitchToken: "exported metadata only: account-records.json (token bodies excluded)",
+        SystemSetting: "not personal: system config",
+        ListenerInstance: "not personal: infrastructure",
+        ChannelListenerLock: "not personal: infrastructure lock",
+        UserFollow: "exported: follows.json (both user types)",
+        ViewerChannelLifetimeStats: "exported: lifetime-stats.json",
+        ViewerChannelSummary: "exported: channel-summaries.json (live snapshot fields excluded)",
+        ChannelHourlyStat: "excluded: hourly channel aggregate, daily exported",
+        ViewerDashboardLayout: "exported: dashboard-layouts.json",
+        ViewerPrivacyConsent: "exported: privacy-settings.json (optional file)",
+        DeletionRequest: "exported: account-records.json",
+        ExportJob: "exported: account-records.json (downloadPath/errorMessage excluded)",
+        DataRetentionLog: "exported: account-records.json",
+        PrivacyAuditLog: "exported: privacy-audit-log.json",
+        ViewerChannelVideo: "not personal: channel video cache",
+        ViewerChannelClip: "not personal: channel clip cache",
+        Video: "exported: streamer.json",
+        Clip: "exported: streamer.json (creator fields excluded for own channel)",
+        StreamerSettingTemplate: "exported: streamer.json",
+        SubscriptionSnapshot: "exported: streamer.json",
+        CheerEvent: "exported given: cheer-events.json; received detail excluded (third party)",
+        CheerDailyAgg: "exported: streamer.json",
+      };
+      expect(Object.keys(classification).sort()).toEqual([...models].sort());
     });
   });
 });

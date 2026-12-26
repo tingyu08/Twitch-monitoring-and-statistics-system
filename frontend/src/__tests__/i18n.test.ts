@@ -118,4 +118,13 @@ describe("i18n config", () => {
       })
     );
   });
+
+  // AEF（rescore-2 #30）：匯出說明不得宣稱「完整/complete」副本，
+  // 實作有明記排除項（憑證、他人個資等），文案須與實作相符。
+  it("does not claim a complete data archive in export copy (AEF)", () => {
+    expect(zhMessages.settings.dataManagement.exportDesc).not.toContain("完整");
+    expect(enMessages.settings.dataManagement.exportDesc.toLowerCase()).not.toContain("complete");
+    expect(zhMessages.settings.dataManagement.exportDesc).toContain("不包含在內");
+    expect(enMessages.settings.dataManagement.exportDesc).toContain("not included");
+  });
 });

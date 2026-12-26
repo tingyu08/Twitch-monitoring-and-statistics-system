@@ -174,7 +174,7 @@ export default function PrivacyPolicyPage() {
                     },
                     {
                       name: "匯出權",
-                      desc: "下載 JSON/CSV 格式的完整資料副本",
+                      desc: "下載 JSON 格式的資料副本（每日統計另附 CSV），包含基本資料、觀看與互動統計、互動事件紀錄（不含聊天內文）、追蹤清單、隱私設定與審計記錄等；登入憑證、系統內部識別碼與他人個資不包含在內",
                       action: "資料管理 -> 匯出",
                     },
                     {

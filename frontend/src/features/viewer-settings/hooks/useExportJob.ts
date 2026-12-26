@@ -15,7 +15,8 @@ const EXPORT_POLL_MAX_ATTEMPTS = 30;
 const EXPORT_POLL_MAX_CONSECUTIVE_FAILURES = 5;
 const EXPORT_POLL_MAX_DELAY_MS = 60_000;
 // ABV（ABR 殘餘）：viewer zip 下載逾時分級。zip 已由後端產生好、
-// 下載是純傳輸，內容為聚合統計（每日每頻道一列，無大小上限、
+// 下載是純傳輸，內容含聚合統計與逐則互動事件/觀看段落（AEF #30
+// 補齊後量級更大，無大小上限、
 // 逐年累積；極端量級壓縮後數 MB），慢速網路下 fetchWithRefresh
 // 預設 60 秒可能永遠下不完且無出路，個資匯出代價高，故下載路徑
 // 自帶 180 秒 client 兜底上限（代理可能更早切斷，走既有失敗文案）；

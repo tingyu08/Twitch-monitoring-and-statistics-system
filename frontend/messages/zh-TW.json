@@ -348,7 +348,7 @@
     "dataManagement": {
       "title": "資料管理與危險區域",
       "export": "匯出我的資料",
-      "exportDesc": "下載包含 JSON 和 CSV 格式的完整資料封存檔",
+      "exportDesc": "下載 JSON 格式的資料封存檔（每日統計另附 CSV），包含基本資料、觀看與互動統計、互動事件紀錄、追蹤清單、隱私設定與審計記錄等；登入憑證與他人個資不包含在內",
       "exportButton": "匯出資料",
       "exporting": "正在準備匯出...",
       "downloading": "正在下載...",

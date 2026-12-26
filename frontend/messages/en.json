@@ -357,7 +357,7 @@
     "dataManagement": {
       "title": "Data Management & Danger Zone",
       "export": "Export My Data",
-      "exportDesc": "Download a complete data archive in JSON and CSV format",
+      "exportDesc": "Download a data archive in JSON format (daily statistics also as CSV) including your profile, watch and interaction statistics, interaction event records, follows, privacy settings and audit records; login credentials and other people's personal data are not included",
       "exportButton": "Export Data",
       "exporting": "Preparing export...",
       "downloading": "Downloading...",
