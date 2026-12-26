@@ -15,6 +15,7 @@ import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
+import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { twurpleHelixService, type FollowedChannelsStatus } from "../services/twitch-helix.service";
 import { DB_RETRY_OPTIONS, syncFollowsForOwner } from "../services/follow-sync.service";
 import { scheduleSummaryRefresh } from "../services/summary-refresh-queue.service";
@@ -124,6 +125,10 @@ export class SyncUserFollowsJob {
    * 執行追蹤名單同步
    */
   async execute(options?: { forceSummaryRefresh?: boolean }): Promise<SyncUserFollowsResult> {
+    // ADP（rescore-2 #10）：批次 job 走 job 連線池
+    if (!isBackgroundDbContext()) {
+      return runWithBackgroundDb(() => this.execute(options));
+    }
     if (this.isRunning) {
       logger.debug("Jobs", "Sync User Follows Job 正在執行中，跳過...");
       return emptySyncUserFollowsResult();

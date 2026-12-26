@@ -3,6 +3,7 @@ import type { ScheduledTask } from "node-cron";
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
+import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { logger } from "../utils/logger";
 import { recordJobRun } from "../utils/job-status";
 import { withTimeout } from "../utils/timeout.utils";
@@ -30,9 +31,11 @@ const QUERY_TIMEOUT_MS = 10 * 60 * 1000;
 // 心跳增量以分鐘差值累加、daily 以秒計，floor 取整可差 1 分鐘，容忍之。
 export const RECONCILIATION_TOLERANCE_MINUTES = 1;
 
-// 台北 10:40：lifetime 每日 job（02:00 UTC = 10:00 台北）跑完之後再對帳，
-// 減少「等每日 job 同步中」的假性偏低。FW 教訓：程序 TZ=UTC，須明示 timezone。
-const RECONCILIATION_CRON = process.env.WATCH_TIME_RECONCILIATION_CRON || "40 10 * * *";
+// ADP（rescore-2 #13）：台北 06:10，排在 lifetime 02:30、retention
+// 03:00、token 驗證 04:00、heartbeat cleanup 05:20 之後、
+// sync-subscriptions 08:20 之前，減少「等每日 job 同步中」的假性
+// 偏低。FW 教訓：程序 TZ=UTC，須明示 timezone。
+const RECONCILIATION_CRON = process.env.WATCH_TIME_RECONCILIATION_CRON || "10 6 * * *";
 
 export interface WatchTimeTableReconciliation {
   table: "lifetime" | "summary";
@@ -120,6 +123,10 @@ export class WatchTimeReconciliationJob {
   private isRunning = false;
 
   async run(now: Date = new Date()): Promise<WatchTimeReconciliationResult | null> {
+    // ADP（rescore-2 #10）：批次 job 走 job 連線池
+    if (!isBackgroundDbContext()) {
+      return runWithBackgroundDb(() => this.run(now));
+    }
     if (this.isRunning) {
       logger.warn("Jobs", "Watch time reconciliation 正在執行中，跳過...");
       return null;

@@ -2,7 +2,13 @@
  * Tests for the shared Prisma error classifier (Round 2 review, M5).
  * The classifier is shared by the heartbeat bisect and the cheer flush.
  */
-import { isDataError, isInfrastructureError, isTransientDbError, errorCodeOf } from "../db-errors";
+import {
+  isDataError,
+  isInfrastructureError,
+  isStatementTimeoutError,
+  isTransientDbError,
+  errorCodeOf,
+} from "../db-errors";
 import { TimeoutError } from "../timeout.utils";
 
 function prismaError(code: string, meta?: Record<string, unknown>) {
@@ -104,7 +110,9 @@ describe("isTransientDbError", () => {
   // YU：lock_timeout 55P03 該句確定未寫入，transient（不消耗丟棄
   // 上限、冪等寫入可重試）且 infrastructure（bisect 提早中止）；
   // raw query 外層 P2010、SQLSTATE 在 meta/cause 兩種形狀都要認。
-  // 57014 刻意不認（見 db-errors 註解）。
+  // ADP：statement_timeout 57014 列 transient（可重排不消耗丟棄
+  // 次數）且 infrastructure（bisect 提早中止），isStatementTimeoutError
+  // 供 db-retry 排除立即重試。
   it("matches lock_timeout 55P03 as transient and infrastructure (YU)", () => {
     const shapes = [
       prismaError("P2010", { code: "55P03" }),
@@ -117,8 +125,10 @@ describe("isTransientDbError", () => {
       expect(isDataError(error)).toBe(false);
     }
     const canceled = prismaError("P2010", { code: "57014" });
-    expect(isTransientDbError(canceled)).toBe(false);
-    expect(isInfrastructureError(canceled)).toBe(false);
+    expect(isTransientDbError(canceled)).toBe(true);
+    expect(isInfrastructureError(canceled)).toBe(true);
+    expect(isStatementTimeoutError(canceled)).toBe(true);
+    expect(isStatementTimeoutError(shapes[0])).toBe(false);
   });
 });
 

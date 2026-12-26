@@ -49,6 +49,7 @@ import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
+import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { logger } from "../utils/logger";
 import { isTransientDbError } from "../utils/db-errors";
 import { RAW_MESSAGE_RETENTION_DAYS } from "../constants";
@@ -435,6 +436,10 @@ async function processDay(
  * 空白的日子（當天完全沒有訊息）也會推進水印並清掉殘留列。
  */
 export async function aggregateDailyMessages(): Promise<void> {
+  // ADP（rescore-2 #10）：批次 job 走 job 連線池
+  if (!isBackgroundDbContext()) {
+    return runWithBackgroundDb(() => aggregateDailyMessages());
+  }
   if (isAggregating) {
     logger.warn("Cron", "訊息聚合仍在進行中，略過本次觸發");
     return;

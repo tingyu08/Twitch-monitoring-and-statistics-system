@@ -136,11 +136,13 @@ describe("update-lifetime-stats.job", () => {
   // updateLifetimeStatsJob (cron scheduling)
   // -------------------------------------------------------------------------
   describe("updateLifetimeStatsJob", () => {
-    it("schedules a cron job with the correct expression '0 2 * * *'", () => {
+    it("schedules at 02:30 Asia/Taipei (ADP rescore-2 #13)", () => {
       updateLifetimeStatsJob();
 
       expect(cron.schedule).toHaveBeenCalledTimes(1);
-      expect(cron.schedule).toHaveBeenCalledWith("0 2 * * *", expect.any(Function));
+      expect(cron.schedule).toHaveBeenCalledWith("30 2 * * *", expect.any(Function), {
+        timezone: "Asia/Taipei",
+      });
     });
   });
 

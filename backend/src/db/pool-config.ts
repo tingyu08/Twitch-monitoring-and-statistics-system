@@ -13,7 +13,8 @@
  * YU（YL 殘餘）：guard 內 DB 寫入永不返回時 isRunning 卡住需人工
  * 重啟。卡住的主因是等鎖（持鎖者是孤兒 session／人工交易／DDL），
  * 不是語句執行本身，故設 lock_timeout + idle_in_transaction_session_
- * timeout，刻意不設 statement_timeout / query_timeout：
+ * timeout。ADP（rescore-2 #10）再補 statement_timeout 與批次 job
+ * 獨立池（routed-pool / db-context）：
  * - lock_timeout 20s：大於互動交易 timeout 上限 15s（等待正常交易
  *   不誤殺；Prisma 交易逾時只排 ROLLBACK、不取消執行中語句，持鎖
  *   上限不是嚴格 15s，20s 是取捨不是保證），小於唯讀查詢
@@ -23,17 +24,19 @@
  *   合法互動交易先被 Prisma 逾時、輪不到它；只清 app 自己連線的
  *   孤兒閒置交易（client 消失／ROLLBACK 沒送達），清不掉人工 psql
  *   的閒置交易（那要靠 role 預設，見下）。
- * - statement_timeout 不設：非交易單句（全頻道排名 UPDATE、全表
- *   GROUP BY 對帳、彙總 INSERT...SELECT）合法耗時無量測，擅自定值
- *   可能殺合法長查詢；query_timeout 是 client 端放棄、server 語句
- *   可能繼續且連線狀態不明，更差。要啟用 statement_timeout 先量測：
- *   pg_stat_statements 或 log_min_duration_statement 至少 14 天
- *   （涵蓋全量 lifetime、凌晨清理、停機補跑），取
- *   max(300s, 實測最大值 × 3)，並同時處理 57014 的重試分類
- *   （db-errors 目前刻意不把 57014 當 transient：逾時多為確定性、
- *   pg_cancel_backend 也是 57014，重試會把剛砍掉的語句再跑）。
- *   現有慢查詢 log 量不到：raw SQL 全記成 Raw.$executeRaw、卡住的
- *   語句不會留紀錄。
+ * - statement_timeout（ADP，取代 YU「量測前不設」）：值由 app 自己
+ *   的期限推得，不等量測。主池 60s：互動查詢 app 期限上限約 30s
+ *   （withTimeout 5–30s、交易 15s、revenue 25s），超過 60s 的結果
+ *   幾乎沒人在等，卻還占連線；例外是 streamer 彙總查詢無 app 逾時，
+ *   上線後看慢查詢 log 是否出現 57014。job 池 9 分鐘：小於對帳
+ *   withTimeout 10 分鐘、lifetime stale 階段預算 12 分鐘，讓 DB 先
+ *   回 57014 釋放連線。57014 分類已同步調整（db-errors：列
+ *   transient 供重排不消耗次數、isInfrastructureError 防二分；
+ *   db-retry 立即重試排除，避免把剛砍掉的長語句馬上再跑）。
+ *   query_timeout 仍不設：client 端放棄、server 語句可能繼續且
+ *   連線狀態不明，更差。維運腳本長 DDL 用 SET LOCAL 0（見
+ *   apply-live-status-index），migration 走 DIRECT_DATABASE_URL
+ *   不經此池。
  * - 兩者 env 設 0 = app 不送 startup 參數、沿用 role/DB 預設（pg
  *   對 falsy 值不送），不是保證停用。經 PgBouncer transaction
  *   pooling 時不認得的 startup 參數可能被拒連線或靜默忽略，屆時
@@ -50,6 +53,8 @@ export interface PoolConfig {
   idleTimeoutMillis: number;
   lock_timeout: number;
   idle_in_transaction_session_timeout: number;
+  statement_timeout: number;
+  application_name: string;
   keepAlive: boolean;
   keepAliveInitialDelayMillis: number;
 }
@@ -63,6 +68,10 @@ export const POOL_DEFAULTS: PoolConfig = {
   // YU：見檔頭。0 = 不送參數沿用 role/DB 預設
   lock_timeout: 20000,
   idle_in_transaction_session_timeout: 60000,
+  // ADP：主池（互動/API/即時 job）60s，見檔頭
+  statement_timeout: 60000,
+  // ADP：pg_stat_activity 分辨誰占連線
+  application_name: "twitch-api",
   keepAlive: true,
   keepAliveInitialDelayMillis: 10000,
 };
@@ -77,7 +86,49 @@ export function resolvePoolConfig(env: NodeJS.ProcessEnv = process.env): PoolCon
     // YU：上下限與寬鬆退預設在 env-schema（0 合法＝不送參數）
     lock_timeout: readEnv("DB_LOCK_TIMEOUT_MS", env),
     idle_in_transaction_session_timeout: readEnv("DB_IDLE_IN_TRANSACTION_TIMEOUT_MS", env),
+    statement_timeout: clampStatementTimeout(
+      readEnv("DB_STATEMENT_TIMEOUT_MS", env),
+      readEnv("DB_LOCK_TIMEOUT_MS", env)
+    ),
+    application_name: POOL_DEFAULTS.application_name,
     keepAlive: POOL_DEFAULTS.keepAlive,
     keepAliveInitialDelayMillis: POOL_DEFAULTS.keepAliveInitialDelayMillis,
   };
+}
+
+/**
+ * ADP：批次 job 池。與主池共用 connection/lock/idle 設定，差別只在
+ * 池大小（DB_JOB_POOL_MAX，預設 6 > lifetime 並行度 5）與
+ * statement_timeout（DB_JOB_STATEMENT_TIMEOUT_MS，預設 9 分鐘）。
+ * 即時 job（live-status、stream-status、auto-join、token 驗證、
+ * sync-subscriptions）不進此池：池滿等待會連帶熔斷直播狀態更新。
+ */
+export const JOB_POOL_DEFAULTS: PoolConfig = {
+  ...POOL_DEFAULTS,
+  max: 6,
+  statement_timeout: 540000,
+  application_name: "twitch-jobs",
+};
+
+export function resolveJobPoolConfig(env: NodeJS.ProcessEnv = process.env): PoolConfig {
+  return {
+    ...resolvePoolConfig(env),
+    max: readEnv("DB_JOB_POOL_MAX", env),
+    statement_timeout: clampStatementTimeout(
+      readEnv("DB_JOB_STATEMENT_TIMEOUT_MS", env),
+      readEnv("DB_LOCK_TIMEOUT_MS", env)
+    ),
+    application_name: JOB_POOL_DEFAULTS.application_name,
+  };
+}
+
+/**
+ * ADP：statement_timeout 必須大於 lock_timeout，否則等鎖先變 57014、
+ * 失去 55P03 的重試分類。任一為 0（不送參數）不夾；自訂 lock 大於
+ * statement 時把 statement 抬到 lock + 10s（不退預設，保留部署者
+ * 意圖的相對關係）。
+ */
+function clampStatementTimeout(statementTimeout: number, lockTimeout: number): number {
+  if (statementTimeout === 0 || lockTimeout === 0) return statementTimeout;
+  return Math.max(statementTimeout, lockTimeout + 10000);
 }

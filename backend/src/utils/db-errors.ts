@@ -132,7 +132,16 @@ export function isInfrastructureError(error: unknown): boolean {
   // code 是 P2010、SQLSTATE 藏在 meta/cause，故走 sqlStateCode；
   // 只認 55P03 不放寬其他 SQLSTATE（毒丸仍要拆到單筆）。
   if (code === "55P03" || sqlStateCode(error) === "55P03") return true;
+  // ADP：statement_timeout（57014）同理，整批語句已被 DB 中止，
+  // 逐筆二分只會每筆再等一輪逾時，必須提早中止。
+  if (code === "57014" || sqlStateCode(error) === "57014") return true;
   return isPoolAcquireTimeout(error);
+}
+
+/** ADP：是否為 statement_timeout 中止（57014），供 db-retry 排除立即重試。 */
+export function isStatementTimeoutError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === "57014" || sqlStateCode(error) === "57014";
 }
 
 /** 取出錯誤的 code 字串（沒有就回傳 undefined），供 log 標註丟棄原因。 */
@@ -143,9 +152,12 @@ export function errorCodeOf(error: unknown): string | undefined {
 
 /**
  * 可重試的暫時性錯誤代碼（連線類 + transaction 衝突/逾時）。
- * YU：刻意不含 57014（query_canceled）：statement timeout 多為確定性、
- * pg_cancel_backend 也是此碼，加進來會把剛砍掉的語句再跑數次；
- * 日後啟用 statement_timeout 時連同此分類一起重評（見 pool-config）。
+ * ADP：statement_timeout 啟用後 57014 列入 transient——語意是
+ * 「可重排」：訊息 flush／watch-time 重算不消耗丟棄次數（DB 停滯
+ * 數分鐘不該永久丟訊息）。但不可立即重試（剛砍掉的長語句馬上
+ * 再跑只會再占一輪逾時），db-retry 預設 shouldRetry 已排除
+ * 57014（isStatementTimeoutError）。pg_cancel_backend 也是此碼，
+ * 人工取消後被重排一次可接受。
  */
 const TRANSIENT_ERROR_CODES = new Set([
   ...INFRASTRUCTURE_ERROR_CODES,
@@ -154,6 +166,7 @@ const TRANSIENT_ERROR_CODES = new Set([
   "40001", // serialization_failure
   "40P01", // deadlock_detected
   "55P03", // lock_not_available（YU lock_timeout；該句確定未寫入，重試安全同死鎖）
+  "57014", // query_canceled（ADP statement_timeout；可重排不可立即重試，見上）
   "57P03", // cannot_connect_now（DB 啟動/關機中）
   "57P01", // admin_shutdown
   "53300", // too_many_connections

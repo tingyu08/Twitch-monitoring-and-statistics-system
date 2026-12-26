@@ -6,10 +6,15 @@ async function main(): Promise<void> {
   console.log("\n[SCHEMA-03] 套用 channels_isMonitored_id_idx\n");
 
   try {
-    await prisma.$executeRaw(Prisma.sql`
-      CREATE INDEX IF NOT EXISTS "channels_isMonitored_id_idx"
-        ON "channels"("isMonitored", "id")
-    `);
+    // ADP：主池 statement_timeout 60s 可能砍大表建索引，交易內
+    // SET LOCAL 0 只放寬本交易（CREATE INDEX 非 CONCURRENT 可入交易）。
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET LOCAL statement_timeout = 0`;
+      await tx.$executeRaw(Prisma.sql`
+        CREATE INDEX IF NOT EXISTS "channels_isMonitored_id_idx"
+          ON "channels"("isMonitored", "id")
+      `);
+    });
   } catch (error) {
     console.error("索引建立失敗。請確認目前連線到正確資料庫且 channels 表存在。", error);
     process.exitCode = 1;

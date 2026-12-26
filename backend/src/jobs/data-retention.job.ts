@@ -12,6 +12,7 @@ import type { ScheduledTask } from "node-cron";
 import { accountDeletionService } from "../services/account-deletion.service";
 import { dataExportService } from "../services/data-export.service";
 import { prisma } from "../db/prisma";
+import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { logger } from "../utils/logger";
 import { stopCronTask } from "../utils/cron-task";
 import { runWithWriteGuard } from "../utils/job-write-guard";
@@ -30,7 +31,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // WA（ARC-5）：以下三個為寬鬆欄位（非法退預設、啟動時警告），
 // 預設值集中宣告於 config/env-schema.ts。
 
-// 每日凌晨 3 點執行
+// ADP（rescore-2 #13）：台北時間每日凌晨 3 點執行。程序 TZ=UTC，
+// 自訂 DATA_RETENTION_CRON_EXPRESSION 亦以 Asia/Taipei 解讀
+// （部署前確認 VPS 未以 UTC 語意自訂此值）。
 const DATA_RETENTION_CRON = process.env.DATA_RETENTION_CRON_EXPRESSION || "0 3 * * *";
 const DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE = readEnv(
   "DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE"
@@ -205,12 +208,16 @@ export class DataRetentionJob {
     }
     logger.info(
       "DataRetention",
-      `Job 已排程: ${DATA_RETENTION_CRON} (messageDeleteBatchSize=${this.MESSAGE_DELETE_BATCH_SIZE})`
+      `Job 已排程: ${DATA_RETENTION_CRON} Asia/Taipei (messageDeleteBatchSize=${this.MESSAGE_DELETE_BATCH_SIZE})`
     );
 
-    this.scheduledTask = cron.schedule(DATA_RETENTION_CRON, async () => {
-      await this.execute();
-    });
+    this.scheduledTask = cron.schedule(
+      DATA_RETENTION_CRON,
+      async () => {
+        await this.execute();
+      },
+      { timezone: "Asia/Taipei" }
+    );
 
     // 第 6 輪審查 CC：啟動時先清一次逾時的匯出暫存目錄（上次 process 在匯出
     // 途中被 kill 留下的明文個資），不必等到每日排程；方法本身不丟錯。
@@ -224,6 +231,10 @@ export class DataRetentionJob {
    * 執行資料保留任務
    */
   async execute(): Promise<void> {
+    // ADP（rescore-2 #10）：批次 job 走 job 連線池
+    if (!isBackgroundDbContext()) {
+      return runWithBackgroundDb(() => this.execute());
+    }
     if (this.isRunning) {
       logger.warn("DataRetention", "Job 正在執行中，跳過...");
       return;

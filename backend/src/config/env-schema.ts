@@ -479,6 +479,34 @@ const FIELDS = {
     "必須是 0 或 20000..2147483647 的整數",
     60000
   ),
+  // ── ADP（rescore-2 #10）：批次 job 獨立連線池 + statement_timeout。
+  // job 池預設 6：lifetime 並行度 5 須小於池大小，留 1 條給同批
+  // 其他 job；總量預設 10+6=16（單實例、PG 預設 max_connections
+  // 100，VPS 若調低須連同 DB_POOL_MAX 一起核對）。statement_timeout
+  // 主池 60s（app 期限上限約 30s，超過沒人在等）、job 池 9 分鐘
+  // （小於對帳 withTimeout 10 分鐘，讓 DB 先回 57014 釋放連線）。
+  // 0 = 不送參數沿用 role/DB 預設；下限 30s 擋秒當毫秒且須大於
+  // lock_timeout 預設 20s（等鎖先變 57014 會失去 55P03 重試分類；
+  // lock 自訂更大時 pool-config 再夾）。非法退預設（寬鬆）。──────
+  DB_JOB_POOL_MAX: lenient(
+    numericField(6).pipe(z.number().int("必須是整數").positive("必須大於 0")),
+    "必須是正整數",
+    6
+  ),
+  DB_STATEMENT_TIMEOUT_MS: lenient(
+    numericField(60000)
+      .pipe(z.number().int("必須是整數").min(0).max(TIMER_MAX_MS))
+      .refine((value) => value === 0 || value >= 30000, "必須是 0 或 >= 30000"),
+    "必須是 0 或 30000..2147483647 的整數",
+    60000
+  ),
+  DB_JOB_STATEMENT_TIMEOUT_MS: lenient(
+    numericField(540000)
+      .pipe(z.number().int("必須是整數").min(0).max(TIMER_MAX_MS))
+      .refine((value) => value === 0 || value >= 30000, "必須是 0 或 >= 30000"),
+    "必須是 0 或 30000..2147483647 的整數",
+    540000
+  ),
 
   // ── WM：其他 ────────────────────────────────────────────────────────
   CHANNEL_UPDATE_MIN_INTERVAL_MS: strict(numericField(15000, { min: 0 }), NON_NEGATIVE_HINT),

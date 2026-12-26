@@ -206,6 +206,8 @@ describe("CleanupExtensionHeartbeatDedupJob（VZ / TEST-4）", () => {
 
     expect(mockCronSchedule).toHaveBeenCalledTimes(1);
     expect(mockCronSchedule.mock.calls[0][0]).toBe("20 5 * * *");
+    // ADP（rescore-2 #13）：台北時間 05:20，程序 TZ=UTC 須明示
+    expect(mockCronSchedule.mock.calls[0][2]).toEqual({ timezone: "Asia/Taipei" });
     expect(task).toBe(mockCronSchedule.mock.results[0].value);
 
     const callback = mockCronSchedule.mock.calls[0][1] as () => Promise<void>;

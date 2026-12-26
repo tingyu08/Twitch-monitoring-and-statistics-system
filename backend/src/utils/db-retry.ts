@@ -4,7 +4,7 @@
  */
 
 import { logger } from "./logger";
-import { isTransientDbError } from "./db-errors";
+import { isStatementTimeoutError, isTransientDbError } from "./db-errors";
 
 interface RetryOptions {
   maxRetries?: number;
@@ -27,7 +27,9 @@ const DEFAULT_OPTIONS: Required<RetryOptions> = {
   backoffMultiplier: 2,
   jitterMs: 300,
   // 以 error.code 分類，不比對訊息子字串（文案改版不影響重試判定）
-  shouldRetry: isTransientDbError,
+  // ADP：57014 雖列 transient（可重排），立即重試會把剛被
+  // statement_timeout 砍掉的長語句馬上再跑、再占一輪逾時，排除。
+  shouldRetry: (error) => isTransientDbError(error) && !isStatementTimeoutError(error),
   silent: false,
   onRetry: () => undefined,
 };

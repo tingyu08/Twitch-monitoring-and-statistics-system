@@ -3,6 +3,7 @@ import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
+import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { logger } from "../utils/logger";
 import { importPLimit, type LimitRunner } from "../utils/esm-import";
 import {
@@ -285,10 +286,20 @@ async function readCheckpoint(startTime: number, freshFrom: Date): Promise<Check
 }
 
 export const updateLifetimeStatsJob = (): ScheduledTask => {
-  // 每天凌晨 2 點執行
-  return cron.schedule("0 2 * * *", async () => {
-    await runLifetimeStatsUpdate();
-  });
+  // ADP（rescore-2 #13）：台北時間每天 02:30 執行。程序 TZ=UTC，
+  // 須明示 timezone，否則實際是台北上午 10:30 與尖峰搶連線；
+  // 02:30 避開 sync-videos 的 18:00 UTC（台北 02:00）整點，
+  // 20 分鐘時限內跑完、趕在 data-retention 03:00 前。
+  // 注意：streak/activeDays 以 UTC 日計算，排程由台北 10:00 移到
+  // 02:30 後，斷掉的 streak 歸零延遲約 8 小時（前一晚觀看則早
+  // 約 8 小時計入），屬已知取捨。
+  return cron.schedule(
+    "30 2 * * *",
+    async () => {
+      await runLifetimeStatsUpdate();
+    },
+    { timezone: "Asia/Taipei" }
+  );
 };
 
 // 第 6 輪審查 XK：runLifetimeStatsUpdate 拆分（eslint complexity/max-lines
@@ -793,6 +804,10 @@ export interface LifetimeRunResult {
 }
 
 export const runLifetimeStatsUpdate = async (fullUpdate = false): Promise<LifetimeRunResult> => {
+  // ADP（rescore-2 #10）：批次 job 走 job 連線池（cron 與離線腳本皆同）
+  if (!isBackgroundDbContext()) {
+    return runWithBackgroundDb(() => runLifetimeStatsUpdate(fullUpdate));
+  }
   if (lifetimeStatsState.isRunning) {
     logger.warn("CronJob", "Lifetime Stats 更新正在執行中，跳過...");
     return { outcome: "skipped", processed: 0, pairFailed: 0 };

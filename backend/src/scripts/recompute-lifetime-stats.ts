@@ -4,7 +4,7 @@
  * README 要求欄位定義調整後手動跑一次完整重算，但以前沒有任何入口。
  * 受控方式：必須帶 --confirm-full-recompute 才會執行，避免誤觸；
  * 完整重算會與心跳／訊息 flush 序列化，請在離峰時段執行，
- * 且不要與每日 cron（凌晨 2 點，程序時區；正式映像為 UTC）同時跑
+ * 且不要與每日 cron（台北時間凌晨 02:30）同時跑
  * （isRunning 只擋同程序）。
  *
  * YG：全量不受 LIFETIME_UPDATE_MAX_RUNTIME_MS 截斷（該時限只管每日

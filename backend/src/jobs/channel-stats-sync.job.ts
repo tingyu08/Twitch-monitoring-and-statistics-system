@@ -10,6 +10,7 @@ import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
+import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { unifiedTwitchService } from "../services/unified-twitch.service";
 import { chatListenerManager } from "../services/chat-listener-manager";
 import { logger } from "../utils/logger";
@@ -134,6 +135,10 @@ export class ChannelStatsSyncJob {
    * 執行頻道統計同步
    */
   async execute(): Promise<ChannelStatsSyncResult> {
+    // ADP（rescore-2 #10）：批次 job 走 job 連線池
+    if (!isBackgroundDbContext()) {
+      return runWithBackgroundDb(() => this.execute());
+    }
     if (this.isRunning) {
       logger.warn("ChannelStatsSync", "頻道統計同步任務已在執行中，略過本次觸發");
       return { synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 };

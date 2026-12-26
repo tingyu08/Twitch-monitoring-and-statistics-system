@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
+import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { readEnv } from "../config/env-schema";
 import { twurpleVideoService } from "../services/twitch-video.service";
 import { logger } from "../utils/logger";
@@ -319,6 +320,10 @@ async function syncFollowedChannelPhase(state: SyncVideosRunState): Promise<void
 }
 
 async function runSyncVideosJob(): Promise<void> {
+  // ADP（rescore-2 #10）：批次 job 走 job 連線池
+  if (!isBackgroundDbContext()) {
+    return runWithBackgroundDb(() => runSyncVideosJob());
+  }
   if (isRunning) {
     logger.warn("Jobs", "Sync Videos Job 正在執行中，跳過此次排程");
     return;

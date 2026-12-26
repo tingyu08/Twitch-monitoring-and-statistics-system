@@ -185,7 +185,8 @@ describe("db/prisma warmup 與 keep-alive（M8）", () => {
     await jest.advanceTimersByTimeAsync(5000);
     await expect(warmedPromise).resolves.toBe(true);
     expect(mod.isConnectionReady()).toBe(true);
-    expect(mockPrismaClient.$queryRaw).toHaveBeenCalledTimes(2);
+    // ADP：ping + 時區檢查 + job 池預熱 ping 共 3 次（無重試）
+    expect(mockPrismaClient.$queryRaw).toHaveBeenCalledTimes(3);
 
     // 被放棄的檢查晚到完成：非 UTC 仍要記 error log（包整個函式
     // 而非內層查詢的理由），且不影響已回傳的預熱結果。

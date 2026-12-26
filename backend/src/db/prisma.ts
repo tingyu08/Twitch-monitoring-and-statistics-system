@@ -1,7 +1,10 @@
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
+import pg from "pg";
 import { setupSlowQueryLogger } from "./slow-query-logger";
-import { resolvePoolConfig } from "./pool-config";
+import { resolveJobPoolConfig, resolvePoolConfig } from "./pool-config";
+import { RoutedPool } from "./routed-pool";
+import { runWithBackgroundDb } from "./db-context";
 import { logger } from "../utils/logger";
 import { withTimeout } from "../utils/timeout.utils";
 import { readEnv, validateEnv } from "../config/env-schema";
@@ -44,7 +47,17 @@ if (process.env.NODE_ENV === "development") {
 }
 
 // 第 6 輪審查 KR：連線池必須有取得連線逾時，否則池滿時查詢無限排隊
-const adapter = new PrismaPg({ connectionString: databaseUrl, ...resolvePoolConfig() });
+// ADP（rescore-2 #10）：主池（互動/API/即時 job）與批次 job 池分離，
+// 單一 PrismaClient 以 RoutedPool 依 ALS context 路由（db-context）。
+// 總連線上限 = DB_POOL_MAX + DB_JOB_POOL_MAX（預設 10+6=16），
+// 分池只隔離連線、不隔離 DB 的 CPU/IO。子池 error 必須各自掛
+// listener：adapter 掛在 RoutedPool 本體的 listener 收不到子池事件，
+// idle client 錯誤無 listener 會讓 process 崩潰。
+const mainPool = new pg.Pool({ connectionString: databaseUrl, ...resolvePoolConfig() });
+const jobPool = new pg.Pool({ connectionString: databaseUrl, ...resolveJobPoolConfig() });
+mainPool.on("error", (error) => logger.error("Prisma", "主連線池 idle client 錯誤", error));
+jobPool.on("error", (error) => logger.error("Prisma", "job 連線池 idle client 錯誤", error));
+const adapter = new PrismaPg(new RoutedPool(mainPool, jobPool), { disposeExternalPool: true });
 
 // 第 3 輪審查 L7：DB session 時區必須是 UTC。schema 的 DateTime 欄位是
 // `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`
@@ -156,7 +169,7 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
           // 後，update-live-status 每輪又接到同一個卡死的 promise。
           // DB 層 timeout 救不了：SELECT current_setting 不取表鎖
           // （lock_timeout 無效）、非交易（idle_in_transaction 無效）、
-          // statement_timeout 刻意未設（見 pool-config）、池取得逾時
+          // statement_timeout 主池 60s 救不了 5 秒內的停滯、池取得逾時
           // 只管取連線不管已取得後回應停滯。故呼叫點包 5 秒逾時
           // （ping 剛成功、查詢本身 trivial，5 秒已是病態上限；固定值
           // 不隨 timeoutMs 放大）。包整個函式而非內層查詢：被放棄的
@@ -175,6 +188,18 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
               "檢查 session TimeZone 逾時，跳過檢查（連線本身已預熱成功）",
               error
             );
+          }
+          // ADP：job 池也預熱一次（部署健康檢查只看主池，批次 job
+          // 最早數分鐘後才跑，job 池設定錯誤要提早在 log 露出來）。
+          // 失敗只記 log、不擋預熱成功（主池已通）。
+          try {
+            await withTimeout(
+              runWithBackgroundDb(() => prisma.$queryRaw`SELECT 1 as ping`),
+              5000,
+              "job pool warmup timed out"
+            );
+          } catch (error) {
+            logger.warn("Prisma", "job 連線池預熱失敗（主池正常，批次 job 可能受影響）", error);
           }
           return true;
         }

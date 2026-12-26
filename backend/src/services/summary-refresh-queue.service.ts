@@ -18,6 +18,7 @@ import path from "path";
 import { armJobStuckWatchdog, recordJobRun } from "../utils/job-status";
 import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
+import { runWithBackgroundDb } from "../db/db-context";
 import { cacheManager } from "../utils/cache-manager";
 import { importPLimit } from "../utils/esm-import";
 import { isRedisEnabled, redisGetJsonRaw, redisMergeFollowSyncState } from "../utils/redis-client";
@@ -609,7 +610,9 @@ function scheduleSummaryFlushTimer(minDelayMs: number = 0): void {
   summaryRefreshTimer = setTimeout(
     () => {
       summaryRefreshTimer = null;
-      void flushPendingSummaryRefreshes().catch((err) =>
+      // ADP（rescore-2 #10）：摘要刷新是背景工作，timer 由登入流程
+      // 與 job 共用排程，flush 入口明確走 job 連線池，不看誰先排。
+      void runWithBackgroundDb(() => flushPendingSummaryRefreshes()).catch((err) =>
         logger.warn("Jobs", "flushPendingSummaryRefreshes failed in timer callback", err)
       );
     },

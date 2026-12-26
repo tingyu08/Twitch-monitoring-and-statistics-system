@@ -4,6 +4,7 @@ import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { readEnv } from "../config/env-schema";
 import { prisma } from "../db/prisma";
+import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { runWithWriteGuard } from "../utils/job-write-guard";
@@ -12,6 +13,8 @@ import { armJobStuckWatchdog, DAILY_JOB_STUCK_MS, recordJobRun } from "../utils/
 
 const JOB_STATUS_NAME = "cleanup-extension-heartbeat-dedup";
 
+// ADP（rescore-2 #13）：台北時間每日 05:20（程序 TZ=UTC 須明示
+// timezone；自訂 CLEANUP_HEARTBEAT_DEDUP_CRON 亦以台北解讀）。
 const CLEANUP_HEARTBEAT_DEDUP_CRON = process.env.CLEANUP_HEARTBEAT_DEDUP_CRON || "20 5 * * *";
 // 第 6 輪審查 VZ：保留天數要有下限。設 0/負數會刪光 dedup 列，24h 內
 // 重送失去 DB 去重與區間裁剪、重複計時；非數字變 Invalid Date 讓清理
@@ -27,6 +30,10 @@ export class CleanupExtensionHeartbeatDedupJob {
   private isRunning = false;
 
   async run(): Promise<void> {
+    // ADP（rescore-2 #10）：批次 job 走 job 連線池
+    if (!isBackgroundDbContext()) {
+      return runWithBackgroundDb(() => this.run());
+    }
     if (this.isRunning) {
       logger.warn("Jobs", "Heartbeat dedup cleanup 正在執行中，跳過...");
       return;
@@ -89,7 +96,11 @@ export const cleanupExtensionHeartbeatDedupJobInstance = new CleanupExtensionHea
 // 第 4 輪審查 AB：工廠函式，import 時不啟動（node-cron schedule() 會立即開始），
 // 由 jobs/index 分階段呼叫並收集 task 以便關機停止。
 export function startCleanupExtensionHeartbeatDedupJob(): ScheduledTask {
-  return cron.schedule(CLEANUP_HEARTBEAT_DEDUP_CRON, async () => {
-    await cleanupExtensionHeartbeatDedupJobInstance.run();
-  });
+  return cron.schedule(
+    CLEANUP_HEARTBEAT_DEDUP_CRON,
+    async () => {
+      await cleanupExtensionHeartbeatDedupJobInstance.run();
+    },
+    { timezone: "Asia/Taipei" }
+  );
 }
