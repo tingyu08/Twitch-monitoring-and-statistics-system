@@ -7,6 +7,7 @@ import { createHash } from "crypto";
 import { cacheManager } from "../../utils/cache-manager";
 import { errorCodeOf, isDataError, isInfrastructureError } from "../../utils/db-errors";
 import { logger } from "../../utils/logger";
+import { runWithoutRequestContext } from "../../utils/request-context";
 import {
   HEARTBEAT_BUFFER_MAX_SIZE,
   HEARTBEAT_FLUSH_BATCH_SIZE,
@@ -61,7 +62,9 @@ function scheduleHeartbeatFlush(immediate = false): void {
     /* istanbul ignore next - callback behavior is covered through higher-level heartbeat tests */
     () => {
       heartbeatFlushTimer = null;
-      void flushHeartbeatBuffer().catch((err) => {
+      // AEJ（#64）：共用 timer 可能由某個請求排程，清掉繼承的
+      // request context，flush 的 log 不掛錯請求。
+      void runWithoutRequestContext(() => flushHeartbeatBuffer()).catch((err) => {
         /* istanbul ignore next - timer callback catch is difficult to observe deterministically */
         logger.warn("Extension", "flushHeartbeatBuffer failed in timer callback", err);
       });

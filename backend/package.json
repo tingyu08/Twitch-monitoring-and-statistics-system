@@ -20,6 +20,7 @@
     "test:perf": "cross-env TZ=UTC RUN_PERF_TESTS=true jest src/__tests__/performance",
     "perf:capture": "ts-node scripts/perf-compare.ts capture",
     "perf:compare": "ts-node scripts/perf-compare.ts compare",
+    "perf:load": "ts-node scripts/perf-compare.ts load",
     "db:migrate": "npx prisma migrate dev",
     "db:studio": "npx prisma studio",
     "db:push": "npx prisma db push",

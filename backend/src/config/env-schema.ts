@@ -249,6 +249,16 @@ const FIELDS = {
   SLOW_QUERY_LOG_STATE_MAX_ENTRIES: strict(numericField(5000, { min: 0 }), NON_NEGATIVE_HINT),
   SLOW_QUERY_AGGREGATE_MAX_ENTRIES: strict(numericField(5000, { min: 0 }), NON_NEGATIVE_HINT),
   SLOW_QUERY_LOG_IGNORE: strict(z.string().optional(), "逗號分隔字串"),
+  // AEJ（#9）：效能指標環形視窗大小。調校變數用 lenient，設錯退回
+  // 預設並警告、不擋啟動；呼叫端取整數並夾 10..10000（heap 460MB）。
+  PERF_METRICS_HISTORY_SIZE: lenient(numericField(1000, { min: 0 }), NON_NEGATIVE_HINT, 1000),
+  // AEJ（#9）：效能彙總 log 間隔，0 停用。指標不只留記憶體，
+  // 定期一行彙總（請求數/5xx 率/p95）讓 log 收集端看得到趨勢。
+  PERF_SUMMARY_LOG_INTERVAL_MS: lenient(
+    numericField(10 * 60 * 1000, { min: 0, max: TIMER_MAX_MS }),
+    NON_NEGATIVE_HINT,
+    10 * 60 * 1000
+  ),
   // 呼叫端以 Math.max(1, …) 夾下限，0 沿用現行行為（等同 1 分鐘）。
   PRISMA_KEEP_ALIVE_MINUTES: strict(numericField(5, { min: 0 }), NON_NEGATIVE_HINT),
   PRISMA_KEEP_ALIVE_TIMEOUT_MS: strict(

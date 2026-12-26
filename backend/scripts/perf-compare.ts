@@ -1,10 +1,35 @@
+/**
+ * 效能快照比較 + 輕量負載測試（AEJ rescore-2 #9）。
+ *
+ *   npm run perf:capture -- --label before [--base-url http://localhost:4000]
+ *   npm run perf:compare -- --before <file> --after <file>
+ *   npm run perf:load -- [--base-url ...] [--requests 200] [--concurrency 10]
+ *                        [--endpoints /api/viewer/channels,...] [--cookie ...]
+ *                        [--max-p95-ms 1000] [--max-error-rate 1]
+ *   npm run perf:load -- --self-test   # 本機 stub 驗證腳本本身，不代表後端效能
+ *
+ * load 對每個 endpoint 併發打 requests 次，輸出 rps/p50/p95/p99/
+ * 錯誤率，超門檻 exit 1。操作手冊與門檻制定見 docs/guides/load-testing.md。
+ * 不要對正式環境跑：預設 endpoint 需登入 cookie，且非 health 路徑
+ * 受 rate limit（prod 100 次/15 分鐘、dev 1000 次）。
+ */
 import { performance } from "node:perf_hooks";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import { Prisma } from "@prisma/client";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 
-import { prisma } from "../src/db/prisma";
+// AEJ（rescore-2 #9）：prisma 改需要時才載入。load/self-test 不碰 DB，
+// 不該被 DATABASE_URL 等啟動驗證擋下；capture 的 table counts 才載入。
+type PrismaModule = typeof import("../src/db/prisma");
+let prismaModule: PrismaModule | null = null;
+async function loadPrisma(): Promise<PrismaModule> {
+  if (!prismaModule) {
+    prismaModule = await import("../src/db/prisma");
+  }
+  return prismaModule;
+}
 
 type EndpointResult = {
   path: string;
@@ -40,6 +65,8 @@ type Snapshot = {
       p99: number;
       totalRequests: number;
       slowRequests: number;
+      errorRate: number | null;
+      cumulativeRequests: number | null;
     } | null;
     dbQueries: {
       count: number;
@@ -102,6 +129,9 @@ function parseArgs() {
       .split(",")
       .map((s) => s.trim())
       .filter(Boolean),
+    maxP95Ms: Number(getArgValue("max-p95-ms") || process.env.PERF_MAX_P95_MS || 1000),
+    maxErrorRate: Number(getArgValue("max-error-rate") || process.env.PERF_MAX_ERROR_RATE || 1),
+    selfTest: args.includes("--self-test"),
     cookie: getArgValue("cookie") || process.env.PERF_COOKIE || "",
   };
 }
@@ -195,6 +225,8 @@ async function fetchBackendStats(baseUrl: string, cookie: string) {
           p99?: number;
           totalRequests?: number;
           slowRequests?: number;
+          errorRate?: number;
+          cumulative?: { totalRequests?: number };
           dbQueries?: {
             count: number;
             averageMs: number;
@@ -220,6 +252,8 @@ async function fetchBackendStats(baseUrl: string, cookie: string) {
             p99: body.data.api.p99 || 0,
             totalRequests: body.data.api.totalRequests || 0,
             slowRequests: body.data.api.slowRequests || 0,
+            errorRate: body.data.api.errorRate ?? null,
+            cumulativeRequests: body.data.api.cumulative?.totalRequests ?? null,
           }
         : null,
       dbQueries: body.data?.api?.dbQueries || null,
@@ -236,6 +270,8 @@ async function fetchBackendStats(baseUrl: string, cookie: string) {
 
 async function fetchTableCounts(): Promise<TableCount[]> {
   const results: TableCount[] = [];
+  const { prisma } = await loadPrisma();
+  const { Prisma } = await import("@prisma/client");
 
   for (const table of TRACKED_TABLES) {
     try {
@@ -354,6 +390,80 @@ async function captureSnapshot(
   return filePath;
 }
 
+interface LoadOptions {
+  baseUrl: string;
+  endpoints: string[];
+  requests: number;
+  concurrency: number;
+  cookie: string;
+  maxP95Ms: number;
+  maxErrorRate: number;
+}
+
+/**
+ * AEJ（#9）輕量負載測試：逐 endpoint 併發施壓，門檻不過 exit 1。
+ * 錯誤率 = 非 2xx/3xx（含連線失敗）佔比百分比。
+ */
+async function runLoadTest(options: LoadOptions): Promise<boolean> {
+  const targetEndpoints = options.endpoints.length > 0 ? options.endpoints : DEFAULT_ENDPOINTS;
+  let passed = true;
+
+  for (const endpoint of targetEndpoints) {
+    const startedAt = performance.now();
+    const result = await runEndpointLoad(
+      options.baseUrl,
+      endpoint,
+      options.requests,
+      options.concurrency,
+      options.cookie
+    );
+    const elapsedSeconds = (performance.now() - startedAt) / 1000;
+    const rps =
+      elapsedSeconds > 0 ? Math.round((result.totalRequests / elapsedSeconds) * 10) / 10 : 0;
+    const errorRate =
+      result.totalRequests > 0
+        ? Math.round((result.failedRequests / result.totalRequests) * 10000) / 100
+        : 100;
+    const endpointPassed = result.p95Ms <= options.maxP95Ms && errorRate <= options.maxErrorRate;
+    passed = passed && endpointPassed;
+    console.log(
+      `${endpointPassed ? "PASS" : "FAIL"} ${endpoint} ` +
+        `requests=${result.totalRequests} concurrency=${options.concurrency} rps=${rps} ` +
+        `p50=${result.p50Ms}ms p95=${result.p95Ms}ms p99=${result.p99Ms}ms ` +
+        `errorRate=${errorRate}% (門檻 p95<=${options.maxP95Ms}ms errorRate<=${options.maxErrorRate}%)`
+    );
+  }
+
+  return passed;
+}
+
+/**
+ * AEJ：--self-test 在同程序起 ephemeral stub server 跑同一套量測，
+ * 驗證腳本本身可跑（本機無 DB 起不了真後端時用）。stub 延遲固定
+ * 約 5ms，這只證明量測與門檻邏輯，不代表後端效能。
+ */
+async function runSelfTest(options: LoadOptions): Promise<boolean> {
+  const server = createServer((_req, res) => {
+    setTimeout(() => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true }));
+    }, 5);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    console.log(`self-test stub server on http://127.0.0.1:${port}（非真後端）`);
+    return await runLoadTest({
+      ...options,
+      baseUrl: `http://127.0.0.1:${port}`,
+      endpoints: options.endpoints.length > 0 ? options.endpoints : ["/api/health", "/"],
+      cookie: "",
+    });
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
 async function main() {
   const args = parseArgs();
 
@@ -394,9 +504,29 @@ async function main() {
       return;
     }
 
+    if (args.command === "load") {
+      const options: LoadOptions = {
+        baseUrl: args.baseUrl,
+        endpoints: args.endpoints,
+        requests: args.requests,
+        concurrency: args.concurrency,
+        cookie: args.cookie,
+        maxP95Ms: args.maxP95Ms,
+        maxErrorRate: args.maxErrorRate,
+      };
+      const passed = args.selfTest ? await runSelfTest(options) : await runLoadTest(options);
+      if (!passed) {
+        console.error("load test 未通過門檻");
+        process.exitCode = 1;
+      }
+      return;
+    }
+
     throw new Error(`Unknown command: ${args.command}`);
   } finally {
-    await prisma.$disconnect();
+    if (prismaModule) {
+      await prismaModule.prisma.$disconnect();
+    }
   }
 }
 

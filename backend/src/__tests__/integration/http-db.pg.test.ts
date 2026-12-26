@@ -364,6 +364,35 @@ describePg("HTTP → 真 PostgreSQL 整合（TEST-9）", () => {
     await syncSummaryStatsFromLifetime(session.viewerId);
   });
 
+  // AEJ（rescore-2 #9/#64）：輕量併發負載——真 App + 真 PG 併發打
+  // 需登入的 DB endpoint，斷言零 5xx、寬鬆延遲門檻、每回應帶
+  // X-Request-Id。抓正確性退化，不是容量測試（見 docs/guides/load-testing.md）。
+  // 請求數控制在 api rate limit（100/15min）內。
+  it("併發 burst：30 個需登入請求零 5xx 且帶 request id", async () => {
+    const user: FakeTwitchUser = { id: "900004", login: "httpdb_load", displayName: "負載測試" };
+    const session = await login(user);
+
+    const paths = ["/api/auth/me", "/api/viewer/channels"];
+    const startedAt = Date.now();
+    const responses = await Promise.all(
+      Array.from({ length: 30 }, (_, i) =>
+        request(app)
+          .get(paths[i % paths.length])
+          .set("Cookie", session.cookie)
+          .set("X-Request-Id", `load-burst-${i}`)
+      )
+    );
+    const elapsedMs = Date.now() - startedAt;
+
+    for (const [i, res] of responses.entries()) {
+      expect(res.status).toBe(200);
+      // 上游 request id 透傳到回應標頭
+      expect(res.headers["x-request-id"]).toBe(`load-burst-${i}`);
+    }
+    // 寬鬆門檻：CI 共用機器 + 測試池 2 條連線，只擋數量級退化
+    expect(elapsedMs).toBeLessThan(30_000);
+  });
+
   it("刪帳 → 舊 token 失效：冷靜期有效、到期匿名化後三種 token 全 401、重登建新列", async () => {
     const user: FakeTwitchUser = { id: "900003", login: "httpdb_del", displayName: "刪帳測試" };
     const session = await login(user);

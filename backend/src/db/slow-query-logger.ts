@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
+
 import type { PrismaClient } from "@prisma/client";
 import { logger } from "../utils/logger";
 import { recordQueryDuration } from "./query-metrics";
+import { getQueryLabel } from "./query-label";
 import { readEnv } from "../config/env-schema";
 
 type SlowQueryLogState = {
@@ -13,11 +16,23 @@ type SlowQueryLogState = {
 type SlowQueryAggregate = {
   model: string | undefined;
   operation: string;
+  label?: string;
+  sqlFingerprint?: string;
   count: number;
   maxDuration: number;
   totalDuration: number;
   lastDuration: number;
 };
+
+/** AEJ（#9）：一次慢查詢的歸因資訊。 */
+export interface SlowQueryInfo {
+  model: string | undefined;
+  operation: string;
+  duration: number;
+  label?: string;
+  sqlHash?: string;
+  sqlFingerprint?: string;
+}
 
 const SLOW_QUERY_LOG_THROTTLE_MS = readEnv("SLOW_QUERY_LOG_THROTTLE_MS");
 // 衍生預設：未設時由 throttle 推導（WA 前行為不變）。
@@ -45,17 +60,98 @@ function getQueryKey(model: string | undefined, operation: string): string {
   return `${model ?? "Raw"}.${operation}`;
 }
 
-function isIgnored(queryKey: string): boolean {
-  return SLOW_QUERY_LOG_IGNORE_KEYS.has(queryKey);
+/**
+ * AEJ（#9）：從 raw SQL 的 args 萃取靜態 SQL 指紋，讓慢查詢 log
+ * 能歸因到哪一句。只取靜態字串片段（Prisma.Sql 的 strings／
+ * tagged template 的 strings），參數值永遠不進指紋；引號字面值
+ * 換成 ?。Prisma.join 產生的 IN 清單與多列 VALUES 長度每次不同，
+ * 雜湊前把重複佔位群組摺疊成一個，否則同形狀查詢每次 hash 都
+ * 不同、節流與 Top-N 聚合失效。hash 用摺疊後全文計算（前 160
+ * 字相同的不同查詢不能撞在一起），log 文字才截斷。
+ */
+export function extractSqlFingerprint(args: unknown): { hash: string; text: string } | undefined {
+  let staticText: string | undefined;
+  if (typeof args === "string") {
+    staticText = args;
+  } else if (Array.isArray(args) && Array.isArray(args[0])) {
+    staticText = (args[0] as unknown[]).map(String).join("?");
+  } else if (
+    args !== null &&
+    typeof args === "object" &&
+    Array.isArray((args as { strings?: unknown }).strings)
+  ) {
+    staticText = (args as { strings: unknown[] }).strings.map(String).join("?");
+  }
+  if (!staticText || staticText.trim().length === 0) {
+    return undefined;
+  }
+
+  const normalized = staticText
+    .replace(/'(?:[^']|'')*'/g, "'?'")
+    .replace(/\s+/g, " ")
+    .replace(/\(\s*\?/g, "(?")
+    .replace(/\?\s*\)/g, "?)")
+    .replace(/\s*,\s*/g, ", ")
+    // 多列 VALUES：(?, ?), (?, ?), ... 摺疊成一組
+    .replace(/(\(\?(?:, \?)*\))(?:, \1)+/g, "$1")
+    // IN (?, ?, ...) 摺疊成長度無關的形狀
+    .replace(/\bIN \(\?(?:, \?)*\)/gi, "IN (?)")
+    .trim();
+
+  return {
+    hash: createHash("sha256").update(normalized).digest("hex").slice(0, 8),
+    text: normalized.length > 160 ? `${normalized.slice(0, 160)}…` : normalized,
+  };
 }
 
-function recordSlowQueryAggregate(
-  model: string | undefined,
-  operation: string,
-  duration: number
-): void {
-  const queryKey = getQueryKey(model, operation);
-  if (isIgnored(queryKey)) {
+/**
+ * AEJ：完整 key = 基底（Model.operation）+ raw SQL hash + label。
+ * label 不取代指紋：同一 label 內多句 SQL 靠 hash 分開。
+ */
+export function buildSlowQueryKey(info: {
+  model: string | undefined;
+  operation: string;
+  label?: string;
+  sqlHash?: string;
+}): string {
+  let key = getQueryKey(info.model, info.operation);
+  if (info.sqlHash) {
+    key += `#${info.sqlHash}`;
+  }
+  if (info.label) {
+    key += `[${info.label}]`;
+  }
+  return key;
+}
+
+/**
+ * AEJ：IGNORE 同時比對基底 key、hash key 與完整 key，既有
+ * `Raw.$queryRaw`／`User.findMany` 設定不會因加了 hash/label
+ * 靜默失效。
+ */
+function isIgnored(info: {
+  model: string | undefined;
+  operation: string;
+  label?: string;
+  sqlHash?: string;
+}): boolean {
+  if (SLOW_QUERY_LOG_IGNORE_KEYS.size === 0) {
+    return false;
+  }
+  const base = getQueryKey(info.model, info.operation);
+  if (SLOW_QUERY_LOG_IGNORE_KEYS.has(base)) {
+    return true;
+  }
+  if (info.sqlHash && SLOW_QUERY_LOG_IGNORE_KEYS.has(`${base}#${info.sqlHash}`)) {
+    return true;
+  }
+  return SLOW_QUERY_LOG_IGNORE_KEYS.has(buildSlowQueryKey(info));
+}
+
+function recordSlowQueryAggregate(info: SlowQueryInfo): void {
+  const { model, operation, duration } = info;
+  const queryKey = buildSlowQueryKey(info);
+  if (isIgnored(info)) {
     return;
   }
 
@@ -71,6 +167,8 @@ function recordSlowQueryAggregate(
     slowQueryAggregates.set(queryKey, {
       model,
       operation,
+      label: info.label,
+      sqlFingerprint: info.sqlFingerprint,
       count: 1,
       maxDuration: duration,
       totalDuration: duration,
@@ -95,6 +193,8 @@ function flushTopNSlowQueries(): void {
   const rows = Array.from(slowQueryAggregates.entries())
     .map(([queryKey, row]) => ({
       queryKey,
+      ...(row.label ? { label: row.label } : {}),
+      ...(row.sqlFingerprint ? { sqlFingerprint: row.sqlFingerprint } : {}),
       count: row.count,
       maxDuration: row.maxDuration,
       avgDuration: Math.round(row.totalDuration / row.count),
@@ -163,16 +263,18 @@ function ensureTopNFlushTimer(): void {
   }
 }
 
-function logSlowQueryWithThrottle(
-  model: string | undefined,
-  operation: string,
-  duration: number
-): void {
-  const queryKey = getQueryKey(model, operation);
+function logSlowQueryWithThrottle(info: SlowQueryInfo): void {
+  const { model, operation, duration } = info;
+  const queryKey = buildSlowQueryKey(info);
 
-  if (isIgnored(queryKey)) {
+  if (isIgnored(info)) {
     return;
   }
+  const attribution = {
+    ...(info.label ? { label: info.label } : {}),
+    ...(info.sqlHash ? { sqlHash: info.sqlHash } : {}),
+    ...(info.sqlFingerprint ? { sqlFingerprint: info.sqlFingerprint } : {}),
+  };
 
   const now = Date.now();
   cleanupSlowQueryLogStates(now);
@@ -183,6 +285,7 @@ function logSlowQueryWithThrottle(
       logger.warn("SlowQuery", `${queryKey} suppressed ${current.suppressedCount} repeated logs`, {
         model,
         action: operation,
+        ...attribution,
         suppressedCount: current.suppressedCount,
         maxSuppressedDuration: current.maxSuppressedDuration,
       });
@@ -191,6 +294,7 @@ function logSlowQueryWithThrottle(
     logger.warn("SlowQuery", `${queryKey} took ${duration}ms`, {
       model,
       action: operation,
+      ...attribution,
       duration,
     });
 
@@ -258,6 +362,8 @@ export function setupSlowQueryLogger(prisma: PrismaClient, thresholdMs = 1000): 
         query: (args: unknown) => Promise<unknown>;
       }) {
         const before = Date.now();
+        // AEJ：在查詢開始前捕捉 label（呼叫端 context 內）。
+        const label = getQueryLabel();
         // 第 6 輪審查 DB：計時放 finally，失敗（含逾時）的查詢同樣計入指標與慢查詢 log
         try {
           return await query(args);
@@ -267,10 +373,22 @@ export function setupSlowQueryLogger(prisma: PrismaClient, thresholdMs = 1000): 
           recordQueryDuration(duration);
 
           if (duration >= thresholdMs) {
+            // AEJ：指紋只在慢查詢時才算，不拖慢正常查詢。
+            // model 為 undefined 才是 raw SQL；一般 model 查詢
+            // args 是查詢物件、沒有靜態 SQL 可萃取。
+            const fingerprint = model === undefined ? extractSqlFingerprint(args) : undefined;
+            const info: SlowQueryInfo = {
+              model,
+              operation,
+              duration,
+              label,
+              sqlHash: fingerprint?.hash,
+              sqlFingerprint: fingerprint?.text,
+            };
             if (SLOW_QUERY_TOP_N > 0) {
-              recordSlowQueryAggregate(model, operation, duration);
+              recordSlowQueryAggregate(info);
             } else {
-              logSlowQueryWithThrottle(model, operation, duration);
+              logSlowQueryWithThrottle(info);
             }
           }
         }

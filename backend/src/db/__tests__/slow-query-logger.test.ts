@@ -227,6 +227,33 @@ describe("query extension handler – core behaviour", () => {
     );
   });
 
+  // AEJ（#9）：raw SQL 慢查詢帶 label + SQL 指紋歸因
+  it("should attribute slow raw queries with label and sql fingerprint", async () => {
+    const { withQueryLabel } = await import("../query-label");
+    let call = 0;
+    const dateSpy = jest.spyOn(Date, "now").mockImplementation(() => (call++ === 0 ? 0 : 300));
+    try {
+      await withQueryLabel("job:diff", () =>
+        handler({
+          model: undefined,
+          operation: "$queryRaw",
+          args: { strings: ["SELECT * FROM t WHERE id = ", ""], values: ["x"] },
+          query: jest.fn().mockResolvedValue([]),
+        })
+      );
+    } finally {
+      dateSpy.mockRestore();
+    }
+    expect(localWarn).toHaveBeenCalledWith(
+      "SlowQuery",
+      expect.stringMatching(/Raw\.\$queryRaw#[0-9a-f]{8}\[job:diff\] took 300ms/),
+      expect.objectContaining({
+        label: "job:diff",
+        sqlFingerprint: expect.stringContaining("SELECT * FROM t WHERE id = ?"),
+      })
+    );
+  });
+
   it("should return the query result", async () => {
     const fakeQuery = jest.fn().mockResolvedValue("my-result");
     let call = 0;
@@ -308,7 +335,7 @@ describe("SLOW_QUERY_LOG_IGNORE env variable", () => {
       logger: { warn: localWarn, info: jest.fn(), debug: jest.fn(), error: jest.fn() },
     }));
     jest.doMock("../query-metrics", () => ({ recordQueryDuration: jest.fn() }));
-    process.env.SLOW_QUERY_LOG_IGNORE = "User.findMany,Post.findFirst";
+    process.env.SLOW_QUERY_LOG_IGNORE = "User.findMany,Post.findFirst,Raw.$queryRaw";
     (global as Record<string, unknown>).slowQueryLoggerInitialized = undefined;
 
     const { setupSlowQueryLogger } = (await import("../slow-query-logger")) as any;
@@ -327,6 +354,29 @@ describe("SLOW_QUERY_LOG_IGNORE env variable", () => {
 
   it("should not log slow query for ignored model.operation", async () => {
     await callHandlerWithDuration(handler, 500, "User", "findMany"); // above threshold but ignored
+    const slowLogs = localWarn.mock.calls.filter(
+      (c) => c[0] === "SlowQuery" && String(c[1]).includes("took")
+    );
+    expect(slowLogs).toHaveLength(0);
+  });
+
+  // AEJ：基底 key 忽略對帶 hash/label 的 raw SQL 仍有效
+  it("should ignore raw queries by base key despite hash and label", async () => {
+    const { withQueryLabel } = await import("../query-label");
+    let call = 0;
+    const dateSpy = jest.spyOn(Date, "now").mockImplementation(() => (call++ === 0 ? 0 : 500));
+    try {
+      await withQueryLabel("job:x", () =>
+        handler({
+          model: undefined,
+          operation: "$queryRaw",
+          args: { strings: ["SELECT 1"], values: [] },
+          query: jest.fn().mockResolvedValue([]),
+        })
+      );
+    } finally {
+      dateSpy.mockRestore();
+    }
     const slowLogs = localWarn.mock.calls.filter(
       (c) => c[0] === "SlowQuery" && String(c[1]).includes("took")
     );

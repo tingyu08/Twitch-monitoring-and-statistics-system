@@ -16,6 +16,8 @@ type UpstreamError = Error & {
   status?: number;
   retryAfter?: string | null;
   code?: UpstreamErrorCode;
+  // AEJ（#64）：上游回應的 X-Request-Id，失敗 log 與後端 log 關聯用
+  requestId?: string | null;
 };
 
 // XI（ERR-3）：上游 code 只在原樣透傳 status（401/403/429）時轉送，
@@ -34,11 +36,17 @@ const UPSTREAM_NAMES = ["summary", "time-series", "heatmap", "subscription-trend
 type AdditionalFailure = { upstream: (typeof UPSTREAM_NAMES)[number]; reason: unknown };
 
 // ABL：log 用的失敗摘要；只記 status/message，不記 cookie/body（BX）
-function describeFailure(reason: unknown): { status: number | "timeout" | null; message: string } {
-  const status = (reason as UpstreamError | null)?.status;
+function describeFailure(reason: unknown): {
+  status: number | "timeout" | null;
+  message: string;
+  requestId?: string;
+} {
+  const upstream = reason as UpstreamError | null;
+  const status = upstream?.status;
   return {
     status: status ?? (isTimeoutError(reason) ? "timeout" : null),
     message: reason instanceof Error ? reason.message : String(reason),
+    ...(upstream?.requestId ? { requestId: upstream.requestId } : {}),
   };
 }
 
@@ -113,7 +121,13 @@ export async function GET(request: Request) {
     }
 
     const cookie = request.headers.get("cookie") || "";
-    const headers = { cookie };
+    // AEJ（#64）：瀏覽器帶的 X-Request-Id 轉送上游，後端 log 與
+    // 前端錯誤回報可用同一 id 串起來（後端會驗證格式）。
+    const incomingRequestId = request.headers.get("x-request-id");
+    const headers: Record<string, string> = { cookie };
+    if (incomingRequestId) {
+      headers["x-request-id"] = incomingRequestId;
+    }
 
     const fetchJson = async (path: string) => {
       const response = await fetch(`${backendOrigin}${path}`, {
@@ -130,6 +144,7 @@ export async function GET(request: Request) {
         const error = new Error(`Request failed: ${response.status}`) as UpstreamError;
         error.status = response.status;
         error.retryAfter = response.headers.get("retry-after");
+        error.requestId = response.headers.get("x-request-id");
         if (PASSTHROUGH_STATUSES.includes(response.status)) {
           // 只取 code 欄位；解析失敗（HTML/壞 JSON/逾時）不改變 status，
           // 401 仍須觸發前端 refresh，不能因讀 body 失敗變 500/504。

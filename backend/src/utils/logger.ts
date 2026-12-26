@@ -3,6 +3,7 @@
  * Provides environment-aware logging with consistent formatting
  */
 import { readEnv } from "../config/env-schema";
+import { getRequestId } from "./request-context";
 
 type LogLevel = "debug" | "info" | "warn" | "error";
 type LogFormat = "text" | "json";
@@ -201,12 +202,17 @@ export class Logger {
     // 第 6 輪審查 DK：呼叫端可能把 error.message 拼進訊息字串，一併遮罩。
     const message = redactSecrets(rawMessage);
 
+    // AEJ（#64）：有 request context 時 log 帶 requestId 關聯，
+    // 既有欄位不動、只加欄位。背景工作入口已清 context，不會掛錯。
+    const requestId = getRequestId();
+
     if (this.logFormat === "json") {
       const payload = {
         timestamp: new Date().toISOString(),
         level,
         category,
         message,
+        ...(requestId ? { requestId } : {}),
         context: args.map((arg) => normalizeLogArg(arg)),
       };
 
@@ -227,7 +233,7 @@ export class Logger {
       }
     }
 
-    const prefix = `[${level.toUpperCase()}] [${category}]`;
+    const prefix = `[${level.toUpperCase()}] [${category}]${requestId ? ` [req:${requestId}]` : ""}`;
     // 第 6 輪審查 BC：text 格式也要正規化 Error。直接把原始 Error 交給
     // console 會經 util.inspect 印出自訂屬性，例如 AxiosError.config
     // 內的 Authorization header，等於把 token/密鑰寫進 log。

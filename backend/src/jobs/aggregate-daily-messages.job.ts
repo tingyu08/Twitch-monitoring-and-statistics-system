@@ -50,6 +50,7 @@ import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
+import { withQueryLabel } from "../db/query-label";
 import { logger } from "../utils/logger";
 import { awaitCronJitter } from "../utils/cron-task";
 import { isTransientDbError } from "../utils/db-errors";
@@ -236,7 +237,10 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   // VY：diff 在 FOR SHARE 之前——無差異就不寫入，也不需要鎖 viewer 列
   // （原先每小時鎖兩天內所有 viewer，擋住 viewers 的 UPDATE）。回傳
   // 異常（非 false）一律走修正路徑，寧可多寫不可漏修。
-  const diffRows = await tx.$queryRaw<Array<{ mismatch: boolean }>>(buildDailyAggDiffSql(dayStart));
+  // AEJ（#9）：慢查詢歸因標籤（其餘 raw 靠 SQL 指紋分開）。
+  const diffRows = await withQueryLabel("aggregate-daily:diff", () =>
+    tx.$queryRaw<Array<{ mismatch: boolean }>>(buildDailyAggDiffSql(dayStart))
+  );
   if (diffRows[0]?.mismatch === false) {
     return 0;
   }

@@ -11,7 +11,12 @@ import rateLimit from "express-rate-limit";
 import { oauthRoutes, apiRoutes } from "./modules/auth/auth.routes";
 import { streamerRoutes } from "./modules/streamer/streamer.routes";
 import { viewerApiRoutes } from "./modules/viewer/viewer.routes";
-import { normalizeRoutePath, performanceMonitor } from "./utils/performance-monitor";
+import {
+  normalizeRoutePath,
+  performanceMonitor,
+  startPerformanceSummaryLogging,
+} from "./utils/performance-monitor";
+import { requestIdMiddleware } from "./middlewares/request-id.middleware";
 import { monitoringCompatRoutes, performanceRoutes } from "./modules/admin/performance.routes";
 import { healthRoutes } from "./modules/admin/health.routes";
 import tokenManagementRoutes from "./modules/admin/token-management.routes";
@@ -95,6 +100,15 @@ class App {
   }
 
   private middleware(): void {
+    // AEJ（#64）：request id 最先掛，後續所有回應（含 429/404/500）
+    // 都帶 X-Request-Id，log 以 context 關聯。
+    this.express.use(requestIdMiddleware);
+
+    // AEJ（#9/#64）：效能監控移到 rate limit 與 JSON parser 之前，
+    // 429/400/413 也進錯誤率統計（OPTIONS 在 monitor 內排除）。
+    this.express.use(performanceMonitor.middleware());
+    startPerformanceSummaryLogging();
+
     // 0. 安全性標頭中介層 (Helmet)
     // 後端只回 JSON/檔案下載、不回 HTML，CSP 收緊為 default-src 'none'
     // （頁面 CSP 由前端 next.config 負責，兩者互不影響）。
@@ -123,7 +137,9 @@ class App {
         origin: corsOrigins,
         credentials: true,
         methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
-        allowedHeaders: ["Content-Type", "Authorization"],
+        // AEJ（#64）：允許前端透傳 X-Request-Id，並讓瀏覽器讀得到回應標頭。
+        allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+        exposedHeaders: ["X-Request-Id"],
       })
     );
 
@@ -156,9 +172,6 @@ class App {
         express.json({ limit: JSON_BODY_LIMIT })(req, res, next);
       }
     });
-
-    // 5. API 效能監控
-    this.express.use(performanceMonitor.middleware());
   }
 
   private routes(): void {

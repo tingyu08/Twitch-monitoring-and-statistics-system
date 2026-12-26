@@ -18,6 +18,7 @@ import path from "path";
 import { armJobStuckWatchdog, recordJobRun } from "../utils/job-status";
 import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
+import { runWithoutRequestContext } from "../utils/request-context";
 import { runWithBackgroundDb } from "../db/db-context";
 import { cacheManager } from "../utils/cache-manager";
 import { importPLimit } from "../utils/esm-import";
@@ -612,7 +613,10 @@ function scheduleSummaryFlushTimer(minDelayMs: number = 0): void {
       summaryRefreshTimer = null;
       // ADP（rescore-2 #10）：摘要刷新是背景工作，timer 由登入流程
       // 與 job 共用排程，flush 入口明確走 job 連線池，不看誰先排。
-      void runWithBackgroundDb(() => flushPendingSummaryRefreshes()).catch((err) =>
+      // AEJ（#64）：timer 可能繼承排程請求的 context，清掉再 flush。
+      void runWithoutRequestContext(() =>
+        runWithBackgroundDb(() => flushPendingSummaryRefreshes())
+      ).catch((err) =>
         logger.warn("Jobs", "flushPendingSummaryRefreshes failed in timer callback", err)
       );
     },
@@ -696,7 +700,7 @@ export function scheduleLiveStatusRefresh(): void {
 
   liveStatusRefreshTimer = setTimeout(() => {
     liveStatusRefreshTimer = null;
-    void flushLiveStatusRefresh().catch((err) =>
+    void runWithoutRequestContext(() => flushLiveStatusRefresh()).catch((err) =>
       logger.warn("Jobs", "flushLiveStatusRefresh failed in timer callback", err)
     );
   }, LIVE_STATUS_REFRESH_DEBOUNCE_MS);

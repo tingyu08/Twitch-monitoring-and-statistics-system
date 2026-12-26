@@ -4,6 +4,7 @@ import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
+import { withQueryLabel } from "../db/query-label";
 import { logger } from "../utils/logger";
 import { recordJobRun } from "../utils/job-status";
 import { withTimeout } from "../utils/timeout.utils";
@@ -78,7 +79,8 @@ async function reconcileTable(
   storedTable: string,
   storedColumn: string
 ): Promise<WatchTimeTableReconciliation> {
-  const rows = await prisma.$queryRaw<ReconciliationRow[]>(Prisma.sql`
+  const rows = await withQueryLabel(`watch-time-reconciliation:${table}`, () =>
+    prisma.$queryRaw<ReconciliationRow[]>(Prisma.sql`
     WITH daily_totals AS (
       SELECT "viewerId", "channelId",
              FLOOR(SUM("watchSeconds") / 60)::integer AS expected_minutes
@@ -107,7 +109,8 @@ async function reconcileTable(
         )
       ) AS "missingStoredPairs"
     FROM compared
-  `);
+  `)
+  );
   const row = rows[0];
   return {
     table,
@@ -147,7 +150,8 @@ export class WatchTimeReconciliationJob {
           // 也不算漂移。另排除重算資格不符者（關閉 collectDailyWatchTime、
           // 暫停/匿名/未同意，資格口徑同 watch-time.service），其 0 秒列
           // 永遠不會被重算，計入會讓 hasDrift 永久為真、掩蓋佇列遺失。
-          prisma.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
+          withQueryLabel("watch-time-reconciliation:zero-rows", () =>
+            prisma.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
           SELECT COUNT(*) AS count
           FROM viewer_channel_daily_stats d
           JOIN viewers v ON v.id = d."viewerId"
@@ -162,7 +166,8 @@ export class WatchTimeReconciliationJob {
               SELECT 1 FROM viewer_privacy_consents c
               WHERE c."viewerId" = v.id AND c."collectDailyWatchTime" = false
             )
-        `),
+        `)
+          ),
         ]),
         QUERY_TIMEOUT_MS,
         "watch-time reconciliation queries timed out"

@@ -318,7 +318,7 @@ describe("PerformanceMonitor", () => {
 
     expect(mod.API_SLOW_THRESHOLD_MS).toBe(2000);
     const prodMonitor = new mod.PerformanceMonitor();
-    expect((prodMonitor as any).config.maxMetricsHistory).toBe(100);
+    expect((prodMonitor as any).config.maxMetricsHistory).toBe(1000);
   });
 
   it("uses non-production defaults when imported under test env", async () => {
@@ -332,7 +332,7 @@ describe("PerformanceMonitor", () => {
 
     expect(mod.API_SLOW_THRESHOLD_MS).toBe(1000);
     const testMonitor = new mod.PerformanceMonitor();
-    expect((testMonitor as any).config.maxMetricsHistory).toBe(200);
+    expect((testMonitor as any).config.maxMetricsHistory).toBe(1000);
   });
 
   it("performanceLogger proxies to base logger", () => {
@@ -345,5 +345,84 @@ describe("PerformanceMonitor", () => {
     expect(logger.info).toHaveBeenCalledWith("PERFORMANCE", "i", 2);
     expect(logger.warn).toHaveBeenCalledWith("PERFORMANCE", "w", 3);
     expect(logger.error).toHaveBeenCalledWith("PERFORMANCE", "e", 4);
+  });
+
+  // AEJ（#9/#64）：錯誤率、statusClasses、cumulative 彙總
+  it("aggregates error rate, status classes and cumulative stats", () => {
+    const m = new PerformanceMonitor({ enableLogging: false, maxMetricsHistory: 2 });
+    const rec = (statusCode: number, duration: number, path = "/a") =>
+      (m as any).recordMetric({ duration, path, method: "GET", statusCode, timestamp: new Date() });
+    rec(200, 10);
+    rec(404, 20);
+    rec(500, 30); // 視窗只留最近 2 筆，cumulative 記全部 3 筆
+
+    const stats = m.getStats();
+    expect(stats.totalRequests).toBe(2);
+    expect(stats.windowCapacity).toBe(2);
+    expect(stats.errorRequests).toBe(1);
+    expect(stats.clientErrorRequests).toBe(1);
+    expect(stats.errorRate).toBe(0.5);
+    expect(stats.statusClasses).toEqual({ "2xx": 0, "3xx": 0, "4xx": 1, "5xx": 1, other: 0 });
+    expect(stats.requestsByPath["GET /a"].errorCount).toBe(1);
+    expect(stats.requestsByPath["GET /a"].errorRate).toBe(0.5);
+    expect(stats.cumulative.totalRequests).toBe(3);
+    expect(stats.cumulative.errorRequests).toBe(1);
+    expect(stats.cumulative.clientErrorRequests).toBe(1);
+    expect(stats.cumulative.errorRate).toBe(0.3333);
+    expect(stats.cumulative.maxDurationMs).toBe(30);
+    expect(stats.cumulative.since).toBeTruthy();
+
+    m.reset();
+    const afterReset = m.getStats();
+    expect(afterReset.totalRequests).toBe(0);
+    expect(afterReset.cumulative.totalRequests).toBe(0);
+    expect(afterReset.errorRate).toBe(0);
+  });
+
+  it("records aborted requests on close and skips OPTIONS", () => {
+    const m = new PerformanceMonitor({ enableLogging: false });
+    const handlers: Record<string, () => void> = {};
+    const res = {
+      statusCode: 200,
+      writableEnded: false,
+      on: jest.fn((event: string, cb: () => void) => {
+        handlers[event] = cb;
+      }),
+    } as any;
+    const next = jest.fn();
+    m.middleware()({ path: "/slow", method: "GET", requestId: "req-9" } as any, res, next);
+    expect(next).toHaveBeenCalled();
+    handlers.close();
+    handlers.finish(); // 中斷後 finish 不應重複記錄
+
+    const stats = m.getStats();
+    expect(stats.totalRequests).toBe(1);
+    expect(stats.abortedRequests).toBe(1);
+    expect(stats.cumulative.abortedRequests).toBe(1);
+    expect(m.getMetrics()[0].requestId).toBe("req-9");
+
+    const optionsNext = jest.fn();
+    m.middleware()({ path: "/a", method: "OPTIONS" } as any, res, optionsNext);
+    expect(optionsNext).toHaveBeenCalled();
+    expect(m.getStats().totalRequests).toBe(1);
+  });
+
+  it("returns slow requests in timestamp order after ring wraps", () => {
+    const m = new PerformanceMonitor({
+      enableLogging: false,
+      slowThreshold: 100,
+      maxMetricsHistory: 3,
+    });
+    const base = Date.now();
+    for (let i = 0; i < 5; i++) {
+      (m as any).recordMetric({
+        duration: 200 + i,
+        path: `/s${i}`,
+        method: "GET",
+        statusCode: 200,
+        timestamp: new Date(base + i * 1000),
+      });
+    }
+    expect(m.getSlowRequests().map((r) => r.path)).toEqual(["/s2", "/s3", "/s4"]);
   });
 });

@@ -4,6 +4,7 @@ import type { ScheduledTask } from "node-cron";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
+import { withQueryLabel } from "../db/query-label";
 import { logger } from "../utils/logger";
 import { importPLimit, type LimitRunner } from "../utils/esm-import";
 import {
@@ -176,9 +177,8 @@ async function collectStaleTargets(
     // 第 6 輪審查 BU：以前 -30/-90 天配 >= 是 31/91 天；改用與 aggregator 相同的
     // getActiveDaysWindowStarts（-29/-89 天，含今天剛好 30/90 天），定義一致才不會誤判 stale
     const { thirtyDaysAgo, ninetyDaysAgo } = getActiveDaysWindowStarts(now);
-    const mismatched = await prisma.$queryRaw<
-      Array<{ viewerId: string; channelId: string }>
-    >(Prisma.sql`
+    const mismatched = await withQueryLabel("update-lifetime-stats:mismatched", () =>
+      prisma.$queryRaw<Array<{ viewerId: string; channelId: string }>>(Prisma.sql`
       WITH active_dates AS (
         SELECT "viewerId", "channelId", date AS d
         FROM viewer_channel_daily_stats
@@ -211,7 +211,8 @@ async function collectStaleTargets(
          )
       ORDER BY ls."updatedAt" ASC, ls."viewerId" ASC, ls."channelId" ASC
       LIMIT ${STALE_TARGET_LIMIT}
-    `);
+    `)
+    );
     if (mismatched.length >= STALE_TARGET_LIMIT) {
       limitReached = true;
       logger.warn(

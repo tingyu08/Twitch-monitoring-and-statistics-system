@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
+import { runWithoutRequestContext } from "../utils/request-context";
 import { updateViewerWatchTime } from "./watch-time.service";
 import { cacheManager } from "../utils/cache-manager";
 import { errorCodeOf, isTransientDbError } from "../utils/db-errors";
@@ -86,7 +87,8 @@ export class WatchTimeRecalcQueue {
 
     this.watchTimeFlushTimer = setTimeout(() => {
       this.watchTimeFlushTimer = null;
-      void this.flushPendingWatchTimeTargets();
+      // AEJ（#64）：timer 可能繼承排程請求的 context，清掉再 flush。
+      void runWithoutRequestContext(() => this.flushPendingWatchTimeTargets());
     }, WATCH_TIME_RECALC_DEBOUNCE_MS);
 
     this.watchTimeFlushTimer.unref?.();

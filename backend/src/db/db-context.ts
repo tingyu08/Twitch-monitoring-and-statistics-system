@@ -18,7 +18,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 const backgroundDbContext = new AsyncLocalStorage<true>();
 
 export function runWithBackgroundDb<T>(fn: () => Promise<T>): Promise<T> {
-  return backgroundDbContext.run(true, fn);
+  // AEJ：PrismaPromise 惰性執行（.then 才跑），fn 直接回傳未 await 的
+  // PrismaPromise 時查詢會在 context 外開始、走錯池（prisma.ts job 池
+  // 預熱即此形狀）。在 ALS 範圍內 await 才保證 context 還在。
+  return backgroundDbContext.run(true, async () => await fn());
 }
 
 export function isBackgroundDbContext(): boolean {
