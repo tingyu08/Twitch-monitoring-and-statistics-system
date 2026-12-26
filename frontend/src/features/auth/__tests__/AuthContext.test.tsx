@@ -1357,4 +1357,120 @@ describe("AuthContext / AuthProvider", () => {
       jest.useRealTimers();
     }
   });
+
+  // ACZ：epoch 失效不只 catch 路徑（SF）要清 authUnknown，成功路徑
+  // 同理。背景重抓進行中 epoch 被 logout 失效（如限流時首頁登入鈕
+  // 仍可見、prepareLoginRedirect 補撤銷失敗未導頁）時，成功結果被
+  // 丟棄且計時器已於 fetch 開頭清除、成功路徑又不排程，authUnknown
+  // 殘留即破壞「authUnknown 必有進行中 fetch 或計時器」不變量：
+  // 畫面顯示重試中卻永遠不重試（refresh 無正式呼叫端）。
+  it("epoch 在成功時已失效清 authUnknown、不寫入 user 且不排背景重抓 (ACZ)", async () => {
+    jest.useFakeTimers();
+    try {
+      for (let i = 0; i < 4; i++) {
+        mockGetMe.mockRejectedValueOnce(new HttpClientError("server error", 503));
+      }
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(7000);
+      });
+      expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+      expect(mockGetMe).toHaveBeenCalledTimes(4);
+
+      mockIsAuthEpochCurrent.mockReturnValue(false);
+      mockGetMe.mockResolvedValueOnce(makeViewer());
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(5);
+      expect(screen.getByTestId("user").textContent).toBe("");
+      expect(screen.getByTestId("authUnknown").textContent).toBe("false");
+      expect(screen.getByTestId("error").textContent).toBe("");
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(120000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(5);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // ACZ：epoch 失效的 catch 路徑（SF）只清 authUnknown，429 設的
+  // authRateLimited 殘留；兩旗標成對出現（首頁以 authUnknown &&
+  // !authRateLimited 決定藏登入鈕），失效時一併清避免矛盾組合。
+  it("epoch 在 catch 時已失效一併清 authRateLimited (ACZ)", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetMe.mockRejectedValueOnce(new HttpClientError("rate limited", 429, 900_000));
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+      expect(screen.getByTestId("authRateLimited").textContent).toBe("true");
+
+      mockIsAuthEpochCurrent.mockReturnValue(false);
+      for (let i = 0; i < 4; i++) {
+        mockGetMe.mockRejectedValueOnce(new HttpClientError("server error", 503));
+      }
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(120000 + 7000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(5);
+      expect(screen.getByTestId("authUnknown").textContent).toBe("false");
+      expect(screen.getByTestId("authRateLimited").textContent).toBe("false");
+      expect(screen.getByTestId("error").textContent).toBe("");
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(120000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(5);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // ACZ：429 起始（authUnknown+authRateLimited 同真）背景重抓成功
+  // 但 epoch 已失效，三旗標一併清、不寫入 user、不排程。
+  it("429 後 epoch 在成功時已失效三旗標全清 (ACZ)", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetMe.mockRejectedValueOnce(new HttpClientError("rate limited", 429, 900_000));
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+      expect(screen.getByTestId("authRateLimited").textContent).toBe("true");
+
+      mockIsAuthEpochCurrent.mockReturnValue(false);
+      mockGetMe.mockResolvedValueOnce(makeViewer());
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(120000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("user").textContent).toBe("");
+      expect(screen.getByTestId("authUnknown").textContent).toBe("false");
+      expect(screen.getByTestId("authRateLimited").textContent).toBe("false");
+      expect(screen.getByTestId("error").textContent).toBe("");
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(120000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

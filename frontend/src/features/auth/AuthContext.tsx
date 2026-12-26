@@ -175,7 +175,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       const authStillCurrent = isAuthStillCurrent(authEpochAtFetchStart);
       const transient = isTransientAuthError(err);
-      if (!authStillCurrent) setAuthUnknown(false); // SF：epoch 失效勿永久卡住
       if (authStillCurrent && transient) {
         // RV/RY：暫時無法確認身分不當登出，authUnknown 擋導頁、背景重抓
         setError(err instanceof Error ? err.message : "Failed to fetch user");
@@ -197,6 +196,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(null);
       }
     } finally {
+      // SF/ACZ：epoch 失效＝本分頁已登出（logout/補撤銷遞增 epoch），
+      // 成功結果丟棄、失敗不排程；authUnknown 必須恆有進行中 fetch
+      // 或待觸發計時器支撐，失效時三旗標一併清，勿殘留「重試中」
+      // 卻無重試的矛盾組合（成功路徑先前漏清、catch 只清 authUnknown
+      // 殘留 authRateLimited/error）。集中 finally 免再漏分支；清旗標
+      // 後同文件若再 fetch 成功會跳過 ACL 快取清理，但失效後無計時器、
+      // refresh 無正式呼叫端、登出整頁跳轉，SF 原本即同性質。
+      if (!isAuthStillCurrent(authEpochAtFetchStart)) {
+        setAuthUnknown(false);
+        setAuthRateLimited(false);
+        setError(null);
+      }
       setLoading(false);
       isFetchingRef.current = false;
     }
