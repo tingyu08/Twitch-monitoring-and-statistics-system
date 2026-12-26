@@ -207,9 +207,7 @@ describePg("watch-time 重算待辦持久化（PostgreSQL，WN）", () => {
     await insertQueueRow(oldViewer, 10, 2);
 
     const repo = new ViewerMessageRepository();
-    await (
-      repo as unknown as { flushPendingWatchTimeTargets(): Promise<number> }
-    ).flushPendingWatchTimeTargets();
+    await repo["watchTimeQueue"].flushPendingWatchTimeTargets();
 
     expect(await queueRowCount(viewer)).toBe(0);
     const daily = await dailyRow(viewer, 1);

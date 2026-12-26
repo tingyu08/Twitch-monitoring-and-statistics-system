@@ -23,7 +23,6 @@ const RETRY_BUFFER_MAX_SIZE = MESSAGE_BATCH_MAX_SIZE;
 
 export interface MessageBufferDeps {
   isShuttingDown: () => boolean;
-  requestFlush: () => Promise<void>;
   flushBatch: (batch: BufferedMessage[]) => Promise<boolean>;
   onOverflowDrop: () => void;
 }
@@ -74,16 +73,16 @@ export class MessageBuffer {
     }
 
     if (this.messageBuffer.length >= MESSAGE_BATCH_SOFT_THRESHOLD && !this.flushInProgress) {
-      this.deps
-        .requestFlush()
-        .catch((err) => logger.error("ViewerMessage", "高壓狀態下刷新訊息緩衝區失敗", err));
+      this.flushBuffers().catch((err) =>
+        logger.error("ViewerMessage", "高壓狀態下刷新訊息緩衝區失敗", err)
+      );
     }
 
     if (this.messageBuffer.length >= MESSAGE_BATCH_MAX_SIZE) {
       if (!this.flushInProgress) {
-        this.deps
-          .requestFlush()
-          .catch((err) => logger.error("ViewerMessage", "訊息緩衝區滿載時刷新失敗", err));
+        this.flushBuffers().catch((err) =>
+          logger.error("ViewerMessage", "訊息緩衝區滿載時刷新失敗", err)
+        );
       }
 
       /* istanbul ignore next - second capacity check depends on concurrent flush timing */
@@ -96,9 +95,7 @@ export class MessageBuffer {
     this.messageBuffer.push(message);
 
     if (this.messageBuffer.length >= MESSAGE_BATCH_SIZE) {
-      this.deps
-        .requestFlush()
-        .catch((err) => logger.error("ViewerMessage", "刷新訊息緩衝區失敗", err));
+      this.flushBuffers().catch((err) => logger.error("ViewerMessage", "刷新訊息緩衝區失敗", err));
       return;
     }
 
@@ -111,9 +108,7 @@ export class MessageBuffer {
     this.flushTimer = setTimeout(() => {
       // 先清 handle，否則 flush 進行中觸發後 scheduleFlush 永遠 return
       this.flushTimer = null;
-      this.deps
-        .requestFlush()
-        .catch((err) => logger.error("ViewerMessage", "刷新訊息緩衝區失敗", err));
+      this.flushBuffers().catch((err) => logger.error("ViewerMessage", "刷新訊息緩衝區失敗", err));
     }, MESSAGE_BATCH_FLUSH_MS);
     this.flushTimer.unref?.();
   }

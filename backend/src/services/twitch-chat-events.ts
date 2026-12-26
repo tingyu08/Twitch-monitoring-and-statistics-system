@@ -13,29 +13,10 @@ import { describeTwitchError } from "../utils/twitch-auth-error";
 import type { ChatServiceState } from "./twitch-chat-state";
 
 // 自 twitch-chat.service 拆出，行為與原版完全相同。
-// Twurple 事件註冊與訊息/訂閱/贈訂/Raid 處理。跨元件呼叫與有 spy 的
-// 呼叫點經同步 callback 回 facade 動態分派，編排行為不變。
+// Twurple 事件註冊與訊息/訂閱/贈訂/Raid 處理。跨元件呼叫經 deps
+// 接到所屬元件，編排行為不變。
 
 export interface ChatEventDeps {
-  handleMessage: (channel: string, user: string, text: string, msg: TwitchChatMessage) => void;
-  handleSubscription: (
-    channel: string,
-    user: string,
-    subInfo: TwitchSubInfo,
-    msg: TwitchUserNotice | null
-  ) => void;
-  handleGiftSub: (
-    channel: string,
-    user: string,
-    subInfo: TwitchGiftSubInfo,
-    msg: TwitchUserNotice | null
-  ) => void;
-  handleRaid: (
-    channel: string,
-    user: string,
-    raidInfo: TwitchRaidInfo,
-    msg: TwitchUserNotice | null
-  ) => Promise<void>;
   rejoinTrackedChannels: () => Promise<void>;
   ensureOwnChannelJoined: () => Promise<void>;
   handleAuthenticationFailure: (
@@ -71,37 +52,37 @@ export class ChatEventHandlers {
     // 監聽一般訊息
     client.onMessage((channel, user, text, msg) => {
       if (!isCurrent()) return;
-      this.deps.handleMessage(channel, user, text, msg);
+      this.handleMessage(channel, user, text, msg);
     });
 
     client.onAction((channel, user, text, msg) => {
       if (!isCurrent()) return;
-      this.deps.handleMessage(channel, user, text, msg);
+      this.handleMessage(channel, user, text, msg);
     });
 
     // 監聯訂閱事件
     client.onSub((channel, user, subInfo, msg) => {
       if (!isCurrent()) return;
-      this.deps.handleSubscription(channel, user, subInfo, msg);
+      this.handleSubscription(channel, user, subInfo, msg);
     });
 
     // 監聽續訂事件
     client.onResub((channel, user, subInfo, msg) => {
       if (!isCurrent()) return;
-      this.deps.handleSubscription(channel, user, subInfo, msg);
+      this.handleSubscription(channel, user, subInfo, msg);
     });
 
     // 監聽贈送訂閱
     client.onSubGift((channel, user, subInfo, msg) => {
       if (!isCurrent()) return;
-      this.deps.handleGiftSub(channel, user, subInfo, msg);
+      this.handleGiftSub(channel, user, subInfo, msg);
     });
 
     // 監聽揪團 (Raid)
     client.onRaid((channel, user, raidInfo, msg) => {
       if (!isCurrent()) return;
       // handleRaid 內部 try/catch 全包，fire-and-forget 加 void
-      void this.deps.handleRaid(channel, user, raidInfo, msg);
+      void this.handleRaid(channel, user, raidInfo, msg);
     });
 
     // 監聽斷線事件

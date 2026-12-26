@@ -25,7 +25,6 @@ jest.mock("@/lib/api/viewer", () => ({
   viewerApi: {
     getFollowedChannels: jest.fn(),
     getChannelDetailAll: jest.fn(),
-    getChannelStats: jest.fn(),
   },
 }));
 

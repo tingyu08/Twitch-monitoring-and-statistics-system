@@ -70,6 +70,9 @@ import { importTwurpleAuth, importTwurpleChat } from "../../utils/esm-import";
 import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../websocket.gateway";
 import { TwurpleChatService } from "../twitch-chat.service";
+import { ChatHeatTracker } from "../twitch-chat-heat";
+import type { ChatEventHandlers } from "../twitch-chat-events";
+import type { ChatConnectionManager } from "../twitch-chat-connection";
 import { distributedCoordinator } from "../distributed-coordinator";
 import { refreshAndPersistToken } from "../token-refresh";
 import { RefreshTokenInvalidError } from "../../utils/errors";
@@ -185,7 +188,7 @@ describe("TwurpleChatService heat detection", () => {
     const service = new TwurpleChatService();
 
     for (let i = 0; i < 50; i += 1) {
-      await service["checkChatHeat"]("demo", "hello world");
+      await service["heat"].checkChatHeat("demo", "hello world");
     }
 
     expect(webSocketGateway.broadcastChatHeat).toHaveBeenCalledTimes(1);
@@ -197,12 +200,12 @@ describe("TwurpleChatService heat detection", () => {
     });
 
     nowMs += 1000;
-    await service["checkChatHeat"]("demo", "still hot");
+    await service["heat"].checkChatHeat("demo", "still hot");
     expect(webSocketGateway.broadcastChatHeat).toHaveBeenCalledTimes(1);
 
     nowMs += 31_000;
     for (let i = 0; i < 50; i += 1) {
-      await service["checkChatHeat"]("demo", "hot again");
+      await service["heat"].checkChatHeat("demo", "hot again");
     }
 
     expect(webSocketGateway.broadcastChatHeat).toHaveBeenCalledTimes(2);
@@ -214,13 +217,13 @@ describe("TwurpleChatService heat detection", () => {
     const channelName = "compact-channel";
     const stale = Array.from({ length: 200 }, (_, i) => nowMs - 10_000 + i);
 
-    service["messageTimestamps"].set(channelName, stale);
-    service["heatWindowStartIndex"].set(channelName, 150);
+    service["heat"].messageTimestamps.set(channelName, stale);
+    service["heat"].heatWindowStartIndex.set(channelName, 150);
 
-    await service["checkChatHeat"](channelName, "one fresh message");
+    await service["heat"].checkChatHeat(channelName, "one fresh message");
 
-    const timestamps = service["messageTimestamps"].get(channelName) as number[];
-    const startIndex = service["heatWindowStartIndex"].get(channelName);
+    const timestamps = service["heat"].messageTimestamps.get(channelName) as number[];
+    const startIndex = service["heat"].heatWindowStartIndex.get(channelName);
 
     expect(timestamps).toHaveLength(1);
     expect(startIndex).toBe(0);
@@ -233,7 +236,7 @@ describe("TwurpleChatService heat detection", () => {
     (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce(null);
 
     for (let i = 0; i < 50; i += 1) {
-      await service["checkChatHeat"]("missing-channel", "burst");
+      await service["heat"].checkChatHeat("missing-channel", "burst");
     }
 
     expect(webSocketGateway.broadcastChatHeat).not.toHaveBeenCalled();
@@ -244,17 +247,17 @@ describe("TwurpleChatService heat detection", () => {
     const service = new TwurpleChatService();
     const staleTs = [nowMs - 60_000, nowMs - 59_000];
 
-    service["messageTimestamps"].set("stale", staleTs);
-    service["heatWindowStartIndex"].set("stale", 1);
-    service["lastHeatAlert"].set("stale", nowMs - 60_000);
-    service["channelIdCache"].set("stale", "channel-stale");
+    service["heat"].messageTimestamps.set("stale", staleTs);
+    service["heat"].heatWindowStartIndex.set("stale", 1);
+    service["heat"].lastHeatAlert.set("stale", nowMs - 60_000);
+    service["heat"].channelIdCache.set("stale", "channel-stale");
 
-    service["cleanupStaleHeatData"]();
+    service["heat"].cleanupStaleHeatData();
 
-    expect(service["messageTimestamps"].has("stale")).toBe(false);
-    expect(service["heatWindowStartIndex"].has("stale")).toBe(false);
-    expect(service["lastHeatAlert"].has("stale")).toBe(false);
-    expect(service["channelIdCache"].has("stale")).toBe(false);
+    expect(service["heat"].messageTimestamps.has("stale")).toBe(false);
+    expect(service["heat"].heatWindowStartIndex.has("stale")).toBe(false);
+    expect(service["heat"].lastHeatAlert.has("stale")).toBe(false);
+    expect(service["heat"].channelIdCache.has("stale")).toBe(false);
 
     await service.disconnect();
   });
@@ -262,8 +265,8 @@ describe("TwurpleChatService heat detection", () => {
   it("reuses cached channel id without querying DB", async () => {
     const service = new TwurpleChatService();
 
-    service["channelIdCache"].set("demo", "cached-1");
-    const channelId = await service["getChannelId"]("Demo");
+    service["heat"].channelIdCache.set("demo", "cached-1");
+    const channelId = await service["heat"].getChannelId("Demo");
 
     expect(channelId).toBe("cached-1");
     expect(prisma.channel.findFirst).not.toHaveBeenCalled();
@@ -274,16 +277,16 @@ describe("TwurpleChatService heat detection", () => {
     const service = new TwurpleChatService();
 
     for (let i = 0; i < 500; i += 1) {
-      service["channelIdCache"].set(`old-${i}`, `id-${i}`);
+      service["heat"].channelIdCache.set(`old-${i}`, `id-${i}`);
     }
     (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce({ id: "new-id" });
 
-    const channelId = await service["getChannelId"]("Newest");
+    const channelId = await service["heat"].getChannelId("Newest");
 
     expect(channelId).toBe("new-id");
-    expect(service["channelIdCache"].has("old-0")).toBe(false);
-    expect(service["channelIdCache"].get("newest")).toBe("new-id");
-    expect(service["channelIdCache"].size).toBe(500);
+    expect(service["heat"].channelIdCache.has("old-0")).toBe(false);
+    expect(service["heat"].channelIdCache.get("newest")).toBe("new-id");
+    expect(service["heat"].channelIdCache.size).toBe(500);
     await service.disconnect();
   });
 
@@ -292,13 +295,13 @@ describe("TwurpleChatService heat detection", () => {
     const service = new TwurpleChatService();
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
 
-    expect(await service["getChannelId"]("missing")).toBeNull();
-    expect(await service["getChannelId"]("missing")).toBeNull();
+    expect(await service["heat"].getChannelId("missing")).toBeNull();
+    expect(await service["heat"].getChannelId("missing")).toBeNull();
     expect(prisma.channel.findFirst).toHaveBeenCalledTimes(1);
 
     nowMs += 61_000;
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "found-1" });
-    expect(await service["getChannelId"]("missing")).toBe("found-1");
+    expect(await service["heat"].getChannelId("missing")).toBe("found-1");
     expect(prisma.channel.findFirst).toHaveBeenCalledTimes(2);
     await service.disconnect();
   });
@@ -314,8 +317,8 @@ describe("TwurpleChatService heat detection", () => {
         })
     );
 
-    const first = service["getChannelId"]("demo");
-    const second = service["getChannelId"]("demo");
+    const first = service["heat"].getChannelId("demo");
+    const second = service["heat"].getChannelId("demo");
     resolveQuery({ id: "channel-9" });
 
     expect(await first).toBe("channel-9");
@@ -327,21 +330,21 @@ describe("TwurpleChatService heat detection", () => {
   it("cleanup removes orphaned lastHeatAlert entries", async () => {
     const service = new TwurpleChatService();
 
-    service["lastHeatAlert"].set("orphan", nowMs - 1000);
-    service["cleanupStaleHeatData"]();
+    service["heat"].lastHeatAlert.set("orphan", nowMs - 1000);
+    service["heat"].cleanupStaleHeatData();
 
-    expect(service["lastHeatAlert"].has("orphan")).toBe(false);
+    expect(service["heat"].lastHeatAlert.has("orphan")).toBe(false);
     await service.disconnect();
   });
 
   it("parses normal message and triggers async heat check", async () => {
     const service = new TwurpleChatService();
-    const heatSpy = spyOnPrivate<TwurpleChatService["checkChatHeat"]>(
-      service,
+    const heatSpy = spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
       "checkChatHeat"
     ).mockResolvedValue(undefined);
 
-    service["handleMessage"](
+    service["events"].handleMessage(
       "#Demo",
       "alice",
       "hello",
@@ -372,7 +375,7 @@ describe("TwurpleChatService heat detection", () => {
       throw new Error("save failed");
     });
 
-    service["handleMessage"]("#Demo", "alice", "hello", fakeChatMessage({ bits: 10 }));
+    service["events"].handleMessage("#Demo", "alice", "hello", fakeChatMessage({ bits: 10 }));
 
     expect(logger.error).toHaveBeenCalledWith(
       "Twurple Chat",
@@ -385,13 +388,18 @@ describe("TwurpleChatService heat detection", () => {
 
   it("saves subscription and gift-sub events then performs heat check", async () => {
     const service = new TwurpleChatService();
-    const heatSpy = spyOnPrivate<TwurpleChatService["checkChatHeat"]>(
-      service,
+    const heatSpy = spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
       "checkChatHeat"
     ).mockResolvedValue(undefined);
 
-    service["handleSubscription"]("#demo", "user1", fakeSubInfo({ message: "thanks" }), null);
-    service["handleGiftSub"](
+    service["events"].handleSubscription(
+      "#demo",
+      "user1",
+      fakeSubInfo({ message: "thanks" }),
+      null
+    );
+    service["events"].handleGiftSub(
       "#demo",
       "gifter",
       fakeGiftSubInfo({ displayName: "target", gifterDisplayName: "gifterName" }),
@@ -423,16 +431,16 @@ describe("TwurpleChatService heat detection", () => {
 
   it("broadcasts raid with resolved channel id and still checks heat", async () => {
     const service = new TwurpleChatService();
-    const channelSpy = spyOnPrivate<TwurpleChatService["getChannelId"]>(
-      service,
+    const channelSpy = spyOnPrivate<ChatHeatTracker["getChannelId"]>(
+      service["heat"],
       "getChannelId"
     ).mockResolvedValue("channel-raid");
-    const heatSpy = spyOnPrivate<TwurpleChatService["checkChatHeat"]>(
-      service,
+    const heatSpy = spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
       "checkChatHeat"
     ).mockResolvedValue(undefined);
 
-    await service["handleRaid"](
+    await service["events"].handleRaid(
       "#demo",
       "raider",
       { viewerCount: 42, displayName: "RaidUser" },
@@ -453,15 +461,16 @@ describe("TwurpleChatService heat detection", () => {
 
   it("does not broadcast raid when channel id is missing", async () => {
     const service = new TwurpleChatService();
-    spyOnPrivate<TwurpleChatService["getChannelId"]>(service, "getChannelId").mockResolvedValue(
-      null
-    );
-    const heatSpy = spyOnPrivate<TwurpleChatService["checkChatHeat"]>(
-      service,
+    spyOnPrivate<ChatHeatTracker["getChannelId"]>(
+      service["heat"],
+      "getChannelId"
+    ).mockResolvedValue(null);
+    const heatSpy = spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
       "checkChatHeat"
     ).mockResolvedValue(undefined);
 
-    await service["handleRaid"](
+    await service["events"].handleRaid(
       "#demo",
       "raider",
       { viewerCount: 99, displayName: "RaidUser" },
@@ -538,7 +547,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       "Twurple Chat",
       "資料庫中找不到可用的使用者 Token，請先登入 Twitch。聊天室監聽已停用。"
     );
-    expect(service["chatClient"]).toBeNull();
+    expect(service["state"].chatClient).toBeNull();
     await service.disconnect();
   });
 
@@ -561,8 +570,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
         "查詢聊天 bot token 失敗",
         expect.anything()
       );
-      expect(service["initializing"]).toBe(false);
-      expect(service["retryTimer"]).not.toBeNull();
+      expect(service["connection"].initializing).toBe(false);
+      expect(service["connection"].retryTimer).not.toBeNull();
       await service.disconnect();
     } finally {
       jest.useRealTimers();
@@ -645,9 +654,9 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("addUserForToken failure keeps old client connected and currentTokenId (ZN)", async () => {
     const service = new TwurpleChatService();
     const oldClient = makeFakeChatClient();
-    service["chatClient"] = fake(oldClient);
-    service["isConnected"] = true;
-    service["currentTokenId"] = "old-token";
+    service["state"].chatClient = fake(oldClient);
+    service["state"].isConnected = true;
+    service["state"].currentTokenId = "old-token";
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue(null);
     (importTwurpleAuth as jest.Mock).mockResolvedValue({
       RefreshingAuthProvider: jest.fn().mockImplementation(() => ({
@@ -660,9 +669,9 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.initialize();
 
     expect(service.getStatus().connected).toBe(true);
-    expect(service["currentTokenId"]).toBe("old-token");
-    expect(service["chatClient"]).toBe(oldClient);
-    expect(service["retryTimer"]).not.toBeNull();
+    expect(service["state"].currentTokenId).toBe("old-token");
+    expect(service["state"].chatClient).toBe(oldClient);
+    expect(service["connection"].retryTimer).not.toBeNull();
     await service.disconnect();
   });
 
@@ -683,13 +692,13 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       coordinator.releaseChannel.mockReset().mockResolvedValue(undefined);
       const service = new TwurpleChatService();
       const part = jest.fn();
-      service["chatClient"] = makeFakeChatClient({
+      service["state"].chatClient = makeFakeChatClient({
         join: jest.fn().mockResolvedValue(undefined),
         part,
         quit: jest.fn(),
       });
-      service["isConnected"] = true;
-      service["ownChannelName"] = "owner_channel";
+      service["state"].isConnected = true;
+      service["state"].ownChannelName = "owner_channel";
 
       await service.ensureOwnChannelJoined();
 
@@ -741,8 +750,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("retries initialize on retryable timeout errors", async () => {
     const service = new TwurpleChatService();
-    const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     )
       .mockRejectedValueOnce(new Error("Connect Timeout"))
@@ -758,8 +767,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   // TimeoutError（"timed out"）須走退避重試
   it("retries initialize on TimeoutError from addUserForToken (OW)", async () => {
     const service = new TwurpleChatService();
-    const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     )
       .mockRejectedValueOnce(new TimeoutError("Chat addUserForToken timed out", 15000))
@@ -773,8 +782,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("stops initialize on non-retryable errors", async () => {
     const service = new TwurpleChatService();
-    const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     ).mockRejectedValue(new Error("bad config"));
 
@@ -818,8 +827,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       quit: jest.fn(),
     };
 
-    service["chatClient"] = fake(fakeChatClient);
-    service["setupEventHandlers"]();
+    service["state"].chatClient = fake(fakeChatClient);
+    service["events"].setupEventHandlers();
 
     onDisconnect?.(false, new Error("socket down"));
     expect(service.getStatus().connected).toBe(false);
@@ -865,20 +874,20 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       part: jest.fn(),
       quit: jest.fn(),
     };
-    service["chatClient"] = fake(fakeChatClient);
-    service["currentTokenId"] = "token-1";
-    const scheduleRetry = spyOnPrivate<TwurpleChatService["scheduleRetry"]>(
-      service,
+    service["state"].chatClient = fake(fakeChatClient);
+    service["state"].currentTokenId = "token-1";
+    const scheduleRetry = spyOnPrivate<ChatConnectionManager["scheduleRetry"]>(
+      service["connection"],
       "scheduleRetry"
     ).mockImplementation(() => undefined);
-    service["setupEventHandlers"]();
+    service["events"].setupEventHandlers();
 
     onTokenFetchFailure?.(Object.assign(new Error("validate 503"), { statusCode: 503 }));
     await Promise.resolve();
     await Promise.resolve();
 
     expect(fakeChatClient.quit).toHaveBeenCalledTimes(1);
-    expect(service["chatClient"]).toBeNull();
+    expect(service["state"].chatClient).toBeNull();
     expect(scheduleRetry).toHaveBeenCalledTimes(1);
     await service.disconnect();
   });
@@ -901,15 +910,15 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     const service = new TwurpleChatService();
     const join = jest.fn().mockRejectedValue(new Error("quit client join"));
     const quit = jest.fn();
-    service["chatClient"] = makeFakeChatClient({ join, quit });
-    service["isConnected"] = true;
-    const generationBefore = service["connectionGeneration"] as number;
+    service["state"].chatClient = makeFakeChatClient({ join, quit });
+    service["state"].isConnected = true;
+    const generationBefore = service["state"].connectionGeneration as number;
 
     await service.disconnect();
 
     expect(quit).toHaveBeenCalledTimes(1);
-    expect(service["chatClient"]).toBeNull();
-    expect(service["connectionGeneration"]).toBe(generationBefore + 1);
+    expect(service["state"].chatClient).toBeNull();
+    expect(service["state"].connectionGeneration).toBe(generationBefore + 1);
     // auto-join 反覆呼叫只會走未初始化的一次性警告，不再對已 quit 的
     // client 呼叫 join 逐頻道記 ERROR。
     await expect(service.joinChannel("abc")).resolves.toBe(false);
@@ -930,7 +939,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       .mockRejectedValueOnce(new Error("Did not receive a reply"))
       .mockResolvedValueOnce(undefined);
 
-    service["chatClient"] = makeFakeChatClient({ join, quit: jest.fn() });
+    service["state"].chatClient = makeFakeChatClient({ join, quit: jest.fn() });
 
     await expect(service.joinChannel("#AbC")).resolves.toBe(true);
 
@@ -949,7 +958,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     });
     const join = jest.fn().mockRejectedValue(new Error("Did not receive a reply"));
 
-    service["chatClient"] = makeFakeChatClient({ join, quit: jest.fn() });
+    service["state"].chatClient = makeFakeChatClient({ join, quit: jest.fn() });
 
     await expect(service.joinChannel("abc")).resolves.toBe(false);
 
@@ -969,8 +978,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       throw new Error("part failed");
     });
 
-    service["chatClient"] = makeFakeChatClient({ part, quit: jest.fn() });
-    service["channels"].add("abc");
+    service["state"].chatClient = makeFakeChatClient({ part, quit: jest.fn() });
+    service["state"].channels.add("abc");
 
     await service.leaveChannel("#AbC");
 
@@ -995,7 +1004,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
           })
       );
       const part = jest.fn();
-      service["chatClient"] = makeFakeChatClient({ join, part, quit: jest.fn() });
+      service["state"].chatClient = makeFakeChatClient({ join, part, quit: jest.fn() });
 
       const aPromise = service.joinChannel("shared");
       await jest.advanceTimersByTimeAsync(15_000);
@@ -1030,7 +1039,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
           })
       );
       const part = jest.fn();
-      service["chatClient"] = makeFakeChatClient({ join, part, quit: jest.fn() });
+      service["state"].chatClient = makeFakeChatClient({ join, part, quit: jest.fn() });
 
       const aPromise = service.joinChannel("late");
       await jest.advanceTimersByTimeAsync(15_000);
@@ -1049,7 +1058,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("extract helpers return null on malformed payloads", async () => {
     const service = new TwurpleChatService();
 
-    const badges = service["extractBadges"](
+    const badges = service["events"].extractBadges(
       fake({
         userInfo: {
           badges: {
@@ -1060,7 +1069,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
         },
       })
     );
-    const emotes = service["extractEmotes"](
+    const emotes = service["events"].extractEmotes(
       fake({
         get emoteOffsets() {
           throw new Error("emotes error");
@@ -1077,7 +1086,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     const service = new TwurpleChatService();
     (prisma.channel.findFirst as jest.Mock).mockRejectedValueOnce(new Error("db boom"));
 
-    const channelId = await service["getChannelId"]("demo");
+    const channelId = await service["heat"].getChannelId("demo");
 
     expect(channelId).toBeNull();
     expect(logger.error).toHaveBeenCalledWith(
@@ -1225,25 +1234,25 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       quit: jest.fn(),
     });
 
-    const messageSpy = spyOnPrivate<TwurpleChatService["handleMessage"]>(
-      service,
+    const messageSpy = spyOnPrivate<ChatEventHandlers["handleMessage"]>(
+      service["events"],
       "handleMessage"
     ).mockImplementation(() => undefined);
-    const subSpy = spyOnPrivate<TwurpleChatService["handleSubscription"]>(
-      service,
+    const subSpy = spyOnPrivate<ChatEventHandlers["handleSubscription"]>(
+      service["events"],
       "handleSubscription"
     ).mockImplementation(() => undefined);
-    const giftSpy = spyOnPrivate<TwurpleChatService["handleGiftSub"]>(
-      service,
+    const giftSpy = spyOnPrivate<ChatEventHandlers["handleGiftSub"]>(
+      service["events"],
       "handleGiftSub"
     ).mockImplementation(() => undefined);
-    const raidSpy = spyOnPrivate<TwurpleChatService["handleRaid"]>(
-      service,
+    const raidSpy = spyOnPrivate<ChatEventHandlers["handleRaid"]>(
+      service["events"],
       "handleRaid"
     ).mockResolvedValue(undefined);
 
-    service["chatClient"] = fake(fakeChatClient);
-    service["setupEventHandlers"]();
+    service["state"].chatClient = fake(fakeChatClient);
+    service["events"].setupEventHandlers();
 
     onMessage?.("#d", "u", "txt", fakeChatMessage({}));
     onSub?.("#d", "u", fakeSubInfo({ displayName: "x", message: "y" }), fakeUserNotice("u"));
@@ -1269,7 +1278,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     // 頻道被封時 Twurple 以字串碼 reject，不是 Error
     const join = jest.fn().mockRejectedValue("msg_banned");
 
-    service["chatClient"] = makeFakeChatClient({ join, quit: jest.fn() });
+    service["state"].chatClient = makeFakeChatClient({ join, quit: jest.fn() });
     await expect(service.joinChannel("abc")).resolves.toBe(false);
 
     expect(join).toHaveBeenCalledTimes(1);
@@ -1281,8 +1290,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     const service = new TwurpleChatService();
     const part = jest.fn().mockResolvedValue(undefined);
 
-    service["chatClient"] = makeFakeChatClient({ part, quit: jest.fn() });
-    service["channels"].add("abc");
+    service["state"].chatClient = makeFakeChatClient({ part, quit: jest.fn() });
+    service["state"].channels.add("abc");
 
     await service.leaveChannel("#AbC");
 
@@ -1293,11 +1302,12 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("logs async heat-check errors for message/sub/gift paths", async () => {
     const service = new TwurpleChatService();
-    spyOnPrivate<TwurpleChatService["checkChatHeat"]>(service, "checkChatHeat").mockRejectedValue(
-      new Error("heat async failed")
-    );
+    spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
+      "checkChatHeat"
+    ).mockRejectedValue(new Error("heat async failed"));
 
-    service["handleMessage"](
+    service["events"].handleMessage(
       "#demo",
       "u",
       "hello",
@@ -1308,13 +1318,13 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
         emoteOffsets: new Map<string, string[]>(),
       })
     );
-    service["handleSubscription"](
+    service["events"].handleSubscription(
       "#demo",
       "u",
       fakeSubInfo({ displayName: "U", message: "m" }),
       null
     );
-    service["handleGiftSub"](
+    service["events"].handleGiftSub(
       "#demo",
       "u",
       fakeGiftSubInfo({ displayName: "Target", gifterDisplayName: "Gifter" }),
@@ -1341,13 +1351,13 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
         throw new Error("gift fail");
       });
 
-    service["handleSubscription"](
+    service["events"].handleSubscription(
       "#demo",
       "u",
       fakeSubInfo({ displayName: "U", message: "m" }),
       null
     );
-    service["handleGiftSub"](
+    service["events"].handleGiftSub(
       "#demo",
       "u",
       fakeGiftSubInfo({ displayName: "Target", gifterDisplayName: "Gifter" }),
@@ -1372,13 +1382,13 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     const channelName = "overflow-channel";
     const timestamps = Array.from({ length: 1001 }, (_, i) => i + 1);
 
-    service["messageTimestamps"].set(channelName, timestamps);
-    service["heatWindowStartIndex"].set(channelName, 10);
+    service["heat"].messageTimestamps.set(channelName, timestamps);
+    service["heat"].heatWindowStartIndex.set(channelName, 10);
 
-    await service["checkChatHeat"](channelName, "fresh");
+    await service["heat"].checkChatHeat(channelName, "fresh");
 
-    const nextTimestamps = service["messageTimestamps"].get(channelName) as number[];
-    const startIndex = service["heatWindowStartIndex"].get(channelName);
+    const nextTimestamps = service["heat"].messageTimestamps.get(channelName) as number[];
+    const startIndex = service["heat"].heatWindowStartIndex.get(channelName);
 
     expect(nextTimestamps.length).toBeLessThanOrEqual(1000);
     expect(startIndex).toBeGreaterThanOrEqual(0);
@@ -1387,14 +1397,21 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("handles raid path errors", async () => {
     const service = new TwurpleChatService();
-    spyOnPrivate<TwurpleChatService["checkChatHeat"]>(service, "checkChatHeat").mockRejectedValue(
-      new Error("raid heat failed")
-    );
-    spyOnPrivate<TwurpleChatService["getChannelId"]>(service, "getChannelId").mockResolvedValue(
-      "c1"
-    );
+    spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
+      "checkChatHeat"
+    ).mockRejectedValue(new Error("raid heat failed"));
+    spyOnPrivate<ChatHeatTracker["getChannelId"]>(
+      service["heat"],
+      "getChannelId"
+    ).mockResolvedValue("c1");
 
-    await service["handleRaid"]("#demo", "raider", { viewerCount: 5, displayName: "Raider" }, null);
+    await service["events"].handleRaid(
+      "#demo",
+      "raider",
+      { viewerCount: 5, displayName: "Raider" },
+      null
+    );
 
     expect(logger.error).toHaveBeenCalledWith(
       "Twurple Chat",
@@ -1406,8 +1423,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("executes cleanup interval callback", async () => {
     jest.useFakeTimers();
-    const cleanupSpy = spyOnPrivate<TwurpleChatService["cleanupStaleHeatData"]>(
-      TwurpleChatService.prototype,
+    const cleanupSpy = spyOnPrivate<ChatHeatTracker["cleanupStaleHeatData"]>(
+      ChatHeatTracker.prototype,
       "cleanupStaleHeatData"
     ).mockImplementation(() => undefined);
     const service = new TwurpleChatService();
@@ -1505,9 +1522,9 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("setupEventHandlers returns immediately when chat client is null", async () => {
     const service = new TwurpleChatService();
-    service["chatClient"] = null;
+    service["state"].chatClient = null;
 
-    expect(() => service["setupEventHandlers"]()).not.toThrow();
+    expect(() => service["events"].setupEventHandlers()).not.toThrow();
     await service.disconnect();
   });
 
@@ -1534,8 +1551,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       quit: jest.fn(),
     };
 
-    service["chatClient"] = fake(fakeChatClient);
-    service["setupEventHandlers"]();
+    service["state"].chatClient = fake(fakeChatClient);
+    service["events"].setupEventHandlers();
 
     onDisconnect?.(true, new Error("manual"));
 
@@ -1547,8 +1564,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     const service = new TwurpleChatService();
     const join = jest.fn();
 
-    service["chatClient"] = makeFakeChatClient({ join, quit: jest.fn() });
-    service["channels"].add("abc");
+    service["state"].chatClient = makeFakeChatClient({ join, quit: jest.fn() });
+    service["state"].channels.add("abc");
 
     await expect(service.joinChannel("#AbC")).resolves.toBe(true);
 
@@ -1583,10 +1600,10 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       quit: jest.fn(),
     };
 
-    service["chatClient"] = fake(fakeChatClient);
-    service["channels"].add("abc");
-    service["channels"].add("def");
-    service["setupEventHandlers"]();
+    service["state"].chatClient = fake(fakeChatClient);
+    service["state"].channels.add("abc");
+    service["state"].channels.add("def");
+    service["events"].setupEventHandlers();
 
     // socket 連上不 rejoin，驗證成功才 rejoin
     onConnect?.();
@@ -1611,8 +1628,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
     function makeService(join: jest.Mock, part: jest.Mock = jest.fn()) {
       const service = new TwurpleChatService();
-      service["chatClient"] = makeFakeChatClient({ join, part, quit: jest.fn() });
-      service["channels"].add("abc");
+      service["state"].chatClient = makeFakeChatClient({ join, part, quit: jest.fn() });
+      service["state"].channels.add("abc");
       return service;
     }
 
@@ -1632,11 +1649,11 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       const join = jest.fn().mockResolvedValue(undefined);
       const service = makeService(join);
 
-      await service["rejoinTrackedChannels"]();
+      await service["channelManager"].rejoinTrackedChannels();
 
       expect(join).not.toHaveBeenCalled();
-      expect(service["channels"].has("abc")).toBe(false);
-      expect(service["reconnectInFlight"]).toBe(false);
+      expect(service["state"].channels.has("abc")).toBe(false);
+      expect(service["state"].reconnectInFlight).toBe(false);
       await service.disconnect();
     });
 
@@ -1644,16 +1661,16 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       const join = jest.fn().mockResolvedValue(undefined);
       const service = makeService(join);
       coordinator.tryAcquireChannel.mockImplementation(async () => {
-        service["connectionGeneration"] += 1;
+        service["state"].connectionGeneration += 1;
         return false;
       });
 
-      await service["rejoinTrackedChannels"]();
+      await service["channelManager"].rejoinTrackedChannels();
 
       expect(join).not.toHaveBeenCalled();
-      expect(service["channels"].has("abc")).toBe(true);
+      expect(service["state"].channels.has("abc")).toBe(true);
       // 舊世代 finally 不可清新世代的旗標
-      expect(service["reconnectInFlight"]).toBe(true);
+      expect(service["state"].reconnectInFlight).toBe(true);
       await service.disconnect();
     });
 
@@ -1661,11 +1678,11 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       const join = jest.fn().mockResolvedValue(undefined);
       const service = makeService(join);
       coordinator.tryAcquireChannel.mockImplementation(async () => {
-        service["channels"].delete("abc");
+        service["state"].channels.delete("abc");
         return true;
       });
 
-      await service["rejoinTrackedChannels"]();
+      await service["channelManager"].rejoinTrackedChannels();
 
       expect(join).not.toHaveBeenCalled();
       expect(coordinator.releaseChannel).toHaveBeenCalledWith("abc");
@@ -1676,25 +1693,25 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       const join = jest.fn().mockRejectedValue(new Error("join failed"));
       const service = makeService(join);
 
-      await service["rejoinTrackedChannels"]();
+      await service["channelManager"].rejoinTrackedChannels();
 
-      expect(service["channels"].has("abc")).toBe(false);
+      expect(service["state"].channels.has("abc")).toBe(false);
       expect(coordinator.releaseChannel).toHaveBeenCalledWith("abc");
-      expect(service["reconnectInFlight"]).toBe(false);
+      expect(service["state"].reconnectInFlight).toBe(false);
       await service.disconnect();
     });
 
     it("aborts and keeps channel when generation changes during join", async () => {
       const service = makeService(jest.fn());
-      service["chatClient"]!.join = jest.fn(async () => {
-        service["connectionGeneration"] += 1;
+      service["state"].chatClient!.join = jest.fn(async () => {
+        service["state"].connectionGeneration += 1;
       });
 
-      await service["rejoinTrackedChannels"]();
+      await service["channelManager"].rejoinTrackedChannels();
 
-      expect(service["channels"].has("abc")).toBe(true);
+      expect(service["state"].channels.has("abc")).toBe(true);
       expect(coordinator.releaseChannel).not.toHaveBeenCalled();
-      expect(service["reconnectInFlight"]).toBe(true);
+      expect(service["state"].reconnectInFlight).toBe(true);
       await service.disconnect();
     });
 
@@ -1704,10 +1721,10 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       const part = jest.fn();
       const service = makeService(join, part);
 
-      await service["rejoinTrackedChannels"]();
+      await service["channelManager"].rejoinTrackedChannels();
 
       expect(join).toHaveBeenCalledWith("abc");
-      expect(service["channels"].has("abc")).toBe(false);
+      expect(service["state"].channels.has("abc")).toBe(false);
       expect(part).toHaveBeenCalledWith("abc");
       await service.disconnect();
     });
@@ -1719,17 +1736,17 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       const part = jest.fn();
       const service = makeService(join, part);
       coordinator.tryAcquireChannel.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
-        service["connectionGeneration"] += 1;
+        service["state"].connectionGeneration += 1;
         return false;
       });
 
-      await service["rejoinTrackedChannels"]();
+      await service["channelManager"].rejoinTrackedChannels();
 
       expect(join).toHaveBeenCalledWith("abc");
-      expect(service["channels"].has("abc")).toBe(true);
+      expect(service["state"].channels.has("abc")).toBe(true);
       expect(part).not.toHaveBeenCalled();
       // 舊世代 finally 不可清新世代的旗標
-      expect(service["reconnectInFlight"]).toBe(true);
+      expect(service["state"].reconnectInFlight).toBe(true);
       await service.disconnect();
     });
 
@@ -1739,13 +1756,13 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       const part = jest.fn();
       const service = makeService(join, part);
       coordinator.tryAcquireChannel.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
-        service["connectionGeneration"] += 1;
+        service["state"].connectionGeneration += 1;
         return true;
       });
 
-      await service["rejoinTrackedChannels"]();
+      await service["channelManager"].rejoinTrackedChannels();
 
-      expect(service["channels"].has("abc")).toBe(true);
+      expect(service["state"].channels.has("abc")).toBe(true);
       expect(part).not.toHaveBeenCalled();
       expect(coordinator.releaseChannel).not.toHaveBeenCalled();
       await service.disconnect();
@@ -1759,11 +1776,11 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       const service = makeService(join, part);
       coordinator.isHeld.mockReturnValueOnce(true).mockReturnValue(false);
       coordinator.tryAcquireChannel.mockResolvedValueOnce(true).mockImplementationOnce(async () => {
-        service["channels"].delete("abc");
+        service["state"].channels.delete("abc");
         return true;
       });
 
-      await service["rejoinTrackedChannels"]();
+      await service["channelManager"].rejoinTrackedChannels();
 
       expect(part).toHaveBeenCalledWith("abc");
       expect(coordinator.releaseChannel).toHaveBeenCalledWith("abc");
@@ -1775,14 +1792,14 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       const join = jest.fn().mockResolvedValue(undefined);
       const service = makeService(join);
       coordinator.tryAcquireChannel.mockImplementation(async () => {
-        service["connectionGeneration"] += 1;
+        service["state"].connectionGeneration += 1;
         return true;
       });
 
-      await service["rejoinTrackedChannels"]();
+      await service["channelManager"].rejoinTrackedChannels();
 
       expect(join).not.toHaveBeenCalled();
-      expect(service["channels"].has("abc")).toBe(true);
+      expect(service["state"].channels.has("abc")).toBe(true);
       expect(coordinator.releaseChannel).not.toHaveBeenCalled();
       await service.disconnect();
     });
@@ -1790,11 +1807,11 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     it("parts and releases newly acquired lock when channel stopped during join", async () => {
       const part = jest.fn();
       const service = makeService(jest.fn(), part);
-      service["chatClient"]!.join = jest.fn(async () => {
-        service["channels"].delete("abc");
+      service["state"].chatClient!.join = jest.fn(async () => {
+        service["state"].channels.delete("abc");
       });
 
-      await service["rejoinTrackedChannels"]();
+      await service["channelManager"].rejoinTrackedChannels();
 
       expect(part).toHaveBeenCalledWith("abc");
       expect(coordinator.releaseChannel).toHaveBeenCalledWith("abc");
@@ -1813,7 +1830,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     const service = new TwurpleChatService();
     const part = jest.fn();
 
-    service["chatClient"] = makeFakeChatClient({ part, quit: jest.fn() });
+    service["state"].chatClient = makeFakeChatClient({ part, quit: jest.fn() });
 
     await service.leaveChannel("abc");
 
@@ -1823,12 +1840,12 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("parses cheer message type and bits amount", async () => {
     const service = new TwurpleChatService();
-    const heatSpy = spyOnPrivate<TwurpleChatService["checkChatHeat"]>(
-      service,
+    const heatSpy = spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
       "checkChatHeat"
     ).mockResolvedValue(undefined);
 
-    service["handleMessage"](
+    service["events"].handleMessage(
       "#demo",
       "u",
       "cheer",
@@ -1858,12 +1875,14 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("extract helpers return null for empty collections", async () => {
     const service = new TwurpleChatService();
 
-    const badges = service["extractBadges"](
+    const badges = service["events"].extractBadges(
       fake({
         userInfo: { badges: new Map<string, string>() },
       })
     );
-    const emotes = service["extractEmotes"](fake({ emoteOffsets: new Map<string, unknown>() }));
+    const emotes = service["events"].extractEmotes(
+      fake({ emoteOffsets: new Map<string, unknown>() })
+    );
 
     expect(badges).toBeNull();
     expect(emotes).toBeNull();
@@ -1873,17 +1892,17 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("disconnect clears cleanup interval and maps even without chat client", async () => {
     const service = new TwurpleChatService();
 
-    service["messageTimestamps"].set("a", [1]);
-    service["lastHeatAlert"].set("a", 1);
-    service["channelIdCache"].set("a", "id");
-    service["chatClient"] = null;
+    service["heat"].messageTimestamps.set("a", [1]);
+    service["heat"].lastHeatAlert.set("a", 1);
+    service["heat"].channelIdCache.set("a", "id");
+    service["state"].chatClient = null;
 
     await service.disconnect();
 
-    expect(service["cleanupInterval"]).toBeNull();
-    expect(service["messageTimestamps"].size).toBe(1);
-    expect(service["lastHeatAlert"].size).toBe(1);
-    expect(service["channelIdCache"].size).toBe(1);
+    expect(service["heat"].cleanupInterval).toBeNull();
+    expect(service["heat"].messageTimestamps.size).toBe(1);
+    expect(service["heat"].lastHeatAlert.size).toBe(1);
+    expect(service["heat"].channelIdCache.size).toBe(1);
   });
 
   it("startCleanupInterval works when timer has no unref", async () => {
@@ -1905,13 +1924,13 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     const service = new TwurpleChatService();
     const activeNow = Date.now();
 
-    service["messageTimestamps"].set("active", [activeNow]);
-    service["lastHeatAlert"].set("active", activeNow);
+    service["heat"].messageTimestamps.set("active", [activeNow]);
+    service["heat"].lastHeatAlert.set("active", activeNow);
 
-    service["cleanupStaleHeatData"]();
+    service["heat"].cleanupStaleHeatData();
 
-    expect(service["messageTimestamps"].has("active")).toBe(true);
-    expect(service["lastHeatAlert"].has("active")).toBe(true);
+    expect(service["heat"].messageTimestamps.has("active")).toBe(true);
+    expect(service["heat"].lastHeatAlert.has("active")).toBe(true);
     expect(logger.debug).not.toHaveBeenCalledWith(
       "Twurple Chat",
       expect.stringContaining("Cleaned up heat data")
@@ -1922,13 +1941,13 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("cleanupStaleHeatData removes empty timestamp channels", async () => {
     const service = new TwurpleChatService();
 
-    service["messageTimestamps"].set("empty", fake({ length: 0 }));
-    service["lastHeatAlert"].set("empty", Date.now());
+    service["heat"].messageTimestamps.set("empty", fake({ length: 0 }));
+    service["heat"].lastHeatAlert.set("empty", Date.now());
 
-    service["cleanupStaleHeatData"]();
+    service["heat"].cleanupStaleHeatData();
 
-    expect(service["messageTimestamps"].has("empty")).toBe(false);
-    expect(service["lastHeatAlert"].has("empty")).toBe(false);
+    expect(service["heat"].messageTimestamps.has("empty")).toBe(false);
+    expect(service["heat"].lastHeatAlert.has("empty")).toBe(false);
     await service.disconnect();
   });
 
@@ -1942,10 +1961,10 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       keys: jest.fn(() => ({ next: () => ({ value: undefined }) })),
     };
 
-    service["channelIdCache"] = fake(fakeCache);
+    service["heat"].channelIdCache = fake(fakeCache);
     (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce({ id: "cached-id" });
 
-    const id = await service["getChannelId"]("Demo");
+    const id = await service["heat"].getChannelId("Demo");
 
     expect(id).toBe("cached-id");
     expect(fakeCache.delete).not.toHaveBeenCalled();
@@ -1970,8 +1989,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     // Restore in finally: if an assertion fails, a leaked immediate-invoke setTimeout spy
     // would break every later test in this file.
     try {
-      const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-        service,
+      const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+        service["connection"],
         "initializeInternal"
       ).mockRejectedValue(new Error("ETIMEDOUT"));
 
@@ -1991,8 +2010,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("initialize handles non-Error thrown values", async () => {
     const service = new TwurpleChatService();
-    spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     ).mockRejectedValue("UND_ERR timeout");
 
@@ -2009,7 +2028,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("initializeInternal passes null expiresIn and skips auto-join when no channel", async () => {
     const service = new TwurpleChatService();
     // 舊 ownChannelName 殘留也要清掉，驗證成功後不可 join 舊頻道
-    service["ownChannelName"] = "stale_channel";
+    service["state"].ownChannelName = "stale_channel";
     let onAuthSuccess: (() => void) | undefined;
     const fakeChatClient = {
       onMessage: jest.fn(),
@@ -2053,13 +2072,13 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       ChatClient: jest.fn().mockImplementation(() => fakeChatClient),
     });
 
-    await service["initializeInternal"](fake(tokenRecord));
+    await service["connection"].initializeInternal(fake(tokenRecord));
 
     expect(provider.addUserForToken).toHaveBeenCalledWith(
       expect.objectContaining({ expiresIn: null }),
       ["chat"]
     );
-    expect(service["ownChannelName"]).toBeNull();
+    expect(service["state"].ownChannelName).toBeNull();
 
     // 真的觸發驗證成功，仍不可 join（無頻道）。
     // 用微任務 flush：本檔有 fake timers 洩漏的既有測試，
@@ -2073,27 +2092,33 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("uses fallback fields in subscription/gift/raid parsing", async () => {
     const service = new TwurpleChatService();
-    const heatSpy = spyOnPrivate<TwurpleChatService["checkChatHeat"]>(
-      service,
+    const heatSpy = spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
       "checkChatHeat"
     ).mockResolvedValue(undefined);
-    spyOnPrivate<TwurpleChatService["getChannelId"]>(service, "getChannelId").mockResolvedValue(
-      "channel-xyz"
-    );
+    spyOnPrivate<ChatHeatTracker["getChannelId"]>(
+      service["heat"],
+      "getChannelId"
+    ).mockResolvedValue("channel-xyz");
 
-    service["handleSubscription"](
+    service["events"].handleSubscription(
       "#demo",
       "fallback-user",
       fakeSubInfo({ displayName: "" }),
       fakeUserNotice("msg-user")
     );
-    service["handleGiftSub"](
+    service["events"].handleGiftSub(
       "#demo",
       "gift-user",
       fakeGiftSubInfo({ displayName: "", gifterDisplayName: "" }),
       fakeUserNotice("gift-msg-user")
     );
-    await service["handleRaid"]("#demo", "raid-user", { viewerCount: 7, displayName: "" }, null);
+    await service["events"].handleRaid(
+      "#demo",
+      "raid-user",
+      { viewerCount: 7, displayName: "" },
+      null
+    );
 
     expect(viewerMessageRepository.saveMessage).toHaveBeenCalledWith(
       "demo",
@@ -2124,8 +2149,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   it("extract helpers handle missing badge/emote data", async () => {
     const service = new TwurpleChatService();
 
-    const badges = service["extractBadges"](fake({ userInfo: {} }));
-    const emotes = service["extractEmotes"](fake({}));
+    const badges = service["events"].extractBadges(fake({ userInfo: {} }));
+    const emotes = service["events"].extractEmotes(fake({}));
 
     expect(badges).toBeNull();
     expect(emotes).toBeNull();
@@ -2134,7 +2159,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("extractEmotes returns null when size positive but forEach yields no ids", async () => {
     const service = new TwurpleChatService();
-    const emotes = service["extractEmotes"](
+    const emotes = service["events"].extractEmotes(
       fake({
         emoteOffsets: {
           size: 1,
@@ -2150,7 +2175,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
   // 同一表情在一則訊息出現多次要逐次計（emoteOffsets 位置陣列長度）
   it("extractEmotes counts repeated occurrences of the same emote (UO)", async () => {
     const service = new TwurpleChatService();
-    const emotes = service["extractEmotes"](
+    const emotes = service["events"].extractEmotes(
       fake({
         emoteOffsets: new Map<string, string[]>([
           ["25", ["0-4", "6-10", "12-16"]],
@@ -2179,10 +2204,10 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       },
     };
 
-    service["messageTimestamps"].set(channelName, fakeTimestamps);
-    service["heatWindowStartIndex"].set(channelName, 0);
+    service["heat"].messageTimestamps.set(channelName, fakeTimestamps);
+    service["heat"].heatWindowStartIndex.set(channelName, 0);
 
-    await service["checkChatHeat"](channelName, "x");
+    await service["heat"].checkChatHeat(channelName, "x");
 
     expect(fakeTimestamps.splice).not.toHaveBeenCalled();
     await service.disconnect();
@@ -2193,35 +2218,35 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     const channelName = "overflow-default-index";
     const timestamps = Array.from({ length: 1001 }, (_, i) => Date.now() - 1000 + i);
 
-    service["messageTimestamps"].set(channelName, timestamps);
-    service["heatWindowStartIndex"].delete(channelName);
+    service["heat"].messageTimestamps.set(channelName, timestamps);
+    service["heat"].heatWindowStartIndex.delete(channelName);
 
-    await service["checkChatHeat"](channelName, "x");
+    await service["heat"].checkChatHeat(channelName, "x");
 
-    expect(service["heatWindowStartIndex"].get(channelName)).toBe(0);
+    expect(service["heat"].heatWindowStartIndex.get(channelName)).toBe(0);
     await service.disconnect();
   });
 
   it("disconnect skips interval clear when cleanupInterval is null", async () => {
     const service = new TwurpleChatService();
 
-    service["cleanupInterval"] = null;
+    service["heat"].cleanupInterval = null;
     const quit = jest.fn();
-    service["chatClient"] = makeFakeChatClient({ quit });
+    service["state"].chatClient = makeFakeChatClient({ quit });
 
     await service.disconnect();
 
     // disconnect 後 chatClient 清為 null，quit 以事前捕捉的 mock 驗證。
     expect(quit).toHaveBeenCalledTimes(1);
-    expect(service["chatClient"]).toBeNull();
+    expect(service["state"].chatClient).toBeNull();
   });
 
   it("getStatus reflects channels and connected flag", async () => {
     const service = new TwurpleChatService();
 
-    service["isConnected"] = true;
-    service["channels"].add("a");
-    service["channels"].add("b");
+    service["state"].isConnected = true;
+    service["state"].channels.add("a");
+    service["state"].channels.add("b");
 
     expect(service.getStatus()).toEqual({
       connected: true,
@@ -2288,11 +2313,11 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
   it("only picks active streamer tokens, newest first", async () => {
     const service = new TwurpleChatService();
-    const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     ).mockImplementation(async () => {
-      service["isConnected"] = true;
+      service["state"].isConnected = true;
     });
 
     await service.initialize();
@@ -2316,8 +2341,8 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
   it("pins the bot to TWITCH_CHAT_BOT_STREAMER_ID when set", async () => {
     process.env.TWITCH_CHAT_BOT_STREAMER_ID = "streamer-9";
     const service = new TwurpleChatService();
-    spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     ).mockResolvedValue(undefined);
 
@@ -2338,8 +2363,8 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     // production 下就算開了開發開關也要忽略
     process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN = "true";
     const service = new TwurpleChatService();
-    const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     );
     // 初始化前（啟動中）不算不可用，避免剛啟動誤報 degraded
@@ -2351,7 +2376,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     expect(service.isUnavailable()).toBe(true);
     expect(prisma.twitchToken.findFirst).not.toHaveBeenCalled();
     expect(initSpy).not.toHaveBeenCalled();
-    expect(service["retryTimer"]).toBeNull();
+    expect(service["connection"].retryTimer).toBeNull();
     expect(logger.warn).toHaveBeenCalledWith(
       "Twurple Chat",
       expect.stringContaining("未設定 TWITCH_CHAT_BOT_STREAMER_ID")
@@ -2376,8 +2401,8 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     process.env.NODE_ENV = "development";
     process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN = "true";
     const service = new TwurpleChatService();
-    const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     ).mockResolvedValue(undefined);
 
@@ -2414,8 +2439,8 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       });
     const authError = new Error("invalid token");
     authError.name = "InvalidTokenError";
-    const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     )
       .mockRejectedValueOnce(authError)
@@ -2441,8 +2466,8 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     const service = new TwurpleChatService();
     const authError = new Error("invalid token");
     authError.name = "InvalidTokenError";
-    const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     )
       .mockRejectedValueOnce(authError)
@@ -2474,8 +2499,8 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       name: "InvalidTokenError",
       statusCode: 400,
     });
-    const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     )
       .mockRejectedValueOnce(new TimeoutError("Chat addUserForToken timed out", 15000))
@@ -2503,8 +2528,8 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
         name: "InvalidTokenError",
         statusCode: 400,
       });
-    const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     )
       .mockRejectedValueOnce(new TimeoutError("Chat addUserForToken timed out", 15000))
@@ -2515,7 +2540,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
     expect(initSpy).toHaveBeenCalledTimes(3);
     expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
-    expect(service["retryTimer"]).not.toBeNull();
+    expect(service["connection"].retryTimer).not.toBeNull();
     const warnCalls = JSON.stringify((logger.warn as jest.Mock).mock.calls);
     expect(warnCalls).not.toContain("請先登入");
     expect(logger.error).toHaveBeenCalledWith("Twurple Chat", "連接 Twitch Chat 失敗", {
@@ -2535,8 +2560,8 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     const nowSpy = jest.spyOn(Date, "now").mockImplementation(() => now);
     const authError = () =>
       Object.assign(new Error("invalid token"), { name: "InvalidTokenError", statusCode: 400 });
-    const initSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const initSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     )
       .mockRejectedValueOnce(new TimeoutError("Chat addUserForToken timed out", 15000))
@@ -2585,7 +2610,10 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       name: "InvalidTokenError",
       statusCode: 400,
     });
-    spyOnPrivate<TwurpleChatService["initializeInternal"]>(service, "initializeInternal")
+    spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
+      "initializeInternal"
+    )
       .mockRejectedValueOnce(new Error("Connect Timeout"))
       .mockRejectedValueOnce(authError)
       .mockResolvedValueOnce(undefined);
@@ -2629,7 +2657,10 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       name: "InvalidTokenError",
       statusCode: 400,
     });
-    spyOnPrivate<TwurpleChatService["initializeInternal"]>(service, "initializeInternal")
+    spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
+      "initializeInternal"
+    )
       .mockRejectedValueOnce(new TimeoutError("Chat addUserForToken timed out", 15000))
       .mockRejectedValueOnce(authError)
       .mockResolvedValueOnce(undefined);
@@ -2651,7 +2682,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
       await service.initialize();
 
-      expect(service["retryTimer"]).not.toBeNull();
+      expect(service["connection"].retryTimer).not.toBeNull();
       expect(logger.warn).toHaveBeenCalledWith(
         "Twurple Chat",
         "資料庫中找不到可用的使用者 Token，請先登入 Twitch。聊天室監聽已停用。"
@@ -2659,10 +2690,10 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
       // 5 分鐘後重試：仍然沒有 token，再排一次。
       await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
-      expect(service["retryTimer"]).not.toBeNull();
+      expect(service["connection"].retryTimer).not.toBeNull();
 
       await service.disconnect();
-      expect(service["retryTimer"]).toBeNull();
+      expect(service["connection"].retryTimer).toBeNull();
     } finally {
       jest.useRealTimers();
     }
@@ -2791,7 +2822,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       where: { id: "token-1", refreshToken: "r1", status: { not: "revoked" } },
       data: { status: "invalid", failureCount: undefined },
     });
-    expect(service["retryTimer"]).not.toBeNull();
+    expect(service["connection"].retryTimer).not.toBeNull();
     await service.disconnect();
   });
 
@@ -2847,7 +2878,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     });
     expect(service.getStatus().connected).toBe(false);
     expect(fakeChatClient.quit).toHaveBeenCalled();
-    expect(service["retryTimer"]).not.toBeNull();
+    expect(service["connection"].retryTimer).not.toBeNull();
     await service.disconnect();
   });
 
@@ -2905,7 +2936,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       expect(refreshAndPersistToken).toHaveBeenCalledWith("token-1", "enc-r1");
       expect(prisma.twitchToken.updateMany).not.toHaveBeenCalledWith(invalidUpdate);
       expect(fakeChatClient.quit).toHaveBeenCalled();
-      expect(service["retryTimer"]).not.toBeNull();
+      expect(service["connection"].retryTimer).not.toBeNull();
       await service.disconnect();
     });
 
@@ -2916,7 +2947,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       const { service, fire } = await setup();
       await fire();
       expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith(invalidUpdate);
-      expect(service["retryTimer"]).not.toBeNull();
+      expect(service["connection"].retryTimer).not.toBeNull();
       await service.disconnect();
     });
 
@@ -2927,19 +2958,19 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       const { service, fire } = await setup();
       await fire();
       expect(prisma.twitchToken.updateMany).not.toHaveBeenCalledWith(invalidUpdate);
-      expect(service["retryTimer"]).not.toBeNull();
+      expect(service["connection"].retryTimer).not.toBeNull();
       await service.disconnect();
     });
 
     it("token swapped during refresh does not disconnect the new client", async () => {
       const { service, fakeChatClient, fire } = await setup();
       (refreshAndPersistToken as jest.Mock).mockImplementation(async () => {
-        service["currentTokenId"] = "token-2";
+        service["state"].currentTokenId = "token-2";
         return { accessToken: "na", expiresIn: 3600 };
       });
       await fire();
       expect(fakeChatClient.quit).not.toHaveBeenCalled();
-      expect(service["retryTimer"]).toBeNull();
+      expect(service["connection"].retryTimer).toBeNull();
       await service.disconnect();
     });
 
@@ -2955,9 +2986,9 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
         const firing = fire();
         await jest.advanceTimersByTimeAsync(30_010);
         await firing;
-        expect(service["handlingAuthFailure"]).toBe(false);
+        expect(service["connection"].handlingAuthFailure).toBe(false);
         expect(prisma.twitchToken.updateMany).not.toHaveBeenCalledWith(invalidUpdate);
-        expect(service["retryTimer"]).not.toBeNull();
+        expect(service["connection"].retryTimer).not.toBeNull();
       } finally {
         jest.useRealTimers();
       }
@@ -2973,7 +3004,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       );
       jest.useFakeTimers();
       try {
-        const marking = service["markTokenInvalid"]("token-1", new Set(["dec:r1"]));
+        const marking = service["connection"].markTokenInvalid("token-1", new Set(["dec:r1"]));
         await jest.advanceTimersByTimeAsync(30_000);
         await marking;
         expect(logger.error).toHaveBeenCalledWith(
@@ -2991,19 +3022,19 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     // initializing 超過 5 分鐘 isUnavailable 必須回 true。
     it("initializing 卡住超過 5 分鐘 isUnavailable 為 true (ZE)", async () => {
       const service = new TwurpleChatService();
-      spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-        service,
+      spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+        service["connection"],
         "initializeInternal"
       ).mockImplementation(() => new Promise(() => undefined));
       void service.initialize();
       await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(service["initializing"]).toBe(true);
+      expect(service["connection"].initializing).toBe(true);
       expect(service.isUnavailable()).toBe(false);
 
-      service["initializingSince"] = Date.now() - 5 * 60_000 - 1;
+      service["connection"].initializingSince = Date.now() - 5 * 60_000 - 1;
       expect(service.isUnavailable()).toBe(true);
       // 已連線時重建卡住不算不可用（舊 client 仍在監聽）
-      service["isConnected"] = true;
+      service["state"].isConnected = true;
       expect(service.isUnavailable()).toBe(false);
       await service.disconnect();
     });
@@ -3021,34 +3052,34 @@ describe("TwurpleChatService ADT split locking", () => {
   it("disconnect with client clears channels, pendingJoins and heat maps (ADT)", async () => {
     const service = new TwurpleChatService();
     const quit = jest.fn();
-    service["chatClient"] = makeFakeChatClient({ quit });
-    service["isConnected"] = true;
-    service["channels"].add("demo");
-    service["pendingJoins"].set("demo", {
+    service["state"].chatClient = makeFakeChatClient({ quit });
+    service["state"].isConnected = true;
+    service["state"].channels.add("demo");
+    service["state"].pendingJoins.set("demo", {
       promise: Promise.resolve(),
       generation: 0,
       waiters: 0,
       claimed: false,
     });
-    service["messageTimestamps"].set("demo", [1]);
-    service["heatWindowStartIndex"].set("demo", 0);
-    service["lastHeatAlert"].set("demo", 1);
-    service["channelIdCache"].set("demo", "id-1");
-    const generationBefore = service["connectionGeneration"] as number;
+    service["heat"].messageTimestamps.set("demo", [1]);
+    service["heat"].heatWindowStartIndex.set("demo", 0);
+    service["heat"].lastHeatAlert.set("demo", 1);
+    service["heat"].channelIdCache.set("demo", "id-1");
+    const generationBefore = service["state"].connectionGeneration as number;
 
     await service.disconnect();
 
     expect(quit).toHaveBeenCalledTimes(1);
-    expect(service["chatClient"]).toBeNull();
-    expect(service["isConnected"]).toBe(false);
-    expect(service["channels"].size).toBe(0);
-    expect(service["pendingJoins"].size).toBe(0);
-    expect(service["messageTimestamps"].size).toBe(0);
-    expect(service["heatWindowStartIndex"].size).toBe(0);
-    expect(service["lastHeatAlert"].size).toBe(0);
-    expect(service["channelIdCache"].size).toBe(0);
-    expect(service["connectionGeneration"]).toBe(generationBefore + 1);
-    expect(service["cleanupInterval"]).toBeNull();
+    expect(service["state"].chatClient).toBeNull();
+    expect(service["state"].isConnected).toBe(false);
+    expect(service["state"].channels.size).toBe(0);
+    expect(service["state"].pendingJoins.size).toBe(0);
+    expect(service["heat"].messageTimestamps.size).toBe(0);
+    expect(service["heat"].heatWindowStartIndex.size).toBe(0);
+    expect(service["heat"].lastHeatAlert.size).toBe(0);
+    expect(service["heat"].channelIdCache.size).toBe(0);
+    expect(service["state"].connectionGeneration).toBe(generationBefore + 1);
+    expect(service["heat"].cleanupInterval).toBeNull();
   });
 
   it("stale client events are ignored after client swap (ADT)", async () => {
@@ -3059,12 +3090,15 @@ describe("TwurpleChatService ADT split locking", () => {
         onMessage = cb;
       }) as never,
     });
-    service["chatClient"] = fake(fakeClient);
-    const handleSpy = spyOnPrivate<TwurpleChatService["handleMessage"]>(service, "handleMessage");
-    service["setupEventHandlers"]();
+    service["state"].chatClient = fake(fakeClient);
+    const handleSpy = spyOnPrivate<ChatEventHandlers["handleMessage"]>(
+      service["events"],
+      "handleMessage"
+    );
+    service["events"].setupEventHandlers();
 
     // 換上新 client 後，舊 client 的事件不可再進 handleMessage
-    service["chatClient"] = makeFakeChatClient({ quit: jest.fn() });
+    service["state"].chatClient = makeFakeChatClient({ quit: jest.fn() });
     onMessage?.("#demo", "alice", "hello", { userInfo: { userId: "u1" } });
 
     expect(handleSpy).not.toHaveBeenCalled();
@@ -3073,19 +3107,19 @@ describe("TwurpleChatService ADT split locking", () => {
 
   it("initialize returns early when connected and token still active (ADT)", async () => {
     const service = new TwurpleChatService();
-    service["chatClient"] = makeFakeChatClient({ quit: jest.fn() });
-    service["isConnected"] = true;
-    service["currentTokenId"] = "token-1";
+    service["state"].chatClient = makeFakeChatClient({ quit: jest.fn() });
+    service["state"].isConnected = true;
+    service["state"].currentTokenId = "token-1";
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({ status: "active" });
-    const internalSpy = spyOnPrivate<TwurpleChatService["initializeInternal"]>(
-      service,
+    const internalSpy = spyOnPrivate<ChatConnectionManager["initializeInternal"]>(
+      service["connection"],
       "initializeInternal"
     );
 
     await service.initialize();
 
     expect(internalSpy).not.toHaveBeenCalled();
-    expect(service["retryTimer"]).toBeNull();
+    expect(service["connection"].retryTimer).toBeNull();
     await service.disconnect();
   });
   // join 逾時以型別/錯誤碼判斷（isIrcReplyTimeoutError），前提是

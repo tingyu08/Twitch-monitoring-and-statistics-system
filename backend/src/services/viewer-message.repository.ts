@@ -10,10 +10,7 @@ import {
   BufferedMessage,
   CACHE_NULL_SENTINEL,
   FlushBatchResult,
-  FlushMessage,
   MessageInput,
-  ViewerLookupResult,
-  WatchTimeRecalculationTarget,
 } from "./viewer-message.types";
 import { buildMessageFingerprint, FingerprintTracker } from "./viewer-message-fingerprint";
 import { resolveChannelIds, resolveViewerIds, ViewerLookupBatcher } from "./viewer-message-lookup";
@@ -32,8 +29,6 @@ import {
 // （重算待辦）、viewer-message-persistence（tx 寫入/post-commit）、
 // viewer-message-buffer（buffer/retry/flush 迴圈）。本檔留 facade 編排
 // （saveMessage/flushBatch/drainForShutdown）與公開 API，行為不變。
-// 元件狀態經下方 accessor 委派、內部呼叫經 this.xxx 同步動態分派，
-// 既有測試的 private 存取與 spy 行為維持原樣。
 export { VIEWER_NULL_LOOKUP_TTL_SECONDS } from "./viewer-message-lookup";
 export { WATCH_TIME_PENDING_MAX } from "./watch-time-recalc-queue";
 
@@ -80,133 +75,15 @@ export class ViewerMessageRepository {
     });
     this.buffer = new MessageBuffer({
       isShuttingDown: () => this.shuttingDown,
-      requestFlush: () => this.flushBuffers(),
       flushBatch: (batch) => this.flushBatch(batch),
       onOverflowDrop: () => this.logOverflowDrop(),
     });
   }
 
-  // --- 元件狀態委派（原 private 欄位，讀寫行為不變） ---
-  private get messageBuffer(): BufferedMessage[] {
-    return this.buffer.messageBuffer;
-  }
-  private set messageBuffer(value: BufferedMessage[]) {
-    this.buffer.messageBuffer = value;
-  }
-  private get retryBuffer(): Array<{ message: BufferedMessage; readyAt: number }> {
-    return this.buffer.retryBuffer;
-  }
-  private set retryBuffer(value: Array<{ message: BufferedMessage; readyAt: number }>) {
-    this.buffer.retryBuffer = value;
-  }
-  private get flushTimer(): NodeJS.Timeout | null {
-    return this.buffer.flushTimer;
-  }
-  private set flushTimer(value: NodeJS.Timeout | null) {
-    this.buffer.flushTimer = value;
-  }
-  private get flushInProgress(): boolean {
-    return this.buffer.flushInProgress;
-  }
-  private set flushInProgress(value: boolean) {
-    this.buffer.flushInProgress = value;
-  }
-  private get flushRequested(): boolean {
-    return this.buffer.flushRequested;
-  }
-  private set flushRequested(value: boolean) {
-    this.buffer.flushRequested = value;
-  }
-  private get flushPromise(): Promise<void> | null {
-    return this.buffer.flushPromise;
-  }
-  private get messageDrainClosed(): boolean {
-    return this.buffer.messageDrainClosed;
-  }
-  private set messageDrainClosed(value: boolean) {
-    this.buffer.messageDrainClosed = value;
-  }
-  private get lateDropAfterDrainCount(): number {
-    return this.buffer.lateDropAfterDrainCount;
-  }
-  private get pendingWatchTimeTargets(): Map<string, WatchTimeRecalculationTarget> {
-    return this.watchTimeQueue.pendingWatchTimeTargets;
-  }
-  private get watchTimeFlushTimer(): NodeJS.Timeout | null {
-    return this.watchTimeQueue.watchTimeFlushTimer;
-  }
-  private set watchTimeFlushTimer(value: NodeJS.Timeout | null) {
-    this.watchTimeQueue.watchTimeFlushTimer = value;
-  }
-  private get watchTimeFlushPromise(): Promise<number> | null {
-    return this.watchTimeQueue.watchTimeFlushPromise;
-  }
-  private get watchTimeInFlightCount(): number {
-    return this.watchTimeQueue.watchTimeInFlightCount;
-  }
-  private get watchTimeRefillNeeded(): boolean {
-    return this.watchTimeQueue.watchTimeRefillNeeded;
-  }
-  private get recentMessageFingerprints(): Map<string, number> {
-    return this.fingerprints.recentMessageFingerprints;
-  }
-
-  // --- 元件方法委派（同步、回傳原 promise，內部呼叫經 this 動態分派） ---
-  private buildMessageFingerprint(message: Parameters<typeof buildMessageFingerprint>[0]): string {
-    return buildMessageFingerprint(message);
-  }
-  private cleanupRecentFingerprints(now: number): void {
-    this.fingerprints.cleanupRecentFingerprints(now);
-  }
-  private isRecentDuplicate(fingerprint: string, now: number): boolean {
-    return this.fingerprints.isRecentDuplicate(fingerprint, now);
-  }
-  private markFingerprintPersisted(fingerprint: string, now: number): void {
-    this.fingerprints.markFingerprintPersisted(fingerprint, now);
-  }
-  private dedupeBatch(resolvedBatch: BufferedMessage[], now: number): FlushMessage[] {
-    return this.fingerprints.dedupeBatch(resolvedBatch, now);
-  }
-  private getCachedViewerId(twitchUserId: string): Promise<ViewerLookupResult> {
-    return this.lookup.getCachedViewerId(twitchUserId);
-  }
-  private dispatchViewerLookupBatches(): void {
-    this.lookup.dispatchViewerLookupBatches();
-  }
-  private resolveViewerIds(batch: BufferedMessage[]): Promise<BufferedMessage[]> {
-    return resolveViewerIds(batch, () => this.logSkippedUnauthorizedViewer());
-  }
-  private resolveChannelIds(batch: BufferedMessage[]): Promise<BufferedMessage[]> {
-    return resolveChannelIds(batch);
-  }
-  private enqueueWatchTimeTargets(targets: Iterable<WatchTimeRecalculationTarget>): void {
-    this.watchTimeQueue.enqueueWatchTimeTargets(targets);
-  }
-  private flushPendingWatchTimeTargets(): Promise<number> {
-    return this.watchTimeQueue.flushPendingWatchTimeTargets();
-  }
-  private forcePromoteRetryMessages(): void {
-    this.buffer.forcePromoteRetryMessages();
-  }
-  private enqueueMessage(message: BufferedMessage): void {
-    this.buffer.enqueueMessage(message);
-  }
-  private scheduleFlush(): void {
-    this.buffer.scheduleFlush();
-  }
-  private enqueueRetryMessages(messages: BufferedMessage[]): void {
-    this.buffer.enqueueRetryMessages(messages);
-  }
-  private promoteReadyRetryMessages(): void {
-    this.buffer.promoteReadyRetryMessages();
-  }
-  private flushBuffers(): Promise<void> {
-    return this.buffer.flushBuffers();
-  }
   // commit 後副作用自帶 try/catch，失敗仍回 true 不重排（資料已落地）。
   private async runPostCommitEffects(result: FlushBatchResult): Promise<void> {
     try {
-      this.enqueueWatchTimeTargets(result.watchTimeTargets.values());
+      this.watchTimeQueue.enqueueWatchTimeTargets(result.watchTimeTargets.values());
       await this.onFlushCommitted(result);
     } catch (sideEffectError) {
       logger.error(
@@ -232,7 +109,7 @@ export class ViewerMessageRepository {
     if (now - this.lastOverflowWarnAt >= BUFFER_OVERFLOW_WARN_INTERVAL_MS) {
       logger.warn(
         "ViewerMessage",
-        `訊息緩衝區壓力過高：最近 ${BUFFER_OVERFLOW_WARN_INTERVAL_MS / 1000} 秒內丟棄了 ${this.overflowDropCount} 筆訊息（buffer ${this.messageBuffer.length}/${MESSAGE_BATCH_MAX_SIZE}）`
+        `訊息緩衝區壓力過高：最近 ${BUFFER_OVERFLOW_WARN_INTERVAL_MS / 1000} 秒內丟棄了 ${this.overflowDropCount} 筆訊息（buffer ${this.buffer.messageBuffer.length}/${MESSAGE_BATCH_MAX_SIZE}）`
       );
       this.lastOverflowWarnAt = now;
       this.overflowDropCount = 0;
@@ -278,7 +155,7 @@ export class ViewerMessageRepository {
       }
 
       // 1. 使用快取查找 Viewer（避免重複 DB 查詢）
-      const lookup = await this.getCachedViewerId(message.twitchUserId);
+      const lookup = await this.lookup.getCachedViewerId(message.twitchUserId);
       if (lookup.kind === "skip") {
         this.logSkippedUnauthorizedViewer();
         return;
@@ -300,7 +177,7 @@ export class ViewerMessageRepository {
       }
 
       // 3. 批次寫入：將訊息加入緩衝，定期批次寫入 DB
-      this.enqueueMessage({
+      this.buffer.enqueueMessage({
         viewerId,
         twitchUserId: message.twitchUserId,
         displayName: message.displayName,
@@ -315,7 +192,7 @@ export class ViewerMessageRepository {
         bitsAmount: message.bits > 0 ? message.bits : null,
         emoteCount: message.emotes ? message.emotes.length : 0,
         retryCount: 0,
-        fingerprint: this.buildMessageFingerprint({
+        fingerprint: buildMessageFingerprint({
           viewerId,
           channelId,
           channelName,
@@ -338,10 +215,10 @@ export class ViewerMessageRepository {
 
   async flushPendingMessages(): Promise<void> {
     // messageBuffer 空了不代表沒事——retryBuffer 也可能有貨。
-    if (this.messageBuffer.length === 0 && this.retryBuffer.length === 0) {
+    if (this.buffer.messageBuffer.length === 0 && this.buffer.retryBuffer.length === 0) {
       return;
     }
-    await this.flushBuffers();
+    await this.buffer.flushBuffers();
   }
 
   /**
@@ -354,29 +231,29 @@ export class ViewerMessageRepository {
     // 佇列中的 lookup 立即派送，不等 100ms 微批次窗口；
     // 之後進來的 saveMessage 也因 shuttingDown 直接派送。saveInFlightCount
     // 涵蓋 lookup 等待，drain 迴圈會等它們 enqueue（受期限約束）。
-    this.dispatchViewerLookupBatches();
-    if (this.flushTimer) {
-      clearTimeout(this.flushTimer);
-      this.flushTimer = null;
+    this.lookup.dispatchViewerLookupBatches();
+    if (this.buffer.flushTimer) {
+      clearTimeout(this.buffer.flushTimer);
+      this.buffer.flushTimer = null;
     }
-    if (this.watchTimeFlushTimer) {
-      clearTimeout(this.watchTimeFlushTimer);
-      this.watchTimeFlushTimer = null;
+    if (this.watchTimeQueue.watchTimeFlushTimer) {
+      clearTimeout(this.watchTimeQueue.watchTimeFlushTimer);
+      this.watchTimeQueue.watchTimeFlushTimer = null;
     }
 
     const deadline = Date.now() + Math.max(0, deadlineMs);
-    this.forcePromoteRetryMessages();
+    this.buffer.forcePromoteRetryMessages();
 
     while (Date.now() < deadline) {
-      if (this.flushPromise) {
-        await this.flushPromise;
+      if (this.buffer.flushPromise) {
+        await this.buffer.flushPromise;
       }
-      await this.flushBuffers();
+      await this.buffer.flushBuffers();
       // buffer 空還不夠，saveMessage 進行中的訊息稍後才會
       // enqueue；兩者都歸零才結束（仍受 deadline 約束）。
       if (
-        this.messageBuffer.length === 0 &&
-        this.retryBuffer.length === 0 &&
+        this.buffer.messageBuffer.length === 0 &&
+        this.buffer.retryBuffer.length === 0 &&
         this.saveInFlightCount === 0
       ) {
         break;
@@ -387,10 +264,11 @@ export class ViewerMessageRepository {
     // 關閉訊息入口後，期限內沒完成的 saveMessage 一律視為遺失
     // 計入 dropped（上界：其中可能有本來就會被 skip 的訊息）；之後真的到達
     // enqueueMessage 時只丟棄並記錄，不重複計數。
-    this.messageDrainClosed = true;
-    let dropped = this.messageBuffer.length + this.retryBuffer.length + this.saveInFlightCount;
-    this.messageBuffer = [];
-    this.retryBuffer = [];
+    this.buffer.messageDrainClosed = true;
+    let dropped =
+      this.buffer.messageBuffer.length + this.buffer.retryBuffer.length + this.saveInFlightCount;
+    this.buffer.messageBuffer = [];
+    this.buffer.retryBuffer = [];
 
     // 訊息 flush 會產生 watch-time targets，訊息 drain 後在期限內
     // 盡量排乾。target 已落 DB 待辦表，沒排完/失敗的留在表裡
@@ -398,10 +276,11 @@ export class ViewerMessageRepository {
     // 只記延後筆數。
     while (
       Date.now() < deadline &&
-      (this.pendingWatchTimeTargets.size > 0 || this.watchTimeFlushPromise)
+      (this.watchTimeQueue.pendingWatchTimeTargets.size > 0 ||
+        this.watchTimeQueue.watchTimeFlushPromise)
     ) {
       const remainingMs = deadline - Date.now();
-      const flushPromise = this.flushPendingWatchTimeTargets();
+      const flushPromise = this.watchTimeQueue.flushPendingWatchTimeTargets();
       const result = await Promise.race([
         flushPromise.then((failed) => ({ timedOut: false as const, failed })),
         new Promise<{ timedOut: true }>((resolve) =>
@@ -413,13 +292,13 @@ export class ViewerMessageRepository {
       }
     }
     const deferredWatchTimeTargets =
-      this.pendingWatchTimeTargets.size + this.watchTimeInFlightCount;
+      this.watchTimeQueue.pendingWatchTimeTargets.size + this.watchTimeQueue.watchTimeInFlightCount;
     if (deferredWatchTimeTargets > 0) {
       logger.info(
         "ViewerMessage",
         `關機排水：${deferredWatchTimeTargets} 筆 watch-time 重算待辦延後至重啟後補撈`
       );
-      this.pendingWatchTimeTargets.clear();
+      this.watchTimeQueue.pendingWatchTimeTargets.clear();
     }
 
     return { dropped };
@@ -433,18 +312,20 @@ export class ViewerMessageRepository {
     // 現在 catch 一律重排原始 batch（過濾掉的訊息下一輪再被過濾一次、重複的被
     // isRecentDuplicate 擋掉，結果無害）。
     try {
-      const channelsResolvedBatch = await this.resolveChannelIds(batch);
+      const channelsResolvedBatch = await resolveChannelIds(batch);
       if (channelsResolvedBatch.length === 0) {
         return true;
       }
 
-      const resolvedBatch = await this.resolveViewerIds(channelsResolvedBatch);
+      const resolvedBatch = await resolveViewerIds(channelsResolvedBatch, () =>
+        this.logSkippedUnauthorizedViewer()
+      );
       if (resolvedBatch.length === 0) {
         return true;
       }
 
       const now = Date.now();
-      const dedupedBatch = this.dedupeBatch(resolvedBatch, now);
+      const dedupedBatch = this.fingerprints.dedupeBatch(resolvedBatch, now);
 
       if (dedupedBatch.length === 0) {
         return true;
@@ -468,7 +349,7 @@ export class ViewerMessageRepository {
       for (const msg of dedupedBatch) {
         /* istanbul ignore next - fingerprint persistence is an internal dedup optimization */
         if (msg.fingerprint) {
-          this.markFingerprintPersisted(msg.fingerprint, now);
+          this.fingerprints.markFingerprintPersisted(msg.fingerprint, now);
         }
       }
 
@@ -507,7 +388,7 @@ export class ViewerMessageRepository {
     const droppedMessages = batch.length - retryableMessages.length;
 
     if (retryableMessages.length > 0) {
-      this.enqueueRetryMessages(retryableMessages);
+      this.buffer.enqueueRetryMessages(retryableMessages);
     }
 
     if (droppedMessages > 0) {
@@ -517,7 +398,7 @@ export class ViewerMessageRepository {
       );
     }
 
-    this.scheduleFlush();
+    this.buffer.scheduleFlush();
     return false;
   }
 }

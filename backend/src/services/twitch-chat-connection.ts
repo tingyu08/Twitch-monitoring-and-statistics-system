@@ -1,7 +1,12 @@
 import { logger, twurpleLoggerOptions } from "../utils/logger";
 import { readEnv } from "../config/env-schema";
 import { hashLogId } from "../utils/log-hash";
-import { TimeoutError, withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
+import {
+  TimeoutError,
+  withTimeout,
+  API_TIMEOUT_MS,
+  TWURPLE_REQUEST_TIMEOUT_MS,
+} from "../utils/timeout.utils";
 import { prisma } from "../db/prisma";
 import { decryptToken } from "../utils/crypto.utils";
 import { TokenStatus } from "./token-validation.service";
@@ -37,9 +42,6 @@ function isRetryableInitError(error: unknown): boolean {
 }
 
 export interface ChatConnectionDeps {
-  initializeInternal: (
-    tokenRecord: NonNullable<Awaited<ReturnType<typeof pickActiveStreamerToken>>>
-  ) => Promise<void>;
   setupEventHandlers: () => void;
   ensureCleanupInterval: () => void;
   stopCleanupInterval: () => void;
@@ -198,7 +200,7 @@ export class ChatConnectionManager {
         }
 
         try {
-          await this.deps.initializeInternal(tokenRecord);
+          await this.initializeInternal(tokenRecord);
           return; // 成功則直接返回
         } catch (error) {
           // 逾時歧義期間的 auth 錯誤可能是自己第一次請求
@@ -430,7 +432,7 @@ export class ChatConnectionManager {
         },
         ["chat"]
       ),
-      15000,
+      TWURPLE_REQUEST_TIMEOUT_MS,
       "Chat addUserForToken timed out"
     );
 

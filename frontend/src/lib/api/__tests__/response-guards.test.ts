@@ -3,7 +3,7 @@
  *
  * 「validate 約 6/41」指 lib/api 的 httpClient 呼叫
  * 只有 6 處帶 validate 守衛（WJ auth/隱私先行）。本批補齊全部
- * 消費回應的呼叫（33/41）；其餘 8 處不消費回應（void），守衛
+ * 消費回應的呼叫（32/40）；其餘 8 處不消費回應（void），守衛
  * 只會在操作已成功後誤報失敗，明列豁免並由下方掃描鎖定：
  * 新增 httpClient 呼叫沒帶 validate、又不在豁免清單，測試就紅。
  */
@@ -40,7 +40,6 @@ import {
   isPrivacySettingsUpdateResponse,
   isPublicClipResponse,
   isPublicVideoResponse,
-  isViewerChannelStatsResponse,
   isViewerConsentResponse,
 } from "../viewer";
 
@@ -101,7 +100,6 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     ],
     ["channels", isFollowedChannelsResponse, []],
     ["consent", isViewerConsentResponse, { viewerId: "v", consentedAt: "2026-01-01" }],
-    ["channel stats", isViewerChannelStatsResponse, { dailyStats: [] }],
     ["privacy settings", isPrivacySettingsResponse, { pauseCollection: false }],
     ["privacy settings update", isPrivacySettingsUpdateResponse, { success: true }],
     ["data-summary", isDataSummaryResponse, { totalMessages: 0 }],
@@ -160,9 +158,6 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isChannelDetailResponse(wrap([{ date: good.date }]))).toBe(false);
     expect(isChannelDetailResponse(wrap([{ ...good, messageCount: "5" }]))).toBe(false);
     expect(isChannelDetailResponse(wrap([{ ...good, emoteCount: null }]))).toBe(false);
-    // getChannelStats 共用同一分級
-    expect(isViewerChannelStatsResponse({ dailyStats: [good] })).toBe(true);
-    expect(isViewerChannelStatsResponse({ dailyStats: [{ ...good, date: 1 }] })).toBe(false);
   });
 
   // channel 存在才驗欄位型別，缺/null/{} 子集放行。
@@ -474,10 +469,10 @@ describe("ZQ 覆蓋守門：lib/api 每處 httpClient 呼叫不是有守衛就�
     }
   }
 
-  it("呼叫總數 41、帶 validate 33、豁免 8（分母定義見檔頭）", () => {
-    expect(calls).toHaveLength(41);
+  it("呼叫總數 40、帶 validate 32、豁免 8（分母定義見檔頭）", () => {
+    expect(calls).toHaveLength(40);
     const guarded = calls.filter((call) => call.chunk.includes("validate:"));
-    expect(guarded).toHaveLength(33);
+    expect(guarded).toHaveLength(32);
   });
 
   it("無守衛的呼叫與豁免清單全等（檔案+URL）", () => {

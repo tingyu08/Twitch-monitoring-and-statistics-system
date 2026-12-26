@@ -3,7 +3,7 @@
  * 本檔 re-export 公開 API 與型別，呼叫端（含動態 import）零修改；
  * 內部模組不得 import 本檔（避免循環）。
  * - viewer-channel-stats.service：getChannelStats
- * - viewer-followed-channels.service：getFollowedChannels、warmViewerChannelsCache
+ * - services/viewer-followed-channels.service：getFollowedChannels、warmViewerChannelsCache（auth 也用，故在 services 層）
  * - viewer-summary-refresh.service：摘要刷新/同步與節流狀態
  * - viewer-summary-read.repository：摘要讀取與來源重建
  * - viewer-summary-persistence.repository：摘要寫入
@@ -22,7 +22,7 @@ export {
   getFollowedChannels,
   warmViewerChannelsCache,
   MAX_FOLLOWED_CHANNELS_RETURNED,
-} from "./viewer-followed-channels.service";
+} from "../../services/viewer-followed-channels.service";
 export {
   refreshViewerChannelSummaryForViewer,
   resetSummarySyncThrottleForTests,

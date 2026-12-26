@@ -6,7 +6,6 @@
     "backend/src/jobs/cleanup-extension-heartbeat-dedup.job.ts": 0,
     "backend/src/jobs/summary-refresh-wiring.ts": 32,
     "backend/src/services/data-export.streamer.ts": 56,
-    "backend/src/services/twitch-chat.service.ts": 78,
     "backend/src/utils/jwt.utils.ts": 76,
     "backend/src/utils/stream-transition-tracker.ts": 74,
     "frontend/src/app/[locale]/layout.tsx": 0,

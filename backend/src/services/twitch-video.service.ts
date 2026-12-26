@@ -10,7 +10,7 @@ import { importTwurpleApi } from "../utils/esm-import";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { WriteGuardKeys } from "../constants";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
-import { withTimeout } from "../utils/timeout.utils";
+import { TWURPLE_REQUEST_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { warnUnknownImageHost, type ImageHostKind } from "../utils/image-host-warn";
 
 // ApiClient 用 @twurple/api 真型別（type-only import，執行期
@@ -393,7 +393,7 @@ export class TwurpleVideoService {
               ...(cursor ? { after: cursor } : {}),
             },
           }),
-          15000,
+          TWURPLE_REQUEST_TIMEOUT_MS,
           "Helix videos timed out"
         );
 
@@ -527,7 +527,7 @@ export class TwurpleVideoService {
           limit: 6,
           type: "archive",
         }),
-        15000,
+        TWURPLE_REQUEST_TIMEOUT_MS,
         "Helix getVideosByUser timed out"
       );
 
@@ -645,7 +645,7 @@ export class TwurpleVideoService {
               ...(cursor ? { after: cursor } : {}),
             },
           }),
-          15000,
+          TWURPLE_REQUEST_TIMEOUT_MS,
           "Helix clips timed out"
         );
 
@@ -756,7 +756,7 @@ export class TwurpleVideoService {
         client.clips.getClipsForBroadcaster(twitchUserId, {
           limit: 6,
         }),
-        15000,
+        TWURPLE_REQUEST_TIMEOUT_MS,
         "Helix getClipsForBroadcaster timed out"
       );
 

@@ -5,17 +5,15 @@ import { hashLogId } from "../../utils/log-hash"; // streamerId/broadcasterId �
 import { CacheTags } from "../../constants";
 import { addUtcDays, startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
 import { BITS_TO_USD_RATE, QUERY_LIMITS } from "../../config/revenue.config";
-import { REVENUE_QUERY_TIMEOUT } from "./revenue.helpers";
+import { REVENUE_QUERY_TIMEOUT, withRevenueQueryTimeout } from "./revenue.helpers";
 import { isTimeoutWithCode } from "../../utils/timeout.utils";
 import type { BitsStats, RevenueOverview, SubscriptionStats } from "./revenue.types";
 
 // 自 revenue.service 拆出，行為與原版完全相同。
-// 收益查詢（訂閱/Bits 趨勢、總覽、Top 贊助者）。對 withQueryTimeout /
-// ensureBitsDailyAggFresh 的呼叫經 callbacks 回 facade this 分派，
-// 既有測試 spy 行為不變；prewarm 留在 facade 編排三個公開 getter。
+// 收益查詢（訂閱/Bits 趨勢、總覽、Top 贊助者）。ensureBitsDailyAggFresh
+// 經 callbacks 接 bits-agg 元件；prewarm 留在 facade 編排三個公開 getter。
 
 export interface RevenueStatsCallbacks {
-  withQueryTimeout: <T>(operation: () => Promise<T>, timeoutMs?: number) => Promise<T>;
   ensureBitsDailyAggFresh: (streamerId: string, startDateKey: string) => Promise<void>;
 }
 
@@ -45,7 +43,7 @@ export class RevenueStats {
         const startDate = startOfUtcDay(addUtcDays(new Date(), -(effectiveDays - 1)));
 
         try {
-          const snapshots = await this.callbacks.withQueryTimeout(
+          const snapshots = await withRevenueQueryTimeout(
             () =>
               prisma.$queryRaw<
                 Array<{
@@ -124,11 +122,11 @@ export class RevenueStats {
           // 重算也要在逾時保護內，否則卡住時請求會一直掛著、到不了 504。
           // 逾時包在鎖外面：鎖等 DB 查詢結束或 lease 120 秒到期才放，
           // 後續請求不會疊加重算。
-          await this.callbacks.withQueryTimeout(() =>
+          await withRevenueQueryTimeout(() =>
             this.callbacks.ensureBitsDailyAggFresh(streamerId, startDateKey)
           );
 
-          const results = await this.callbacks.withQueryTimeout(
+          const results = await withRevenueQueryTimeout(
             () =>
               prisma.$queryRaw<
                 // cheer_daily_agg.date 是 TEXT（YYYY-MM-DD），與 ISO 日字串
@@ -221,12 +219,12 @@ export class RevenueStats {
         const startOfMonthKey = toUtcDateKey(startOfMonth);
 
         // 重算納入逾時保護（同 getBitsStats）
-        await this.callbacks.withQueryTimeout(() =>
+        await withRevenueQueryTimeout(() =>
           this.callbacks.ensureBitsDailyAggFresh(streamerId, startOfMonthKey)
         );
 
         // 使用 Promise.all 平行查詢（不開 transaction）
-        const [latestSnapshot, bitsRows] = await this.callbacks.withQueryTimeout(() =>
+        const [latestSnapshot, bitsRows] = await withRevenueQueryTimeout(() =>
           Promise.all([
             prisma.subscriptionSnapshot.findFirst({
               where: { streamerId },

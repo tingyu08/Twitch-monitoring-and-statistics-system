@@ -1,7 +1,7 @@
 // revenue.service 拆分接線測試——facade 匯出清單、
-// 單例、公開/私有委派表面、欄位 accessor 與跨元件 this 分派必須維持
-// 原樣，呼叫端零修改。方法存在不夠：prewarm 參數、ensure 起始日、
-// setter 後 cleanup、sync 去重都斷言實際接線。
+// 單例與公開 API 維持原樣，呼叫端零修改；facade 不再保留只為測試的
+// 私有轉接，元件接線經元件實例斷言。方法存在不夠：prewarm 參數、
+// ensure 起始日、cleanup、sync 去重都斷言實際接線。
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -46,10 +46,9 @@ function makeService(): RevenueService {
 }
 
 function stopTimer(service: RevenueService): void {
-  const anyService = service as unknown as Record<string, unknown>;
-  const timer = anyService.twurpleCleanupTimer as NodeJS.Timeout | null;
+  const timer = service["twurple"].twurpleCleanupTimer;
   if (timer) clearInterval(timer);
-  anyService.twurpleCleanupTimer = null;
+  service["twurple"].twurpleCleanupTimer = null;
 }
 
 describe("revenue.service facade wiring (AEE)", () => {
@@ -82,7 +81,7 @@ describe("revenue.service facade wiring (AEE)", () => {
     }
   });
 
-  it("keeps public methods and spied private delegation surface", () => {
+  it("keeps public methods and no private delegation surface", () => {
     const service = makeService();
     const anyService = service as unknown as Record<string, unknown>;
     for (const name of [
@@ -92,6 +91,11 @@ describe("revenue.service facade wiring (AEE)", () => {
       "getBitsStats",
       "getRevenueOverview",
       "getTopSupporters",
+    ]) {
+      expect(typeof anyService[name]).toBe("function");
+    }
+    // 元件方法/欄位不再經 facade 轉接，測試直接打元件。
+    for (const name of [
       "withQueryTimeout",
       "ensureBitsDailyAggFresh",
       "refreshBitsDailyAgg",
@@ -103,15 +107,17 @@ describe("revenue.service facade wiring (AEE)", () => {
       "startTwurpleCleanupTimer",
       "cleanupTwurpleClients",
       "maxDateKey",
+      "twurpleClients",
+      "twurpleCleanupTimer",
+      "bitsDailyAggRefreshLocks",
     ]) {
-      expect(typeof anyService[name]).toBe("function");
+      expect(anyService[name]).toBeUndefined();
     }
     stopTimer(service);
   });
 
-  it("twurpleClients setter is the map cleanup actually prunes", () => {
+  it("cleanup prunes the twurple clients map", () => {
     const service = makeService();
-    const anyService = service as unknown as Record<string, unknown>;
     const clients = new Map([
       [
         "expired",
@@ -124,23 +130,27 @@ describe("revenue.service facade wiring (AEE)", () => {
         },
       ],
     ]);
-    anyService.twurpleClients = clients;
-    (anyService.cleanupTwurpleClients as (now: number) => void)(Date.now());
+    service["twurple"].twurpleClients = clients;
+    service["twurple"].cleanupTwurpleClients(Date.now());
     expect(clients.size).toBe(0);
-    expect(anyService.bitsDailyAggRefreshLocks).toBeInstanceOf(Map);
+    expect(service["bitsAgg"].bitsDailyAggRefreshLocks).toBeInstanceOf(Map);
     stopTimer(service);
-    expect(anyService.twurpleCleanupTimer).toBeNull();
+    expect(service["twurple"].twurpleCleanupTimer).toBeNull();
   });
 
   it("instances do not share component state", () => {
     const a = makeService();
     const b = makeService();
-    const anyA = a as unknown as Record<string, unknown>;
-    const anyB = b as unknown as Record<string, unknown>;
-    (anyA.twurpleClients as Map<string, unknown>).set("x", {});
-    (anyA.bitsDailyAggRefreshLocks as Map<string, unknown>).set("y", Promise.resolve());
-    expect((anyB.twurpleClients as Map<string, unknown>).size).toBe(0);
-    expect((anyB.bitsDailyAggRefreshLocks as Map<string, unknown>).size).toBe(0);
+    a["twurple"].twurpleClients.set("x", {
+      authProvider: null,
+      apiClient: null,
+      tokenId: "t",
+      refreshFingerprint: null,
+      lastUsedAt: 0,
+    });
+    a["bitsAgg"].bitsDailyAggRefreshLocks.set("y", Promise.resolve());
+    expect(b["twurple"].twurpleClients.size).toBe(0);
+    expect(b["bitsAgg"].bitsDailyAggRefreshLocks.size).toBe(0);
     stopTimer(a);
     stopTimer(b);
   });
@@ -159,11 +169,11 @@ describe("revenue.service facade wiring (AEE)", () => {
     stopTimer(service);
   });
 
-  it("getBitsStats routes ensureBitsDailyAggFresh through facade this", async () => {
+  it("getBitsStats routes ensureBitsDailyAggFresh to bits-agg component", async () => {
     const service = makeService();
     const ensure = jest
-      .spyOn(service as never, "ensureBitsDailyAggFresh" as never)
-      .mockResolvedValue(undefined as never);
+      .spyOn(service["bitsAgg"], "ensureBitsDailyAggFresh")
+      .mockResolvedValue(undefined);
     await service.getBitsStats("streamer-1", 7);
     expect(ensure).toHaveBeenCalledTimes(1);
     const [streamerId, startDateKey] = ensure.mock.calls[0] as unknown as [string, string];
@@ -173,16 +183,15 @@ describe("revenue.service facade wiring (AEE)", () => {
     stopTimer(service);
   });
 
-  it("ensureBitsDailyAggFresh routes refresh/latest through facade this", async () => {
+  it("ensureBitsDailyAggFresh routes refresh/latest within bits-agg component", async () => {
     const service = makeService();
-    const anyService = service as unknown as Record<string, jest.Mock>;
     const refresh = jest
-      .spyOn(service as never, "refreshBitsDailyAgg" as never)
-      .mockResolvedValue(undefined as never);
+      .spyOn(service["bitsAgg"], "refreshBitsDailyAgg")
+      .mockResolvedValue(undefined);
     const latest = jest
-      .spyOn(service as never, "getLatestBitsDailyAggDateKey" as never)
-      .mockResolvedValue(null as never);
-    await anyService.ensureBitsDailyAggFresh!("streamer-1", "2025-01-01");
+      .spyOn(service["bitsAgg"], "getLatestBitsDailyAggDateKey")
+      .mockResolvedValue(null);
+    await service["bitsAgg"].ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
     expect(refresh).toHaveBeenCalledWith("streamer-1", "2025-01-01", expect.any(Function));
     expect(latest).toHaveBeenCalledWith("streamer-1");
     stopTimer(service);
@@ -191,14 +200,12 @@ describe("revenue.service facade wiring (AEE)", () => {
   it("concurrent sync for same streamer runs inner once", async () => {
     const service = makeService();
     let release!: () => void;
-    const inner = jest
-      .spyOn(service as never, "_syncSubscriptionSnapshotInner" as never)
-      .mockImplementation(
-        (() =>
-          new Promise<void>((resolve) => {
-            release = resolve;
-          })) as never
-      );
+    const inner = jest.spyOn(service["sync"], "_syncSubscriptionSnapshotInner").mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        })
+    );
     const first = service.syncSubscriptionSnapshot("streamer-1");
     const second = service.syncSubscriptionSnapshot("streamer-1");
     release();
@@ -212,8 +219,8 @@ describe("revenue.service facade wiring (AEE)", () => {
     try {
       const service = makeService();
       const inner = jest
-        .spyOn(service as never, "_syncSubscriptionSnapshotInner" as never)
-        .mockImplementation((() => new Promise<void>(() => {})) as never);
+        .spyOn(service["sync"], "_syncSubscriptionSnapshotInner")
+        .mockImplementation(() => new Promise<void>(() => {}));
       const pending = service.syncSubscriptionSnapshot("streamer-1");
       const assertion = expect(pending).rejects.toThrow("Subscription sync timed out");
       jest.advanceTimersByTime(61_000);

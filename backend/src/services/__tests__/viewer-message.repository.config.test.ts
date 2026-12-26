@@ -46,10 +46,10 @@ describe("ViewerMessageRepository config fallback", () => {
 
     const { ViewerMessageRepository } = await import("../viewer-message.repository");
     const repo = new ViewerMessageRepository();
-    const flushSpy = jest.spyOn(repo as any, "flushBuffers").mockResolvedValue(undefined);
+    const flushSpy = jest.spyOn(repo["buffer"], "flushBuffers").mockResolvedValue(undefined);
 
-    repo["flushInProgress"] = true;
-    repo["messageBuffer"] = Array.from({ length: 49 }, () => ({
+    repo["buffer"].flushInProgress = true;
+    repo["buffer"].messageBuffer = Array.from({ length: 49 }, () => ({
       viewerId: "v",
       channelId: "c",
       messageText: "m",
@@ -62,7 +62,7 @@ describe("ViewerMessageRepository config fallback", () => {
       retryCount: 0,
     }));
 
-    repo["enqueueMessage"]({
+    repo["buffer"].enqueueMessage({
       viewerId: "v",
       channelId: "c",
       messageText: "m",

@@ -7,21 +7,7 @@
  * - 處理訂閱、Cheer 等互動事件
  */
 
-import type {
-  ChatClientInterface,
-  TwitchChatMessage,
-  TwitchSubInfo,
-  TwitchGiftSubInfo,
-  TwitchRaidInfo,
-  TwitchUserNotice,
-} from "../types/twurple-chat.types";
-import type { TokenWriteOutcome } from "./token-persistence";
-import type { pickActiveStreamerToken } from "./twitch-token-picker";
-import {
-  createChatServiceState,
-  type ChatServiceState,
-  type PendingJoin,
-} from "./twitch-chat-state";
+import { createChatServiceState, type ChatServiceState } from "./twitch-chat-state";
 import { ChatHeatTracker } from "./twitch-chat-heat";
 import { ChatEventHandlers } from "./twitch-chat-events";
 import { ChatChannelManager } from "./twitch-chat-channels";
@@ -32,8 +18,7 @@ import { ChatConnectionManager } from "./twitch-chat-connection";
 // 快取/清理）、twitch-chat-events（事件註冊與訊息處理）、
 // twitch-chat-channels（加入/離開/rejoin）、twitch-chat-connection
 // （初始化/重試/token 失效/disconnect）。本檔留 facade 編排與公開 API，
-// 行為不變。元件狀態經下方 accessor 委派、跨元件與有 spy 的呼叫經
-// this.xxx 同步動態分派，既有測試的 private 存取與 spy 行為維持原樣。
+// 跨元件呼叫經 deps 直接接到所屬元件，行為不變。
 export class TwurpleChatService {
   private readonly state: ChatServiceState;
   private readonly heat: ChatHeatTracker;
@@ -43,250 +28,28 @@ export class TwurpleChatService {
 
   constructor() {
     this.state = createChatServiceState();
-    this.heat = new ChatHeatTracker({
-      cleanupStaleHeatData: () => this.cleanupStaleHeatData(),
-    });
+    this.heat = new ChatHeatTracker();
     this.channelManager = new ChatChannelManager(this.state);
+    // connection 在 events 之後建立，但 events 的 deps 閉包在呼叫時
+    // 才讀 this.connection，建構期不會觸發。
     this.events = new ChatEventHandlers(this.state, {
-      handleMessage: (channel, user, text, msg) => this.handleMessage(channel, user, text, msg),
-      handleSubscription: (channel, user, subInfo, msg) =>
-        this.handleSubscription(channel, user, subInfo, msg),
-      handleGiftSub: (channel, user, subInfo, msg) =>
-        this.handleGiftSub(channel, user, subInfo, msg),
-      handleRaid: (channel, user, raidInfo, msg) => this.handleRaid(channel, user, raidInfo, msg),
-      rejoinTrackedChannels: () => this.rejoinTrackedChannels(),
-      ensureOwnChannelJoined: () => this.ensureOwnChannelJoined(),
+      rejoinTrackedChannels: () => this.channelManager.rejoinTrackedChannels(),
+      ensureOwnChannelJoined: () => this.channelManager.ensureOwnChannelJoined(),
       handleAuthenticationFailure: (text, retryCount, expectedTokenId) =>
         this.connection.handleAuthenticationFailure(text, retryCount, expectedTokenId),
-      disconnect: () => this.disconnect(),
-      scheduleRetry: () => this.scheduleRetry(),
-      checkChatHeat: (channelName, text) => this.checkChatHeat(channelName, text),
-      getChannelId: (channelName) => this.getChannelId(channelName),
+      disconnect: () => this.connection.disconnect(),
+      scheduleRetry: () => this.connection.scheduleRetry(),
+      checkChatHeat: (channelName, text) => this.heat.checkChatHeat(channelName, text),
+      getChannelId: (channelName) => this.heat.getChannelId(channelName),
     });
     this.connection = new ChatConnectionManager(this.state, {
-      initializeInternal: (tokenRecord) => this.initializeInternal(tokenRecord),
-      setupEventHandlers: () => this.setupEventHandlers(),
+      setupEventHandlers: () => this.events.setupEventHandlers(),
       ensureCleanupInterval: () => this.heat.ensureCleanupInterval(),
       stopCleanupInterval: () => this.heat.stopCleanupInterval(),
       clearHeatData: () => this.heat.clearHeatData(),
     });
     // P1 Memory: Start periodic cleanup to prevent unbounded Map growth
-    this.startCleanupInterval();
-  }
-
-  // --- 元件狀態委派（原 private 欄位，讀寫行為不變） ---
-  private get chatClient(): ChatClientInterface | null {
-    return this.state.chatClient;
-  }
-  private set chatClient(value: ChatClientInterface | null) {
-    this.state.chatClient = value;
-  }
-  private get channels(): Set<string> {
-    return this.state.channels;
-  }
-  private set channels(value: Set<string>) {
-    this.state.channels = value;
-  }
-  private get isConnected(): boolean {
-    return this.state.isConnected;
-  }
-  private set isConnected(value: boolean) {
-    this.state.isConnected = value;
-  }
-  private get ownChannelName(): string | null {
-    return this.state.ownChannelName;
-  }
-  private set ownChannelName(value: string | null) {
-    this.state.ownChannelName = value;
-  }
-  private get notInitializedWarned(): boolean {
-    return this.state.notInitializedWarned;
-  }
-  private set notInitializedWarned(value: boolean) {
-    this.state.notInitializedWarned = value;
-  }
-  private get reconnectInFlight(): boolean {
-    return this.state.reconnectInFlight;
-  }
-  private set reconnectInFlight(value: boolean) {
-    this.state.reconnectInFlight = value;
-  }
-  private get connectionGeneration(): number {
-    return this.state.connectionGeneration;
-  }
-  private set connectionGeneration(value: number) {
-    this.state.connectionGeneration = value;
-  }
-  private get pendingJoins(): Map<string, PendingJoin> {
-    return this.state.pendingJoins;
-  }
-  private set pendingJoins(value: Map<string, PendingJoin>) {
-    this.state.pendingJoins = value;
-  }
-  private get currentTokenId(): string | null {
-    return this.state.currentTokenId;
-  }
-  private set currentTokenId(value: string | null) {
-    this.state.currentTokenId = value;
-  }
-  private get messageTimestamps(): Map<string, number[]> {
-    return this.heat.messageTimestamps;
-  }
-  private set messageTimestamps(value: Map<string, number[]>) {
-    this.heat.messageTimestamps = value;
-  }
-  private get heatWindowStartIndex(): Map<string, number> {
-    return this.heat.heatWindowStartIndex;
-  }
-  private set heatWindowStartIndex(value: Map<string, number>) {
-    this.heat.heatWindowStartIndex = value;
-  }
-  private get lastHeatAlert(): Map<string, number> {
-    return this.heat.lastHeatAlert;
-  }
-  private set lastHeatAlert(value: Map<string, number>) {
-    this.heat.lastHeatAlert = value;
-  }
-  private get cleanupInterval(): NodeJS.Timeout | null {
-    return this.heat.cleanupInterval;
-  }
-  private set cleanupInterval(value: NodeJS.Timeout | null) {
-    this.heat.cleanupInterval = value;
-  }
-  private get channelIdCache(): Map<string, string> {
-    return this.heat.channelIdCache;
-  }
-  private set channelIdCache(value: Map<string, string>) {
-    this.heat.channelIdCache = value;
-  }
-  private get channelIdNegativeCache(): Map<string, number> {
-    return this.heat.channelIdNegativeCache;
-  }
-  private set channelIdNegativeCache(value: Map<string, number>) {
-    this.heat.channelIdNegativeCache = value;
-  }
-  private get channelIdInFlight(): Map<string, Promise<string | null>> {
-    return this.heat.channelIdInFlight;
-  }
-  private set channelIdInFlight(value: Map<string, Promise<string | null>>) {
-    this.heat.channelIdInFlight = value;
-  }
-  private get initAttempted(): boolean {
-    return this.connection.initAttempted;
-  }
-  private set initAttempted(value: boolean) {
-    this.connection.initAttempted = value;
-  }
-  private get retryTimer(): NodeJS.Timeout | null {
-    return this.connection.retryTimer;
-  }
-  private set retryTimer(value: NodeJS.Timeout | null) {
-    this.connection.retryTimer = value;
-  }
-  private get initializing(): boolean {
-    return this.connection.initializing;
-  }
-  private set initializing(value: boolean) {
-    this.connection.initializing = value;
-  }
-  private get initializingSince(): number {
-    return this.connection.initializingSince;
-  }
-  private set initializingSince(value: number) {
-    this.connection.initializingSince = value;
-  }
-  private get handlingAuthFailure(): boolean {
-    return this.connection.handlingAuthFailure;
-  }
-  private set handlingAuthFailure(value: boolean) {
-    this.connection.handlingAuthFailure = value;
-  }
-  private get lastAmbiguousInit(): { tokenId: string; at: number } | null {
-    return this.connection.lastAmbiguousInit;
-  }
-  private set lastAmbiguousInit(value: { tokenId: string; at: number } | null) {
-    this.connection.lastAmbiguousInit = value;
-  }
-
-  // --- 元件方法委派（同步分派，spy 行為不變） ---
-  private startCleanupInterval(): void {
     this.heat.startCleanupInterval();
-  }
-
-  private cleanupStaleHeatData(): void {
-    this.heat.cleanupStaleHeatData();
-  }
-
-  private getChannelId(channelName: string): Promise<string | null> {
-    return this.heat.getChannelId(channelName);
-  }
-
-  private checkChatHeat(channelName: string, text: string): Promise<void> {
-    return this.heat.checkChatHeat(channelName, text);
-  }
-
-  private initializeInternal(
-    tokenRecord: NonNullable<Awaited<ReturnType<typeof pickActiveStreamerToken>>>
-  ): Promise<void> {
-    return this.connection.initializeInternal(tokenRecord);
-  }
-
-  private scheduleRetry(delayMs?: number): void {
-    this.connection.scheduleRetry(delayMs);
-  }
-
-  private markTokenInvalid(
-    tokenId: string,
-    knownRefreshTokens: ReadonlySet<string | null>
-  ): Promise<TokenWriteOutcome | "error"> {
-    return this.connection.markTokenInvalid(tokenId, knownRefreshTokens);
-  }
-
-  private setupEventHandlers(): void {
-    this.events.setupEventHandlers();
-  }
-
-  private handleMessage(channel: string, user: string, text: string, msg: TwitchChatMessage): void {
-    this.events.handleMessage(channel, user, text, msg);
-  }
-
-  private handleSubscription(
-    channel: string,
-    user: string,
-    subInfo: TwitchSubInfo,
-    msg: TwitchUserNotice | null
-  ): void {
-    this.events.handleSubscription(channel, user, subInfo, msg);
-  }
-
-  private handleGiftSub(
-    channel: string,
-    user: string,
-    subInfo: TwitchGiftSubInfo,
-    msg: TwitchUserNotice | null
-  ): void {
-    this.events.handleGiftSub(channel, user, subInfo, msg);
-  }
-
-  private handleRaid(
-    channel: string,
-    user: string,
-    raidInfo: TwitchRaidInfo,
-    msg: TwitchUserNotice | null
-  ): Promise<void> {
-    return this.events.handleRaid(channel, user, raidInfo, msg);
-  }
-
-  private extractBadges(msg: TwitchChatMessage): Record<string, string> | null {
-    return this.events.extractBadges(msg);
-  }
-
-  private extractEmotes(msg: TwitchChatMessage): string[] | null {
-    return this.events.extractEmotes(msg);
-  }
-
-  private rejoinTrackedChannels(): Promise<void> {
-    return this.channelManager.rejoinTrackedChannels();
   }
 
   // --- 公開 API（簽章不變） ---
@@ -311,9 +74,9 @@ export class TwurpleChatService {
    */
   public getStatus() {
     return {
-      connected: this.isConnected,
-      channels: Array.from(this.channels),
-      channelCount: this.channels.size,
+      connected: this.state.isConnected,
+      channels: Array.from(this.state.channels),
+      channelCount: this.state.channels.size,
     };
   }
 
@@ -327,8 +90,10 @@ export class TwurpleChatService {
    * 已連線時重建卡住不算（舊 client 仍在監聽）。
    */
   public isUnavailable(): boolean {
-    if (!this.initAttempted || this.isConnected) return false;
-    return !this.initializing || Date.now() - this.initializingSince > 5 * 60_000;
+    if (!this.connection.initAttempted || this.state.isConnected) return false;
+    return (
+      !this.connection.initializing || Date.now() - this.connection.initializingSince > 5 * 60_000
+    );
   }
 
   public disconnect(): Promise<void> {

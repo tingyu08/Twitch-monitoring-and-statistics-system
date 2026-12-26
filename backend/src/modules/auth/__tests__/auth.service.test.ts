@@ -85,7 +85,7 @@ jest.mock("../../../services/follow-sync.service", () => ({
   triggerFollowSyncForUser: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock("../../viewer/viewer.service", () => ({
+jest.mock("../../../services/viewer-followed-channels.service", () => ({
   getFollowedChannels: jest.fn().mockResolvedValue([]),
 }));
 

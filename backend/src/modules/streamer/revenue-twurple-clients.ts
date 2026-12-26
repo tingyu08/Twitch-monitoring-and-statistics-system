@@ -7,18 +7,12 @@ import { importTwurpleApi } from "../../utils/esm-import";
 import { decryptToken } from "../../utils/crypto.utils";
 import { redactSecrets } from "../../utils/logger";
 import { TwitchPermissionDeniedError, TwitchReauthRequiredError } from "../../utils/errors";
-import { TimeoutError, withTimeout } from "../../utils/timeout.utils";
+import { TimeoutError, TWURPLE_REQUEST_TIMEOUT_MS, withTimeout } from "../../utils/timeout.utils";
 import { readEnv } from "../../config/env-schema";
 import type { TwurpleClientEntry } from "./revenue.types";
 
 // 自 revenue.service 拆出，行為與原版完全相同。
-// per-streamer Twurple ApiClient 快取與清理 timer；facade 以 accessor
-// 委派欄位讀寫（測試整包賦值 twurpleClients / 改 timer 行為不變）。
-// timer callback 經 callbacks 回 facade this 分派，測試 spy 攔得到。
-
-export interface RevenueTwurpleClientsCallbacks {
-  cleanupTwurpleClients: (now: number) => void;
-}
+// per-streamer Twurple ApiClient 快取與清理 timer。
 
 export class RevenueTwurpleClients {
   twurpleClients = new Map<string, TwurpleClientEntry>();
@@ -28,8 +22,6 @@ export class RevenueTwurpleClients {
   twurpleCleanupIntervalMs = readEnv("REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS");
   twurpleCleanupTimer: NodeJS.Timeout | null = null;
 
-  constructor(private readonly callbacks: RevenueTwurpleClientsCallbacks) {}
-
   startTwurpleCleanupTimer(): void {
     if (this.twurpleCleanupTimer) {
       return;
@@ -37,7 +29,7 @@ export class RevenueTwurpleClients {
 
     // interval 已由 env-schema 保證 >0 且不溢位，舊 finite>0 守衛移除。
     this.twurpleCleanupTimer = setInterval(() => {
-      this.callbacks.cleanupTwurpleClients(Date.now());
+      this.cleanupTwurpleClients(Date.now());
     }, this.twurpleCleanupIntervalMs);
 
     if (this.twurpleCleanupTimer.unref) {
@@ -133,7 +125,7 @@ export class RevenueTwurpleClients {
             },
             ["channel:read:subscriptions"]
           ),
-          15000,
+          TWURPLE_REQUEST_TIMEOUT_MS,
           "Revenue addUserForToken timed out"
         );
       } catch (error: unknown) {

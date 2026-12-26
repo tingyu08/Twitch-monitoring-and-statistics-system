@@ -11,7 +11,12 @@ import {
   TwitchPermissionDeniedError,
   TwitchReauthRequiredError,
 } from "../../utils/errors";
-import { isTimeoutWithCode, TimeoutError, withTimeout } from "../../utils/timeout.utils";
+import {
+  isTimeoutWithCode,
+  TimeoutError,
+  TWURPLE_REQUEST_TIMEOUT_MS,
+  withTimeout,
+} from "../../utils/timeout.utils";
 import { startOfUtcDay } from "../../utils/iso-date";
 import { REVENUE_SHARE, SUBSCRIPTION_SYNC } from "../../config/revenue.config";
 import { AccountType, TokenStatus } from "../../types/db-values";
@@ -21,26 +26,14 @@ import type { RevenueTwurpleClients } from "./revenue-twurple-clients";
 // 自 revenue.service 拆出，行為與原版完全相同。
 // 訂閱快照同步（in-flight 去重、整體逾時）與 Twurple 訂閱抓取/計數/
 // 錯誤分類（與同目錄 subscription-sync.service.ts 的趨勢讀取不同）。
-// 對 _syncInner / fetchSubscriptions 的呼叫經 callbacks 回 facade
-// this 分派，既有測試 spy 行為不變；client 快取直持元件實例。
-
-export interface RevenueSubscriptionSyncCallbacks {
-  _syncSubscriptionSnapshotInner: (streamerId: string) => Promise<void>;
-  fetchSubscriptionsWithTwurple: (
-    broadcasterId: string,
-    tokenData: import("../../types/twitch.types").TwitchTokenData
-  ) => Promise<SubscriptionCounts>;
-}
+// client 快取直持元件實例。
 
 export class RevenueSubscriptionSync {
   readonly SYNC_TIMEOUT_MS = 60000; // 60 seconds overall timeout
   // 同一 streamer 同步 in-flight 去重，逾時重試不重複抓取
   readonly syncInFlight = new Map<string, Promise<void>>();
 
-  constructor(
-    private readonly callbacks: RevenueSubscriptionSyncCallbacks,
-    private readonly twurpleClients: RevenueTwurpleClients
-  ) {}
+  constructor(private readonly twurpleClients: RevenueTwurpleClients) {}
 
   /**
    * 同步訂閱快照到資料庫
@@ -49,7 +42,7 @@ export class RevenueSubscriptionSync {
   async syncSubscriptionSnapshot(streamerId: string): Promise<void> {
     let inner = this.syncInFlight.get(streamerId);
     if (!inner) {
-      inner = this.callbacks._syncSubscriptionSnapshotInner(streamerId).finally(() => {
+      inner = this._syncSubscriptionSnapshotInner(streamerId).finally(() => {
         if (this.syncInFlight.get(streamerId) === inner) {
           this.syncInFlight.delete(streamerId);
         }
@@ -111,10 +104,7 @@ export class RevenueSubscriptionSync {
     const broadcasterId = streamer.twitchUserId;
 
     // 呼叫 Twitch API 獲取訂閱資料 (使用 Twurple 自動刷新)
-    const subscriptions = await this.callbacks.fetchSubscriptionsWithTwurple(
-      broadcasterId,
-      tokenData
-    );
+    const subscriptions = await this.fetchSubscriptionsWithTwurple(broadcasterId, tokenData);
 
     // 計算預估收益
     const estimatedRevenue =
@@ -226,7 +216,7 @@ export class RevenueSubscriptionSync {
     // 先嘗試快速方式：獲取第一頁來取得總數
     const firstPage = await withTimeout(
       apiClient.subscriptions.getSubscriptions(broadcasterId, { limit: 100 }),
-      15000,
+      TWURPLE_REQUEST_TIMEOUT_MS,
       "Revenue getSubscriptions timed out"
     );
 
@@ -246,7 +236,7 @@ export class RevenueSubscriptionSync {
     for (;;) {
       const page = await withTimeout(
         paginator.getNext(),
-        15000,
+        TWURPLE_REQUEST_TIMEOUT_MS,
         "Revenue getSubscriptions page timed out"
       );
       if (page.length === 0) break;

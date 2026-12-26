@@ -4,6 +4,7 @@
 export type {
   ExistingSummaryRow,
   FollowedChannelResult,
+  FollowedChannelResult as FollowedChannel,
   PersistableSummaryRow,
   ViewerChannelSummaryRow,
 } from "../../services/viewer-summary.types";
@@ -24,23 +25,6 @@ export interface ViewerChannelInfo {
   totalWatchHours: number;
   totalMessages: number;
   lastWatched: string;
-}
-
-export interface FollowedChannel {
-  id: string;
-  channelName: string;
-  displayName: string;
-  avatarUrl: string;
-  category: string;
-  isLive: boolean;
-  viewerCount: number | null;
-  streamStartedAt: string | null;
-  followedAt: string | null;
-  tags: string[];
-  lastWatched: string | null;
-  totalWatchMinutes: number;
-  messageCount: number;
-  isExternal: boolean;
 }
 
 export interface ViewerChannelStatsResponse {

@@ -5,7 +5,7 @@ import { runLogoutTransaction } from "./logout.service";
 import { requireAuth, resolveLogoutUser, type AuthRequest } from "./auth.middleware";
 import type { Response } from "express";
 import { resolveMeProfile } from "./me-profile.service";
-import { getFollowedChannels } from "../viewer/viewer.service";
+import { getFollowedChannels } from "../../services/viewer-followed-channels.service";
 import { logger } from "../../utils/logger";
 import { webSocketGateway } from "../../services/websocket.gateway";
 import { revokeTwitchTokensBestEffort } from "../../services/twitch-token-revocation";

@@ -166,7 +166,7 @@ function buildViewerChannelSummary(
 
 function normalizeViewerChannelStats(
   channelId: string,
-  input: ViewerChannelStats | ViewerChannelStatsInput
+  input: ViewerChannelStatsInput
 ): ViewerChannelStats {
   const dailyStats = Array.isArray(input.dailyStats) ? input.dailyStats : [];
 
@@ -291,17 +291,6 @@ function isChannelInfoShape(channel: unknown): boolean {
       optionalString(channel, "name") &&
       optionalNullableString(channel, "avatarUrl") &&
       optionalBoolean(channel, "isLive"))
-  );
-}
-
-export function isViewerChannelStatsResponse(
-  data: unknown
-): data is Schemas["ViewerChannelStatsResponse"] {
-  return (
-    isRecord(data) &&
-    isDailyStatArray(data.dailyStats) &&
-    isChannelInfoShape(data.channel) &&
-    (data.summary === undefined || isRecord(data.summary))
   );
 }
 
@@ -520,28 +509,6 @@ export const viewerApi = {
   async getFollowedChannels(): Promise<FollowedChannel[]> {
     // 由 React Query 負責快取，避免多層快取造成直播狀態不同步
     return getFollowedChannels();
-  },
-
-  /**
-   * 取得特定頻道的統計資料
-   */
-  async getChannelStats(channelId: string, days = 30): Promise<ViewerChannelStats | null> {
-    let response: ViewerChannelStatsInput | null = null;
-
-    try {
-      // P1 Perf: 直接查詢後端，後端現在會回傳 channel 資訊，無需先拉取 getFollowedChannels
-      response = await httpClient<Schemas["ViewerChannelStatsResponse"]>(
-        `/api/viewer/stats/${channelId}?days=${days}`,
-        { validate: isViewerChannelStatsResponse }
-      );
-    } catch (err) {
-      console.warn("Failed to fetch real stats", err);
-      // 如果失敗，我們可能需要 fallback，但這通常意味著後端掛了
-    }
-
-    // 與 BFF 路徑一致，優先使用後端以原始 watchSeconds 算的
-    // summary；後端沒給時才退回由補零每日陣列推算。
-    return normalizeViewerChannelStats(channelId, response ?? { dailyStats: [] });
   },
 
   /**

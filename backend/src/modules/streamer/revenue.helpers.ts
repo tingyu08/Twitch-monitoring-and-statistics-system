@@ -1,8 +1,7 @@
 import { withTimeout } from "../../utils/timeout.utils";
 
 // 自 revenue.service 拆出，行為與原版完全相同。
-// 日期小工具與查詢逾時純函式；facade 以同名 private 方法委派，
-// 既有測試的 spy（withQueryTimeout）與 maxDateKey 存取行為不變。
+// 日期小工具與查詢逾時純函式。
 
 // 逾時錯誤碼，controller/service 以 TimeoutError.code 判斷回 504，
 // 不再比對 message 文案（message 維持同字串供 log/既有斷言）。
@@ -19,6 +18,6 @@ export async function withRevenueQueryTimeout<T>(
   operation: () => Promise<T>,
   timeoutMs = 20000
 ): Promise<T> {
-  // 內部統一 withTimeout；facade 方法名保留（測試 spy）。
+  // 內部統一 withTimeout。
   return withTimeout(operation(), timeoutMs, REVENUE_QUERY_TIMEOUT, REVENUE_QUERY_TIMEOUT);
 }

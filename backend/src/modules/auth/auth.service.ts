@@ -177,7 +177,7 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
 export function warmupFollowedChannelsCache(
   viewerId: string,
   viewerServiceLoader: () => Promise<ViewerServiceModule> = () =>
-    import("../viewer/viewer.service") as unknown as Promise<ViewerServiceModule>
+    import("../../services/viewer-followed-channels.service") as unknown as Promise<ViewerServiceModule>
 ): void {
   try {
     viewerServiceLoader()

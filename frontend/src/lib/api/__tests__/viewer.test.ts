@@ -217,20 +217,25 @@ describe("viewer api", () => {
       });
     });
 
-    it("computes channel stats summary and uses fallback channel info", async () => {
+    it("computes channelDetailAll summary and uses fallback channel info", async () => {
       mockHttpClient.mockResolvedValueOnce({
-        dailyStats: [
-          { date: "2025-01-01", watchHours: 1.2, messageCount: 4, emoteCount: 2 },
-          { date: "2025-01-02", watchHours: 0, messageCount: 6, emoteCount: 1 },
-        ],
+        channelStats: {
+          dailyStats: [
+            { date: "2025-01-01", watchHours: 1.2, messageCount: 4, emoteCount: 2 },
+            { date: "2025-01-02", watchHours: 0, messageCount: 6, emoteCount: 1 },
+          ],
+        },
+        messageStats: null,
+        gameStats: null,
+        viewerTrends: null,
       });
 
-      const result = await viewerApi.getChannelStats("ch-1", 14);
+      const result = await viewerApi.getChannelDetailAll("ch-1", 14);
 
-      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/stats/ch-1?days=14", {
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/channel-detail/ch-1?days=14", {
         validate: expect.any(Function),
       });
-      expect(result).toEqual({
+      expect(result?.channelStats).toEqual({
         channel: {
           id: "ch-1",
           name: "unknown",
@@ -256,124 +261,6 @@ describe("viewer api", () => {
           lastWatchDate: "2025-01-01",
         },
       });
-    });
-
-    it("prefers backend raw summary over values derived from padded daily series (review-r6-CB)", async () => {
-      const backendSummary = {
-        totalWatchHours: 0.8,
-        totalMessages: 3,
-        totalEmotes: 7,
-        sessionCount: 4,
-        averageWatchMinutesPerDay: 2,
-        firstWatchDate: "2025-01-05",
-        lastWatchDate: "2025-01-12",
-      };
-      mockHttpClient.mockResolvedValueOnce({
-        dailyStats: [
-          { date: "2025-01-01", watchHours: 0, messageCount: 0, emoteCount: 0 },
-          { date: "2025-01-05", watchHours: 0, messageCount: 1, emoteCount: 0 },
-          { date: "2025-01-10", watchHours: 0.3, messageCount: 0, emoteCount: 2 },
-          { date: "2025-01-31", watchHours: 0, messageCount: 0, emoteCount: 0 },
-        ],
-        summary: backendSummary,
-      });
-
-      const result = await viewerApi.getChannelStats("ch-raw", 30);
-
-      expect(result?.summary).toEqual(backendSummary);
-    });
-
-    it("uses backend channel and ignores non-array dailyStats", async () => {
-      const channel = {
-        id: "ch-real",
-        name: "real-channel",
-        displayName: "Real Channel",
-        avatarUrl: "https://example.com/avatar.png",
-        isLive: true,
-        totalWatchHours: 30,
-        totalMessages: 400,
-        lastWatched: "2025-01-02",
-      };
-
-      mockHttpClient.mockResolvedValueOnce({
-        dailyStats: "invalid",
-        channel,
-      });
-
-      const result = await viewerApi.getChannelStats("ch-real");
-
-      expect(result).toEqual({
-        channel,
-        dailyStats: [],
-        summary: {
-          totalWatchHours: 0,
-          totalMessages: 0,
-          totalEmotes: 0,
-          sessionCount: 0,
-          averageWatchMinutesPerDay: 0,
-          firstWatchDate: "",
-          lastWatchDate: "",
-        },
-      });
-    });
-
-    it("handles null channel stats response by returning default shape", async () => {
-      mockHttpClient.mockResolvedValueOnce(null);
-
-      const result = await viewerApi.getChannelStats("ch-null");
-
-      expect(result).toEqual({
-        channel: {
-          id: "ch-null",
-          name: "unknown",
-          displayName: "Loading...",
-          avatarUrl: "",
-          isLive: false,
-          totalWatchHours: 0,
-          totalMessages: 0,
-          lastWatched: "",
-        },
-        dailyStats: [],
-        summary: {
-          totalWatchHours: 0,
-          totalMessages: 0,
-          totalEmotes: 0,
-          sessionCount: 0,
-          averageWatchMinutesPerDay: 0,
-          firstWatchDate: "",
-          lastWatchDate: "",
-        },
-      });
-    });
-
-    it("returns default channel stats shape when request fails", async () => {
-      mockHttpClient.mockRejectedValueOnce(new Error("stats failed"));
-
-      const result = await viewerApi.getChannelStats("ch-2");
-
-      expect(result).toEqual({
-        channel: {
-          id: "ch-2",
-          name: "unknown",
-          displayName: "Loading...",
-          avatarUrl: "",
-          isLive: false,
-          totalWatchHours: 0,
-          totalMessages: 0,
-          lastWatched: "",
-        },
-        dailyStats: [],
-        summary: {
-          totalWatchHours: 0,
-          totalMessages: 0,
-          totalEmotes: 0,
-          sessionCount: 0,
-          averageWatchMinutesPerDay: 0,
-          firstWatchDate: "",
-          lastWatchDate: "",
-        },
-      });
-      expect(warnSpy).toHaveBeenCalledWith("Failed to fetch real stats", expect.any(Error));
     });
 
     it("normalizes channelDetailAll summary from partial backend response", async () => {

@@ -143,7 +143,7 @@ describe("auth.routes", () => {
       prisma: prismaMock,
     }));
 
-    jest.doMock("../../viewer/viewer.service", () => ({
+    jest.doMock("../../../services/viewer-followed-channels.service", () => ({
       getFollowedChannels: getFollowedChannelsMock,
     }));
 

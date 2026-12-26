@@ -12,8 +12,7 @@ import { maxDateKey, REVENUE_QUERY_TIMEOUT } from "./revenue.helpers";
 
 // 自 revenue.service 拆出，行為與原版完全相同。
 // cheer_daily_agg 日聚合刷新（單一寫入者）：重試、刷新鎖 lease、
-// bootstrap 與近期刷新。ensureFresh 內對 refresh/getLatest 的呼叫經
-// callbacks 回 facade this 分派，既有測試 spy 行為不變。
+// bootstrap 與近期刷新。
 
 const BITS_DAILY_AGG_REFRESH_TTL_SECONDS = 120;
 const BITS_DAILY_AGG_BOOTSTRAP_TTL_SECONDS = 24 * 60 * 60;
@@ -32,19 +31,8 @@ const BITS_DAILY_AGG_RETRY_BASE_MS = 250;
 // pool-config 主池 statement_timeout 60 秒為最後防線）。
 const BITS_DAILY_AGG_LOCK_LEASE_MS = 120 * 1000;
 
-export interface RevenueBitsDailyAggCallbacks {
-  refreshBitsDailyAgg: (
-    streamerId: string,
-    startDateKey: string,
-    isExpired?: () => boolean
-  ) => Promise<void>;
-  getLatestBitsDailyAggDateKey: (streamerId: string) => Promise<string | null>;
-}
-
 export class RevenueBitsDailyAgg {
   readonly bitsDailyAggRefreshLocks = new Map<string, Promise<void>>();
-
-  constructor(private readonly callbacks: RevenueBitsDailyAggCallbacks) {}
 
   async runBitsDailyAggWithRetry(
     operationName: string,
@@ -205,7 +193,7 @@ export class RevenueBitsDailyAgg {
             // 不再以「範圍內有沒有任何一筆」判斷要不要 bootstrap。
             // 先看 7 天再看 90 天時，7 天的資料會讓 90 天誤判已有資料而永久少算。
             // 重算是覆寫冪等，且每個範圍受 24h 快取限制最多一次，直接重算即可。
-            await this.callbacks.refreshBitsDailyAgg(streamerId, startDateKey, isExpired);
+            await this.refreshBitsDailyAgg(streamerId, startDateKey, isExpired);
           }
         );
         return true;
@@ -229,14 +217,14 @@ export class RevenueBitsDailyAgg {
             // 聚合表最新一天早於 3 天前時，從那天起重算，補上空窗。
             // 重算是覆寫（不是累加），範圍放寬只多掃描 cheer_events，不會重複計數。
             // 放在快取 resolver 內：命中快取時不多打這次查詢。
-            const latestAggKey = await this.callbacks.getLatestBitsDailyAggDateKey(streamerId);
+            const latestAggKey = await this.getLatestBitsDailyAggDateKey(streamerId);
             const refreshFromKey =
               latestAggKey && latestAggKey < recentStartKey
                 ? maxDateKey(startDateKey, latestAggKey)
                 : recentStartKey;
             // latest 查詢卡到 lease 逾時就不再啟動重算
             if (!isExpired()) {
-              await this.callbacks.refreshBitsDailyAgg(streamerId, refreshFromKey, isExpired);
+              await this.refreshBitsDailyAgg(streamerId, refreshFromKey, isExpired);
             }
           }
         );

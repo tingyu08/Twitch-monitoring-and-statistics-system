@@ -3,8 +3,7 @@ import { findChannelIdByName } from "./channel-lookup.service";
 import { webSocketGateway } from "./websocket.gateway";
 
 // 自 twitch-chat.service 拆出，行為與原版完全相同。
-// 聊天熱度追蹤、channelId 快取與定期清理。cleanup interval callback
-// 經同步 callback 回 facade 動態分派（prototype spy 行為不變）。
+// 聊天熱度追蹤、channelId 快取與定期清理。
 
 // ========== 熱度追蹤設定 ==========
 const HEAT_WINDOW_MS = 5000; // 5秒視窗
@@ -18,10 +17,6 @@ const MAX_CHANNEL_ID_CACHE_SIZE = 500;
 
 // P0 Memory Safety: 時間戳數組最大長度限制（避免高流量頻道記憶體洩漏）
 const MAX_TIMESTAMPS_PER_CHANNEL = 1000;
-
-export interface ChatHeatDeps {
-  cleanupStaleHeatData: () => void;
-}
 
 export class ChatHeatTracker {
   // 熱度追蹤：channelName -> timestamps[]
@@ -39,8 +34,6 @@ export class ChatHeatTracker {
   // 路徑每則訊息都打一次 findFirst；負快取 60 秒 + 合併同時查詢擋下。
   channelIdNegativeCache: Map<string, number> = new Map();
   channelIdInFlight: Map<string, Promise<string | null>> = new Map();
-
-  constructor(private deps: ChatHeatDeps) {}
 
   // disconnect 時停掉定期清理（無 chatClient 時也停，熱度 Map 保留）。
   stopCleanupInterval(): void {
@@ -74,7 +67,7 @@ export class ChatHeatTracker {
    */
   startCleanupInterval(): void {
     this.cleanupInterval = setInterval(() => {
-      this.deps.cleanupStaleHeatData();
+      this.cleanupStaleHeatData();
     }, HEAT_CLEANUP_INTERVAL_MS);
 
     // Don't prevent Node.js from exiting

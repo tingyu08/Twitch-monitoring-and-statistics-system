@@ -14,7 +14,7 @@ import { twurpleAuthService } from "./twurple-auth.service";
 import { hashLogId } from "../utils/log-hash";
 import { warnUnknownImageHost } from "../utils/image-host-warn";
 import { logger, twurpleLoggerOptions } from "../utils/logger";
-import { withTimeout } from "../utils/timeout.utils";
+import { TWURPLE_REQUEST_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { createRefreshingAuthProvider } from "./twitch-auth-provider";
 import { markTokenInvalidIfCurrent } from "./token-persistence";
 import { importTwurpleApi, importTwurpleAuth } from "../utils/esm-import";
@@ -85,12 +85,6 @@ export interface UserTokenInfo {
 }
 
 const MAX_FOLLOWS = 2000;
-
-// 單次 Twurple 呼叫逾時。Twurple 無請求
-// 逾時，半開連線會卡約 300 秒（undici headersTimeout）。涵蓋 Helix 呼叫
-// 與 addUserForToken（OAuth 端點，內部最多依序驗證/刷新/再驗證 3 個請求，
-// 調低前先確認刷新路徑不會被誤殺）。
-const TWURPLE_REQUEST_TIMEOUT_MS = 15000;
 
 // Helix 批量查詢單批上限（users/streams 皆 100）。
 const HELIX_BATCH_SIZE = 100;
@@ -210,7 +204,7 @@ class TwurpleHelixService {
   /**
    * 透過用戶名獲取用戶資訊
    */
-  // 以下單次 Helix 呼叫加 TWURPLE_REQUEST_TIMEOUT_MS 逾時（理由見常數註解）。
+  // 以下單次 Helix 呼叫加 TWURPLE_REQUEST_TIMEOUT_MS 逾時（理由見 timeout.utils 常數註解）。
   async getUserByLogin(login: string): Promise<TwitchUser | null> {
     try {
       const api = await this.getApiClient();

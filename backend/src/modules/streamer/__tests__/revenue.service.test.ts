@@ -67,6 +67,13 @@ jest.mock("../../../utils/cache-manager", () => ({
   },
 }));
 
+// 查詢逾時 helper 以 jest.fn 包真實作，個別案例可 mockRejectedValueOnce
+// 模擬逾時/DB 錯誤，其餘走真逾時邏輯。
+jest.mock("../revenue.helpers", () => {
+  const actual = jest.requireActual("../revenue.helpers");
+  return { ...actual, withRevenueQueryTimeout: jest.fn(actual.withRevenueQueryTimeout) };
+});
+
 jest.mock("../../../services/twitch-token-revocation", () => ({
   revokeRefreshedTokensAfterRowDeleted: jest.fn().mockResolvedValue(undefined),
 }));
@@ -96,6 +103,9 @@ import { TimeoutError } from "../../../utils/timeout.utils";
 import { decryptToken, encryptToken } from "../../../utils/crypto.utils";
 import { importTwurpleApi, importTwurpleAuth } from "../../../utils/esm-import";
 import { RevenueService } from "../revenue.service";
+import { maxDateKey, withRevenueQueryTimeout } from "../revenue.helpers";
+import type { RevenueBitsDailyAgg } from "../revenue-bits-agg.service";
+import type { RevenueSubscriptionSync } from "../revenue-subscription-sync.service";
 import { lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
 import { revokeRefreshedTokensAfterRowDeleted } from "../../../services/twitch-token-revocation";
 
@@ -133,10 +143,10 @@ describe("RevenueService", () => {
   });
 
   afterEach(() => {
-    const timer = service["twurpleCleanupTimer"];
+    const timer = service["twurple"].twurpleCleanupTimer;
     if (timer) {
       clearInterval(timer);
-      service["twurpleCleanupTimer"] = null;
+      service["twurple"].twurpleCleanupTimer = null;
     }
   });
 
@@ -178,10 +188,9 @@ describe("RevenueService", () => {
 
   // 逾時不再吞成 []，往上丟 QUERY_TIMEOUT 讓 controller 回 504
   it("getSubscriptionStats rethrows QUERY_TIMEOUT", async () => {
-    spyOnPrivate<RevenueService["withQueryTimeout"]>(
-      service,
-      "withQueryTimeout"
-    ).mockRejectedValueOnce(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
+    (withRevenueQueryTimeout as jest.Mock).mockRejectedValueOnce(
+      new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT")
+    );
 
     await expect(service.getSubscriptionStats("streamer-1", 30)).rejects.toThrow("QUERY_TIMEOUT");
     expect(logger.error).toHaveBeenCalledWith(
@@ -196,8 +205,8 @@ describe("RevenueService", () => {
   });
 
   it("getBitsStats maps aggregate rows（date String 欄、Int 欄回 number）", async () => {
-    spyOnPrivate<RevenueService["ensureBitsDailyAggFresh"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
+      service["bitsAgg"],
       "ensureBitsDailyAggFresh"
     ).mockResolvedValue(undefined);
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([
@@ -214,14 +223,13 @@ describe("RevenueService", () => {
   });
 
   it("getBitsStats rethrows QUERY_TIMEOUT", async () => {
-    spyOnPrivate<RevenueService["ensureBitsDailyAggFresh"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
+      service["bitsAgg"],
       "ensureBitsDailyAggFresh"
     ).mockResolvedValue(undefined);
-    spyOnPrivate<RevenueService["withQueryTimeout"]>(
-      service,
-      "withQueryTimeout"
-    ).mockRejectedValueOnce(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
+    (withRevenueQueryTimeout as jest.Mock).mockRejectedValueOnce(
+      new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT")
+    );
 
     await expect(service.getBitsStats("streamer-1", 30)).rejects.toThrow("QUERY_TIMEOUT");
     expect(logger.error).toHaveBeenCalledWith(
@@ -231,8 +239,8 @@ describe("RevenueService", () => {
   });
 
   it("getRevenueOverview returns computed payload and writes stale cache", async () => {
-    spyOnPrivate<RevenueService["ensureBitsDailyAggFresh"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
+      service["bitsAgg"],
       "ensureBitsDailyAggFresh"
     ).mockResolvedValue(undefined);
     (prisma.subscriptionSnapshot.findFirst as jest.Mock).mockResolvedValue({
@@ -267,14 +275,13 @@ describe("RevenueService", () => {
   });
 
   it("getRevenueOverview returns stale cache (marked) on timeout", async () => {
-    spyOnPrivate<RevenueService["ensureBitsDailyAggFresh"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
+      service["bitsAgg"],
       "ensureBitsDailyAggFresh"
     ).mockResolvedValue(undefined);
-    spyOnPrivate<RevenueService["withQueryTimeout"]>(
-      service,
-      "withQueryTimeout"
-    ).mockRejectedValueOnce(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
+    (withRevenueQueryTimeout as jest.Mock).mockRejectedValueOnce(
+      new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT")
+    );
     (cacheManager.get as jest.Mock).mockReturnValue({
       subscriptions: {
         current: 1,
@@ -329,14 +336,14 @@ describe("RevenueService", () => {
     );
   });
 
-  it("withQueryTimeout returns operation result", async () => {
-    const result = await service["withQueryTimeout"](async () => "ok", 10);
+  it("withRevenueQueryTimeout returns operation result", async () => {
+    const result = await withRevenueQueryTimeout(async () => "ok", 10);
     expect(result).toBe("ok");
   });
 
-  it("withQueryTimeout rejects on timeout", async () => {
+  it("withRevenueQueryTimeout rejects on timeout", async () => {
     jest.useFakeTimers();
-    const pending = service["withQueryTimeout"](() => new Promise(() => {}), 5);
+    const pending = withRevenueQueryTimeout(() => new Promise(() => {}), 5);
     jest.advanceTimersByTime(10);
     await expect(pending).rejects.toThrow("QUERY_TIMEOUT");
     jest.useRealTimers();
@@ -348,7 +355,7 @@ describe("RevenueService", () => {
       .mockRejectedValueOnce(new Error("transient"))
       .mockResolvedValueOnce(undefined);
     jest.useFakeTimers();
-    const pending = service["runBitsDailyAggWithRetry"]("agg", op);
+    const pending = service["bitsAgg"].runBitsDailyAggWithRetry("agg", op);
     await jest.advanceTimersByTimeAsync(1000);
     await pending;
     jest.useRealTimers();
@@ -364,7 +371,7 @@ describe("RevenueService", () => {
   it("runBitsDailyAggWithRetry throws after max retries", async () => {
     const op = jest.fn().mockRejectedValue(new Error("still failing"));
     jest.useFakeTimers();
-    const pending = service["runBitsDailyAggWithRetry"]("agg", op);
+    const pending = service["bitsAgg"].runBitsDailyAggWithRetry("agg", op);
     const assertion = expect(pending).rejects.toThrow("still failing");
     await jest.advanceTimersByTimeAsync(1000);
     await assertion;
@@ -378,7 +385,7 @@ describe("RevenueService", () => {
       code: "57014",
     });
     const op = jest.fn().mockRejectedValue(timeout);
-    await expect((service as any).runBitsDailyAggWithRetry("agg", op)).rejects.toMatchObject({
+    await expect(service["bitsAgg"].runBitsDailyAggWithRetry("agg", op)).rejects.toMatchObject({
       code: "QUERY_TIMEOUT",
     });
     expect(op).toHaveBeenCalledTimes(1);
@@ -388,7 +395,7 @@ describe("RevenueService", () => {
   it("refreshBitsDailyAgg filters on the raw cheeredDate column so the index is usable", async () => {
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
 
-    await service["refreshBitsDailyAgg"]("streamer-1", "2025-01-01");
+    await service["bitsAgg"].refreshBitsDailyAgg("streamer-1", "2025-01-01");
 
     const [strings, ...values] = (prisma.$executeRaw as jest.Mock).mock.calls[0];
     const sql = (strings as string[]).join("?");
@@ -403,16 +410,16 @@ describe("RevenueService", () => {
     (cacheManager.getOrSetWithTags as jest.Mock).mockImplementation(
       async (_key: string, resolver: () => Promise<unknown>) => resolver()
     );
-    spyOnPrivate<RevenueService["getLatestBitsDailyAggDateKey"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["getLatestBitsDailyAggDateKey"]>(
+      service["bitsAgg"],
       "getLatestBitsDailyAggDateKey"
     ).mockResolvedValue(null);
-    const refreshSpy = spyOnPrivate<RevenueService["refreshBitsDailyAgg"]>(
-      service,
+    const refreshSpy = spyOnPrivate<RevenueBitsDailyAgg["refreshBitsDailyAgg"]>(
+      service["bitsAgg"],
       "refreshBitsDailyAgg"
     ).mockResolvedValue(undefined);
 
-    await service["ensureBitsDailyAggFresh"]("streamer-1", "2025-01-01");
+    await service["bitsAgg"].ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
     expect(refreshSpy).toHaveBeenCalledTimes(2);
     expect(refreshSpy).toHaveBeenNthCalledWith(1, "streamer-1", "2025-01-01", expect.any(Function));
@@ -437,18 +444,18 @@ describe("RevenueService", () => {
       return toKey(d);
     };
     // 7 天範圍重算後聚合表已有最新資料
-    spyOnPrivate<RevenueService["getLatestBitsDailyAggDateKey"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["getLatestBitsDailyAggDateKey"]>(
+      service["bitsAgg"],
       "getLatestBitsDailyAggDateKey"
     ).mockResolvedValue(daysAgoKey(0));
-    const refreshSpy = spyOnPrivate<RevenueService["refreshBitsDailyAgg"]>(
-      service,
+    const refreshSpy = spyOnPrivate<RevenueBitsDailyAgg["refreshBitsDailyAgg"]>(
+      service["bitsAgg"],
       "refreshBitsDailyAgg"
     ).mockResolvedValue(undefined);
 
-    await service["ensureBitsDailyAggFresh"]("streamer-1", daysAgoKey(7));
+    await service["bitsAgg"].ensureBitsDailyAggFresh("streamer-1", daysAgoKey(7));
     refreshSpy.mockClear();
-    await service["ensureBitsDailyAggFresh"]("streamer-1", daysAgoKey(90));
+    await service["bitsAgg"].ensureBitsDailyAggFresh("streamer-1", daysAgoKey(90));
 
     expect(refreshSpy).toHaveBeenCalledWith("streamer-1", daysAgoKey(90), expect.any(Function));
   });
@@ -471,60 +478,62 @@ describe("RevenueService", () => {
     });
 
     it("refreshes from the latest agg date when it is older than the recent window", async () => {
-      spyOnPrivate<RevenueService["getLatestBitsDailyAggDateKey"]>(
-        service,
+      spyOnPrivate<RevenueBitsDailyAgg["getLatestBitsDailyAggDateKey"]>(
+        service["bitsAgg"],
         "getLatestBitsDailyAggDateKey"
       ).mockResolvedValue("2025-03-01");
-      const refreshSpy = spyOnPrivate<RevenueService["refreshBitsDailyAgg"]>(
-        service,
+      const refreshSpy = spyOnPrivate<RevenueBitsDailyAgg["refreshBitsDailyAgg"]>(
+        service["bitsAgg"],
         "refreshBitsDailyAgg"
       ).mockResolvedValue(undefined);
 
-      await service["ensureBitsDailyAggFresh"]("streamer-1", "2025-01-01");
+      await service["bitsAgg"].ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
       expect(refreshSpy).toHaveBeenCalledWith("streamer-1", "2025-03-01", expect.any(Function));
     });
 
     it("never refreshes earlier than the requested start date", async () => {
-      spyOnPrivate<RevenueService["getLatestBitsDailyAggDateKey"]>(
-        service,
+      spyOnPrivate<RevenueBitsDailyAgg["getLatestBitsDailyAggDateKey"]>(
+        service["bitsAgg"],
         "getLatestBitsDailyAggDateKey"
       ).mockResolvedValue("2024-06-01");
-      const refreshSpy = spyOnPrivate<RevenueService["refreshBitsDailyAgg"]>(
-        service,
+      const refreshSpy = spyOnPrivate<RevenueBitsDailyAgg["refreshBitsDailyAgg"]>(
+        service["bitsAgg"],
         "refreshBitsDailyAgg"
       ).mockResolvedValue(undefined);
 
-      await service["ensureBitsDailyAggFresh"]("streamer-1", "2025-01-01");
+      await service["bitsAgg"].ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
       expect(refreshSpy).toHaveBeenCalledWith("streamer-1", "2025-01-01", expect.any(Function));
     });
 
     it("keeps the 3-day window when the agg table is up to date", async () => {
-      spyOnPrivate<RevenueService["getLatestBitsDailyAggDateKey"]>(
-        service,
+      spyOnPrivate<RevenueBitsDailyAgg["getLatestBitsDailyAggDateKey"]>(
+        service["bitsAgg"],
         "getLatestBitsDailyAggDateKey"
       ).mockResolvedValue(toKey(new Date()));
-      const refreshSpy = spyOnPrivate<RevenueService["refreshBitsDailyAgg"]>(
-        service,
+      const refreshSpy = spyOnPrivate<RevenueBitsDailyAgg["refreshBitsDailyAgg"]>(
+        service["bitsAgg"],
         "refreshBitsDailyAgg"
       ).mockResolvedValue(undefined);
 
-      await service["ensureBitsDailyAggFresh"]("streamer-1", "2025-01-01");
+      await service["bitsAgg"].ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
       expect(refreshSpy).toHaveBeenCalledWith("streamer-1", recentKey(), expect.any(Function));
     });
 
     it("getLatestBitsDailyAggDateKey returns null when no rows", async () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ latest: null }]);
-      await expect(service["getLatestBitsDailyAggDateKey"]("streamer-1")).resolves.toBeNull();
+      await expect(
+        service["bitsAgg"].getLatestBitsDailyAggDateKey("streamer-1")
+      ).resolves.toBeNull();
     });
   });
 
   it("syncSubscriptionSnapshot maps overall timeout error", async () => {
     jest.useFakeTimers();
-    spyOnPrivate<RevenueService["_syncSubscriptionSnapshotInner"]>(
-      service,
+    spyOnPrivate<RevenueSubscriptionSync["_syncSubscriptionSnapshotInner"]>(
+      service["sync"],
       "_syncSubscriptionSnapshotInner"
     ).mockImplementation(() => new Promise(() => {}));
 
@@ -541,8 +550,8 @@ describe("RevenueService", () => {
     const timeoutSpy = jest
       .spyOn(global, "setTimeout")
       .mockReturnValue(undefined as unknown as NodeJS.Timeout);
-    spyOnPrivate<RevenueService["_syncSubscriptionSnapshotInner"]>(
-      service,
+    spyOnPrivate<RevenueSubscriptionSync["_syncSubscriptionSnapshotInner"]>(
+      service["sync"],
       "_syncSubscriptionSnapshotInner"
     ).mockResolvedValue(undefined);
 
@@ -553,7 +562,7 @@ describe("RevenueService", () => {
 
   it("_syncSubscriptionSnapshotInner throws when streamer or token missing", async () => {
     (prisma.streamer.findUnique as jest.Mock).mockResolvedValue(null);
-    await expect(service["_syncSubscriptionSnapshotInner"]("streamer-1")).rejects.toThrow(
+    await expect(service["sync"]._syncSubscriptionSnapshotInner("streamer-1")).rejects.toThrow(
       "Streamer not found or no valid token"
     );
   });
@@ -563,8 +572,8 @@ describe("RevenueService", () => {
       twitchUserId: "broadcaster-1",
       twitchTokens: [{ id: "t1", accessToken: "a", refreshToken: "r" }],
     });
-    spyOnPrivate<RevenueService["fetchSubscriptionsWithTwurple"]>(
-      service,
+    spyOnPrivate<RevenueSubscriptionSync["fetchSubscriptionsWithTwurple"]>(
+      service["sync"],
       "fetchSubscriptionsWithTwurple"
     ).mockResolvedValue({
       total: 5,
@@ -573,7 +582,7 @@ describe("RevenueService", () => {
       tier3: 0,
     });
 
-    await service["_syncSubscriptionSnapshotInner"]("streamer-1");
+    await service["sync"]._syncSubscriptionSnapshotInner("streamer-1");
 
     expect(prisma.subscriptionSnapshot.upsert).toHaveBeenCalledTimes(1);
   });
@@ -584,8 +593,8 @@ describe("RevenueService", () => {
       twitchUserId: "broadcaster-1",
       twitchTokens: [{ id: "t1", accessToken: "a", refreshToken: "r" }],
     });
-    spyOnPrivate<RevenueService["fetchSubscriptionsWithTwurple"]>(
-      service,
+    spyOnPrivate<RevenueSubscriptionSync["fetchSubscriptionsWithTwurple"]>(
+      service["sync"],
       "fetchSubscriptionsWithTwurple"
     ).mockResolvedValue({
       total: 5,
@@ -595,7 +604,9 @@ describe("RevenueService", () => {
     });
     (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
 
-    await expect(service["_syncSubscriptionSnapshotInner"]("streamer-1")).resolves.toBeUndefined();
+    await expect(
+      service["sync"]._syncSubscriptionSnapshotInner("streamer-1")
+    ).resolves.toBeUndefined();
     expect(prisma.subscriptionSnapshot.upsert).not.toHaveBeenCalled();
   });
 
@@ -608,7 +619,7 @@ describe("RevenueService", () => {
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: class {} });
 
     await expect(
-      service["fetchSubscriptionsWithTwurple"]("b1", {
+      service["sync"].fetchSubscriptionsWithTwurple("b1", {
         id: "t1",
         accessToken: "a",
         refreshToken: "r",
@@ -634,7 +645,7 @@ describe("RevenueService", () => {
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
 
     await expect(
-      service["fetchSubscriptionsWithTwurple"]("b1", {
+      service["sync"].fetchSubscriptionsWithTwurple("b1", {
         id: "t1",
         accessToken: "a",
         refreshToken: null,
@@ -647,7 +658,7 @@ describe("RevenueService", () => {
 
   it("fetchSubscriptionsWithTwurple reuses cached client and counts first page", async () => {
     const now = Date.now();
-    service["twurpleClients"].set(
+    service["twurple"].twurpleClients.set(
       "b1",
       fake({
         authProvider: {},
@@ -665,7 +676,7 @@ describe("RevenueService", () => {
       })
     );
 
-    const result = await service["fetchSubscriptionsWithTwurple"]("b1", {
+    const result = await service["sync"].fetchSubscriptionsWithTwurple("b1", {
       id: "t1",
       accessToken: "a",
       refreshToken: "r",
@@ -695,7 +706,7 @@ describe("RevenueService", () => {
     }
     (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
-    service["twurpleClients"].set(
+    service["twurple"].twurpleClients.set(
       "b1",
       fake({
         authProvider: {},
@@ -705,30 +716,32 @@ describe("RevenueService", () => {
         lastUsedAt: Date.now(),
       })
     );
-    const result = await service["fetchSubscriptionsWithTwurple"]("b1", {
+    const result = await service["sync"].fetchSubscriptionsWithTwurple("b1", {
       id: "t1",
       accessToken: "a",
       refreshToken: "r",
     });
     expect(result.total).toBe(1);
     expect(importTwurpleAuth).toHaveBeenCalled();
-    expect(service["twurpleClients"].get("b1")!.refreshFingerprint).not.toBe("stale-fingerprint");
+    expect(service["twurple"].twurpleClients.get("b1")!.refreshFingerprint).not.toBe(
+      "stale-fingerprint"
+    );
   });
 
   it("startTwurpleCleanupTimer returns early if already started", () => {
     const existing = setInterval(() => {}, 1000);
-    service["twurpleCleanupTimer"] = existing;
+    service["twurple"].twurpleCleanupTimer = existing;
 
-    service["startTwurpleCleanupTimer"]();
+    service["twurple"].startTwurpleCleanupTimer();
 
-    expect(service["twurpleCleanupTimer"]).toBe(existing);
+    expect(service["twurple"].twurpleCleanupTimer).toBe(existing);
     clearInterval(existing);
   });
 
   it("cleanupTwurpleClients removes stale and evicts overflow", () => {
     const now = Date.now();
-    service["twurpleClientMaxEntries"] = 1;
-    service["twurpleClients"].set(
+    service["twurple"].twurpleClientMaxEntries = 1;
+    service["twurple"].twurpleClients.set(
       "old",
       fake({
         authProvider: {},
@@ -737,7 +750,7 @@ describe("RevenueService", () => {
         lastUsedAt: now - 999999,
       })
     );
-    service["twurpleClients"].set(
+    service["twurple"].twurpleClients.set(
       "k1",
       fake({
         authProvider: {},
@@ -746,7 +759,7 @@ describe("RevenueService", () => {
         lastUsedAt: now,
       })
     );
-    service["twurpleClients"].set(
+    service["twurple"].twurpleClients.set(
       "k2",
       fake({
         authProvider: {},
@@ -756,15 +769,15 @@ describe("RevenueService", () => {
       })
     );
 
-    service["cleanupTwurpleClients"](now);
+    service["twurple"].cleanupTwurpleClients(now);
 
-    expect(service["twurpleClients"].has("old")).toBe(false);
-    expect(service["twurpleClients"].size).toBeLessThanOrEqual(1);
+    expect(service["twurple"].twurpleClients.has("old")).toBe(false);
+    expect(service["twurple"].twurpleClients.size).toBeLessThanOrEqual(1);
   });
 
   it("refreshBitsDailyAgg executes raw SQL", async () => {
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
-    await service["refreshBitsDailyAgg"]("streamer-1", "2025-01-01");
+    await service["bitsAgg"].refreshBitsDailyAgg("streamer-1", "2025-01-01");
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
@@ -781,8 +794,8 @@ describe("RevenueService", () => {
   });
 
   it("syncSubscriptionSnapshot rethrows non-timeout errors", async () => {
-    spyOnPrivate<RevenueService["_syncSubscriptionSnapshotInner"]>(
-      service,
+    spyOnPrivate<RevenueSubscriptionSync["_syncSubscriptionSnapshotInner"]>(
+      service["sync"],
       "_syncSubscriptionSnapshotInner"
     ).mockRejectedValueOnce(new Error("other failure"));
 
@@ -790,22 +803,16 @@ describe("RevenueService", () => {
   });
 
   it("getSubscriptionStats rethrows unexpected errors", async () => {
-    spyOnPrivate<RevenueService["withQueryTimeout"]>(
-      service,
-      "withQueryTimeout"
-    ).mockRejectedValueOnce(new Error("db boom"));
+    (withRevenueQueryTimeout as jest.Mock).mockRejectedValueOnce(new Error("db boom"));
     await expect(service.getSubscriptionStats("streamer-1", 30)).rejects.toThrow("db boom");
   });
 
   it("getBitsStats rethrows unexpected errors", async () => {
-    spyOnPrivate<RevenueService["ensureBitsDailyAggFresh"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
+      service["bitsAgg"],
       "ensureBitsDailyAggFresh"
     ).mockResolvedValue(undefined);
-    spyOnPrivate<RevenueService["withQueryTimeout"]>(
-      service,
-      "withQueryTimeout"
-    ).mockRejectedValueOnce(new Error("db boom"));
+    (withRevenueQueryTimeout as jest.Mock).mockRejectedValueOnce(new Error("db boom"));
     await expect(service.getBitsStats("streamer-1", 30)).rejects.toThrow("db boom");
   });
 
@@ -813,14 +820,13 @@ describe("RevenueService", () => {
   it("getRevenueOverview validates streamerId and throws QUERY_TIMEOUT when stale missing", async () => {
     await expect(service.getRevenueOverview("")).rejects.toThrow("Invalid streamerId");
 
-    spyOnPrivate<RevenueService["ensureBitsDailyAggFresh"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
+      service["bitsAgg"],
       "ensureBitsDailyAggFresh"
     ).mockResolvedValue(undefined);
-    spyOnPrivate<RevenueService["withQueryTimeout"]>(
-      service,
-      "withQueryTimeout"
-    ).mockRejectedValueOnce(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
+    (withRevenueQueryTimeout as jest.Mock).mockRejectedValueOnce(
+      new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT")
+    );
     (cacheManager.get as jest.Mock).mockReturnValue(undefined);
 
     await expect(service.getRevenueOverview("streamer-1")).rejects.toThrow("QUERY_TIMEOUT");
@@ -862,7 +868,7 @@ describe("RevenueService", () => {
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
 
-    const result = await service["fetchSubscriptionsWithTwurple"]("b2", {
+    const result = await service["sync"].fetchSubscriptionsWithTwurple("b2", {
       id: "token-2",
       accessToken: "enc-access",
       refreshToken: "enc-refresh",
@@ -910,7 +916,7 @@ describe("RevenueService", () => {
     // 列消失以 findUnique null 判定（missing）
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue(null);
 
-    await service["fetchSubscriptionsWithTwurple"]("b-deleted", {
+    await service["sync"].fetchSubscriptionsWithTwurple("b-deleted", {
       id: "token-deleted",
       streamerId: "s-deleted",
       viewerId: null,
@@ -962,7 +968,7 @@ describe("RevenueService", () => {
     (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApiOk });
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
 
-    const result = await service["fetchSubscriptionsWithTwurple"]("bp", {
+    const result = await service["sync"].fetchSubscriptionsWithTwurple("bp", {
       id: "token-p",
       accessToken: "a",
       refreshToken: "r",
@@ -978,7 +984,7 @@ describe("RevenueService", () => {
     (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApiErr });
 
     await expect(
-      service["fetchSubscriptionsWithTwurple"]("bp2", {
+      service["sync"].fetchSubscriptionsWithTwurple("bp2", {
         id: "token-p2",
         accessToken: "a",
         refreshToken: "r",
@@ -992,21 +998,21 @@ describe("RevenueService", () => {
   it("timer callback calls cleanupTwurpleClients", () => {
     jest.useFakeTimers();
     const local = new RevenueService();
-    const cleanupSpy = jest.spyOn(local as any, "cleanupTwurpleClients");
+    const cleanupSpy = jest.spyOn(local["twurple"], "cleanupTwurpleClients");
 
     jest.advanceTimersByTime(5 * 60 * 1000 + 10);
 
     expect(cleanupSpy).toHaveBeenCalled();
-    const timer = local["twurpleCleanupTimer"];
+    const timer = local["twurple"].twurpleCleanupTimer;
     if (timer) clearInterval(timer);
     jest.useRealTimers();
   });
 
   it("cleanupTwurpleClients hits empty-oldest break branch", () => {
-    service["twurpleClients"] = new Map();
-    service["twurpleClientMaxEntries"] = -1;
+    service["twurple"].twurpleClients = new Map();
+    service["twurple"].twurpleClientMaxEntries = -1;
 
-    expect(() => service["cleanupTwurpleClients"](Date.now())).not.toThrow();
+    expect(() => service["twurple"].cleanupTwurpleClients(Date.now())).not.toThrow();
   });
 
   it("fetchSubscriptionsWithTwurple drops old cached client when token changes", async () => {
@@ -1026,7 +1032,7 @@ describe("RevenueService", () => {
       };
     }
 
-    service["twurpleClients"].set(
+    service["twurple"].twurpleClients.set(
       "bc",
       fake({
         authProvider: {},
@@ -1038,13 +1044,13 @@ describe("RevenueService", () => {
     (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
 
-    await service["fetchSubscriptionsWithTwurple"]("bc", {
+    await service["sync"].fetchSubscriptionsWithTwurple("bc", {
       id: "new-token",
       accessToken: "a",
       refreshToken: "r",
     });
 
-    expect(service["twurpleClients"].get("bc")!.tokenId).toBe("new-token");
+    expect(service["twurple"].twurpleClients.get("bc")!.tokenId).toBe("new-token");
     process.env.TWITCH_CLIENT_ID = prevId;
     process.env.TWITCH_CLIENT_SECRET = prevSecret;
   });
@@ -1081,7 +1087,7 @@ describe("RevenueService", () => {
     });
     (prisma.twitchToken.updateMany as jest.Mock).mockRejectedValue(new Error("save failed"));
 
-    await service["fetchSubscriptionsWithTwurple"]("bx", {
+    await service["sync"].fetchSubscriptionsWithTwurple("bx", {
       id: "token-x",
       accessToken: "a",
       refreshToken: "r",
@@ -1136,7 +1142,7 @@ describe("RevenueService", () => {
       .mockReturnValueOnce(99999999);
 
     await expect(
-      service["fetchSubscriptionsWithTwurple"]("bt", {
+      service["sync"].fetchSubscriptionsWithTwurple("bt", {
         id: "token-t",
         accessToken: "a",
         refreshToken: "r",
@@ -1168,7 +1174,7 @@ describe("RevenueService", () => {
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
 
     await expect(
-      service["fetchSubscriptionsWithTwurple"]("be", {
+      service["sync"].fetchSubscriptionsWithTwurple("be", {
         id: "token-e",
         accessToken: "a",
         refreshToken: "r",
@@ -1212,7 +1218,7 @@ describe("RevenueService", () => {
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
 
     await expect(
-      service["fetchSubscriptionsWithTwurple"]("bl", {
+      service["sync"].fetchSubscriptionsWithTwurple("bl", {
         id: "token-l",
         accessToken: "a",
         refreshToken: "r",
@@ -1231,10 +1237,10 @@ describe("RevenueService", () => {
       .spyOn(global, "setInterval")
       .mockReturnValue(timerObj as unknown as ReturnType<typeof setInterval>);
 
-    service["twurpleCleanupTimer"] = null;
-    service["twurpleCleanupIntervalMs"] = 12345;
+    service["twurple"].twurpleCleanupTimer = null;
+    service["twurple"].twurpleCleanupIntervalMs = 12345;
 
-    service["startTwurpleCleanupTimer"]();
+    service["twurple"].startTwurpleCleanupTimer();
 
     expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 12345);
     setIntervalSpy.mockRestore();
@@ -1253,10 +1259,10 @@ describe("RevenueService", () => {
     process.env.REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS = "222000";
     try {
       const local = new RevenueService();
-      expect(local["twurpleClientTtlMs"]).toBe(111000);
-      expect(local["twurpleClientMaxEntries"]).toBe(42);
-      expect(local["twurpleCleanupIntervalMs"]).toBe(222000);
-      const timer = local["twurpleCleanupTimer"];
+      expect(local["twurple"].twurpleClientTtlMs).toBe(111000);
+      expect(local["twurple"].twurpleClientMaxEntries).toBe(42);
+      expect(local["twurple"].twurpleCleanupIntervalMs).toBe(222000);
+      const timer = local["twurple"].twurpleCleanupTimer;
       if (timer) clearInterval(timer);
     } finally {
       keys.forEach((key, i) => {
@@ -1267,31 +1273,31 @@ describe("RevenueService", () => {
   });
 
   it("cleanupTwurpleClients supports default now argument", () => {
-    expect(() => service["cleanupTwurpleClients"]()).not.toThrow();
+    expect(() => service["twurple"].cleanupTwurpleClients()).not.toThrow();
   });
 
   it("maxDateKey returns first arg when it is greater", () => {
-    expect(service["maxDateKey"]("2025-12-31", "2025-01-01")).toBe("2025-12-31");
+    expect(maxDateKey("2025-12-31", "2025-01-01")).toBe("2025-12-31");
   });
 
-  it("withQueryTimeout handles undefined timer handle", async () => {
+  it("withRevenueQueryTimeout handles undefined timer handle", async () => {
     const timeoutSpy = jest
       .spyOn(global, "setTimeout")
       .mockReturnValue(undefined as unknown as NodeJS.Timeout);
 
-    const result = await service["withQueryTimeout"](async () => "ok", 10);
+    const result = await withRevenueQueryTimeout(async () => "ok", 10);
 
     expect(result).toBe("ok");
     timeoutSpy.mockRestore();
   });
 
   it("withBitsDailyAggRefreshLock handles replaced lock entry", async () => {
-    await service["withBitsDailyAggRefreshLock"]("lk", async () => {
-      service["bitsDailyAggRefreshLocks"].set("lk", Promise.resolve());
+    await service["bitsAgg"].withBitsDailyAggRefreshLock("lk", async () => {
+      service["bitsAgg"].bitsDailyAggRefreshLocks.set("lk", Promise.resolve());
     });
 
-    expect(service["bitsDailyAggRefreshLocks"].get("lk")).toBeDefined();
-    service["bitsDailyAggRefreshLocks"].delete("lk");
+    expect(service["bitsAgg"].bitsDailyAggRefreshLocks.get("lk")).toBeDefined();
+    service["bitsAgg"].bitsDailyAggRefreshLocks.delete("lk");
   });
 
   // holder 卡死時 lease 120 秒釋放鎖丟 QUERY_TIMEOUT，
@@ -1300,7 +1306,7 @@ describe("RevenueService", () => {
     jest.useFakeTimers();
     try {
       let holderExpired: (() => boolean) | undefined;
-      const holder = service["withBitsDailyAggRefreshLock"](
+      const holder = service["bitsAgg"].withBitsDailyAggRefreshLock(
         "lk-lease",
         (isExpired: () => boolean) => {
           holderExpired = isExpired;
@@ -1309,7 +1315,7 @@ describe("RevenueService", () => {
       );
       const holderAssertion = expect(holder).rejects.toThrow("QUERY_TIMEOUT");
       const waiterOp = jest.fn().mockResolvedValue(undefined);
-      const waiter = service["withBitsDailyAggRefreshLock"]("lk-lease", waiterOp);
+      const waiter = service["bitsAgg"].withBitsDailyAggRefreshLock("lk-lease", waiterOp);
       await jest.advanceTimersByTimeAsync(0);
       expect(holderExpired?.()).toBe(false);
 
@@ -1320,7 +1326,7 @@ describe("RevenueService", () => {
       await waiter;
       expect(holderExpired?.()).toBe(true);
       expect(waiterOp).toHaveBeenCalledTimes(1);
-      expect(service["bitsDailyAggRefreshLocks"].has("lk-lease")).toBe(false);
+      expect(service["bitsAgg"].bitsDailyAggRefreshLocks.has("lk-lease")).toBe(false);
       expect(logger.warn).toHaveBeenCalledWith(
         "RevenueService",
         expect.stringContaining("lease expired")
@@ -1333,7 +1339,7 @@ describe("RevenueService", () => {
   it("refreshBitsDailyAgg stops retrying after lease expiry (ZL)", async () => {
     (prisma.$transaction as jest.Mock).mockRejectedValue(new Error("db down"));
     await expect(
-      service["refreshBitsDailyAgg"]("streamer-1", "2025-01-01", () => true)
+      service["bitsAgg"].refreshBitsDailyAgg("streamer-1", "2025-01-01", () => true)
     ).rejects.toThrow("db down");
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
@@ -1343,16 +1349,16 @@ describe("RevenueService", () => {
       async (key: string, resolver: () => Promise<unknown>) =>
         key.includes("bits_daily_agg_bootstrap") ? true : resolver()
     );
-    spyOnPrivate<RevenueService["getLatestBitsDailyAggDateKey"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["getLatestBitsDailyAggDateKey"]>(
+      service["bitsAgg"],
       "getLatestBitsDailyAggDateKey"
     ).mockResolvedValue(null);
-    const refreshSpy = spyOnPrivate<RevenueService["refreshBitsDailyAgg"]>(
-      service,
+    const refreshSpy = spyOnPrivate<RevenueBitsDailyAgg["refreshBitsDailyAgg"]>(
+      service["bitsAgg"],
       "refreshBitsDailyAgg"
     ).mockResolvedValue(undefined);
 
-    await service["ensureBitsDailyAggFresh"]("streamer-1", "2025-01-01");
+    await service["bitsAgg"].ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
 
     expect(refreshSpy).toHaveBeenCalledTimes(1);
   });
@@ -1389,7 +1395,7 @@ describe("RevenueService", () => {
       status: "active",
       refreshToken: "r",
     });
-    await service["fetchSubscriptionsWithTwurple"]("bo", {
+    await service["sync"].fetchSubscriptionsWithTwurple("bo", {
       id: "token-o",
       accessToken: "a",
       refreshToken: "r",
@@ -1446,7 +1452,7 @@ describe("RevenueService", () => {
     });
     (prisma.twitchToken.updateMany as jest.Mock).mockRejectedValue(new Error("save failed"));
 
-    await service["fetchSubscriptionsWithTwurple"]("bs", {
+    await service["sync"].fetchSubscriptionsWithTwurple("bs", {
       id: "token-s",
       accessToken: "a",
       refreshToken: "r",
@@ -1483,7 +1489,7 @@ describe("RevenueService", () => {
     (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
 
-    const result = await service["fetchSubscriptionsWithTwurple"]("bu", {
+    const result = await service["sync"].fetchSubscriptionsWithTwurple("bu", {
       id: "token-u",
       accessToken: "a",
       refreshToken: "r",
@@ -1523,7 +1529,7 @@ describe("RevenueService", () => {
     (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
 
-    const result = await service["fetchSubscriptionsWithTwurple"]("bv", {
+    const result = await service["sync"].fetchSubscriptionsWithTwurple("bv", {
       id: "token-v",
       accessToken: "a",
       refreshToken: "r",
@@ -1541,8 +1547,8 @@ describe("RevenueService", () => {
   });
 
   it("getBitsStats uses default days argument", async () => {
-    spyOnPrivate<RevenueService["ensureBitsDailyAggFresh"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
+      service["bitsAgg"],
       "ensureBitsDailyAggFresh"
     ).mockResolvedValue(undefined);
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
@@ -1551,8 +1557,8 @@ describe("RevenueService", () => {
   });
 
   it("getRevenueOverview handles missing snapshot and bits rows", async () => {
-    spyOnPrivate<RevenueService["ensureBitsDailyAggFresh"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
+      service["bitsAgg"],
       "ensureBitsDailyAggFresh"
     ).mockResolvedValue(undefined);
     (prisma.subscriptionSnapshot.findFirst as jest.Mock).mockResolvedValue(null);
@@ -1590,14 +1596,11 @@ describe("RevenueService", () => {
   });
 
   it("getRevenueOverview rethrows unexpected errors", async () => {
-    spyOnPrivate<RevenueService["ensureBitsDailyAggFresh"]>(
-      service,
+    spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
+      service["bitsAgg"],
       "ensureBitsDailyAggFresh"
     ).mockResolvedValue(undefined);
-    spyOnPrivate<RevenueService["withQueryTimeout"]>(
-      service,
-      "withQueryTimeout"
-    ).mockRejectedValueOnce(new Error("unexpected"));
+    (withRevenueQueryTimeout as jest.Mock).mockRejectedValueOnce(new Error("unexpected"));
 
     await expect(service.getRevenueOverview("streamer-1")).rejects.toThrow("unexpected");
   });
@@ -1643,7 +1646,7 @@ describe("RevenueService", () => {
 
     it("env 缺失時即使快取有可用 client 仍丟錯且不打 API", async () => {
       const getSubscriptions = jest.fn().mockResolvedValue({ data: [] });
-      service["twurpleClients"].set(
+      service["twurple"].twurpleClients.set(
         "b-env",
         fake({
           authProvider: {},
@@ -1657,7 +1660,7 @@ describe("RevenueService", () => {
       (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: class {} });
       process.env.TWITCH_CLIENT_ID = "";
 
-      await expect(service["fetchSubscriptionsWithTwurple"]("b-env", token)).rejects.toThrow(
+      await expect(service["sync"].fetchSubscriptionsWithTwurple("b-env", token)).rejects.toThrow(
         "Missing TWITCH_CLIENT_ID or TWITCH_CLIENT_SECRET"
       );
       expect(getSubscriptions).not.toHaveBeenCalled();
@@ -1671,7 +1674,7 @@ describe("RevenueService", () => {
           okSubscriptions()
         );
 
-        const error = await (service as any)
+        const error = await service["sync"]
           .fetchSubscriptionsWithTwurple("b-add", token)
           .catch((e: unknown) => e);
         expect(error).toBeInstanceOf(TwitchReauthRequiredError);
@@ -1679,7 +1682,7 @@ describe("RevenueService", () => {
         expect((error as Error).message).toBe(
           "Token invalid or missing required scope - please re-login"
         );
-        expect(service["twurpleClients"].has("b-add")).toBe(false);
+        expect(service["twurple"].twurpleClients.has("b-add")).toBe(false);
       }
     );
 
@@ -1690,19 +1693,19 @@ describe("RevenueService", () => {
       );
 
       await expect(
-        service["fetchSubscriptionsWithTwurple"]("b-add403", token)
+        service["sync"].fetchSubscriptionsWithTwurple("b-add403", token)
       ).rejects.toBeInstanceOf(TwitchPermissionDeniedError);
-      expect(service["twurpleClients"].has("b-add403")).toBe(false);
+      expect(service["twurple"].twurpleClients.has("b-add403")).toBe(false);
     });
 
     it("addUserForToken 逾時原樣拋 TimeoutError", async () => {
       const timeout = new TimeoutError("Revenue addUserForToken timed out", 15000);
       mockTwurple(jest.fn().mockRejectedValue(timeout), okSubscriptions());
 
-      await expect(service["fetchSubscriptionsWithTwurple"]("b-add-timeout", token)).rejects.toBe(
-        timeout
-      );
-      expect(service["twurpleClients"].has("b-add-timeout")).toBe(false);
+      await expect(
+        service["sync"].fetchSubscriptionsWithTwurple("b-add-timeout", token)
+      ).rejects.toBe(timeout);
+      expect(service["twurple"].twurpleClients.has("b-add-timeout")).toBe(false);
     });
 
     it("addUserForToken 其他錯誤經 redactSecrets 包裝", async () => {
@@ -1711,11 +1714,11 @@ describe("RevenueService", () => {
         okSubscriptions()
       );
 
-      await expect(service["fetchSubscriptionsWithTwurple"]("b-add-err", token)).rejects.toThrow(
-        "boom client_secret=leak"
-      );
+      await expect(
+        service["sync"].fetchSubscriptionsWithTwurple("b-add-err", token)
+      ).rejects.toThrow("boom client_secret=leak");
       expect(redactSecrets).toHaveBeenCalledWith("boom client_secret=leak");
-      expect(service["twurpleClients"].has("b-add-err")).toBe(false);
+      expect(service["twurple"].twurpleClients.has("b-add-err")).toBe(false);
     });
 
     it.each([
@@ -1727,12 +1730,12 @@ describe("RevenueService", () => {
         getSubscriptionsPaginated: jest.fn(),
       });
 
-      const error = await (service as any)
+      const error = await service["sync"]
         .fetchSubscriptionsWithTwurple("b-fetch", token)
         .catch((e: unknown) => e);
       expect(error).toBeInstanceOf(TwitchReauthRequiredError);
       expect((error as Error).message).toBe(message);
-      expect(service["twurpleClients"].has("b-fetch")).toBe(false);
+      expect(service["twurple"].twurpleClients.has("b-fetch")).toBe(false);
     });
 
     it("抓訂閱回 403 轉 TwitchPermissionDeniedError 並刪快取", async () => {
@@ -1742,9 +1745,9 @@ describe("RevenueService", () => {
       });
 
       await expect(
-        service["fetchSubscriptionsWithTwurple"]("b-fetch403", token)
+        service["sync"].fetchSubscriptionsWithTwurple("b-fetch403", token)
       ).rejects.toBeInstanceOf(TwitchPermissionDeniedError);
-      expect(service["twurpleClients"].has("b-fetch403")).toBe(false);
+      expect(service["twurple"].twurpleClients.has("b-fetch403")).toBe(false);
     });
 
     it("抓訂閱一般 Error 經 redactSecrets 包裝並刪快取", async () => {
@@ -1753,11 +1756,11 @@ describe("RevenueService", () => {
         getSubscriptionsPaginated: jest.fn(),
       });
 
-      await expect(service["fetchSubscriptionsWithTwurple"]("b-fetch-err", token)).rejects.toThrow(
-        "net fail token=leak"
-      );
+      await expect(
+        service["sync"].fetchSubscriptionsWithTwurple("b-fetch-err", token)
+      ).rejects.toThrow("net fail token=leak");
       expect(redactSecrets).toHaveBeenCalledWith("net fail token=leak");
-      expect(service["twurpleClients"].has("b-fetch-err")).toBe(false);
+      expect(service["twurple"].twurpleClients.has("b-fetch-err")).toBe(false);
     });
 
     it("第一頁排除實況主本人", async () => {
@@ -1771,12 +1774,14 @@ describe("RevenueService", () => {
         getSubscriptionsPaginated: jest.fn(),
       });
 
-      await expect(service["fetchSubscriptionsWithTwurple"]("b-self", token)).resolves.toEqual({
-        total: 1,
-        tier1: 0,
-        tier2: 1,
-        tier3: 0,
-      });
+      await expect(service["sync"].fetchSubscriptionsWithTwurple("b-self", token)).resolves.toEqual(
+        {
+          total: 1,
+          tier1: 0,
+          tier2: 1,
+          tier3: 0,
+        }
+      );
     });
 
     it("paginator 多頁累計並排除實況主本人", async () => {
@@ -1797,7 +1802,9 @@ describe("RevenueService", () => {
         }),
       });
 
-      await expect(service["fetchSubscriptionsWithTwurple"]("b-pages", token)).resolves.toEqual({
+      await expect(
+        service["sync"].fetchSubscriptionsWithTwurple("b-pages", token)
+      ).resolves.toEqual({
         total: 2,
         tier1: 1,
         tier2: 0,
@@ -1821,7 +1828,7 @@ describe("RevenueService", () => {
       });
 
       await expect(
-        service["fetchSubscriptionsWithTwurple"]("b-limit", token)
+        service["sync"].fetchSubscriptionsWithTwurple("b-limit", token)
       ).rejects.toBeInstanceOf(SubscriptionLimitExceededError);
     });
 
@@ -1846,7 +1853,7 @@ describe("RevenueService", () => {
         .mockReturnValueOnce(0)
         .mockReturnValueOnce(99999999);
 
-      const error = await (service as any)
+      const error = await service["sync"]
         .fetchSubscriptionsWithTwurple("b-sync-timeout", token)
         .catch((e: unknown) => e);
       nowSpy.mockRestore();
@@ -1856,7 +1863,7 @@ describe("RevenueService", () => {
 
     it("重用快取 client 時更新 lastUsedAt", async () => {
       const before = Date.now() - 1000;
-      service["twurpleClients"].set(
+      service["twurple"].twurpleClients.set(
         "b-reuse",
         fake({
           authProvider: {},
@@ -1868,9 +1875,9 @@ describe("RevenueService", () => {
       );
       (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: class {} });
 
-      await service["fetchSubscriptionsWithTwurple"]("b-reuse", token);
+      await service["sync"].fetchSubscriptionsWithTwurple("b-reuse", token);
 
-      expect(service["twurpleClients"].get("b-reuse")!.lastUsedAt).toBeGreaterThan(before);
+      expect(service["twurple"].twurpleClients.get("b-reuse")!.lastUsedAt).toBeGreaterThan(before);
     });
   });
 });

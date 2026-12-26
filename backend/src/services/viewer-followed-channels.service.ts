@@ -1,16 +1,22 @@
-import { logger } from "../../utils/logger";
-import { hashLogId } from "../../utils/log-hash";
-import { prisma } from "../../db/prisma";
-import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
-import { CacheTags } from "../../constants";
-import { persistSummaryRows } from "../../services/viewer-summary-persistence.repository";
+// 追蹤頻道清單服務。原在 modules/viewer，因 auth 模組登入/預熱
+// 也要用，搬到 services 層解除 auth 與 viewer 模組互相依賴；
+// viewer.service facade re-export 維持既有呼叫端。
+import { logger } from "../utils/logger";
+import { hashLogId } from "../utils/log-hash";
+import { prisma } from "../db/prisma";
+import { cacheManager, CacheTTL, getAdaptiveTTL } from "../utils/cache-manager";
+import { CacheTags } from "../constants";
+import { persistSummaryRows } from "./viewer-summary-persistence.repository";
 import {
   buildFollowedChannelsFromSource,
   fetchSummaryRows,
-} from "../../services/viewer-summary-read.repository";
-import { scheduleSummaryStatsSync } from "../../services/viewer-summary-refresh.service";
-import { applyLiveSnapshot } from "../../services/viewer-live-snapshot.service";
-import type { FollowedChannel, ViewerChannelSummaryRow } from "./viewer.types";
+} from "./viewer-summary-read.repository";
+import { scheduleSummaryStatsSync } from "./viewer-summary-refresh.service";
+import { applyLiveSnapshot } from "./viewer-live-snapshot.service";
+import type {
+  FollowedChannelResult as FollowedChannel,
+  ViewerChannelSummaryRow,
+} from "./viewer-summary.types";
 
 /**
  * 清單回傳上限。Twitch 追蹤上限 2000，另加
@@ -194,7 +200,7 @@ export async function warmViewerChannelsCache(limit = 100): Promise<void> {
 
     results.forEach((result, index) => {
       if (result.status === "rejected") {
-        // batch[index] 是 viewerId 明文，變數名不在 DP lint 名單內所以沒被擋
+        // batch[index] 是 viewerId 明文，變數名不在 lint 名單內所以沒被擋
         logger.warn(
           "ViewerService",
           `預熱觀眾快取失敗：viewer=${hashLogId(batch[index])}`,

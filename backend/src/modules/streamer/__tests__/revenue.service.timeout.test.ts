@@ -1,7 +1,7 @@
 /**
  * revenue service 的 20 秒 DB 查詢逾時
  *
- * 用真的 RevenueService.withQueryTimeout + 真的 cacheManager（記憶體），fake timer
+ * 用真的 withRevenueQueryTimeout + 真的 cacheManager（記憶體），fake timer
  * 推進 20 秒：逾時必須丟 QUERY_TIMEOUT（讓 controller 回 504）、不寫主快取、
  * 不把全 0 寫進 staleKey；只有之前成功查過（staleKey 有真值）才回 stale。
  */
@@ -53,17 +53,11 @@ describe("RevenueService query timeout (第 6 輪審查 BU)", () => {
     jest.useFakeTimers();
     cacheManager.clear();
     service = new RevenueService();
-    jest
-      .spyOn(
-        service as unknown as { ensureBitsDailyAggFresh: () => Promise<void> },
-        "ensureBitsDailyAggFresh"
-      )
-      .mockResolvedValue(undefined);
+    jest.spyOn(service["bitsAgg"], "ensureBitsDailyAggFresh").mockResolvedValue(undefined);
   });
 
   afterEach(() => {
-    const timer = (service as unknown as { twurpleCleanupTimer: NodeJS.Timeout | null })
-      .twurpleCleanupTimer;
+    const timer = service["twurple"].twurpleCleanupTimer;
     if (timer) clearInterval(timer);
     cacheManager.clear();
     jest.useRealTimers();
@@ -150,9 +144,7 @@ describe("RevenueService query timeout (第 6 輪審查 BU)", () => {
   // 日聚合重算卡住時也要在 20 秒逾時，不能讓請求無限掛著
   describe("bits daily agg refresh hang (第 6 輪審查 DM)", () => {
     beforeEach(() => {
-      (
-        service as unknown as { ensureBitsDailyAggFresh: jest.Mock }
-      ).ensureBitsDailyAggFresh.mockRestore();
+      (service["bitsAgg"].ensureBitsDailyAggFresh as jest.Mock).mockRestore();
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ latest: null }]);
       (prisma.$executeRaw as jest.Mock).mockImplementation(() => never());
     });

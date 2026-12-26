@@ -22,7 +22,6 @@
     "test:visual": "playwright test --config=playwright.visual.config.ts --project=chromium"
   },
   "dependencies": {
-    "@next/third-parties": "^16.5.3",
     "@tanstack/react-query": "^5.90.21",
     "clsx": "^2.1.1",
     "date-fns": "^4.1.0",
