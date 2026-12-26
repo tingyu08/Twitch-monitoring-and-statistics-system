@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DisplayPreferences } from "../DisplayPreferences";
 import { useUiPreferences, type UiPreferences } from "../../hooks/useUiPreferences";
@@ -249,5 +249,77 @@ describe("DisplayPreferences", () => {
       expect(screen.getByLabelText(`streamer.layout.${labelKey}`)).toBeChecked();
     }
     localStorage.clear();
+  });
+
+  // ADL：Esc 關閉下拉並還原焦點至 trigger（原只有點擊外部/再點 trigger）
+  it("Escape closes dropdown and restores focus to trigger", async () => {
+    const user = userEvent.setup();
+    render(<DisplayPreferences preferences={defaultPrefs} onToggle={jest.fn()} />);
+    const trigger = screen.getByTestId("display-preferences-button");
+    await user.click(trigger);
+    // 焦點移到面板內 toggle 後 Esc，一樣關閉且焦點回 trigger
+    screen.getByLabelText("streamer.layout.summaryCards").focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("display-preferences-panel")).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  // ADL：組字中/repeat 的 Esc 不誤關（比照 DateRangePicker/DialogPanel）
+  it("composing or repeat Escape does not close dropdown", async () => {
+    const user = userEvent.setup();
+    render(<DisplayPreferences preferences={defaultPrefs} onToggle={jest.fn()} />);
+    const trigger = screen.getByTestId("display-preferences-button");
+    await user.click(trigger);
+    fireEvent.keyDown(trigger, { key: "Escape", isComposing: true });
+    expect(screen.getByTestId("display-preferences-panel")).toBeInTheDocument();
+    fireEvent.keyDown(trigger, { key: "Escape", repeat: true });
+    expect(screen.getByTestId("display-preferences-panel")).toBeInTheDocument();
+  });
+
+  // ADL：點面板留白焦點落容器（tabIndex=-1），Esc 仍關得掉；
+  // 無 tabIndex 時焦點掉 body、容器收不到 Esc（殭屍面板）
+  it("clicking panel blank area keeps Escape working", async () => {
+    const user = userEvent.setup();
+    render(<DisplayPreferences preferences={defaultPrefs} onToggle={jest.fn()} />);
+    const trigger = screen.getByTestId("display-preferences-button");
+    await user.click(trigger);
+    await user.click(screen.getByText("streamer.layout.showHide"));
+    expect(screen.getByTestId("display-preferences-panel")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("display-preferences-panel")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  // ADL：焦點 Tab 移出容器關閉（比照 DateRangePicker onBlur）；
+  // relatedTarget null（點留白/視窗失焦）不關
+  it("focus leaving container closes, null relatedTarget does not", async () => {
+    const user = userEvent.setup();
+    render(
+      <div>
+        <button type="button">outside</button>
+        <DisplayPreferences preferences={defaultPrefs} onToggle={jest.fn()} />
+      </div>
+    );
+    const trigger = screen.getByTestId("display-preferences-button");
+    await user.click(trigger);
+    fireEvent.focusOut(trigger, { relatedTarget: null });
+    expect(screen.getByTestId("display-preferences-panel")).toBeInTheDocument();
+    fireEvent.focusOut(trigger, { relatedTarget: screen.getByText("outside") });
+    expect(screen.queryByTestId("display-preferences-panel")).not.toBeInTheDocument();
+  });
+
+  // ADL：sr-only Enabled/Disabled 硬編碼英文刪除（與 checkbox 原生
+  // checked 播報重複）；aria-describedby 改指可見說明逐項播報
+  it("toggles describe via visible description, no Enabled/Disabled text", async () => {
+    const user = userEvent.setup();
+    render(<DisplayPreferences preferences={defaultPrefs} onToggle={jest.fn()} />);
+    await user.click(screen.getByTestId("display-preferences-button"));
+    for (const labelKey of ["summaryCards", "timeSeries", "heatmap", "subs"]) {
+      expect(screen.getByLabelText(`streamer.layout.${labelKey}`)).toHaveAccessibleDescription(
+        `streamer.layout.${labelKey}Desc`
+      );
+    }
+    expect(screen.queryByText(/Enabled|Disabled/)).not.toBeInTheDocument();
   });
 });

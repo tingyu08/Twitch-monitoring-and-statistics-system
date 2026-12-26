@@ -7,7 +7,14 @@
 
 "use client";
 
-import { useState, useRef, useEffect, type RefObject } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  type FocusEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { useTranslations } from "next-intl";
 import { PREFERENCE_ITEMS, type UiPreferences } from "../hooks/useUiPreferences";
 
@@ -51,6 +58,9 @@ function Toggle({
   icon: string;
   id: string;
 }) {
+  // ADL：aria-describedby 指可見說明（比照 PrivacyToggleRow ADB）；
+  // 原 sr-only「Enabled/Disabled {label}」硬編碼英文且與 checkbox
+  // 原生 checked 播報重複，刪除而非翻譯，說明改由 describedby 播報。
   return (
     <label
       htmlFor={id}
@@ -64,7 +74,9 @@ function Toggle({
           <div className="text-sm font-medium text-white group-hover:text-purple-300 transition-colors">
             {label}
           </div>
-          <div className="text-xs text-gray-400">{description}</div>
+          <div id={`${id}-desc`} className="text-xs text-gray-400">
+            {description}
+          </div>
         </div>
       </div>
 
@@ -92,9 +104,6 @@ function Toggle({
             ${checked ? "translate-x-5" : "translate-x-0"}
           `}
         />
-        <span id={`${id}-desc`} className="sr-only">
-          {checked ? "Enabled" : "Disabled"} {label}
-        </span>
       </div>
     </label>
   );
@@ -107,6 +116,7 @@ export function DisplayPreferences({ preferences, onToggle }: DisplayPreferences
   const t = useTranslations("streamer.layout");
   const [isExpanded, setIsExpanded] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   // Map preference items to translations
   const translatedItems = PREFERENCE_ITEMS.map((item) => {
@@ -132,7 +142,33 @@ export function DisplayPreferences({ preferences, onToggle }: DisplayPreferences
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isExpanded]);
 
-  const visibleCount = Object.values(preferences).filter(Boolean).length;
+  // ADL：Esc 關閉並還原焦點至 trigger（比照 DateRangePicker/DialogPanel：
+  // 組字中/repeat 不關；非 modal 不掛 document listener，焦點在容器外
+  // 時 Esc 不關）。容器 tabIndex=-1 讓點面板留白/Safari 點 trigger
+  // 未聚焦時焦點落容器，Esc 才收得到。
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!isExpanded || event.key !== "Escape") return;
+    if (event.nativeEvent.isComposing || event.repeat) return;
+    event.stopPropagation();
+    event.preventDefault();
+    setIsExpanded(false);
+    triggerRef.current?.focus({ preventScroll: true });
+  };
+
+  // ADL：焦點 Tab 移出容器就關閉、不還原（比照 DateRangePicker）；
+  // relatedTarget 為 null（視窗失焦、點 label/留白）不關。
+  const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (!isExpanded) return;
+    const next = event.relatedTarget as Node | null;
+    if (next && dropdownRef.current && !dropdownRef.current.contains(next)) {
+      setIsExpanded(false);
+    }
+  };
+
+  // ADL：計數由 PREFERENCE_ITEMS 衍生（原 Object.values 會把
+  // localStorage 合併進來的未知舊 key 多算、總數寫死 4 會漂移）。
+  const visibleCount = PREFERENCE_ITEMS.filter((item) => preferences[item.key]).length;
+  const totalCount = PREFERENCE_ITEMS.length;
 
   // AAU：版面抽成同檔子元件（行數上限）；ADF 刪非 compact 後僅剩此版面。
   return (
@@ -141,9 +177,13 @@ export function DisplayPreferences({ preferences, onToggle }: DisplayPreferences
       preferences={preferences}
       togglePreference={onToggle}
       visibleCount={visibleCount}
+      totalCount={totalCount}
       isExpanded={isExpanded}
       onToggleExpanded={() => setIsExpanded(!isExpanded)}
       dropdownRef={dropdownRef}
+      triggerRef={triggerRef}
+      onKeyDown={handleKeyDown}
+      onBlur={handleBlur}
     />
   );
 }
@@ -153,9 +193,13 @@ interface DisplayPreferencesPanelProps {
   preferences: UiPreferences;
   togglePreference: (key: keyof UiPreferences) => void;
   visibleCount: number;
+  totalCount: number;
   isExpanded: boolean;
   onToggleExpanded: () => void;
   dropdownRef: RefObject<HTMLDivElement | null>;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+  onBlur: (event: FocusEvent<HTMLDivElement>) => void;
 }
 
 // AAU：自 DisplayPreferences 抽出（行數上限），JSX 逐字搬移；
@@ -166,15 +210,26 @@ function DisplayPreferencesPanel({
   preferences,
   togglePreference,
   visibleCount,
+  totalCount,
   isExpanded,
   onToggleExpanded,
   dropdownRef,
+  triggerRef,
+  onKeyDown,
+  onBlur,
 }: DisplayPreferencesPanelProps) {
   const t = useTranslations("streamer.layout");
   // 按鈕 + 下拉面板
   return (
-    <div className="relative" ref={dropdownRef}>
+    <div
+      className="relative outline-none"
+      ref={dropdownRef}
+      tabIndex={-1}
+      onKeyDown={onKeyDown}
+      onBlur={onBlur}
+    >
       <button
+        ref={triggerRef}
         onClick={onToggleExpanded}
         className="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-300 hover:text-white bg-gray-800 hover:bg-gray-700 rounded-lg transition-colors"
         aria-expanded={isExpanded}
@@ -202,7 +257,9 @@ function DisplayPreferencesPanel({
           />
         </svg>
         <span>{t("displaySettings")}</span>
-        <span className="text-xs text-gray-300">({visibleCount}/4)</span>
+        <span className="text-xs text-gray-300">
+          ({visibleCount}/{totalCount})
+        </span>
         <svg
           className={`w-4 h-4 transition-transform ${isExpanded ? "rotate-180" : ""}`}
           fill="none"

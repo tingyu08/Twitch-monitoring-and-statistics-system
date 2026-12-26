@@ -143,4 +143,22 @@ describe("useUiPreferences", () => {
     expect(setItemSpy).not.toHaveBeenCalled();
     hasWindowSpy.mockRestore();
   });
+
+  // ADL：localStorage 未知舊 key 不多算（原 Object.values 會算進去，
+  // 四項全 false 加未知 true 時 visibleCount 變 1、page 空狀態提示消失）
+  it("ignores unknown stored keys in visibleCount", async () => {
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        showSummaryCards: false,
+        showTimeSeriesChart: false,
+        showHeatmapChart: false,
+        showSubscriptionChart: false,
+        removedLegacyPreference: true,
+      })
+    );
+    const { result } = renderHook(() => useUiPreferences());
+    await waitFor(() => expect(result.current.isLoaded).toBe(true));
+    expect(result.current.visibleCount).toBe(0);
+  });
 });
