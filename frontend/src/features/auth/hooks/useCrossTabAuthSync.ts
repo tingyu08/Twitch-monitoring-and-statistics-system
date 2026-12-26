@@ -3,6 +3,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { getMe, type UserInfo } from "@/lib/api/auth";
 import { HttpClientError } from "@/lib/api/httpClient";
+import { reloadPage } from "@/lib/reload-page";
 
 // 第 6 輪審查 UN：跨分頁登出/換帳號同步。cookie 全分頁共用，但 user 與
 // React Query 快取是各分頁記憶體狀態：A 在分頁 2 登出（或 B 直接登入換
@@ -71,11 +72,25 @@ export function useCrossTabAuthSync(
       })();
     };
 
+    // ADH：bfcache 還原（pageshow persisted）整頁重載。凍結期間的身分
+    // 變化（別分頁登出/換帳號、storage 事件未達）與本文件登出進行中
+    // 離開再返回（loggingOut gate 續擋、logout() 續跑 replace 競態）
+    // 都無法靠局部復位收斂：loggingOut 時 user=null 且 authUnknown 已
+    // 清，條件式判斷會漏；authUnknown 時 revalidateOnReturn 直接返回。
+    // 無條件 reload 由新文件 getMe 重新判定（logout_pending 補撤銷），
+    // 快取/socket 隨重載清除；非 persisted（初載）不動、無迴圈。
+    // 正式環境動態頁多半進不了 bfcache，進得了時正確性優先於即時還原。
+    const onPageshow = (event: PageTransitionEvent) => {
+      if (event.persisted) reloadPage();
+    };
+
     window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onPageshow);
     window.addEventListener("focus", revalidateOnReturn);
     document.addEventListener("visibilitychange", revalidateOnReturn);
     return () => {
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onPageshow);
       window.removeEventListener("focus", revalidateOnReturn);
       document.removeEventListener("visibilitychange", revalidateOnReturn);
     };

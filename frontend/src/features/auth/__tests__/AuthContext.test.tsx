@@ -20,6 +20,10 @@ jest.mock("@/lib/api/auth", () => ({
   isViewer: (user: { role?: string }) => user?.role === "viewer",
 }));
 
+jest.mock("@/lib/reload-page", () => ({
+  reloadPage: jest.fn(),
+}));
+
 jest.mock("@/hooks/useExtensionSync", () => ({
   useExtensionSync: jest.fn(),
 }));
@@ -28,6 +32,7 @@ const mockCaptureAuthEpoch = require("@/lib/api/auth").captureAuthEpoch as jest.
 const mockGetMe = require("@/lib/api/auth").getMe as jest.Mock;
 const mockIsAuthEpochCurrent = require("@/lib/api/auth").isAuthEpochCurrent as jest.Mock;
 const mockLogout = require("@/lib/api/auth").logout as jest.Mock;
+const mockReloadPage = require("@/lib/reload-page").reloadPage as jest.Mock;
 const mockUseExtensionSync = require("@/hooks/useExtensionSync").useExtensionSync as jest.Mock;
 
 // Suppress jsdom "Not implemented: navigation" warnings
@@ -73,6 +78,7 @@ describe("AuthContext / AuthProvider", () => {
     // （如 refresh 進行中測試留下的永不 resolve getMe）
     mockGetMe.mockReset();
     mockLogout.mockReset();
+    mockReloadPage.mockReset();
     mockCaptureAuthEpoch.mockReset();
     mockIsAuthEpochCurrent.mockReset();
     mockCaptureAuthEpoch.mockReturnValue(0);
@@ -1181,11 +1187,13 @@ describe("AuthContext / AuthProvider", () => {
       );
       expect(addSpy.mock.calls.filter(([type]) => type === "storage")).toHaveLength(1);
       expect(addSpy.mock.calls.filter(([type]) => type === "focus")).toHaveLength(1);
+      expect(addSpy.mock.calls.filter(([type]) => type === "pageshow")).toHaveLength(1);
       expect(docAddSpy.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(1);
 
       unmount();
       expect(removeSpy.mock.calls.filter(([type]) => type === "storage")).toHaveLength(1);
       expect(removeSpy.mock.calls.filter(([type]) => type === "focus")).toHaveLength(1);
+      expect(removeSpy.mock.calls.filter(([type]) => type === "pageshow")).toHaveLength(1);
       expect(docRemoveSpy.mock.calls.filter(([type]) => type === "visibilitychange")).toHaveLength(
         1
       );
@@ -1195,9 +1203,13 @@ describe("AuthContext / AuthProvider", () => {
         window.dispatchEvent(
           new StorageEvent("storage", { key: "logout_pending", newValue: "true" })
         );
+        const pageshow = new Event("pageshow");
+        Object.defineProperty(pageshow, "persisted", { value: true });
+        window.dispatchEvent(pageshow);
       });
       await act(async () => {});
       expect(mockGetMe).toHaveBeenCalledTimes(1);
+      expect(mockReloadPage).not.toHaveBeenCalled();
     } finally {
       addSpy.mockRestore();
       removeSpy.mockRestore();
@@ -1353,6 +1365,9 @@ describe("AuthContext / AuthProvider", () => {
         window.dispatchEvent(
           new StorageEvent("storage", { key: "logout_pending", newValue: "true" })
         );
+        const pageshow = new Event("pageshow");
+        Object.defineProperty(pageshow, "persisted", { value: true });
+        window.dispatchEvent(pageshow);
       });
       expect(screen.getByTestId("error").textContent).toBe("");
     } finally {
@@ -1569,6 +1584,65 @@ describe("AuthContext / AuthProvider", () => {
         await jest.advanceTimersByTimeAsync(10000);
       });
       expect(screen.getByTestId("loggingOut").textContent).toBe("false");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // ADH：bfcache 還原（pageshow persisted）整頁重載。凍結期間別分頁
+  // 登出/換帳號的 storage 事件未達、authUnknown 時 revalidate 直接
+  // 返回、登出進行中離開再返回 gate 續擋且 logout() 續跑 replace
+  // 競態，局部復位都收不乾淨；無條件 reload 由新文件 getMe 判定
+  // （logout_pending 補撤銷）。非 persisted（初載）不動。
+  it("pageshow persisted 整頁重載、非 persisted 不動 (ADH)", async () => {
+    mockGetMe.mockResolvedValueOnce(makeViewer());
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("user").textContent).toBe("Tab User");
+    });
+    const dispatchPageshow = (persisted: boolean) => {
+      const event = new Event("pageshow");
+      Object.defineProperty(event, "persisted", { value: persisted });
+      act(() => {
+        window.dispatchEvent(event);
+      });
+    };
+    dispatchPageshow(false);
+    expect(mockReloadPage).not.toHaveBeenCalled();
+    dispatchPageshow(true);
+    expect(mockReloadPage).toHaveBeenCalledTimes(1);
+  });
+
+  // ADH：loggingOut 中（user 已清、authUnknown 已清）persisted 還原
+  // 也要 reload，防日後改成條件式判斷漏掉登出進行中離開再返回。
+  it("loggingOut 中 pageshow persisted 仍整頁重載 (ADH)", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetMe.mockResolvedValueOnce(makeViewer());
+      mockLogout.mockImplementationOnce(() => new Promise<{ message: string }>(() => {}));
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      await act(async () => {
+        screen.getByTestId("logout-btn").click();
+      });
+      expect(screen.getByTestId("loggingOut").textContent).toBe("true");
+      expect(screen.getByTestId("user").textContent).toBe("");
+      const event = new Event("pageshow");
+      Object.defineProperty(event, "persisted", { value: true });
+      act(() => {
+        window.dispatchEvent(event);
+      });
+      expect(mockReloadPage).toHaveBeenCalledTimes(1);
     } finally {
       jest.useRealTimers();
     }

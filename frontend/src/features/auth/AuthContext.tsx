@@ -276,10 +276,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // XD：整頁跳首頁清記憶體/React Query 快取（router.push 會留下舊身分
     // 快取）；用 replace 不把登出前的 dashboard 留在上一頁，同跨分頁登出路徑。
     window.location.replace("/");
-    // ADD：跳轉被中止（使用者按停止/bfcache 還原）時文件存活，
+    // ADD：跳轉被中止（使用者按停止）時文件存活，
     // loggingOut 不復位會讓 LoggingOutGate 永久擋住整頁（含首頁
     // 登入鈕的補撤銷路徑）成死路；約 10 秒後復位 ref+state 讓
-    // 頁面重新掛載。正常跳轉後文件已換，計時器不會觸發；不立刻
+    // 頁面重新掛載。正常跳轉後文件已換，計時器不會觸發；bfcache
+    // 還原由 useCrossTabAuthSync 的 pageshow reload 收斂（ADH）；不立刻
     // 復位以免登入鈕在跳轉前閃現。
     loggingOutResetTimerRef.current = setTimeout(() => {
       loggingOutRef.current = false;

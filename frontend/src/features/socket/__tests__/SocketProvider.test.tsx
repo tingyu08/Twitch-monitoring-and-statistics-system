@@ -6,11 +6,14 @@ import { useSocket } from "@/lib/socket";
 import { SocketProvider } from "../SocketProvider";
 
 const mockEmit = jest.fn();
+const mockConnect = jest.fn();
+const mockDisconnect = jest.fn();
+let mockUser: { twitchUserId: string } | null = null;
 const mockSocket = { connected: true, emit: mockEmit, on: jest.fn(), off: jest.fn() };
 let capturedOnConnect: ((socket: typeof mockSocket) => void) | undefined;
 
 jest.mock("@/features/auth/AuthContext", () => ({
-  useAuthSession: () => ({ user: null }),
+  useAuthSession: () => ({ user: mockUser }),
 }));
 
 jest.mock("next-intl", () => ({
@@ -28,8 +31,8 @@ jest.mock("@/hooks/useWebSocket", () => ({
       socket: mockSocket,
       connected: true,
       reconnectAttempt: 0,
-      connect: jest.fn(),
-      disconnect: jest.fn(),
+      connect: mockConnect,
+      disconnect: mockDisconnect,
     };
   },
 }));
@@ -47,6 +50,9 @@ describe("SocketProvider", () => {
 
   beforeEach(() => {
     mockEmit.mockClear();
+    mockConnect.mockClear();
+    mockDisconnect.mockClear();
+    mockUser = null;
     holder.api = null;
     jest.spyOn(console, "log").mockImplementation(() => {});
     jest.spyOn(console, "warn").mockImplementation(() => {});
@@ -79,6 +85,9 @@ describe("SocketProvider", () => {
     expect(mockEmit).toHaveBeenCalledWith("join-channel", "ch-50");
 
     mockEmit.mockClear();
+    mockConnect.mockClear();
+    mockDisconnect.mockClear();
+    mockUser = null;
     act(() => {
       capturedOnConnect?.(mockSocket);
     });
@@ -139,5 +148,46 @@ describe("SocketProvider", () => {
       handler({ channelId: "c1", channelName: "demo", startedAt: "" });
     });
     expect(toast.success).toHaveBeenCalledTimes(2);
+  });
+
+  // ADH：LoggingOutGate 在 SocketProvider 內卸載 children，provider
+  // 本身不卸載；登出（user A→null）只 disconnect 一次並清 joined
+  // 集合（重連不重送舊頻道），gate 復位 children 重掛不重複 connect。
+  it("登出 disconnect 一次清頻道、children 重掛不重複 connect (ADH)", () => {
+    mockUser = { twitchUserId: "t1" };
+    const { rerender } = render(
+      <SocketProvider>
+        <Consumer />
+      </SocketProvider>
+    );
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    act(() => {
+      holder.api!.joinChannel("ch-1");
+    });
+    expect(mockEmit).toHaveBeenCalledWith("join-channel", "ch-1");
+
+    // 登出同 commit：user 清空 + gate 卸載 children
+    mockUser = null;
+    rerender(
+      <SocketProvider>
+        <div data-testid="logging-out" />
+      </SocketProvider>
+    );
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
+
+    mockEmit.mockClear();
+    act(() => {
+      capturedOnConnect?.(mockSocket);
+    });
+    expect(mockEmit).not.toHaveBeenCalledWith("join-channel", "ch-1");
+
+    // gate 復位 children 重掛：user 仍 null，不重複 connect/disconnect
+    rerender(
+      <SocketProvider>
+        <Consumer />
+      </SocketProvider>
+    );
+    expect(mockConnect).toHaveBeenCalledTimes(1);
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
   });
 });
