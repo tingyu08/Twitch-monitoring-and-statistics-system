@@ -1,6 +1,6 @@
 import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ViewerDashboardPage from "../page";
 import { viewerApi } from "@/lib/api/viewer";
 import { useAuthSession } from "@/features/auth/AuthContext";
@@ -171,5 +171,78 @@ describe("ViewerDashboardPage", () => {
     });
     await waitFor(() => expect(call).toBeGreaterThanOrEqual(4));
     expect(screen.getByRole("alert")).toBe(banner);
+  });
+
+  // ADC：首載離線 paused（真 QueryClient＋onlineManager）顯示
+  // 等待文案而非未追蹤空狀態；恢復連線自動續跑載入成功。
+  // 拿掉 waiting 判斷即紅（落回 noFollowedChannels）。
+  it("首載離線 paused 顯示等待文案、恢復自動載入 (ADC)", async () => {
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: createMockUser(),
+      loading: false,
+    });
+    onlineManager.setOnline(false);
+    try {
+      renderWithQueryClient(<ViewerDashboardPage />);
+      expect(await screen.findByText("viewer.loadWaiting")).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent("viewer.loadWaiting");
+      expect(screen.queryByText("viewer.noFollowedChannels")).not.toBeInTheDocument();
+      expect(viewerApi.getFollowedChannels).not.toHaveBeenCalled();
+
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+      expect(await screen.findByText("viewer.noFollowedChannels")).toBeInTheDocument();
+      expect(screen.queryByText("viewer.loadWaiting")).not.toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  // ADC：有資料背景失敗 status polite 播報；socket setQueryData
+  // 清 error 後文字常駐；下一輪同因失敗不重掛。改以 error
+  // 判定 notice 即紅（setQueryData 後文字消失）。
+  it("背景失敗 status 常駐、setQueryData 清 error 不卸載 (ADC)", async () => {
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: createMockUser(),
+      loading: false,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, retryDelay: 0 } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ViewerDashboardPage />
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText("viewer.noFollowedChannels")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+    (viewerApi.getFollowedChannels as jest.Mock).mockRejectedValue(new Error("down"));
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ["viewer", "channels"] });
+    });
+    const status = screen.getByRole("status");
+    await waitFor(() => expect(status).toHaveTextContent("viewer.refreshFailed"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    const banner = status.firstElementChild;
+
+    // socket flushMutations 形狀：setQueryData 清 error
+    act(() => {
+      queryClient.setQueryData(["viewer", "channels"], (prev: unknown) => prev);
+    });
+    expect(queryClient.getQueryState(["viewer", "channels"])?.error).toBeNull();
+    expect(status.firstElementChild).toBe(banner);
+    expect(status).toHaveTextContent("viewer.refreshFailed");
+    expect(screen.getByText("viewer.loadFailed")).toBeInTheDocument();
+
+    // 下一輪同因失敗：同節點不重掛
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ["viewer", "channels"] });
+    });
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["viewer", "channels"])?.error).not.toBeNull()
+    );
+    expect(status.firstElementChild).toBe(banner);
   });
 });

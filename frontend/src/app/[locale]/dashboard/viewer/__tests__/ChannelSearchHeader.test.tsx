@@ -25,4 +25,20 @@ describe("ChannelSearchHeader 對比 token（ACH）", () => {
     expect(icon).toHaveAttribute("aria-hidden", "true");
     expect(icon).toHaveClass("text-purple-600", "dark:text-purple-300");
   });
+
+  // ADC：無資料傳 null 隱藏計數（首載等待/失敗不顯示 0 個頻道）
+  it("filteredCount null 時不顯示計數 (ADC)", () => {
+    render(
+      <ChannelSearchHeader
+        t={(key) => key}
+        filteredCount={null}
+        totalPages={1}
+        effectivePage={1}
+        searchQuery=""
+        onSearchChange={() => {}}
+      />
+    );
+    expect(screen.queryByText(/viewer\.channelCount/)).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toBeInTheDocument();
+  });
 });

@@ -10,7 +10,8 @@ export function ChannelSearchHeader({
   onSearchChange,
 }: {
   t: (key: string, values?: Record<string, string | number | Date>) => string;
-  filteredCount: number;
+  // ADC：無資料（首載等待/失敗）傳 null 隱藏計數，0 個頻道誤導
+  filteredCount: number | null;
   totalPages: number;
   effectivePage: number;
   searchQuery: string;
@@ -22,16 +23,18 @@ export function ChannelSearchHeader({
         <h2 className="text-xl font-semibold theme-text-gradient">
           {t("viewer.followedChannels")}
         </h2>
-        <span className="text-sm text-purple-700 dark:text-purple-300">
-          ({t("viewer.channelCount", { count: filteredCount })}
-          {totalPages > 1
-            ? ` · ${t("viewer.pageInfo", {
-                current: effectivePage,
-                total: totalPages,
-              })}`
-            : ""}
-          )
-        </span>
+        {filteredCount !== null && (
+          <span className="text-sm text-purple-700 dark:text-purple-300">
+            ({t("viewer.channelCount", { count: filteredCount })}
+            {totalPages > 1
+              ? ` · ${t("viewer.pageInfo", {
+                  current: effectivePage,
+                  total: totalPages,
+                })}`
+              : ""}
+            )
+          </span>
+        )}
       </div>
       <div className="relative">
         <input

@@ -22,6 +22,9 @@ let mockAuthUser: any = null;
 let mockChannels: any[] = [];
 let mockChannelsLoading = false;
 let mockChannelsError: Error | null = null;
+// ADC：fetchStatus/failureReason 供背景失敗 polite 與首載等待判定
+let mockFetchStatus: "fetching" | "paused" | "idle" = "idle";
+let mockFailureReason: Error | null = null;
 let mockSocketConnected = false;
 let mockSocket: { on: jest.Mock; off: jest.Mock } | null = null;
 // 第 6 輪審查 ZV 特徵測試：可換 join/leave identity 與穩定 queryClient
@@ -69,6 +72,8 @@ jest.mock("@/hooks/useViewer", () => ({
       data: mockChannels,
       isLoading: mockChannelsLoading,
       error: mockChannelsError,
+      fetchStatus: mockFetchStatus,
+      failureReason: mockFailureReason,
       refetch: mockRefetchChannels,
     };
   },
@@ -121,6 +126,8 @@ describe("ViewerDashboardPage", () => {
     };
     mockChannelsLoading = false;
     mockChannelsError = null;
+    mockFetchStatus = "idle";
+    mockFailureReason = null;
     mockChannels = [];
     mockSocketConnected = false;
     mockJoinChannelFn = mockJoinChannel;
@@ -671,14 +678,15 @@ describe("ViewerDashboardPage", () => {
     expect(retryButton).toHaveTextContent("viewer.retry");
   });
 
-  // ACT：有資料（data 已定義）時背景失敗 banner 只視覺呈現不
-  // claim——socket setQueryData 清 error 會使 banner 卸載重掛、
-  // 每輪重播。拿掉 channelsData===undefined 條件即紅。
-  it("有資料時錯誤 banner 不帶 alert role (ACT)", () => {
+  // ADC：有資料背景失敗改常駐 role=status polite 播報（不走
+  // alert 槽位），文案帶原因。拿掉 notice 設定即紅。
+  it("有資料時背景失敗以 status polite 播報不帶 alert (ADC)", () => {
     mockChannels = [];
     mockChannelsError = new Error("channels failed");
+    mockFailureReason = mockChannelsError;
     render(<ViewerDashboardPage />);
-    expect(screen.getByText("generic")).toBeInTheDocument();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent('viewer.refreshFailed:{"reason":"generic"}');
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -709,6 +717,188 @@ describe("ViewerDashboardPage", () => {
     expect(container.querySelector(".animate-spin")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("generic")).not.toBeInTheDocument();
+  });
+  // ADC：socket setQueryData 清 error（failureReason 不變）後
+  // status 文字常駐不卸載；下一輪輪詢同因再失敗內層節點不
+  // 重掛不重播。改以 error 判定 notice 即紅（清 error 就消失）。
+  it("socket 清 error 後 status 常駐、輪詢同因再失敗不重掛 (ADC)", () => {
+    mockChannels = [];
+    mockChannelsError = Object.assign(new Error("down"), { status: 500 });
+    mockFailureReason = mockChannelsError;
+    const { rerender } = render(<ViewerDashboardPage />);
+    const status = screen.getByRole("status");
+    const banner = status.firstElementChild;
+    expect(status).toHaveTextContent('viewer.refreshFailed:{"reason":"serverError"}');
+
+    // socket flushMutations setQueryData：error 清空、failureReason 留存
+    mockChannelsError = null;
+    rerender(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toBe(status);
+    expect(status.firstElementChild).toBe(banner);
+    expect(status).toHaveTextContent("serverError");
+    // data=[] 空狀態維持 loadFailed＋重試鈕，不翻回未追蹤
+    expect(screen.getByText("viewer.loadFailed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "viewer.retry" })).toBeInTheDocument();
+    expect(screen.queryByText("viewer.noFollowedChannels")).not.toBeInTheDocument();
+
+    // 輪詢 fetching（fetch 開始清 failureReason）期間維持
+    mockFetchStatus = "fetching";
+    mockFailureReason = null;
+    rerender(<ViewerDashboardPage />);
+    expect(status.firstElementChild).toBe(banner);
+
+    // 同因再失敗 idle：文字不變、節點不重掛
+    mockFetchStatus = "idle";
+    mockChannelsError = Object.assign(new Error("down"), { status: 500 });
+    mockFailureReason = mockChannelsError;
+    rerender(<ViewerDashboardPage />);
+    expect(status.firstElementChild).toBe(banner);
+    expect(status).toHaveTextContent("serverError");
+  });
+
+  // ADC：首試失敗 retry 未完（fetching、failureReason 已寫、
+  // error 未定）不播；paused（離線/隱藏 retry 等待）也不更新
+  // 既有 notice。拿掉 idle 條件即紅（paused 時 429 提前換文）。
+  it("retry 進行中與 paused 不提前播報或換文 (ADC)", () => {
+    mockChannels = [];
+    mockFetchStatus = "fetching";
+    mockFailureReason = Object.assign(new Error("down"), { status: 500 });
+    const { rerender } = render(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+    // retry 耗盡 idle 才播
+    mockFetchStatus = "idle";
+    mockChannelsError = mockFailureReason;
+    rerender(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("serverError");
+
+    // socket 清 error 後下一輪首試 429、retry 等待 paused：
+    // notice 維持舊原因，不誤判成功清除也不提前換文
+    mockChannelsError = null;
+    mockFetchStatus = "paused";
+    mockFailureReason = Object.assign(new Error("limited"), { status: 429 });
+    rerender(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("serverError");
+    expect(screen.getByRole("status")).not.toHaveTextContent("rateLimited");
+
+    // 恢復後該輪失敗定案 idle：原因變更換文播一次
+    mockFetchStatus = "idle";
+    mockChannelsError = mockFailureReason;
+    rerender(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("rateLimited");
+  });
+
+  // ADC：fetch 成功（idle 且 failureReason 清空）清除 notice，
+  // 之後新失敗再播。拿掉成功清除即紅。
+  it("fetch 成功清除 notice、新失敗再播 (ADC)", () => {
+    mockChannels = [];
+    mockChannelsError = new Error("down");
+    mockFailureReason = mockChannelsError;
+    const { rerender } = render(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("viewer.refreshFailed");
+
+    mockFetchStatus = "fetching";
+    mockFailureReason = null;
+    rerender(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("viewer.refreshFailed");
+
+    mockFetchStatus = "idle";
+    mockChannelsError = null;
+    rerender(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+    mockChannelsError = new Error("down again");
+    mockFailureReason = mockChannelsError;
+    rerender(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("viewer.refreshFailed");
+  });
+
+  // ADC：data=[] 手動重試再失敗，status 內層 banner 重掛重播
+  // 且重試鈕不失焦；重試進行中 notice 不先清空。拿掉
+  // announceKey 或先清 notice 即紅。
+  it("空清單手動重試再失敗重掛 status banner 不失焦 (ADC)", async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    mockChannels = [];
+    mockChannelsError = new Error("down");
+    mockFailureReason = mockChannelsError;
+    let resolveRefetch: ((v: { isError: boolean; error?: Error }) => void) | null = null;
+    mockRefetchChannels.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRefetch = resolve;
+        })
+    );
+    render(<ViewerDashboardPage />);
+    const status = screen.getByRole("status");
+    const banner = status.firstElementChild;
+    const retryButton = screen.getByRole("button", { name: "viewer.retry" });
+
+    await user.click(retryButton);
+    expect(retryButton).toHaveAttribute("aria-disabled", "true");
+    expect(status.firstElementChild).toBe(banner);
+    expect(document.activeElement).toBe(retryButton);
+
+    const nextError = new Error("down again");
+    mockChannelsError = nextError;
+    mockFailureReason = nextError;
+    await act(async () => {
+      resolveRefetch?.({ isError: true, error: nextError });
+    });
+    expect(status.firstElementChild).not.toBe(banner);
+    expect(status).toHaveTextContent("viewer.refreshFailed");
+    expect(document.activeElement).toBe(retryButton);
+  });
+
+  // ADC：首載 paused（離線）顯示等待文案進 status，不顯示
+  // 未追蹤/探索連結/0 個頻道；搜尋輸入不改等待優先序；連線
+  // 恢復 fetching 不翻 spinner、搜尋框同節點；成功後空狀態。
+  // 拿掉 waiting 或 spinner 抑制即紅。
+  it("首載 paused 顯示等待文案、恢復不翻 spinner (ADC)", async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    mockChannels = undefined as unknown as any[];
+    mockFetchStatus = "paused";
+    const { container, rerender } = render(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("viewer.loadWaiting");
+    expect(screen.queryByText("viewer.noFollowedChannels")).not.toBeInTheDocument();
+    expect(screen.queryByText("viewer.exploreStreamers")).not.toBeInTheDocument();
+    expect(screen.queryByText(/viewer\.channelCount/)).not.toBeInTheDocument();
+
+    const searchInput = screen.getByRole("textbox");
+    await user.type(searchInput, "abc");
+    expect(screen.getByRole("status")).toHaveTextContent("viewer.loadWaiting");
+    expect(screen.queryByText("viewer.noChannels")).not.toBeInTheDocument();
+
+    // 連線恢復、fetch 進行中：waiting latch 維持主畫面
+    mockFetchStatus = "fetching";
+    mockChannelsLoading = true;
+    rerender(<ViewerDashboardPage />);
+    expect(container.querySelector(".animate-spin")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toBe(searchInput);
+    expect(searchInput).toHaveValue("abc");
+    expect(screen.getByRole("status")).toHaveTextContent("viewer.loadWaiting");
+
+    // 成功取得空清單：等待清除，搜尋無結果文案接手
+    mockFetchStatus = "idle";
+    mockChannelsLoading = false;
+    mockChannels = [];
+    rerender(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.getByText("viewer.noChannels")).toBeInTheDocument();
+  });
+
+  // ADC：retained error 後離線 paused，alert banner 與重試鈕
+  // 保留，status 另顯示等待文案說明重試卡住原因。拿掉
+  // waiting 與 error 並存即紅。
+  it("retained error 且 paused 時 alert 與等待文案並存 (ADC)", () => {
+    mockChannels = undefined as unknown as any[];
+    mockChannelsError = new Error("down");
+    mockFailureReason = mockChannelsError;
+    mockFetchStatus = "paused";
+    render(<ViewerDashboardPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent("generic");
+    expect(screen.getByRole("status")).toHaveTextContent("viewer.loadWaiting");
+    expect(screen.getByText("viewer.loadFailed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "viewer.retry" })).toBeInTheDocument();
   });
 });
 

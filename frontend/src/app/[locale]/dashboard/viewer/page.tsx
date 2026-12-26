@@ -12,7 +12,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ViewerChannelCard } from "./ViewerChannelCard";
 import { ViewerUserHeader } from "./ViewerUserHeader";
 import { ChannelSearchHeader } from "./ChannelSearchHeader";
-import { ChannelEmptyState, ChannelErrorBanner } from "./ChannelEmptyState";
+import { ChannelEmptyState, ChannelErrorBanner, ChannelStatusRegion } from "./ChannelEmptyState";
 import { ChannelPagination } from "./ChannelPagination";
 import { useChannelSocketEvents } from "./useChannelSocketEvents";
 import { useListenChannelsNotification } from "./useListenChannelsNotification";
@@ -37,19 +37,25 @@ export default function ViewerDashboardPage() {
     data: channelsData,
     isLoading: loading,
     error: queryError,
+    fetchStatus,
+    failureReason,
     refetch: refetchChannels,
   } = useChannels({ socketConnected });
 
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
-  // ACT：錯誤保留/手動重試重播見 useViewerChannelsError
-  const { error, announceKey, retrying, handleRetry } = useViewerChannelsError(
-    queryError,
-    channelsData,
-    user?.twitchUserId,
-    refetchChannels
-  );
+  // ACT/ADC：錯誤保留/背景失敗 polite 播報/首載等待/手動重試
+  // 重播見 useViewerChannelsError
+  const { error, noticeMessage, waiting, announceKey, retrying, handleRetry } =
+    useViewerChannelsError(
+      queryError,
+      channelsData,
+      user?.twitchUserId,
+      fetchStatus,
+      failureReason,
+      refetchChannels
+    );
   const channelList = useMemo(() => {
     return Array.isArray(channelsData) ? channelsData : [];
   }, [channelsData]);
@@ -123,10 +129,11 @@ export default function ViewerDashboardPage() {
     );
   }
 
-  // ACT：已有保留錯誤時輪詢 refetch 不翻整頁 spinner（banner
-  // 與空狀態節點常駐）；authLoading 獨立保留，query 在 auth
-  // 解析前先失敗也不跳過 auth spinner。
-  if (authLoading || (loading && !error)) {
+  // ACT/ADC：已有保留錯誤或首載等待時 refetch 不翻整頁
+  // spinner（banner/等待文案與搜尋框常駐不丟焦點）；
+  // authLoading 獨立保留，query 在 auth 解析前先失敗也不跳過
+  // auth spinner。
+  if (authLoading || (loading && !error && !waiting)) {
     return (
       <main className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-400"></div>
@@ -156,30 +163,36 @@ export default function ViewerDashboardPage() {
 
         <ChannelSearchHeader
           t={t}
-          filteredCount={filteredChannels.length}
+          filteredCount={channelsData === undefined ? null : filteredChannels.length}
           totalPages={totalPages}
           effectivePage={effectivePage}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
         />
 
-        {error && (
-          <ChannelErrorBanner
-            error={error}
-            announceKey={announceKey}
-            claim={channelsData === undefined}
-          />
+        {error && channelsData === undefined && (
+          <ChannelErrorBanner error={error} announceKey={announceKey} />
         )}
 
-        {/* 頻道列表 */}
+        {/* ADC：常駐 status 容器（背景失敗 polite／首載等待） */}
+        <ChannelStatusRegion
+          noticeMessage={noticeMessage}
+          waitingMessage={waiting ? t("viewer.loadWaiting") : null}
+          announceKey={announceKey}
+        />
+
+        {/* 頻道列表；ADC 首載等待且無錯誤時不顯示空狀態，
+            等待文案優先於搜尋無結果（資料未到） */}
         {filteredChannels.length === 0 ? (
-          <ChannelEmptyState
-            t={t}
-            error={error}
-            searchQuery={searchQuery}
-            onRetry={() => void handleRetry()}
-            retrying={retrying}
-          />
+          waiting && !error ? null : (
+            <ChannelEmptyState
+              t={t}
+              error={error}
+              searchQuery={searchQuery}
+              onRetry={() => void handleRetry()}
+              retrying={retrying}
+            />
+          )
         ) : (
           <>
             <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">

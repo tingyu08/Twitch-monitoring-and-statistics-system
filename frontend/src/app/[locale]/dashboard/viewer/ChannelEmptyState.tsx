@@ -52,27 +52,54 @@ export function ChannelEmptyState({
   );
 }
 
-// ACT：清單錯誤 banner。一般 claim 播報；僅無資料時 claim——
-// 有資料時 socket flushMutations 的 setQueryData 會清 error，
-// banner 卸載後下一輪失敗重掛、每輪重播，故有資料時維持視覺
-// 不播報（polite 播報列殘餘）。announceKey 供手動重試再失敗
-// 重掛重播（見 useViewerChannelsError）。
-export function ChannelErrorBanner({
-  error,
-  announceKey,
-  claim,
-}: {
-  error: string;
-  announceKey: number;
-  claim: boolean;
-}) {
+// ACT/ADC：無資料清單錯誤 banner，一般 claim 播報。
+// announceKey 供手動重試再失敗重掛重播（見
+// useViewerChannelsError）。有資料背景失敗不走此 banner，
+// 見 ChannelStatusRegion。
+export function ChannelErrorBanner({ error, announceKey }: { error: string; announceKey: number }) {
   return (
     <div
       key={announceKey}
-      ref={claim ? claimAlertSlot : undefined}
+      ref={claimAlertSlot}
       className="mb-6 p-4 bg-red-50 dark:bg-red-500/20 border border-red-300 dark:border-red-500/30 text-red-800 dark:text-red-300 rounded-xl backdrop-blur-sm"
     >
       {error}
+    </div>
+  );
+}
+
+// ADC：常駐 role=status 容器，文字後填才播報可靠（比照 ACN
+// RevenueRefreshNotice；不做 sr-only 鏡像，文字只有一份，
+// 見 ACU SettingsMessageBanner）。noticeMessage 為有資料背景
+// 失敗的可見 banner（failureReason 保留，socket 清 error 不
+// 卸載、不每輪重播；announceKey 供手動重試再失敗重掛重播）。
+// waitingMessage 為首載 paused 等待提示（與 notice 互斥：
+// 前者無資料、後者有資料；retained error＋paused 時與 alert
+// banner 並存，說明重試為何卡住）。
+export function ChannelStatusRegion({
+  noticeMessage,
+  waitingMessage,
+  announceKey,
+}: {
+  noticeMessage: string | null;
+  waitingMessage: string | null;
+  announceKey: number;
+}) {
+  return (
+    <div role="status">
+      {noticeMessage && (
+        <div
+          key={announceKey}
+          className="mb-6 p-4 bg-red-50 dark:bg-red-500/20 border border-red-300 dark:border-red-500/30 text-red-800 dark:text-red-300 rounded-xl backdrop-blur-sm"
+        >
+          {noticeMessage}
+        </div>
+      )}
+      {waitingMessage && (
+        <div className="mb-6 p-4 bg-purple-50 dark:bg-purple-500/10 border border-purple-300 dark:border-purple-500/30 text-purple-800 dark:text-purple-200 rounded-xl backdrop-blur-sm">
+          {waitingMessage}
+        </div>
+      )}
     </div>
   );
 }

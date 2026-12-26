@@ -20,6 +20,14 @@ describe("i18n messages", () => {
     expect(enMessages.home.authErrors.accountStateChanged).toBeTruthy();
   });
 
+  // ADC：viewer 背景失敗/首載等待文案兩語系非空且 refreshFailed 帶 {reason}
+  it("defines viewer refreshFailed/loadWaiting copy in both locales (ADC)", () => {
+    for (const messages of [zhMessages, enMessages]) {
+      expect(messages.viewer.refreshFailed).toContain("{reason}");
+      expect(messages.viewer.loadWaiting).toBeTruthy();
+    }
+  });
+
   // ABH：ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到
   it("defines videos tab and noThumbnail copy in both locales (ABH)", () => {
     for (const messages of [zhMessages, enMessages]) {
