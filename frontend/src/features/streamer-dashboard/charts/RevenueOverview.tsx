@@ -175,14 +175,14 @@ export function RevenueOverview() {
             <DollarSign className="w-7 h-7 text-green-400" />
           </div>
           <div>
-            <p className="text-sm text-gray-400">{t("totalEstRevenue")}</p>
+            <p className="text-sm text-gray-300">{t("totalEstRevenue")}</p>
             <p className="text-4xl font-bold text-white">
               ${data.totalEstimatedRevenue.toFixed(2)}
             </p>
           </div>
         </div>
         <RevenueRefreshNotice message={refreshNotice} className="mt-4" />
-        <p className="text-xs text-gray-500 mt-4">{t("revenueDisclaimer")}</p>
+        <p className="text-xs text-gray-300 mt-4">{t("revenueDisclaimer")}</p>
       </div>
 
       {/* 收益來源卡片 */}

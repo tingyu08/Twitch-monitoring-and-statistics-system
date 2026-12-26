@@ -57,7 +57,9 @@ describe("DisplayPreferences internal preferences", () => {
       />
     );
 
-    expect(screen.getByText("(4/4)")).toBeInTheDocument();
+    // ADA：計數 span 在 bg-gray-800/hover gray-700 鈕內，
+    // gray-400 hover 僅 3.96，須 gray-300
+    expect(screen.getByText("(4/4)")).toHaveClass("text-gray-300");
     await user.click(screen.getByTestId("display-preferences-button"));
     await user.click(screen.getByLabelText("summaryCards"));
 

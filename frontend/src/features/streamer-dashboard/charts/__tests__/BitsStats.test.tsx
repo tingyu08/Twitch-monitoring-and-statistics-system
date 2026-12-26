@@ -156,7 +156,7 @@ describe("BitsStats", () => {
       ).toBeTruthy();
     }
     expect(screen.getByText("9,999 Bits")).toBeInTheDocument();
-    const badgeClasses = ["bg-yellow-500", "bg-gray-400", "bg-orange-600", "bg-gray-600"];
+    const badgeClasses = ["bg-yellow-500", "bg-gray-400", "bg-orange-700", "bg-gray-600"];
     badgeClasses.forEach((cls, index) => {
       expect(screen.getByText(String(index + 1))).toHaveClass(cls);
     });

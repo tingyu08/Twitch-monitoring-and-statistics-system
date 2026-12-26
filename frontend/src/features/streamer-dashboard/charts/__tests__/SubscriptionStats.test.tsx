@@ -63,7 +63,10 @@ jest.mock("recharts", () => ({
   YAxis: () => null,
   CartesianGrid: () => null,
   Tooltip: () => null,
-  Legend: () => null,
+  // ADA：Legend mock 真呼叫 formatter，鎖圖例文字色覆寫
+  Legend: ({ formatter }: { formatter?: (value: string) => React.ReactNode }) => (
+    <div data-testid="legend">{formatter?.("Tier 1")}</div>
+  ),
 }));
 
 const SERVER_ERROR = "伺服器發生錯誤，請稍後再試。";
@@ -86,5 +89,23 @@ describe("SubscriptionStats", () => {
 
     expect(await screen.findByText("尚無訂閱數據")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  // ADA：圖例預設用序列色當文字色（Tier 3 約 2.33 不過 AA），
+  // formatter 須覆寫為淺色（比照 RevenueOverview）
+  it("Legend formatter 覆寫圖例文字色", async () => {
+    mockHttpClient.mockResolvedValue([
+      {
+        date: "2026-03-01",
+        tier1Count: 1,
+        tier2Count: 0,
+        tier3Count: 0,
+        totalSubscribers: 1,
+        estimatedRevenue: 5,
+      },
+    ]);
+    render(<SubscriptionStats days={30} />);
+    const legendText = await screen.findByText("Tier 1");
+    expect(legendText).toHaveStyle({ color: "#E5E7EB" });
   });
 });

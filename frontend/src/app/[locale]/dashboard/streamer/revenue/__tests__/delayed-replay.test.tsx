@@ -43,6 +43,21 @@ jest.mock("next-intl", () => ({
 
 jest.mock("next/navigation", () => ({
   useParams: () => ({ locale: "zh-TW" }),
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+// ADA：ACQ gate（ACO 新增本檔後平行合入）讀 auth，補 streamer
+// session 讓真 gate 掛載內容；user 物件須穩定 ref，否則 gate
+// effect 每 render setUser 新物件不收斂。只 mock auth/router
+// 邊界，validate 守衛與 recharts 真路徑不斷言外掛。
+const mockAuthUser = { role: "streamer", streamerId: "s1", twitchUserId: "1", displayName: "S" };
+jest.mock("@/features/auth/AuthContext", () => ({
+  useAuthSession: () => ({
+    user: mockAuthUser,
+    loading: false,
+    authUnknown: false,
+    logout: jest.fn(),
+  }),
 }));
 
 jest.mock("sonner", () => ({
@@ -187,6 +202,8 @@ async function switchDaysTo7(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe("revenue 延遲重播真路徑 (ACO)", () => {
+  // ADA：真 recharts 冷載首案約 2.7s，平行負載下曾逾預設 5s
+  jest.setTimeout(15000);
   let consoleError: jest.SpyInstance;
 
   beforeEach(() => {

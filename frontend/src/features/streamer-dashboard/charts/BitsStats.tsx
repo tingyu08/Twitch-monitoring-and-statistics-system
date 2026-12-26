@@ -87,7 +87,7 @@ function TopSupportersCard({ supporters }: { supporters: TopSupporter[] }) {
                       : index === 1
                         ? "bg-gray-400 text-black"
                         : index === 2
-                          ? "bg-orange-600 text-white"
+                          ? "bg-orange-700 text-white"
                           : "bg-gray-600 text-white"
                   }`}
                 >
@@ -99,7 +99,7 @@ function TopSupportersCard({ supporters }: { supporters: TopSupporter[] }) {
                 <p className="text-orange-400 font-semibold">
                   {supporter.totalBits.toLocaleString()} Bits
                 </p>
-                <p className="text-xs text-gray-500">
+                <p className="text-xs text-gray-400">
                   {supporter.eventCount} {t("cheers")}
                 </p>
               </div>
@@ -107,7 +107,7 @@ function TopSupportersCard({ supporters }: { supporters: TopSupporter[] }) {
           ))}
         </div>
       ) : (
-        <div className="h-[200px] flex items-center justify-center text-gray-500">
+        <div className="h-[200px] flex items-center justify-center text-gray-400">
           {t("noSupporters")}
         </div>
       )}
@@ -215,7 +215,7 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
               </SafeResponsiveContainer>
             </div>
           ) : (
-            <div className="h-[250px] flex items-center justify-center text-gray-500">
+            <div className="h-[250px] flex items-center justify-center text-gray-400">
               {t("noBitsData")}
             </div>
           )}
@@ -226,7 +226,7 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
       </div>
 
       {/* 注意事項 */}
-      <p className="text-xs text-gray-500 text-center">{t("revenueDisclaimer")}</p>
+      <p className="text-xs text-gray-400 text-center">{t("revenueDisclaimer")}</p>
     </div>
   );
 }

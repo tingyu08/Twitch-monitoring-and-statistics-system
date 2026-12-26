@@ -143,7 +143,7 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
                 }}
                 labelStyle={{ color: "#E5E7EB" }}
               />
-              <Legend />
+              <Legend formatter={(value) => <span style={{ color: "#E5E7EB" }}>{value}</span>} />
               <Bar dataKey="tier1Count" name="Tier 1" stackId="a" fill="#8B5CF6" />
               <Bar dataKey="tier2Count" name="Tier 2" stackId="a" fill="#6366F1" />
               <Bar dataKey="tier3Count" name="Tier 3" stackId="a" fill="#4F46E5" />
@@ -153,7 +153,7 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
       </div>
 
       {/* 注意事項 */}
-      <p className="text-xs text-gray-500 text-center">{t("revenueDisclaimer")}</p>
+      <p className="text-xs text-gray-400 text-center">{t("revenueDisclaimer")}</p>
     </div>
   );
 }

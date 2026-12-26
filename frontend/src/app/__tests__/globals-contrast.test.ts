@@ -200,6 +200,33 @@ describe("ACR 對比與 reduced-motion 掃描鎖", () => {
     expect(page).not.toMatch(/(?<![\w-])text-(?:gray-[45]00|purple-400)(?![\w-])/);
   });
 
+  // ADA：revenue 圖表卡底最差 gray-800，gray-500 小字僅 3.03；
+  // DisplayPreferences 計數 span hover 底 gray-700 僅 2.13。
+  // 鎖四檔無 gray-500 文字（gray-300 退回 gray-400 由各檔
+  // DOM 斷言鎖，掃描鎖分不出合法 gray-400）。
+  it("ADA revenue 圖表與 DisplayPreferences 無 gray-500 文字", () => {
+    for (const rel of [
+      "features/streamer-dashboard/charts/BitsStats.tsx",
+      "features/streamer-dashboard/charts/SubscriptionStats.tsx",
+      "features/streamer-dashboard/charts/RevenueOverview.tsx",
+      "features/streamer-dashboard/components/DisplayPreferences.tsx",
+    ]) {
+      const text = readFileSync(path.join(srcRoot, rel), "utf8");
+      expect(text).not.toMatch(/(?<![\w-])(?:text|placeholder)-gray-500(?![\w-])/);
+    }
+  });
+
+  // ADA：匯出完成綠鈕白字 green-600 階僅 3.22，須 700/800 階
+  // （4.94/7.09，比照 RevenueExportMenu）。
+  it("ADA DataManagementSection 綠鈕 700/800 階（白字達 AA）", () => {
+    const section = readFileSync(
+      path.join(srcRoot, "features/viewer-settings/components/DataManagementSection.tsx"),
+      "utf8"
+    );
+    expect(section).not.toMatch(/(?<![\w-])bg-green-[56]00(?![\w/-])/);
+    expect(section).toContain("bg-green-700 hover:bg-green-800");
+  });
+
   it("HeatmapChart 無 inline animation（改 heatmap-cell class）", () => {
     const heatmap = readFileSync(
       path.join(srcRoot, "features/streamer-dashboard/charts/HeatmapChart.tsx"),

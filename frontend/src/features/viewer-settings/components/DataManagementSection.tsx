@@ -58,7 +58,7 @@ export function DataManagementSection({
               exportStatus.isExporting || isDownloading
                 ? "bg-gray-400 dark:bg-gray-600 cursor-not-allowed"
                 : exportStatus.downloadReady
-                  ? "bg-green-600 hover:bg-green-700 text-white"
+                  ? "bg-green-700 hover:bg-green-800 text-white"
                   : "bg-blue-600 hover:bg-blue-700 text-white"
             }`}
           >

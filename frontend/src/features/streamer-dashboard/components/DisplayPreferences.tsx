@@ -220,7 +220,7 @@ function CompactDisplayPreferences({
           />
         </svg>
         <span>{t("displaySettings")}</span>
-        <span className="text-xs text-gray-500">({visibleCount}/4)</span>
+        <span className="text-xs text-gray-300">({visibleCount}/4)</span>
         <svg
           className={`w-4 h-4 transition-transform ${isExpanded ? "rotate-180" : ""}`}
           fill="none"
@@ -334,7 +334,7 @@ function FullDisplayPreferences({
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <span className="text-xs text-gray-500 bg-gray-700/50 px-2 py-1 rounded">
+          <span className="text-xs text-gray-300 bg-gray-700/50 px-2 py-1 rounded">
             {t("count", { count: visibleCount })}
           </span>
           <svg
