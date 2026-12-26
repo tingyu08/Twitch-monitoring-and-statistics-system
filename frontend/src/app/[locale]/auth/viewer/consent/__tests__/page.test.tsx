@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import ViewerConsentPage from "../page";
@@ -113,6 +113,20 @@ describe("ViewerConsentPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "同意並繼續" }));
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/dashboard/viewer"));
     expect(screen.queryByText("serverError")).not.toBeInTheDocument();
+  });
+
+  // ACW：送出途中離開頁面，await 回來不再導向 dashboard
+  it("送出途中卸載後不導向", async () => {
+    let resolveConsent!: (v: unknown) => void;
+    mockHttpClient.mockImplementation(() => new Promise((resolve) => (resolveConsent = resolve)));
+    const { unmount } = render(<ViewerConsentPage />);
+    await userEvent.click(screen.getByRole("button", { name: "同意並繼續" }));
+    unmount();
+    await act(async () => {
+      resolveConsent({ success: true });
+      await Promise.resolve();
+    });
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it("送出中兩鈕 disabled、連點只送一次，完成後恢復", async () => {

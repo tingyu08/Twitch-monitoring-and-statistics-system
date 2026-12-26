@@ -223,6 +223,55 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
+  // ACW：背景重抓計時器單鏈化——排程後卸載，推進計時器不再打 getMe
+  it("卸載後取消已排程的背景重抓", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetMe.mockRejectedValue(new HttpClientError("server error", 503));
+      const { unmount } = render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(7000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(4);
+      expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+      unmount();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(120000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(4);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // ACW：getMeWithRetry 進行中卸載，catch 不得再排背景重抓
+  it("重試進行中卸載後不再排背景重抓", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetMe.mockRejectedValue(new HttpClientError("server error", 503));
+      const { unmount } = render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      unmount();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(7000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(4);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(120000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(4);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   // VV（ERR-4）：逾時改帶 code 的 RequestTimeoutError 後仍是暫時錯誤，
   // 重試而非當登出（改成 HttpClientError 408 會被踢回首頁）
   it("getMe 逾時時退避重試，成功後設定 user", async () => {

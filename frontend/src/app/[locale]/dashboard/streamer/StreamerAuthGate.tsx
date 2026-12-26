@@ -3,8 +3,6 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
-import { useAuthSession } from "@/features/auth/AuthContext";
-
 import { useStreamerAuthGate } from "./useStreamerAuthGate";
 
 // 第 6 輪審查 ACQ（ACL 殘餘）：revenue/videos 原本完全不讀 auth，
@@ -27,8 +25,7 @@ export function StreamerAuthGate({
 }) {
   const t = useTranslations("streamer");
   const tCommon = useTranslations("common");
-  const { authUnknown } = useAuthSession();
-  const { user, loading, error } = useStreamerAuthGate(t);
+  const { user, loading, error, authUnknown } = useStreamerAuthGate(t);
 
   if (error) {
     return (

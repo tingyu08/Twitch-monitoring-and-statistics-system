@@ -51,9 +51,14 @@ const GameStatsChart = withChartBoundary(
 
 export default function StreamerDashboard() {
   const t = useTranslations("streamer");
+  const tCommon = useTranslations("common");
   const { preferences, togglePreference, isLoaded, visibleCount } = useUiPreferences();
-  const { user, loading, error, logout } = useStreamerAuthGate(t);
-  const bootstrapLoaded = useStreamerBootstrap(user);
+  const { user, loading, error, logout, authUnknown } = useStreamerAuthGate(t);
+  // ACW：gate 轉錯誤（登出/身分不符）後 user 刻意不清（ACN alert
+  // 判斷），但 bootstrap 與圖表 query 要停抓，比照 revenue/videos
+  // 內容卸載；alert 判斷與 profile header 續用原 user。
+  const activeUser = error ? null : user;
+  const bootstrapLoaded = useStreamerBootstrap(activeUser);
 
   const [chartRange, setChartRange] = useState<ChartRange>("30d");
   const [granularity, setGranularity] = useState<ChartGranularity>("day");
@@ -61,7 +66,7 @@ export default function StreamerDashboard() {
   // Epic 4 state
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  const canFetch = !!user && bootstrapLoaded;
+  const canFetch = !!activeUser && bootstrapLoaded;
 
   const timeSeries = useTimeSeriesData(chartRange, granularity, canFetch);
   const heatmap = useHeatmapData(chartRange, canFetch);
@@ -73,7 +78,13 @@ export default function StreamerDashboard() {
     return (
       // ZZ：補 main 地標（原 div，版面不變）
       <main className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-600 dark:border-purple-400"></div>
+        {/* ACW：authUnknown 比照 wrapper/settings/footprint 顯示重試
+            文案，不用無字 spinner 掛到後端恢復 */}
+        {authUnknown ? (
+          <div className="animate-pulse theme-text-secondary">{tCommon("authUnknownRetry")}</div>
+        ) : (
+          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-600 dark:border-purple-400"></div>
+        )}
       </main>
     );
   }

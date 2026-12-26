@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { viewerApi } from "@/lib/api/viewer";
@@ -12,18 +12,26 @@ export default function ViewerConsentPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const apiErrorMessage = useApiErrorMessage();
+  // ACW：送出途中離開頁面（上一頁）後，await 回來不再導頁/setState
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const handleConsent = async () => {
     try {
       setSubmitting(true);
       setError(null);
       await viewerApi.submitConsent(true);
-      router.push("/dashboard/viewer");
+      if (mountedRef.current) router.push("/dashboard/viewer");
     } catch (err) {
       // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化
-      setError(apiErrorMessage(err));
+      if (mountedRef.current) setError(apiErrorMessage(err));
     } finally {
-      setSubmitting(false);
+      if (mountedRef.current) setSubmitting(false);
     }
   };
 

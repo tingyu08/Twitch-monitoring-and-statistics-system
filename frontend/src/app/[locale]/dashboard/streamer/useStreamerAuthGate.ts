@@ -47,5 +47,6 @@ export function useStreamerAuthGate(t: (key: string) => string) {
     return () => clearTimeout(timer);
   }, [authLoading, authUser, authUnknown, router, t]);
 
-  return { user, loading, error, logout };
+  // ACW：authUnknown 一併回傳，主頁/wrapper 共用同一來源顯示重試文案
+  return { user, loading, error, logout, authUnknown };
 }

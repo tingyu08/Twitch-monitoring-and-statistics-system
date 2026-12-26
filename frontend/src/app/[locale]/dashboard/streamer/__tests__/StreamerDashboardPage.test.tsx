@@ -28,6 +28,7 @@ let mockHeatmap: any;
 let mockSubscriptionTrend: any;
 let quickActionsOnManageSettings: (() => void) | null = null;
 let streamSettingsEditorProps: { isOpen: boolean; onClose: () => void } | null = null;
+let chartEnabledCalls: boolean[] = [];
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, prefetch: mockPrefetch }),
@@ -69,7 +70,10 @@ jest.mock("@/features/streamer-dashboard/hooks/useUiPreferences", () => ({
 }));
 
 jest.mock("@/features/streamer-dashboard/hooks/useChartData", () => ({
-  useTimeSeriesData: () => mockTimeSeries,
+  useTimeSeriesData: (_range: unknown, _granularity: unknown, enabled: boolean) => {
+    chartEnabledCalls.push(enabled);
+    return mockTimeSeries;
+  },
   useHeatmapData: () => mockHeatmap,
   useSubscriptionTrendData: () => mockSubscriptionTrend,
   streamerDashboardKeys: {
@@ -175,6 +179,7 @@ describe("StreamerDashboardPage", () => {
     jest.useFakeTimers();
     mockAuthLoading = false;
     mockAuthUnknown = false;
+    chartEnabledCalls = [];
     displayPreferencesProps = null;
     subscriptionChartProps = null;
     mockAuthUser = {
@@ -598,17 +603,76 @@ describe("StreamerDashboardPage", () => {
     expect(mockInvalidateQueries).not.toHaveBeenCalled();
   });
 
-  // AAL 特徵：authUnknown 時不導頁、不顯示錯誤、維持載入
-  it("does not redirect or show an error while auth is unknown", () => {
+  // AAL 特徵：authUnknown 時不導頁、不顯示錯誤、維持載入；
+  // ACW：比照 wrapper/settings/footprint 顯示重試文案而非無字 spinner
+  it("does not redirect or show an error while auth is unknown", async () => {
     mockAuthUser = null;
     mockAuthUnknown = true;
-    render(<StreamerDashboard />);
+    const { rerender } = render(<StreamerDashboard />);
     act(() => {
       jest.runAllTimers();
     });
     expect(mockPush).not.toHaveBeenCalled();
     expect(screen.queryByText("dashboardLoadFailed")).not.toBeInTheDocument();
-    expect(document.querySelector(".animate-spin")).toBeTruthy();
+    expect(screen.getByText("authUnknownRetry")).toBeInTheDocument();
+    expect(document.querySelector(".animate-spin")).toBeFalsy();
+    // authUnknown 解析成 streamer 後內容出現
+    mockAuthUnknown = false;
+    mockAuthUser = {
+      role: "streamer",
+      displayName: "Test Streamer",
+      avatarUrl: "https://example.com/streamer.png",
+      twitchUserId: "123",
+      streamerId: "abc",
+      channelUrl: "https://twitch.tv/test",
+    };
+    rerender(<StreamerDashboard />);
+    await waitFor(() => {
+      expect(screen.getByTestId("streamer-header-stub")).toBeInTheDocument();
+    });
+  });
+
+  // ACW：gate 轉錯誤（登出）後圖表 query 停用，比照 revenue/videos
+  // 內容卸載停抓；gate user 不清（ACN alert 判斷不受影響）
+  it("disables chart queries after logout flips the gate to error", async () => {
+    const { rerender } = render(<StreamerDashboard />);
+    await waitFor(() => {
+      expect(screen.getByText("summary-enabled")).toBeInTheDocument();
+    });
+    expect(chartEnabledCalls).toContain(true);
+    mockAuthUser = null;
+    rerender(<StreamerDashboard />);
+    expect(screen.getByText("dashboardLoadFailed")).toBeInTheDocument();
+    expect(chartEnabledCalls[chartEnabledCalls.length - 1]).toBe(false);
+  });
+
+  // ACW：bootstrap 途中登出，bootstrap 之後才 resolve 不得寫快取、
+  // 圖表不得在錯誤畫面下首次啟用
+  it("does not seed cache or enable charts when logout happens mid-bootstrap", async () => {
+    let resolveBootstrap: ((value: unknown) => void) | undefined;
+    (global.fetch as jest.Mock).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveBootstrap = resolve;
+        })
+    );
+    const { rerender } = render(<StreamerDashboard />);
+    mockAuthUser = null;
+    rerender(<StreamerDashboard />);
+    await act(async () => {
+      resolveBootstrap?.({
+        ok: true,
+        json: async () => ({
+          summary: { streamCount: 1 },
+          timeSeries: { data: [] },
+          heatmap: [],
+          subscriptionTrend: [],
+        }),
+      });
+      await Promise.resolve();
+    });
+    expect(mockSetQueryData).not.toHaveBeenCalled();
+    expect(chartEnabledCalls).not.toContain(true);
   });
 
   // AAL 特徵：bootstrap 未完成且圖表無資料時顯示 loading，完成後才顯示空狀態

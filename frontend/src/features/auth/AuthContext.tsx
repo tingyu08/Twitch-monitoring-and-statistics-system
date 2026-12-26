@@ -108,6 +108,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // XD：react-hooks/immutability 禁止 useCallback 內遞迴引用尚未宣告完成
   // 的自己（同 useExtensionSync VS），背景重抓改走 ref（layout effect 同步）。
   const fetchUserRef = useRef<(() => Promise<void>) | null>(null);
+  // ACW：背景重抓計時器單鏈化（防禦性）：保存 ref，fetchUser 開頭
+  // 清待觸發計時器（手動 refresh 與計時器自觸發收斂成一條鏈、成功
+  // 後不殘留計時器再打 getMe 翻回 authUnknown），卸載時清；mounted
+  // 守衛擋 getMeWithRetry 進行中卸載後 catch 又排程。
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    };
+  }, []);
 
   // ACL：fetchUser 成功時要知道本次是否為 authUnknown 後的延遲解析，
   // 跨分頁登出同步也要讀當下值；用 ref 鏡像避免 fetchUser 依賴
@@ -121,6 +135,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 防止並發請求
     if (isFetchingRef.current) {
       return;
+    }
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
     }
 
     const authEpochAtFetchStart = captureAuthEpoch();
@@ -164,10 +182,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthUnknown(true);
         setAuthRateLimited(err instanceof HttpClientError && err.status === 429);
         const retryAfterMs = getRetryAfterMs(err);
-        setTimeout(
-          () => void fetchUserRef.current?.(),
-          Math.min(Math.max(retryAfterMs, 15000), 120000)
-        );
+        if (mountedRef.current) {
+          retryTimerRef.current = setTimeout(
+            () => void fetchUserRef.current?.(),
+            Math.min(Math.max(retryAfterMs, 15000), 120000)
+          );
+        }
         return;
       }
       if (authStillCurrent && !transient) {
