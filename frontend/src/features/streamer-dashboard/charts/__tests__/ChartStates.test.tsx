@@ -12,6 +12,9 @@ describe("ChartStates", () => {
     it("應該顯示預設載入訊息", () => {
       render(<ChartLoading />);
       expect(screen.getByText("loading")).toBeInTheDocument();
+      // ACD：裸 gray-400 淺底約 2.4:1，鎖淺/深 token
+      expect(screen.getByText("loading")).toHaveClass("text-gray-600", "dark:text-gray-400");
+      expect(screen.getByText("loading")).not.toHaveClass("text-gray-400");
     });
 
     // ABQ：dynamic fallback 共用 ChartLoading，預設高 300、className 覆寫
@@ -44,6 +47,11 @@ describe("ChartStates", () => {
       render(<ChartError error="API 連線失敗" />);
       expect(screen.getByText("errorTitle")).toBeInTheDocument();
       expect(screen.getByText("API 連線失敗")).toBeInTheDocument();
+      // ACD：裸 red-400/gray-400 淺底約 2.6/2.4:1，鎖淺/深 token
+      expect(screen.getByText("errorTitle")).toHaveClass("text-red-700", "dark:text-red-400");
+      expect(screen.getByText("errorTitle")).not.toHaveClass("text-red-400");
+      expect(screen.getByText("API 連線失敗")).toHaveClass("text-gray-600", "dark:text-gray-400");
+      expect(screen.getByText("API 連線失敗")).not.toHaveClass("text-gray-400");
     });
 
     it("應該顯示警告圖示", () => {
@@ -172,6 +180,13 @@ describe("ChartStates", () => {
       render(<ChartDataLimitedBanner currentDays={3} minDays={7} onSync={onSync} />);
       expect(screen.getByText("syncNow")).toBeInTheDocument();
       expect(screen.getByRole("button")).not.toBeDisabled();
+      // ACD：白字疊 yellow-600 約 2.9:1，改 yellow-700（兩主題）
+      expect(screen.getByRole("button")).toHaveClass(
+        "bg-yellow-700",
+        "hover:bg-yellow-800",
+        "text-white"
+      );
+      expect(screen.getByRole("button")).not.toHaveClass("bg-yellow-600");
     });
 
     it("isSyncing=true 時應該顯示 syncing 並且按鈕 disabled", () => {

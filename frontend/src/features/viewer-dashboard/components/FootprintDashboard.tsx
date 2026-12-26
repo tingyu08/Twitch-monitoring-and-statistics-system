@@ -214,7 +214,7 @@ function FootprintHeader({ channelLabel, onReset }: { channelLabel: string; onRe
   return (
     <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 px-1">
       <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
-        <span className="bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">
+        <span className="bg-gradient-to-r from-purple-600 to-pink-600 dark:from-purple-400 dark:to-pink-400 bg-clip-text text-transparent">
           {t("footprint.yourFootprint", {
             channel: channelLabel,
           })}
@@ -223,7 +223,7 @@ function FootprintHeader({ channelLabel, onReset }: { channelLabel: string; onRe
 
       <button
         onClick={onReset}
-        className="text-xs text-slate-500 hover:text-white transition-colors px-3 py-1.5 rounded-full border border-slate-700 hover:bg-slate-800 self-start sm:self-auto"
+        className="text-xs text-slate-600 dark:text-slate-500 hover:text-white transition-colors px-3 py-1.5 rounded-full border border-slate-400 dark:border-slate-700 hover:bg-slate-800 self-start sm:self-auto"
       >
         {t("footprint.resetLayout")}
       </button>

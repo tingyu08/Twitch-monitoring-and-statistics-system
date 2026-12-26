@@ -48,6 +48,8 @@ describe("SafeResponsiveContainer", () => {
     );
 
     expect(screen.getByText("loadingChart")).toBeInTheDocument();
+    // ACD：裸 slate-500 淺底約 4.4:1 邊界，改 slate-600/dark:slate-400
+    expect(screen.getByText("loadingChart")).toHaveClass("text-slate-600", "dark:text-slate-400");
   });
 
   it("clones the child with floored dimensions and skips duplicate updates", () => {

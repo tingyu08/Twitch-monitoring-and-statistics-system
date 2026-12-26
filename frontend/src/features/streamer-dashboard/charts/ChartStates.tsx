@@ -19,7 +19,7 @@ export function ChartLoading({ message, className = "h-[300px]" }: ChartLoadingP
     <div className={`flex items-center justify-center ${className}`}>
       <div className="flex flex-col items-center gap-3">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-500"></div>
-        <p className="text-sm text-gray-400">{message || t("loading")}</p>
+        <p className="text-sm text-gray-600 dark:text-gray-400">{message || t("loading")}</p>
       </div>
     </div>
   );
@@ -35,12 +35,16 @@ export function ChartError({ error, onRetry }: ChartErrorProps) {
   return (
     <div className="flex flex-col items-center justify-center h-[300px] px-4" role="alert">
       <div className="text-5xl mb-4">⚠️</div>
-      <p className="text-base sm:text-lg font-medium text-red-400 mb-2">{t("errorTitle")}</p>
-      <p className="text-xs sm:text-sm text-gray-400 text-center mb-4">{error}</p>
+      <p className="text-base sm:text-lg font-medium text-red-700 dark:text-red-400 mb-2">
+        {t("errorTitle")}
+      </p>
+      <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 text-center mb-4">
+        {error}
+      </p>
       {onRetry && (
         <button
           onClick={() => onRetry()}
-          className="px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm transition-colors"
+          className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm transition-colors"
         >
           {t("retry")}
         </button>
@@ -70,11 +74,11 @@ export function ChartEmpty({
 }: ChartEmptyProps) {
   const t = useTranslations("streamer.charts.states");
   return (
-    <div className="flex flex-col items-center justify-center h-[300px] text-gray-400 px-4">
+    <div className="flex flex-col items-center justify-center h-[300px] text-gray-600 dark:text-gray-400 px-4">
       <div className="text-5xl mb-4">{emoji}</div>
       <p className="text-base sm:text-lg font-medium mb-2">{title || t("emptyTitle")}</p>
       <p className="text-xs sm:text-sm text-center">{description}</p>
-      {hint && <p className="text-xs text-gray-500 mt-2">{hint}</p>}
+      {hint && <p className="text-xs text-gray-600 dark:text-gray-500 mt-2">{hint}</p>}
       {actionButton && (
         <button
           onClick={actionButton.onClick}
@@ -141,7 +145,7 @@ export function ChartDataLimitedBanner({
             <button
               onClick={onSync}
               disabled={isSyncing}
-              className="mt-3 px-4 py-2 bg-yellow-600 hover:bg-yellow-700 disabled:bg-gray-600 disabled:cursor-not-allowed text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
+              className="mt-3 px-4 py-2 bg-yellow-700 hover:bg-yellow-800 disabled:bg-gray-600 disabled:cursor-not-allowed text-white rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
             >
               {isSyncing ? (
                 <>

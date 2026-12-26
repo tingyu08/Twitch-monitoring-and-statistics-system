@@ -294,6 +294,17 @@ describe("StreamSummaryCards", () => {
     await waitFor(() => {
       expect(screen.getByText(/generic/)).toBeInTheDocument();
     });
+    // ACD：錯誤區裸 red-400 疊 red-900/20 淺色約 1.8:1；重試鈕補 text-white
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveClass(
+      "bg-red-50",
+      "dark:bg-red-900/20",
+      "border-red-300",
+      "dark:border-red-700"
+    );
+    expect(alert).not.toHaveClass("bg-red-900/20");
+    expect(screen.getByText(/generic/)).toHaveClass("text-red-800", "dark:text-red-400");
+    expect(screen.getByRole("button", { name: /retry/i })).toHaveClass("text-white");
   });
 
   it("應該正確處理載入狀態轉換", async () => {

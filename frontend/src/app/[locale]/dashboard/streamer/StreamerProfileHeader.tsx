@@ -51,7 +51,7 @@ export function StreamerProfileHeader({
           <button
             type="button"
             onClick={onLogout}
-            className="px-4 py-2 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-sm text-red-300 transition-colors border border-red-500/20"
+            className="px-4 py-2 rounded-lg bg-red-100 dark:bg-red-500/20 hover:bg-red-200 dark:hover:bg-red-500/30 text-sm text-red-700 dark:text-red-300 transition-colors border border-red-200 dark:border-red-500/20"
             data-testid="logout-button"
           >
             {t("logout")}

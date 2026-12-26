@@ -161,10 +161,13 @@ export function HeatmapChart({ data, range = "30d" }: HeatmapChartProps) {
     >
       <div className="min-w-[600px] md:min-w-0">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-medium text-gray-300" id="heatmap-title">
+          <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300" id="heatmap-title">
             {t("title")}
           </h3>
-          <div className="flex items-center gap-2 text-xs text-gray-400" aria-hidden="true">
+          <div
+            className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400"
+            aria-hidden="true"
+          >
             {legendItems.map((item) => {
               return (
                 <div key={item.key} className="flex items-center gap-1">
@@ -185,7 +188,7 @@ export function HeatmapChart({ data, range = "30d" }: HeatmapChartProps) {
           {HOURS.map((hour) => (
             <div
               key={hour}
-              className="text-xs text-gray-400 text-center flex items-center justify-center h-8"
+              className="text-xs text-gray-600 dark:text-gray-400 text-center flex items-center justify-center h-8"
             >
               {hour}
             </div>
@@ -193,7 +196,7 @@ export function HeatmapChart({ data, range = "30d" }: HeatmapChartProps) {
 
           {[1, 2, 3, 4, 5, 6, 0].map((dayOfWeek, dayIndex) => (
             <React.Fragment key={`row-${dayOfWeek}`}>
-              <div className="text-xs text-gray-400 flex items-center justify-end pr-2 h-8">
+              <div className="text-xs text-gray-600 dark:text-gray-400 flex items-center justify-end pr-2 h-8">
                 {DAYS[dayIndex]}
               </div>
 

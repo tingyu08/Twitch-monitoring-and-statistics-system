@@ -90,8 +90,8 @@ export default function ViewerSettingsPage() {
             aria-live={message.type === "success" ? "polite" : "assertive"}
             className={`p-4 rounded-xl backdrop-blur-sm border ${
               message.type === "success"
-                ? "bg-green-500/20 text-green-300 border-green-500/30"
-                : "bg-red-500/20 text-red-300 border-red-500/30"
+                ? "bg-green-50 text-green-800 border-green-300 dark:bg-green-500/20 dark:text-green-300 dark:border-green-500/30"
+                : "bg-red-50 text-red-800 border-red-300 dark:bg-red-500/20 dark:text-red-300 dark:border-red-500/30"
             }`}
           >
             {message.text}
@@ -136,8 +136,11 @@ export default function ViewerSettingsPage() {
         />
 
         {/* 隱私政策連結 */}
-        <div className="text-center text-gray-400 text-sm">
-          <a href="/privacy-policy" className="text-purple-400 hover:text-purple-300 underline">
+        <div className="text-center text-sm">
+          <a
+            href="/privacy-policy"
+            className="text-purple-700 hover:text-purple-800 dark:text-purple-400 dark:hover:text-purple-300 underline"
+          >
             {t("settings.privacyPolicy")}
           </a>
         </div>

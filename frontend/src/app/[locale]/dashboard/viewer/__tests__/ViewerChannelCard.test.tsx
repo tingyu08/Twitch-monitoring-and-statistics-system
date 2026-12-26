@@ -42,6 +42,20 @@ describe("ViewerChannelCard", () => {
       />
     );
 
+    // ACD：LIVE 徽章/時長/category 裸淺色字淺底約 1.4-2.3:1
+    expect(screen.getByText("LIVE")).toHaveClass(
+      "text-red-700",
+      "dark:text-red-400",
+      "bg-red-100",
+      "dark:bg-red-500/20"
+    );
+    expect(screen.getByText("LIVE")).not.toHaveClass("text-red-400");
+    expect(screen.getByText("viewer.streamDuration")).toHaveClass(
+      "text-red-700",
+      "dark:text-red-300/70"
+    );
+    expect(screen.getByText(/Action/)).toHaveClass("text-purple-700", "dark:text-purple-400/70");
+
     fireEvent.click(container.querySelector('[role="button"]') as HTMLElement);
     expect(onOpen).toHaveBeenCalledWith("channel-1");
 

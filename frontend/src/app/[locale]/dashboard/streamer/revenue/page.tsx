@@ -140,7 +140,10 @@ export default function RevenuePage() {
   };
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
+    // ACD：本頁寫死深底、兩主題不切換；加 dark 使共用元件（ChartLoading/
+    // ChartChunkBoundary 錯誤卡）的 dark: token 在淺色主題也走深色版，
+    // 否則淺色 token（gray-600/red-700）疊深底對比不足。
+    <main className="dark min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
       {/* ZZ：補 main 地標（原 div，版面不變） */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Header */}

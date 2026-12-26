@@ -80,9 +80,11 @@ export default function StreamerDashboard() {
   if (error) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center p-4">
-        <p className="text-red-400 mb-4 text-xl">{t("dashboardLoadFailed")}</p>
-        <p className="text-purple-300 dark:text-purple-400/70 mb-4">{error}</p>
-        <p className="text-purple-300/50 text-sm">{t("dashboardReturningHome")}</p>
+        <p className="text-red-700 dark:text-red-400 mb-4 text-xl">{t("dashboardLoadFailed")}</p>
+        <p className="text-purple-700 dark:text-purple-400/70 mb-4">{error}</p>
+        <p className="text-purple-700 dark:text-purple-300/50 text-sm">
+          {t("dashboardReturningHome")}
+        </p>
       </main>
     );
   }
@@ -159,7 +161,7 @@ export default function StreamerDashboard() {
         </div>
 
         {visibleCount === 0 && (
-          <div className="mb-8 p-6 rounded-2xl border border-dashed border-white/20 bg-white/5 text-center text-purple-300/70">
+          <div className="mb-8 p-6 rounded-2xl border border-dashed border-purple-300 dark:border-white/20 bg-white/40 dark:bg-white/5 text-center text-purple-700 dark:text-purple-300/70">
             {t("allHidden")}
           </div>
         )}

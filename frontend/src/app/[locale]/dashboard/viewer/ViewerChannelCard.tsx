@@ -72,7 +72,7 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                className="text-xs text-purple-500 hover:text-purple-700 dark:text-purple-400 dark:hover:text-white hover:underline flex items-center gap-0.5 transition-colors z-10 relative"
+                className="text-xs text-purple-700 hover:text-purple-800 dark:text-purple-400 dark:hover:text-white hover:underline flex items-center gap-0.5 transition-colors z-10 relative"
               >
                 {t("viewer.watchNow")}
                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -87,13 +87,13 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
             )}
           </div>
           {channel.isLive && channel.category && (
-            <p className="text-xs text-purple-400/70 mt-0.5 truncate max-w-[180px]">
+            <p className="text-xs text-purple-700 dark:text-purple-400/70 mt-0.5 truncate max-w-[180px]">
               🎮 {channel.category}
             </p>
           )}
           {channel.isLive && (
             <div className="flex items-center gap-2 mt-1">
-              <span className="text-[10px] uppercase tracking-wider text-red-400 font-bold bg-red-500/20 px-1.5 py-0.5 rounded">
+              <span className="text-[10px] uppercase tracking-wider text-red-700 dark:text-red-400 font-bold bg-red-100 dark:bg-red-500/20 px-1.5 py-0.5 rounded">
                 LIVE
               </span>
               {channel.viewerCount !== null && (
@@ -109,8 +109,8 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
       {channel.isLive && channel.streamStartedAt && (
         <div className="mb-3 px-3 py-2 bg-red-500/10 rounded-lg border border-red-500/20">
           <div className="flex justify-between items-center text-xs">
-            <span className="text-red-300/70">{t("viewer.streamDuration")}</span>
-            <span className="text-red-400 font-mono">
+            <span className="text-red-700 dark:text-red-300/70">{t("viewer.streamDuration")}</span>
+            <span className="text-red-700 dark:text-red-400 font-mono">
               {formatStreamDuration(channel.streamStartedAt)}
             </span>
           </div>

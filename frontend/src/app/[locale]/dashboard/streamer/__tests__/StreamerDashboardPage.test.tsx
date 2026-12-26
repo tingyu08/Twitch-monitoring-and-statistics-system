@@ -249,6 +249,12 @@ describe("StreamerDashboardPage", () => {
       jest.runAllTimers();
     });
     expect(screen.getByText("dashboardLoadFailed")).toBeInTheDocument();
+    // ACD：裸 red-400 淺底約 2.5:1
+    expect(screen.getByText("dashboardLoadFailed")).toHaveClass(
+      "text-red-700",
+      "dark:text-red-400"
+    );
+    expect(screen.getByText("dashboardLoadFailed")).not.toHaveClass("text-red-400");
     // ZZ：錯誤分支唯一 main 且含真內容
     expect(screen.getByRole("main")).toContainElement(screen.getByText("dashboardLoadFailed"));
     expect(mockPush).toHaveBeenCalledWith("/");
@@ -348,6 +354,14 @@ describe("StreamerDashboardPage", () => {
     await user.click(screen.getByRole("button", { name: "range-7d" }));
     expect(screen.getByText("games:7d")).toBeInTheDocument();
 
+    // ACD：登出鈕裸 red-300 疊 red-500/20 淺色約 1.4:1，比照 ViewerUserHeader
+    expect(screen.getByTestId("logout-button")).toHaveClass(
+      "bg-red-100",
+      "text-red-700",
+      "dark:bg-red-500/20",
+      "dark:text-red-300"
+    );
+    expect(screen.getByTestId("logout-button")).not.toHaveClass("text-red-300");
     await user.click(screen.getByTestId("logout-button"));
     expect(mockLogout).toHaveBeenCalled();
 

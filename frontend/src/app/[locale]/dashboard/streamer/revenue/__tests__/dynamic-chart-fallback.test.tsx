@@ -44,6 +44,10 @@ describe("ABQ dynamic chart fallback（revenue 頁）", () => {
   it("三個 tab 面板 fallback 皆 h-32", () => {
     render(<RevenuePage />);
     expect(screen.getByText("loading").parentElement?.parentElement).toHaveClass("h-32");
+    // ACD：寫死深底頁 main 帶 dark，共用元件 dark: token 淺色主題也生效
+    const main = screen.getByRole("main");
+    expect(main).toHaveClass("dark");
+    expect(screen.getByText("loading").closest(".dark")).toBe(main);
 
     fireEvent.click(screen.getByRole("button", { name: "subscriptions" }));
     expect(screen.getByText("loading").parentElement?.parentElement).toHaveClass("h-32");

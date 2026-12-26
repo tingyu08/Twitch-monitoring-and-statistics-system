@@ -27,6 +27,15 @@ describe("QuickActionsPanel", () => {
     render(<QuickActionsPanel />);
 
     expect(screen.getByText("quickActions")).toBeInTheDocument();
+    // ACD：半透明深面板疊淺底白字約 3.3:1；淺色不透明 gray-800、說明 gray-300
+    const panel = screen.getByText("quickActions").closest("div");
+    expect(panel).toHaveClass("bg-gray-800", "dark:bg-gray-800/50");
+    expect(panel).not.toHaveClass("bg-gray-800/50");
+    expect(screen.getByText("quickActionEditDesc")).toHaveClass(
+      "text-gray-300",
+      "dark:text-gray-400"
+    );
+    expect(screen.getByText("quickActionEditDesc")).not.toHaveClass("text-gray-400");
     expect(screen.getByRole("link", { name: /videosLibrary/i })).toHaveAttribute(
       "href",
       "/en/dashboard/streamer/videos"

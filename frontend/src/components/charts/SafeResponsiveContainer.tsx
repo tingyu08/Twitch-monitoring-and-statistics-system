@@ -83,7 +83,7 @@ export function SafeResponsiveContainer({
 
     if (!dimensions) {
       return (
-        <div className="flex items-center justify-center h-full text-slate-500 text-sm animate-pulse">
+        <div className="flex items-center justify-center h-full text-slate-600 dark:text-slate-400 text-sm animate-pulse">
           {t("loadingChart")}
         </div>
       );

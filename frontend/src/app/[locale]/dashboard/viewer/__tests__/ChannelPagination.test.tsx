@@ -28,6 +28,21 @@ describe("ChannelPagination", () => {
     expect(onPageChange).toHaveBeenCalledWith(3);
   });
 
+  it("ACD：非目前頁鈕淺色 purple-800/白底（裸 purple-300 約 1.6:1）", () => {
+    render(<ChannelPagination t={t} totalPages={20} effectivePage={10} onPageChange={jest.fn()} />);
+    const btn = screen.getByRole("button", { name: "9" });
+    expect(btn).toHaveClass(
+      "text-purple-800",
+      "dark:text-purple-300",
+      "bg-white/50",
+      "dark:bg-white/10"
+    );
+    expect(btn).not.toHaveClass("text-purple-300");
+    const ellipsis = screen.getAllByText("...")[0];
+    expect(ellipsis).toHaveClass("text-purple-700", "dark:text-purple-300/50");
+    expect(ellipsis).not.toHaveClass("text-purple-300/50");
+  });
+
   it("renders nothing for a single page", () => {
     const { container } = render(
       <ChannelPagination t={t} totalPages={1} effectivePage={1} onPageChange={jest.fn()} />

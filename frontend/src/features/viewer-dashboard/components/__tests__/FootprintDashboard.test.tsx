@@ -238,6 +238,13 @@ describe("FootprintDashboard", () => {
     expect(screen.getByText("WatchTimeCard")).toBeInTheDocument();
     expect(screen.getByText("MessagesCard")).toBeInTheDocument();
     expect(screen.getByText("footprint.yourFootprint:Test Channel")).toBeInTheDocument();
+    // ACD：漸層標題 purple-400→pink-400 淺底約 2.7:1，改 -600 階
+    expect(screen.getByText("footprint.yourFootprint:Test Channel")).toHaveClass(
+      "from-purple-600",
+      "to-pink-600",
+      "dark:from-purple-400",
+      "dark:to-pink-400"
+    );
     expect(gridLayoutPropsRef.current.layout).toEqual([
       { i: "total-watch-time", x: 9, y: 9, w: 2, h: 2 },
     ]);

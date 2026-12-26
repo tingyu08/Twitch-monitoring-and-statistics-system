@@ -189,6 +189,18 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
     await screen.findByText("⚠️ settings.pendingDeletion.title");
     expect(screen.getByText("settings.pendingDeletion.message")).toBeInTheDocument();
+    // ACD：標題/內文淺色約 2.2/1.9:1、取消鈕白字疊 yellow-600 約 2.9:1
+    expect(screen.getByText("⚠️ settings.pendingDeletion.title")).toHaveClass(
+      "text-yellow-800",
+      "dark:text-yellow-200"
+    );
+    expect(screen.getByText("settings.pendingDeletion.message")).toHaveClass(
+      "text-yellow-800",
+      "dark:text-yellow-200/80"
+    );
+    expect(
+      screen.getByRole("button", { name: "settings.pendingDeletion.cancelButton" })
+    ).toHaveClass("bg-yellow-700", "hover:bg-yellow-800");
     expect(screen.getByText("settings.consentedAt")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "settings.pendingDeletion.cancelButton" }));

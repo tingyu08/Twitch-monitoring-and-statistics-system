@@ -59,15 +59,15 @@ export function StreamSummaryCards({
           <DateRangePicker selectedRange={range} onRangeChange={handleRangeChange} />
         </div>
         <div
-          className="bg-red-900/20 border border-red-700 rounded-lg p-6"
+          className="bg-red-50 dark:bg-red-900/20 border border-red-300 dark:border-red-700 rounded-lg p-6"
           role="alert"
           aria-live="assertive"
         >
-          <p className="text-red-400">⚠️ {error}</p>
+          <p className="text-red-800 dark:text-red-400">⚠️ {error}</p>
           <button
             type="button"
             onClick={() => void refetch()}
-            className="mt-4 px-4 py-2 bg-purple-600 hover:bg-purple-700 rounded-lg text-sm transition-colors"
+            className="mt-4 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm transition-colors"
           >
             {t("charts.states.retry")}
           </button>

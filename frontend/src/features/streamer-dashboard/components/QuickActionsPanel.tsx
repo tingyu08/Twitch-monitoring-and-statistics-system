@@ -15,7 +15,9 @@ export function QuickActionsPanel({ onManageSettings }: QuickActionsPanelProps) 
   const locale = (params?.locale as string) || "zh-TW";
 
   return (
-    <div className="bg-gray-800/50 backdrop-blur-sm rounded-xl p-6 border border-gray-700/50">
+    // ACD：半透明深面板疊淺底變中灰（白字約 3.3:1、說明約 1.3:1）；
+    // 淺色改不透明 gray-800、說明 gray-300，深色原樣
+    <div className="bg-gray-800 dark:bg-gray-800/50 backdrop-blur-sm rounded-xl p-6 border border-gray-700/50">
       <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
         <Settings className="w-5 h-5 text-purple-400" />
         {t("quickActions")}
@@ -34,7 +36,9 @@ export function QuickActionsPanel({ onManageSettings }: QuickActionsPanelProps) 
           </div>
           <div className="text-left">
             <span className="block text-white font-medium">{t("manageSettings")}</span>
-            <span className="text-xs text-gray-400">{t("quickActionEditDesc")}</span>
+            <span className="text-xs text-gray-300 dark:text-gray-400">
+              {t("quickActionEditDesc")}
+            </span>
           </div>
         </button>
 
@@ -50,7 +54,9 @@ export function QuickActionsPanel({ onManageSettings }: QuickActionsPanelProps) 
           </div>
           <div className="text-left">
             <span className="block text-white font-medium">{t("videosLibrary")}</span>
-            <span className="text-xs text-gray-400">{t("videosLibraryDesc")}</span>
+            <span className="text-xs text-gray-300 dark:text-gray-400">
+              {t("videosLibraryDesc")}
+            </span>
           </div>
         </Link>
 
@@ -66,7 +72,9 @@ export function QuickActionsPanel({ onManageSettings }: QuickActionsPanelProps) 
           </div>
           <div className="text-left">
             <span className="block text-white font-medium">{t("viewRevenue")}</span>
-            <span className="text-xs text-gray-400">{t("quickActionRevenueDesc")}</span>
+            <span className="text-xs text-gray-300 dark:text-gray-400">
+              {t("quickActionRevenueDesc")}
+            </span>
           </div>
         </Link>
       </div>

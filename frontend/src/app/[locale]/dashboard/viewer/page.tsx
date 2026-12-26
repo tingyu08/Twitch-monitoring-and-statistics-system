@@ -177,7 +177,7 @@ export default function ViewerDashboardPage() {
         />
 
         {error && (
-          <div className="mb-6 p-4 bg-red-500/20 border border-red-500/30 text-red-300 rounded-xl backdrop-blur-sm">
+          <div className="mb-6 p-4 bg-red-50 dark:bg-red-500/20 border border-red-300 dark:border-red-500/30 text-red-800 dark:text-red-300 rounded-xl backdrop-blur-sm">
             {error}
           </div>
         )}

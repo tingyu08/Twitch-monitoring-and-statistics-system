@@ -161,7 +161,7 @@ export function SubscriptionTrendChart({
           />
         </LineChart>
       </SafeResponsiveContainer>
-      <div className="mt-4 text-xs text-gray-400 text-center">
+      <div className="mt-4 text-xs text-gray-600 dark:text-gray-400 text-center">
         <p>
           💡 <span id={tipId}>{t("tip")}</span>
         </p>
