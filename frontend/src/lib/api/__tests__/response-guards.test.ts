@@ -120,6 +120,52 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isGameStatsArray(["x"])).toBe(false);
     expect(isTopSupporterArray([null])).toBe(false);
   });
+
+  // ACO：revenue 陣列逐筆分級。date 必填 string 是 Bits/Subs 裸
+  // slice(5) 前提（數字 date 延遲 throw、重複日+缺 date 也 throw）；
+  // UI 裸用數值必填，有 fallback 者存在才驗，UI 未讀者不驗。
+  it("revenue bits 逐筆欄位分級", () => {
+    const good = { date: "2026-03-10", totalBits: 100, estimatedRevenue: 1, eventCount: 2 };
+    expect(isBitsRevenueArray([good])).toBe(true);
+    expect(isBitsRevenueArray([{}])).toBe(false);
+    expect(isBitsRevenueArray([{ ...good, date: 20260310 }])).toBe(false);
+    expect(isBitsRevenueArray([{ ...good, date: null }])).toBe(false);
+    expect(isBitsRevenueArray([{ date: good.date, eventCount: 2 }])).toBe(false);
+    expect(isBitsRevenueArray([{ ...good, eventCount: "2" }])).toBe(false);
+    // estimatedRevenue 元件未讀，不驗
+    expect(isBitsRevenueArray([{ ...good, estimatedRevenue: "1" }])).toBe(true);
+  });
+
+  it("revenue subscriptions 逐筆欄位分級", () => {
+    const good = {
+      date: "2026-03-10",
+      tier1Count: 1,
+      tier2Count: 0,
+      tier3Count: 0,
+      totalSubscribers: 1,
+      estimatedRevenue: 5,
+    };
+    expect(isSubscriptionRevenueArray([good])).toBe(true);
+    expect(isSubscriptionRevenueArray([{}])).toBe(false);
+    expect(isSubscriptionRevenueArray([{ ...good, date: 20260310 }])).toBe(false);
+    expect(isSubscriptionRevenueArray([{ date: good.date }])).toBe(false);
+    expect(isSubscriptionRevenueArray([{ ...good, estimatedRevenue: "5" }])).toBe(false);
+    expect(isSubscriptionRevenueArray([{ ...good, tier1Count: "1" }])).toBe(false);
+    // tier/estimatedRevenue 有 fallback，缺席放行
+    expect(isSubscriptionRevenueArray([{ date: good.date, totalSubscribers: 1 }])).toBe(true);
+  });
+
+  it("top-supporters 逐筆欄位分級", () => {
+    const good = { userName: "fan", totalBits: 100, eventCount: 2 };
+    expect(isTopSupporterArray([good])).toBe(true);
+    expect(isTopSupporterArray([{}])).toBe(false);
+    expect(isTopSupporterArray([{ userName: "fan", eventCount: 2 }])).toBe(false);
+    expect(isTopSupporterArray([{ ...good, userName: {} }])).toBe(false);
+    expect(isTopSupporterArray([{ ...good, userName: null }])).toBe(false);
+    expect(isTopSupporterArray([{ ...good, eventCount: {} }])).toBe(false);
+    // userName/eventCount 缺席只顯示空，放行
+    expect(isTopSupporterArray([{ totalBits: 100 }])).toBe(true);
+  });
 });
 
 /**

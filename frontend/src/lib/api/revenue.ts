@@ -7,7 +7,13 @@ import {
   RequestTimeoutError,
   resolveErrorMessage,
 } from "./httpClient";
-import { isRecord, isRecordArray, optionalBoolean, optionalNumber } from "./response-guards";
+import {
+  isRecord,
+  isRecordArray,
+  optionalBoolean,
+  optionalNumber,
+  optionalString,
+} from "./response-guards";
 
 /**
  * 收益端點 API（第 6 輪審查 VQ / ARC-6）。
@@ -63,7 +69,20 @@ export type TopSupporter = Schemas["TopSupporter"];
 /**
  * ZQ（TYP-4）：收益回應守衛。overview 錨點為 subscriptions/bits
  * 巢狀物件與 totalEstimatedRevenue，形狀錯誤以前在 render 時爆掉
- * 或顯示假零；陣列端點只驗陣列與每筆物件（子集 mock 相容）。
+ * 或顯示假零。
+ *
+ * ACO 陣列端點逐筆分級（真 recharts 探針）：UI 裸用、缺失會 throw
+ * 或顯示 NaN 的欄位必填（bits/subs 的 date 與加總/成長率數值、
+ * topSupporters totalBits 的 toLocaleString）；有 fallback 的欄位
+ * 存在才驗型別（subs estimatedRevenue 字串會讓 toFixed throw、
+ * supporter userName/eventCount 物件會讓 React render throw）；
+ * UI 未讀的 bits estimatedRevenue 不驗，驗了只會誤殺。date 必填
+ * string 是 Bits/Subs tickFormatter 裸 value.slice(5) 的安全前提：
+ * 數字 date 尺寸到達後 throw，缺失/null 在重複日期同批時也 throw
+ * （單筆或不重複時 recharts 不呼叫 formatter、不 throw）。擋下後
+ * 面板走 RevenueErrorState（無上報、無重新整理鈕），取代 boundary
+ * 錯誤卡，與其他 ZQ 守衛一致。MessageTrend 同查不需比照：
+ * formatMonthDay 有 typeof 檢查，壞 date/值探針皆不 throw。
  */
 export function isRevenueOverview(data: unknown): data is RevenueOverviewData {
   if (!isRecord(data)) return false;
@@ -79,15 +98,42 @@ export function isRevenueOverview(data: unknown): data is RevenueOverviewData {
 }
 
 export function isSubscriptionRevenueArray(data: unknown): data is SubscriptionRevenueDataPoint[] {
-  return isRecordArray(data);
+  return (
+    isRecordArray(data) &&
+    data.every(
+      (item) =>
+        typeof item.date === "string" &&
+        typeof item.totalSubscribers === "number" &&
+        optionalNumber(item, "tier1Count") &&
+        optionalNumber(item, "tier2Count") &&
+        optionalNumber(item, "tier3Count") &&
+        optionalNumber(item, "estimatedRevenue")
+    )
+  );
 }
 
 export function isBitsRevenueArray(data: unknown): data is BitsRevenueDataPoint[] {
-  return isRecordArray(data);
+  return (
+    isRecordArray(data) &&
+    data.every(
+      (item) =>
+        typeof item.date === "string" &&
+        typeof item.totalBits === "number" &&
+        typeof item.eventCount === "number"
+    )
+  );
 }
 
 export function isTopSupporterArray(data: unknown): data is TopSupporter[] {
-  return isRecordArray(data);
+  return (
+    isRecordArray(data) &&
+    data.every(
+      (item) =>
+        typeof item.totalBits === "number" &&
+        optionalString(item, "userName") &&
+        optionalNumber(item, "eventCount")
+    )
+  );
 }
 
 export function getRevenueOverview(signal?: AbortSignal): Promise<RevenueOverviewData> {

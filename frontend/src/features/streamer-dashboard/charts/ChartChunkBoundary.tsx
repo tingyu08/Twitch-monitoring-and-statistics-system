@@ -76,14 +76,18 @@ export function ChartChunkErrorCard({
  * - 可達的延遲路徑是自抓資料面板（revenue 三面板換 days/同步
  *   後先 spinner、回應到達才 throw）：使用者觸發，重播是正確
  *   回饋，焦點在 select/同步鈕不在卡上，且等的是網路（逾時
- *   30 秒），數百毫秒寬限蓋不住。
+ *   30 秒），數百毫秒寬限蓋不住。ACO 後 bits/subs 已知壞形狀
+ *   （數字/缺失 date 等）先在 revenue.ts 守衛擋下、變 API 錯誤
+ *   UI，延遲 throw 只剩守衛未預見形狀與 overview 巢狀欄位；
+ *   重播語意不變（真路徑測試見 revenue 頁 delayed-replay）。
  * - 輪詢頁 prop 傳入的圖，延遲 throw 曾有一條真路徑：
  *   dailyBreakdown 非陣列放行守衛、recharts 尺寸到達後才
  *   throw（ACK 探針實測），已在 isChannelDetailResponse 守衛
  *   擋下。其餘壞形狀（[null]/[{}]/型別錯值）探針實測 recharts
  *   不 throw（僅 MessageTrend 一張的結論）。
- * - 輪詢頁自訂 formatter 的安全前提：ViewerTrends tickFormatter
+ * - 自訂 formatter 的安全前提：ViewerTrends tickFormatter
  *   裸 value.slice(5) 靠 aggregateByDay 保證 date 是字串；
+ *   Bits/Subs 裸 slice 靠 revenue.ts 守衛 date 必填 string；
  *   MessageTrend 靠 formatMonthDay 型別檢查。改動這些前提、
  *   在輪詢頁新增自抓資料的圖或自訂 formatter/content 元件時，
  *   須重估延遲重播。
