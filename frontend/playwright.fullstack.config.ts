@@ -111,6 +111,9 @@ export default defineConfig({
         BACKEND_URL: "http://127.0.0.1:4000",
         NEXT_PUBLIC_BACKEND_URL: "http://localhost:4000",
         NEXT_PUBLIC_API_BASE_URL: "http://localhost:4000",
+        // 前端 OAuth login route 需要 client id，否則導向 server_config；
+        // dummy 值與後端一致，authorize URL 斷言以此為準。
+        TWITCH_CLIENT_ID: "e2e-dummy-client-id",
       },
     },
   ],

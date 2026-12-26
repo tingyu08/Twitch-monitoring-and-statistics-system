@@ -112,3 +112,16 @@ test("parseArgs 驗證必填與 --min 範圍", () => {
     /0-100/
   );
 });
+
+test("過期基準（檔案已刪/基準已達下限）會紅，別 prefix 的基準不誤殺", () => {
+  const missing = evaluate({ baseline: { "backend/src/gone.ts": 0 } });
+  assert.equal(missing.failures.length, 1);
+  assert.match(missing.failures[0].reason, /已不存在/);
+
+  const reached = evaluate({ baseline: { "backend/src/ok.ts": 80 } });
+  assert.equal(reached.failures.length, 1);
+  assert.match(reached.failures[0].reason, /已達下限/);
+
+  const otherPrefix = evaluate({ baseline: { "frontend/src/gone.tsx": 0 } });
+  assert.equal(otherPrefix.failures.length, 0);
+});

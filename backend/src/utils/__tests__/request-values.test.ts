@@ -1,4 +1,9 @@
-import { getSingleStringValue, getStringWithDefault } from "../request-values";
+import {
+  getRecordField,
+  getSingleStringValue,
+  getStringField,
+  getStringWithDefault,
+} from "../request-values";
 
 describe("request-values", () => {
   describe("getSingleStringValue", () => {
@@ -31,6 +36,30 @@ describe("request-values", () => {
     it("returns fallback when parsed value is undefined", () => {
       expect(getStringWithDefault([123], "fallback")).toBe("fallback");
       expect(getStringWithDefault(undefined, "fallback")).toBe("fallback");
+    });
+  });
+
+  describe("getRecordField / getStringField", () => {
+    it("returns the raw field value, including non-strings (presence checks)", () => {
+      expect(getRecordField({ state: "abc" }, "state")).toBe("abc");
+      expect(getRecordField({ state: 123 }, "state")).toBe(123);
+      expect(getRecordField({ state: null }, "state")).toBeNull();
+    });
+
+    it("returns undefined for missing keys and non-object input", () => {
+      expect(getRecordField({ other: 1 }, "state")).toBeUndefined();
+      expect(getRecordField(null, "state")).toBeUndefined();
+      expect(getRecordField(undefined, "state")).toBeUndefined();
+      expect(getRecordField("state", "state")).toBeUndefined();
+      expect(getRecordField(123, "state")).toBeUndefined();
+    });
+
+    it("getStringField only returns string values", () => {
+      expect(getStringField({ state: "abc" }, "state")).toBe("abc");
+      expect(getStringField({ state: 123 }, "state")).toBeUndefined();
+      expect(getStringField({ state: null }, "state")).toBeUndefined();
+      expect(getStringField(null, "state")).toBeUndefined();
+      expect(getStringField({}, "state")).toBeUndefined();
     });
   });
 });

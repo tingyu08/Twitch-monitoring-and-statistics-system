@@ -71,7 +71,7 @@ jobs:
         with:
           node-version: 22
       - name: Test audit allowlist and flaky report logic
-        run: node --test scripts/audit-production-deps.test.mjs scripts/report-flaky-e2e.test.mjs
+        run: node --test scripts/*.test.mjs
       - name: npm audit (production deps, high+)
         run: node scripts/audit-production-deps.mjs
   backend:
@@ -372,6 +372,7 @@ jobs:
           npx prisma migrate deploy
           npm run db:seed
           echo "E2E_STREAMER_ID=$(node scripts/e2e-streamer-id.mjs)" >> "$GITHUB_ENV"
+          echo "E2E_VIEWER_ID=$(node scripts/e2e-viewer-id.mjs)" >> "$GITHUB_ENV"
       - name: Generate ephemeral secrets
         run: |
           jwt_secret=$(openssl rand -hex 32)

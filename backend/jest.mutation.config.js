@@ -11,5 +11,8 @@ module.exports = {
   testMatch: [
     "<rootDir>/src/utils/__tests__/crypto.utils.test.ts",
     "<rootDir>/src/utils/__tests__/iso-date.test.ts",
+    "<rootDir>/src/utils/__tests__/channel-id.test.ts",
+    "<rootDir>/src/utils/__tests__/request-values.test.ts",
+    "<rootDir>/src/utils/__tests__/seed-guard.test.ts",
   ],
 };

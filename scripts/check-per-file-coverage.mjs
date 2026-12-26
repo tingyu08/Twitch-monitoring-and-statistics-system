@@ -129,6 +129,18 @@ export function evaluatePerFileCoverage({
       failures.push({ file, percent, required, reason: "低於逐檔下限/基準" });
     }
   }
+  // 過期基準：檔案已刪或基準已達下限的豁免留著只會掩蓋清單膨脹，
+  // 逼補測試者同步移除該筆。只查本 prefix 的基準（另一 workspace
+  // 的基準由它自己的檢查負責）。
+  const diskSet = new Set(diskFiles);
+  for (const [file, required] of Object.entries(baseline)) {
+    if (!file.startsWith(`${prefix}/`)) continue;
+    if (!diskSet.has(file)) {
+      failures.push({ file, percent: null, required, reason: "基準檔已不存在，請移除豁免" });
+    } else if (required >= min) {
+      failures.push({ file, percent: null, required, reason: "基準已達下限，請移除豁免" });
+    }
+  }
   for (const file of diskFiles) {
     if (!isCheckableSourceFile(file, prefix) || coverageByRelPath.has(file)) continue;
     if (isTypeOnlyOrReExport(readSource(file))) continue;

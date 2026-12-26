@@ -23,8 +23,12 @@ describe("assertSeedTargetAllowed (review-r4-U)", () => {
   });
 
   it("does not treat substrings like 'latest' or 'device' as safe segments", () => {
-    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost/latest", {})).toThrow();
-    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost/device", {})).toThrow();
+    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost/latest", {})).toThrow(
+      /SEED_CONFIRM_DATABASE=latest/
+    );
+    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost/device", {})).toThrow(
+      /SEED_CONFIRM_DATABASE=device/
+    );
   });
 
   it("allows a non-safe database only when SEED_CONFIRM_DATABASE matches exactly", () => {
@@ -37,12 +41,12 @@ describe("assertSeedTargetAllowed (review-r4-U)", () => {
       assertSeedTargetAllowed("postgresql://u:p@localhost/twitch", {
         SEED_CONFIRM_DATABASE: "other",
       })
-    ).toThrow();
+    ).toThrow(/SEED_CONFIRM_DATABASE=twitch/);
     expect(() =>
       assertSeedTargetAllowed("postgresql://u:p@localhost/twitch", {
         SEED_CONFIRM_DATABASE: "1",
       })
-    ).toThrow();
+    ).toThrow(/SEED_CONFIRM_DATABASE=twitch/);
   });
 
   it("always rejects NODE_ENV=production, even with confirmation or a test name", () => {
@@ -60,8 +64,12 @@ describe("assertSeedTargetAllowed (review-r4-U)", () => {
   });
 
   it("rejects unparseable URLs and missing database names", () => {
-    expect(() => assertSeedTargetAllowed("not a url", {})).toThrow();
-    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost:5432/", {})).toThrow();
-    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost", {})).toThrow();
+    expect(() => assertSeedTargetAllowed("not a url", {})).toThrow(/無法解析/);
+    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost:5432/", {})).toThrow(
+      /未指定資料庫名稱/
+    );
+    expect(() => assertSeedTargetAllowed("postgresql://u:p@localhost", {})).toThrow(
+      /未指定資料庫名稱/
+    );
   });
 });

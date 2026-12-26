@@ -10,6 +10,16 @@ import { render } from "@testing-library/react";
 import axe from "axe-core";
 
 import { DeleteAccountModal } from "@/features/viewer-settings/components/DeleteAccountModal";
+import { PrivacyToggleRow } from "@/features/viewer-settings/components/PrivacyToggleRow";
+import { SaveTemplateDialog } from "@/features/streamer-dashboard/components/SaveTemplateDialog";
+import { DateRangePicker } from "@/features/viewer-dashboard/components/DateRangePicker";
+import LocaleSwitcher from "@/components/LocaleSwitcher";
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn() }),
+  usePathname: () => "/zh-TW/dashboard",
+  useParams: () => ({ locale: "zh-TW" }),
+}));
 
 import { DialogPanel } from "../DialogPanel";
 
@@ -21,7 +31,7 @@ async function violationsOf(container: HTMLElement) {
   return results.violations;
 }
 
-describe("axe 無障礙檢查（AEN #43）", () => {
+describe("axe 無障礙檢查", () => {
   it("DialogPanel（含標籤與按鈕）無 axe violation", async () => {
     const { container } = render(
       <DialogPanel ariaLabel="設定對話框" onClose={jest.fn()}>
@@ -43,6 +53,46 @@ describe("axe 無障礙檢查（AEN #43）", () => {
         onConfirmDelete={jest.fn()}
       />
     );
+    expect(await violationsOf(container)).toEqual([]);
+  });
+
+  it("PrivacyToggleRow（switch + 說明關聯）無 axe violation", async () => {
+    const { container } = render(
+      <PrivacyToggleRow
+        label="暫停資料收集"
+        description="暫停後不再記錄觀看與訊息資料"
+        checked={false}
+        disabled={false}
+        onToggle={jest.fn()}
+      />
+    );
+    expect(await violationsOf(container)).toEqual([]);
+  });
+
+  it("SaveTemplateDialog（輸入框與按鈕）無 axe violation", async () => {
+    const { container } = render(
+      <SaveTemplateDialog
+        showSaveTemplateDialog
+        newTemplateName="晚間開台"
+        isTitleBlank={false}
+        isGameUnselected={false}
+        isTagPending={false}
+        templateActionLoading={false}
+        onNewTemplateNameChange={jest.fn()}
+        onClose={jest.fn()}
+        onCreateTemplate={jest.fn()}
+      />
+    );
+    expect(await violationsOf(container)).toEqual([]);
+  });
+
+  it("DateRangePicker（日期範圍觸發鈕）無 axe violation", async () => {
+    const { container } = render(<DateRangePicker onRangeSelect={jest.fn()} />);
+    expect(await violationsOf(container)).toEqual([]);
+  });
+
+  it("LocaleSwitcher（語言 select）無 axe violation", async () => {
+    const { container } = render(<LocaleSwitcher />);
     expect(await violationsOf(container)).toEqual([]);
   });
 

@@ -23,6 +23,7 @@ jest.mock("crypto", () => ({
 }));
 
 import crypto from "crypto";
+import { logger } from "../logger";
 import {
   encryptToken,
   decryptToken,
@@ -74,6 +75,7 @@ describe("encryptToken", () => {
     });
 
     expect(() => encryptToken("token")).toThrow("Token encryption failed");
+    expect(logger.error).toHaveBeenCalledWith("AUTH", "encryptToken failed: UnknownError");
     spy.mockRestore();
   });
 });
@@ -126,6 +128,7 @@ describe("decryptToken", () => {
     });
 
     expect(() => decryptToken("abcd")).toThrow("Token decryption failed");
+    expect(logger.error).toHaveBeenCalledWith("AUTH", "decryptToken failed: UnknownError");
     spy.mockRestore();
   });
 });
