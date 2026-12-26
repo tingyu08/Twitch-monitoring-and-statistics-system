@@ -150,10 +150,10 @@ describe("admin 12 操作 handler 500 envelope 符合 AdminInternalError（ZP）
       url: "/api/admin/tokens/stats",
       pathName: "/api/admin/tokens/stats",
       arrange: () => {
-        const job = loadModule<typeof import("../jobs/validate-tokens.job")>(
-          "../jobs/validate-tokens.job"
-        );
-        jest.spyOn(job, "getTokenStatusStats").mockRejectedValue(boom());
+        const { tokenValidationService } = loadModule<
+          typeof import("../services/token-validation.service")
+        >("../services/token-validation.service");
+        jest.spyOn(tokenValidationService, "getTokenStats").mockRejectedValue(boom());
       },
     },
     {
@@ -175,8 +175,8 @@ describe("admin 12 操作 handler 500 envelope 符合 AdminInternalError（ZP）
       pathName: "/api/admin/tokens/validate-all",
       body: {},
       arrange: () => {
-        const job = loadModule<typeof import("../jobs/validate-tokens.job")>(
-          "../jobs/validate-tokens.job"
+        const job = loadModule<typeof import("../services/token-validation-job.service")>(
+          "../services/token-validation-job.service"
         );
         jest.spyOn(job, "validateTokensJob").mockRejectedValue(boom());
       },
@@ -203,10 +203,10 @@ describe("admin 12 操作 handler 500 envelope 符合 AdminInternalError（ZP）
       pathName: "/api/admin/tokens/{tokenId}/validate",
       body: {},
       arrange: () => {
-        const job = loadModule<typeof import("../jobs/validate-tokens.job")>(
-          "../jobs/validate-tokens.job"
-        );
-        jest.spyOn(job, "validateSingleToken").mockRejectedValue(boom());
+        const { tokenValidationService } = loadModule<
+          typeof import("../services/token-validation.service")
+        >("../services/token-validation.service");
+        jest.spyOn(tokenValidationService, "validateAndUpdateToken").mockRejectedValue(boom());
       },
     },
     {

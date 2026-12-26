@@ -1,9 +1,9 @@
 import { Prisma } from "@prisma/client";
 
-import { prisma } from "../../db/prisma";
-import { logger } from "../../utils/logger";
-import { lockViewerWrites } from "../../utils/viewer-write-lock";
-import { cacheManager } from "../../utils/cache-manager";
+import { prisma } from "../db/prisma";
+import { logger } from "../utils/logger";
+import { lockViewerWrites } from "../utils/viewer-write-lock";
+import { cacheManager } from "../utils/cache-manager";
 import { persistSummaryRows } from "./viewer-summary-persistence.repository";
 import { buildFollowedChannelsFromSource } from "./viewer-summary-read.repository";
 

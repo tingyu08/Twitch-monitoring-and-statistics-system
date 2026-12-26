@@ -11,9 +11,7 @@ import {
   getActiveDaysWindowStarts,
   lifetimeStatsAggregator,
 } from "../services/lifetime-stats-aggregator.service";
-// ARC-2 例外：摘要刷新實作在 modules/viewer/viewer.service（與 viewer 查詢共用快取），暫留。
-// eslint-disable-next-line no-restricted-imports
-import { refreshViewerChannelSummaryForViewer } from "../modules/viewer/viewer.service";
+import { refreshViewerChannelSummaryForViewer } from "../services/viewer-summary-refresh.service";
 import { queueViewerSummaryRefresh } from "../services/summary-refresh-queue.service";
 import "./summary-refresh-wiring";
 import { armJobStuckWatchdog, recordJobRun } from "../utils/job-status";

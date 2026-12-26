@@ -23,12 +23,12 @@ import { prisma } from "../../../db/prisma";
 import { Client } from "pg";
 
 import { createPgTestDb, describePg, TEST_POSTGRES_URL } from "../../../../test-helpers/pg-test-db";
-import { persistSummaryRows } from "../viewer-summary-persistence.repository";
+import { persistSummaryRows } from "../../../services/viewer-summary-persistence.repository";
 import {
   buildFollowedChannelsFromSource,
   fetchSummaryRows,
-} from "../viewer-summary-read.repository";
-import { syncSummaryStatsFromLifetime } from "../viewer-summary-refresh.service";
+} from "../../../services/viewer-summary-read.repository";
+import { syncSummaryStatsFromLifetime } from "../../../services/viewer-summary-refresh.service";
 import type { FollowedChannelResult } from "../viewer.types";
 
 const pg = createPgTestDb("summary_raw_pg");

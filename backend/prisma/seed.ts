@@ -43,7 +43,6 @@ function randomDateInRange(startDate: Date, endDate: Date): Date {
 interface StreamerConfig {
   twitchUserId: string;
   displayName: string;
-  email?: string;
   avatarUrl?: string;
 }
 
@@ -63,7 +62,6 @@ async function main() {
   await prisma.viewerChannelMessage.deleteMany();
   await prisma.viewerChannelMessageDailyAgg.deleteMany();
   await prisma.viewerChannelDailyStat.deleteMany();
-  await prisma.channelDailyStat.deleteMany();
   await prisma.streamSession.deleteMany();
   await prisma.twitchToken.deleteMany();
   await prisma.channel.deleteMany();
@@ -76,13 +74,11 @@ async function main() {
     {
       twitchUserId: "test_twitch_123",
       displayName: "TestStreamer",
-      email: "test@example.com",
       avatarUrl: "https://static-cdn.jtvnw.net/jtv_user_pictures/test-profile_image-300x300.png",
     },
     {
       twitchUserId: "56889365",
       displayName: "咖波可可愛愛",
-      email: "capookawaii@example.com",
       avatarUrl:
         "https://static-cdn.jtvnw.net/jtv_user_pictures/capookawaii-profile_image-300x300.png",
     },
@@ -106,31 +102,26 @@ async function main() {
     {
       twitchUserId: "mock_streamer_ch_1",
       displayName: "Shroud",
-      email: "shroud@example.com",
       avatarUrl: "https://ui-avatars.com/api/?name=Shroud&background=random",
     },
     {
       twitchUserId: "mock_streamer_ch_2",
       displayName: "Pokimane",
-      email: "pokimane@example.com",
       avatarUrl: "https://ui-avatars.com/api/?name=Pokimane&background=random",
     },
     {
       twitchUserId: "mock_streamer_ch_3",
       displayName: "xQc",
-      email: "xqc@example.com",
       avatarUrl: "https://ui-avatars.com/api/?name=xQc&background=random",
     },
     {
       twitchUserId: "mock_streamer_ch_4",
       displayName: "LilyPichu",
-      email: "lilypichu@example.com",
       avatarUrl: "https://ui-avatars.com/api/?name=LilyPichu&background=random",
     },
     {
       twitchUserId: "mock_streamer_ch_5",
       displayName: "DisguisedToast",
-      email: "toast@example.com",
       avatarUrl: "https://ui-avatars.com/api/?name=Toast&background=random",
     },
   ];
@@ -184,7 +175,6 @@ async function main() {
         twitchUserId: streamerConfig.twitchUserId,
         displayName: streamerConfig.displayName,
         avatarUrl: streamerConfig.avatarUrl,
-        email: streamerConfig.email,
       },
     });
     createdStreamers[streamerConfig.twitchUserId] = streamer.id;
@@ -198,7 +188,6 @@ async function main() {
         twitchUserId: streamerConfig.twitchUserId,
         displayName: streamerConfig.displayName,
         avatarUrl: streamerConfig.avatarUrl,
-        email: streamerConfig.email,
       },
     });
     createdStreamers[streamerConfig.twitchUserId] = streamer.id;
@@ -314,53 +303,6 @@ async function main() {
 
     await prisma.streamSession.createMany({ data: sessions });
     totalSessions += sessions.length;
-
-    // 建立每日統計
-    const dailyStats: Array<{
-      channelId: string;
-      date: Date;
-      streamSeconds: number;
-      streamCount: number;
-      avgViewers: number;
-      peakViewers: number;
-      subsTotal: number;
-      subsDelta: number;
-    }> = [];
-
-    const sessionsByDate = new Map<string, typeof sessions>();
-    for (const session of sessions) {
-      const dateKey = session.startedAt.toISOString().split("T")[0];
-      const bucket = sessionsByDate.get(dateKey);
-      if (bucket) {
-        bucket.push(session);
-      } else {
-        sessionsByDate.set(dateKey, [session]);
-      }
-    }
-
-    let runningSubsTotal = randomInt(500, 2000);
-    for (const [dateStr, daySessions] of sessionsByDate) {
-      const totalSeconds = daySessions.reduce((sum, s) => sum + s.durationSeconds, 0);
-      const avgViewers = Math.round(
-        daySessions.reduce((sum, s) => sum + s.avgViewers, 0) / daySessions.length
-      );
-      const peakViewers = Math.max(...daySessions.map((s) => s.peakViewers));
-      const subsDelta = randomInt(-5, 20);
-      runningSubsTotal += subsDelta;
-
-      dailyStats.push({
-        channelId,
-        date: new Date(dateStr),
-        streamSeconds: totalSeconds,
-        streamCount: daySessions.length,
-        avgViewers,
-        peakViewers,
-        subsTotal: runningSubsTotal,
-        subsDelta,
-      });
-    }
-
-    await prisma.channelDailyStat.createMany({ data: dailyStats });
   }
   console.log(`  ✅ 建立 ${totalSessions} 筆開台紀錄`);
 
@@ -414,24 +356,11 @@ async function main() {
     console.log("💬 建立觀眾訊息...");
 
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const sampleMessages = [
-      "哈囉！",
-      "今天玩什麼？",
-      "太強了吧！",
-      "笑死 XDDD",
-      "加油加油！",
-      "這個厲害",
-      "晚安～",
-      "+1",
-      "好好笑",
-      "來了來了",
-    ];
 
     const messages: Array<{
       messageDedupKey: string;
       viewerId: string;
       channelId: string;
-      messageText: string;
       messageType: string;
       timestamp: Date;
     }> = [];
@@ -448,7 +377,6 @@ async function main() {
           messageDedupKey: `seed:${capooViewer.id}:${capooChannelId}:${messages.length}`,
           viewerId: capooViewer.id,
           channelId: capooChannelId,
-          messageText: sampleMessages[randomInt(0, sampleMessages.length - 1)],
           messageType: Math.random() > 0.95 ? "CHEER" : "CHAT",
           timestamp,
         });
@@ -520,12 +448,9 @@ async function main() {
         messageDedupKey: string;
         viewerId: string;
         channelId: string;
-        messageText: string;
         messageType: string;
         timestamp: Date;
       }> = [];
-
-      const sampleMsgs = ["Hello!", "Nice!", "哈囉", "LOL", "GG", "+1"];
 
       for (let day = 0; day < 30; day++) {
         const baseDate = new Date(thirtyDaysAgo.getTime() + day * 24 * 60 * 60 * 1000);
@@ -539,7 +464,6 @@ async function main() {
             messageDedupKey: `seed:${yourViewer.id}:${mockChannelId}:${mockMessages.length}`,
             viewerId: yourViewer.id,
             channelId: mockChannelId,
-            messageText: sampleMsgs[randomInt(0, sampleMsgs.length - 1)],
             messageType: Math.random() > 0.95 ? "CHEER" : "CHAT",
             timestamp,
           });

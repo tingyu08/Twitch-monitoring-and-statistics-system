@@ -2,9 +2,6 @@ import cron from "node-cron";
 import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
 import { prisma } from "../db/prisma";
-// ARC-2 例外：訂閱同步核心在 modules/streamer/revenue-subscription-sync.service（經 revenue.service facade），整份搬移屬大搬家，暫留。
-// eslint-disable-next-line no-restricted-imports
-import { revenueService } from "../modules/streamer/revenue.service";
 import { cacheManager } from "../utils/cache-manager";
 import { logger } from "../utils/logger";
 import { awaitCronJitter } from "../utils/cron-task";
@@ -74,18 +71,27 @@ function recordWorkerOutcome(streamerId: string, outcome: WorkerOutcome, error?:
   });
 }
 
+/** AEQ（#58）：訂閱同步/prewarm 實作在 modules/streamer，jobs 不得 import
+ * modules；由組合根 workers.ts 注入 revenueService（同一實例，in-flight
+ * 去重與 controller 路徑共用）。 */
+export interface RevenueSyncDeps {
+  syncSubscriptionSnapshot: (streamerId: string) => Promise<void>;
+  prewarmRevenueCache: (streamerId: string) => Promise<void>;
+}
+
 /**
  * revenue-sync 佇列處理器。註冊集中在 workers.ts 的 startWorkers()，
  * import 本模組不啟動 worker。
  */
 export async function processRevenueSyncJob(
   data: RevenueSyncJobData,
+  deps: RevenueSyncDeps,
   attempt: QueueAttemptInfo = { isFinalAttempt: false }
 ): Promise<void> {
   const { streamerId } = data;
 
   // VW（QUA-7）：統一 withTimeout，訊息維持 Timeout after 60s（測試斷言）
-  const syncPromise = revenueService.syncSubscriptionSnapshot(streamerId);
+  const syncPromise = deps.syncSubscriptionSnapshot(streamerId);
   try {
     await withTimeout(
       syncPromise,
@@ -121,7 +127,7 @@ export async function processRevenueSyncJob(
     await withTimeout(
       (async () => {
         await cacheManager.deleteRevenueCache(streamerId);
-        await revenueService.prewarmRevenueCache(streamerId);
+        await deps.prewarmRevenueCache(streamerId);
       })(),
       CACHE_PREWARM_TIMEOUT_MS,
       CACHE_PREWARM_TIMEOUT_MESSAGE

@@ -8,7 +8,6 @@
 import cron from "node-cron";
 import { readEnv } from "../config/env-schema";
 import type { ScheduledTask } from "node-cron";
-import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { unifiedTwitchService } from "../services/unified-twitch.service";
@@ -41,63 +40,7 @@ export interface ChannelStatsSyncResult {
   failed: number;
   /** VU（ERR-2）：Twitch 查無此帳號（已刪除/封禁）；不算成功也不算失敗。 */
   notFound: number;
-  dailyStatsUpdated: number;
 }
-
-interface DailySessionRow {
-  channelId: string;
-  startedAt: Date;
-  endedAt: Date | null;
-  avgViewers: number | null;
-  peakViewers: number | null;
-}
-
-// 第 1 輪審查次要項目：把 session 按與當天的重疊秒數切分後依頻道聚合。
-// 跨午夜的場（例如 23:00–01:00）前一天與後一天各得 3600 秒；直播中
-//（endedAt 為空）與重疊為 0 的不列入（剛好在 00:00 結束的場不算進隔天）。
-function aggregateSessionsForDay(
-  sessions: DailySessionRow[],
-  dayStart: Date
-): Map<
-  string,
-  { streamSeconds: number; avgViewersSum: number; peakViewers: number; count: number }
-> {
-  const dayEnd = new Date(dayStart);
-  dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
-
-  const aggMap = new Map<
-    string,
-    { streamSeconds: number; avgViewersSum: number; peakViewers: number; count: number }
-  >();
-
-  for (const session of sessions) {
-    if (!session.endedAt) continue;
-    const overlapStart = Math.max(session.startedAt.getTime(), dayStart.getTime());
-    const overlapEnd = Math.min(session.endedAt.getTime(), dayEnd.getTime());
-    const overlapSeconds = Math.max(0, Math.floor((overlapEnd - overlapStart) / 1000));
-    if (overlapSeconds <= 0) continue;
-
-    const current = aggMap.get(session.channelId) || {
-      streamSeconds: 0,
-      avgViewersSum: 0,
-      peakViewers: 0,
-      count: 0,
-    };
-
-    current.streamSeconds += overlapSeconds;
-    current.avgViewersSum += session.avgViewers || 0;
-    current.peakViewers = Math.max(current.peakViewers, session.peakViewers || 0);
-    current.count += 1;
-
-    aggMap.set(session.channelId, current);
-  }
-
-  return aggMap;
-}
-
-export const __channelStatsTestables = {
-  aggregateSessionsForDay,
-};
 
 export class ChannelStatsSyncJob {
   private isRunning = false;
@@ -136,7 +79,7 @@ export class ChannelStatsSyncJob {
     }
     if (this.isRunning) {
       logger.warn("ChannelStatsSync", "頻道統計同步任務已在執行中，略過本次觸發");
-      return { synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 };
+      return { synced: 0, failed: 0, notFound: 0 };
     }
 
     this.isRunning = true;
@@ -145,14 +88,13 @@ export class ChannelStatsSyncJob {
     if (shouldSkipForCircuitBreaker(JOB_CIRCUIT_BREAKER_NAME)) {
       logger.warn("ChannelStatsSync", "頻道統計同步任務暫停中（circuit breaker），跳過本輪");
       this.isRunning = false;
-      return { synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 };
+      return { synced: 0, failed: 0, notFound: 0 };
     }
 
     const result: ChannelStatsSyncResult = {
       synced: 0,
       failed: 0,
       notFound: 0,
-      dailyStatsUpdated: 0,
     };
     let lastError: unknown;
     // YY：卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
@@ -242,15 +184,14 @@ export class ChannelStatsSyncJob {
         }
       }
 
-      stage = "更新每日統計";
-      // Update daily stats
-      result.dailyStatsUpdated = await this.updateDailyStats();
+      // AEQ（#57）：channel_daily_stats 為只寫不讀彙總，已停寫（表與
+      // schema @@ignore 先保留，刪表待下一批部署，見 migrations README）。
 
       // 優化日誌：避免 "failed" 關鍵字導致日誌顯示為紅色
       const summary =
         result.failed > 0
-          ? `頻道統計同步完成：成功 ${result.synced} 個、失敗 ${result.failed} 個、查無 ${result.notFound} 個、更新每日統計 ${result.dailyStatsUpdated} 筆`
-          : `頻道統計同步完成：成功 ${result.synced} 個、查無 ${result.notFound} 個、更新每日統計 ${result.dailyStatsUpdated} 筆`;
+          ? `頻道統計同步完成：成功 ${result.synced} 個、失敗 ${result.failed} 個、查無 ${result.notFound} 個`
+          : `頻道統計同步完成：成功 ${result.synced} 個、查無 ${result.notFound} 個`;
 
       if (result.failed > 0) {
         logger.warn("ChannelStatsSync", summary);
@@ -376,129 +317,6 @@ export class ChannelStatsSyncJob {
 
     // Session title/category 寫入已收斂至 stream-status/EventSub 權威路徑。
     return "synced";
-  }
-
-  /**
-   * Update/Create daily stats
-   *
-   * 第 1 輪審查次要項目：跨午夜 session 之前完全遺失——每小時只算「今天」，
-   * 且只取 startedAt >= 今天、endedAt 不為空的 session。23:00–01:00 的場
-   * 在第 1 天還沒結束（endedAt 為空）所以不算，第 2 天 startedAt < 今天
-   * 所以也不算，永遠寫不進 channel_daily_stats。
-   * 改為：每次執行同時算昨天與今天（午夜後的第一次執行回補昨天；每天最後
-   * 一次是 23:35，之後 00:35 那次只算新的一天會掉資料），以 UTC 午夜為
-   * 邊界，取與當天重疊的 session，按重疊秒數切分（23:00–01:00 的場：
-   * 前一天 3600 秒、後一天 3600 秒）。durationSeconds 語意與
-   * endedAt - startedAt 一致（結束 session 時以此公式寫入），所以重疊秒數
-   * 直接由 startedAt/endedAt 算出。
-   * 注意：連續超過 2 個午夜的直播（極少見），最早那幾天不會被回補。
-   */
-  private async updateDailyStats(): Promise<number> {
-    const now = new Date();
-    const todayStart = new Date(now);
-    todayStart.setUTCHours(0, 0, 0, 0);
-    const yesterdayStart = new Date(todayStart);
-    yesterdayStart.setUTCDate(yesterdayStart.getUTCDate() - 1);
-
-    let updated = 0;
-    for (const dayStart of [yesterdayStart, todayStart]) {
-      updated += await this.updateDailyStatsForDay(dayStart);
-    }
-    return updated;
-  }
-
-  private async updateDailyStatsForDay(dayStart: Date): Promise<number> {
-    const dayEnd = new Date(dayStart);
-    dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
-    // 日期用 'YYYY-MM-DD' 字串傳入，避免受 DB session 時區影響。
-    const dayKey = dayStart.toISOString().slice(0, 10);
-
-    // 與當天重疊的 session：endedAt 嚴格大於今天開始（剛好在 00:00 結束的
-    // 不算進隔天的 streamCount），startedAt 早於明天開始。endedAt 為空
-    // （直播中）的 session 還沒結束，不列入。
-    // YY：唯讀查詢加逾時（其後 upsert 寫入不包，卡住交看門狗）
-    const sessions = await withTimeout(
-      prisma.streamSession.findMany({
-        where: {
-          startedAt: { lt: dayEnd },
-          endedAt: { gt: dayStart },
-        },
-        select: {
-          channelId: true,
-          startedAt: true,
-          endedAt: true,
-          avgViewers: true,
-          peakViewers: true,
-        },
-      }),
-      API_TIMEOUT_MS.LONG,
-      "channel-stats daily sessions query timed out"
-    );
-
-    const aggMap = aggregateSessionsForDay(sessions, dayStart);
-
-    const entries = Array.from(aggMap.entries()).map(([channelId, value]) => ({
-      channelId,
-      streamSeconds: value.streamSeconds,
-      avgViewers: value.count > 0 ? Math.round(value.avgViewersSum / value.count) : null,
-      peakViewers: value.peakViewers,
-      count: value.count,
-    }));
-
-    // Update or create daily stats（set-based SQL upsert）
-    let updated = 0;
-
-    for (let i = 0; i < entries.length; i += BATCH_SIZE) {
-      const batch = entries.slice(i, i + BATCH_SIZE);
-      const values = batch.map((stats) => {
-        return Prisma.sql`(
-          ${stats.channelId}::text,
-          ${dayKey}::date,
-          ${stats.streamSeconds}::integer,
-          ${stats.count}::integer,
-          ${stats.avgViewers}::integer,
-          ${stats.peakViewers}::integer
-        )`;
-      });
-
-      await runWithWriteGuard(WriteGuardKeys.CHANNEL_STATS_DAILY_UPSERT, () =>
-        prisma.$executeRaw(Prisma.sql`
-          WITH src("channelId", date, "streamSeconds", "streamCount", "avgViewers", "peakViewers") AS (
-            VALUES ${Prisma.join(values)}
-          )
-          INSERT INTO channel_daily_stats (
-            id,
-            "channelId",
-            date,
-            "streamSeconds",
-            "streamCount",
-            "avgViewers",
-            "peakViewers",
-            "updatedAt"
-          )
-          SELECT
-            gen_random_uuid()::text AS id,
-            src."channelId",
-            src.date,
-            src."streamSeconds",
-            src."streamCount",
-            src."avgViewers",
-            src."peakViewers",
-            CURRENT_TIMESTAMP
-          FROM src
-          WHERE 1 = 1
-          ON CONFLICT("channelId", date) DO UPDATE SET
-            "streamSeconds" = excluded."streamSeconds",
-            "streamCount" = excluded."streamCount",
-            "avgViewers" = excluded."avgViewers",
-            "peakViewers" = excluded."peakViewers",
-            "updatedAt" = CURRENT_TIMESTAMP
-        `)
-      );
-      updated += batch.length;
-    }
-
-    return updated;
   }
 }
 

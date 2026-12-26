@@ -563,10 +563,10 @@ describe("admin tokens 400 Error／404 Admin 形狀符合 openapi schema（YV/ZI
   });
 
   it("POST tokens/{tokenId}/validate 不存在回 404 AdminErrorResponse", async () => {
-    const job = loadModule<typeof import("../jobs/validate-tokens.job")>(
-      "../jobs/validate-tokens.job"
-    );
-    jest.spyOn(job, "validateSingleToken").mockResolvedValue({
+    const { tokenValidationService } = loadModule<
+      typeof import("../services/token-validation.service")
+    >("../services/token-validation.service");
+    jest.spyOn(tokenValidationService, "validateAndUpdateToken").mockResolvedValue({
       isValid: false,
       status: "invalid",
       message: "Token not found",

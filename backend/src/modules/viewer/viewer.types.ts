@@ -1,57 +1,12 @@
 // viewer.service 拆分（rescore-2 #1）：公開與內部共用型別。
-// 原 viewer.service.ts 改為薄 facade re-export 公開型別，呼叫端零修改。
+// AEQ（#58）：摘要型別下移 services/viewer-summary.types，本檔 re-export。
 
-export interface FollowedChannelResult {
-  id: string;
-  channelName: string;
-  displayName: string;
-  avatarUrl: string;
-  category: string;
-  isLive: boolean;
-  viewerCount: number | null;
-  streamStartedAt: string | null;
-  followedAt: string | null;
-  tags: string[];
-  lastWatched: string | null;
-  totalWatchMinutes: number;
-  messageCount: number;
-  isExternal: boolean;
-}
-
-export interface ViewerChannelSummaryRow {
-  viewerId: string;
-  channelId: string;
-  twitchChannelId: string | null;
-  channelName: string;
-  displayName: string;
-  avatarUrl: string;
-  category: string | null;
-  isLive: number | boolean;
-  viewerCount: number | null;
-  streamStartedAt: string | Date | null;
-  lastWatched: string | Date | null;
-  totalWatchMin: number;
-  messageCount: number;
-  isExternal: number | boolean;
-  followedAt: string | Date | null;
-  updatedAt: string | Date;
-}
-
-// AEP #53：summary 的 isLive/viewerCount/streamStartedAt 已停維護
-// （讀取端直播狀態以 channels 為準、FK 保證 channels 列存在），
-// 型別不再帶三欄；category 保留，唯一讀者是資料匯出。
-export interface PersistableSummaryRow {
-  channelId: string;
-  channelName: string;
-  displayName: string;
-  avatarUrl: string;
-  category: string | null;
-  lastWatched: string | Date | null;
-  totalWatchMin: number;
-  messageCount: number;
-  isExternal: boolean;
-  followedAt: string | Date | null;
-}
+export type {
+  ExistingSummaryRow,
+  FollowedChannelResult,
+  PersistableSummaryRow,
+  ViewerChannelSummaryRow,
+} from "../../services/viewer-summary.types";
 
 export interface ViewerDailyStat {
   date: string;
@@ -110,18 +65,4 @@ export interface ViewerChannelStatsSummary {
   /** 範圍內第一個有觀看的日期（YYYY-MM-DD），無資料為空字串 */
   firstWatchDate: string;
   lastWatchDate: string;
-}
-
-export interface ExistingSummaryRow {
-  channelId: string;
-  channelName: string;
-  displayName: string;
-  avatarUrl: string;
-  category: string | null;
-  lastWatched: Date | null;
-  totalWatchMin: number;
-  messageCount: number;
-  isExternal: boolean;
-  followedAt: Date | null;
-  updatedAt: Date | null;
 }

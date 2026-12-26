@@ -69,7 +69,10 @@ import {
 
 startSyncSubscriptionsJob();
 // processor 由 workers.ts 的 startWorkers() 註冊，import job 模組不註冊
-const queueProcessor = processRevenueSyncJob;
+const queueProcessor = (
+  data: { streamerId: string },
+  attempt: { isFinalAttempt: boolean } = { isFinalAttempt: false }
+) => processRevenueSyncJob(data, revenueService, attempt);
 
 describe("sync-subscriptions resilience", () => {
   const scheduleMock = cron.schedule as jest.Mock;

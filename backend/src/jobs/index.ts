@@ -247,6 +247,15 @@ export function startAllJobs(): boolean {
 }
 
 /**
+ * AEQ（#58）：auto-join 啟動入口。原由 unified-twitch.service.initialize()
+ * 啟動（services import jobs 的跨層例外）；改由 server.ts 在 initialize
+ * 完成後呼叫，時機不變。stop 由 stopAllJobs 一併處理。
+ */
+export function startAutoJoinLiveChannelsJob(): void {
+  registerTask(autoJoinLiveChannelsJob.start());
+}
+
+/**
  * 停止所有定時任務（用於優雅關閉）
  */
 export function stopAllJobs(): void {
@@ -257,7 +266,7 @@ export function stopAllJobs(): void {
   }
   scheduledTasks.length = 0;
 
-  // auto-join 由 unified-twitch.service 啟動，不在 registry 裡，另外停
+  // auto-join 由 server.ts 在 Twitch 初始化後顯式啟動，不在 registry 裡，另外停
   autoJoinLiveChannelsJob.stop();
 
   for (const timeoutHandle of startupTimeoutHandles) {

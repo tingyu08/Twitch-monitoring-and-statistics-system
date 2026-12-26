@@ -66,7 +66,7 @@ export async function getSubscriptionTrend(
   const snapshotRows = await prisma.$queryRaw<
     Array<{ snapshotDate: Date; subsTotal: number; subsDelta: number | null }>
   >`
-    SELECT "snapshotDate", "subsTotal", "subsDelta"
+    SELECT "snapshotDate"::timestamp AS "snapshotDate", "subsTotal", "subsDelta"
     FROM (
       SELECT
         "snapshotDate",
@@ -78,48 +78,23 @@ export async function getSubscriptionTrend(
         END AS "subsDelta"
       FROM subscription_snapshots
       WHERE "streamerId" = ${streamerId}
-        AND "snapshotDate" >= ${lagStart.toISOString()}
+        AND "snapshotDate" >= ${lagStart.toISOString().slice(0, 10)}::date
       WINDOW w AS (ORDER BY "snapshotDate" ASC)
     ) t
-    WHERE "snapshotDate" >= ${cutoffDate.toISOString()}
+    WHERE "snapshotDate" >= ${cutoffDate.toISOString().slice(0, 10)}::date
     ORDER BY "snapshotDate" ASC
   `;
 
-  let dataPoints: SubscriptionDataPoint[] = snapshotRows.map((row) => ({
+  const dataPoints: SubscriptionDataPoint[] = snapshotRows.map((row) => ({
     date: new Date(row.snapshotDate).toISOString().split("T")[0],
     subsTotal: Number(row.subsTotal),
     subsDelta: row.subsDelta == null ? null : Number(row.subsDelta),
   }));
 
-  // 第 6 輪審查 BU/VJ：舊手動同步端點已移除，但 channel_daily_stats 可能留有
-  // 歷史訂閱列；沒有任何 snapshot 時退回讀舊表，不破壞既有資料。
-  if (dataPoints.length === 0) {
-    const stats = await prisma.channelDailyStat.findMany({
-      where: {
-        channelId: channel.id,
-        date: {
-          gte: cutoffDate,
-        },
-        subsTotal: {
-          not: null, // 只取有訂閱資料的記錄
-        },
-      },
-      select: {
-        date: true,
-        subsTotal: true,
-        subsDelta: true,
-      },
-      orderBy: {
-        date: "asc",
-      },
-    });
-
-    dataPoints = stats.map((stat) => ({
-      date: stat.date.toISOString().split("T")[0], // YYYY-MM-DD
-      subsTotal: stat.subsTotal,
-      subsDelta: stat.subsDelta,
-    }));
-  }
+  // AEQ（#57）：channel_daily_stats 舊訂閱列 fallback 已移除（該表停寫、
+  // @@ignore，刪表待下一批）；歷史 subsTotal 處置（遷移或捨棄）須先依
+  // migrations README 盤點筆數/日期再由使用者決定，不直接遷入 snapshots
+  //（tier 全 0 的列會污染收益總覽/趨勢/CSV）。匯出仍以 raw SQL 保留舊列。
 
   // 5. 計算實際可用天數
   const availableDays = dataPoints.length;

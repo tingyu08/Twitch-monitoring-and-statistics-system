@@ -527,7 +527,7 @@ export class EventSubEventHandlers {
               twitchUserId: anonymize ? null : event.userId,
               userName: anonymize ? null : event.userDisplayName,
               bits: event.bits,
-              message: null, // cheer 留言原文不落地
+              // AEQ #57：cheer 留言原文不落地，message 欄 phase 1 停寫。
               isAnonymous: anonymize,
               cheeredAt,
               cheeredDate,

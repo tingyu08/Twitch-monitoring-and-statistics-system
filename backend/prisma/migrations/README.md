@@ -283,3 +283,111 @@ Prisma 不建模 CHECK，套用前後都要人工確認；排在 ZU 之後、挑
    第 4 步，先看 PostgreSQL log 找真正原因，執行
    `npx prisma migrate resolve --rolled-back 20261226030000_add_numeric_range_check_constraints`
    後重跑 migrate deploy。
+
+## AEQ 死欄位 phase 1（20261226120000）與 phase 2 前置盤點
+
+AEQ（rescore-2 #56/#57）分兩次部署，不可合併：
+
+- **phase 1（本批）**：程式停讀寫死欄位/死表，schema 以 `@ignore`/
+  `@@ignore` 讓 Prisma client 不碰它們；migration
+  `20261226120000_aeq_dead_fields_phase1` 只為 NOT NULL 的
+  `viewer_channel_messages."messageText"` 加 `DEFAULT ''`（guarded、
+  可重跑）。例外只有隱私路徑：匯出以 raw SQL 保留
+  `channel_daily_stats` 歷史列，刪帳以 raw SQL 清 legacy
+  `email`/`message`/`subsTotal`/`subsDelta`，避免停讀寫後殘留個資。
+- **phase 2（本批上線穩定後，另一個 commit/部署）**：才刪欄、刪表、
+  轉日期型別。理由：部署順序是先套 migration 再換新碼；若 phase 1
+  直接刪，窗口內舊碼的 flush INSERT、EventSub cheer、登入 upsert、
+  streamMetric create、channel daily upsert 會失敗，且 rollback 只換
+  映像救不了 schema。phase 2 時 rollback 目標已是 phase 1 相容版本。
+
+### #56 留言數來源盤點（唯讀，先跑再決定是否修歷史資料）
+
+同頁留言數已統一讀 `viewer_channel_message_daily_aggs.totalMessages`
+（不再 fallback `viewer_channel_daily_stats.messageCount`）。舊日子
+可能因舊雙寫讓 aggs 約為 daily 兩倍；raw messages 只留 90 天、無法
+重建，**不要**自動把 daily 對齊 aggs，也不要在未盤點前反向覆寫。
+先唯讀盤點，確認翻倍範圍後由使用者決定是否以 daily 修 aggs：
+
+```sql
+SELECT to_char(d.date,'YYYY-MM') AS month,
+  count(*) FILTER (WHERE a.id IS NULL AND d."messageCount" > 0) AS no_agg,
+  count(*) FILTER (WHERE a."totalMessages" = d."messageCount") AS same,
+  count(*) FILTER (WHERE d."messageCount" > 0 AND a."totalMessages" = 2*d."messageCount") AS doubled,
+  count(*) FILTER (WHERE a."totalMessages" NOT IN (d."messageCount", 2*d."messageCount")) AS other
+FROM viewer_channel_daily_stats d
+LEFT JOIN viewer_channel_message_daily_aggs a USING ("viewerId","channelId",date)
+GROUP BY 1 ORDER BY 1;
+```
+
+注意快取 TTL 不同，aggregate job 修正後短暫仍可能看到舊值；這不是
+來源不一致，勿據此重跑對帳寫入。
+
+### #57 phase 2 前唯讀盤點
+
+```sql
+-- channel_daily_stats 歷史訂閱數：決定遷移或捨棄前先看筆數/日期範圍。
+-- 不要直接遷入 subscription_snapshots（tier 全 0、total > 0 會污染
+-- 收益總覽/趨勢/CSV）；趨勢最多看 90 天，太舊的列通常可隨刪表捨棄，
+-- 但須由使用者確認。
+SELECT count(*) AS total,
+       count(*) FILTER (WHERE "subsTotal" IS NOT NULL) AS subs_non_null,
+       min(date) FILTER (WHERE "subsTotal" IS NOT NULL) AS subs_min_date,
+       max(date) FILTER (WHERE "subsTotal" IS NOT NULL) AS subs_max_date
+FROM channel_daily_stats;
+
+-- 死欄非空/非預設盤點（預期皆 0；非 0 先查來源，不要直接刪欄丟資料）
+SELECT count(*) FILTER (WHERE email IS NOT NULL) AS streamer_email_non_null FROM streamers;
+SELECT count(*) FILTER (WHERE "chatCount" IS NOT NULL AND "chatCount" <> 0) AS chat_count_non_default FROM stream_metrics;
+SELECT count(*) FILTER (WHERE "messageText" <> '') AS message_text_non_empty,
+       count(*) FILTER (WHERE badges IS NOT NULL) AS badges_non_null,
+       count(*) FILTER (WHERE "emotesUsed" IS NOT NULL) AS emotes_non_null
+FROM viewer_channel_messages;
+SELECT count(*) FILTER (WHERE message IS NOT NULL) AS cheer_message_non_null FROM cheer_events;
+
+-- 日期型別盤點：timestamp 日欄位須全為 UTC 午夜，cheer_daily_agg.date
+-- 須全為 YYYY-MM-DD；有非午夜/壞格式先人工決定，不要自動截斷。
+SELECT 'viewer_channel_daily_stats' AS tbl, count(*) AS non_midnight
+FROM viewer_channel_daily_stats WHERE date <> date_trunc('day', date)
+UNION ALL
+SELECT 'viewer_channel_message_daily_aggs', count(*)
+FROM viewer_channel_message_daily_aggs WHERE date <> date_trunc('day', date)
+UNION ALL
+SELECT 'subscription_snapshots', count(*)
+FROM subscription_snapshots WHERE "snapshotDate" <> date_trunc('day', "snapshotDate")
+UNION ALL
+SELECT 'cheer_events', count(*)
+FROM cheer_events WHERE "cheeredDate" IS NOT NULL AND "cheeredDate" <> date_trunc('day', "cheeredDate");
+SELECT count(*) AS bad_cheer_agg_date
+FROM cheer_daily_agg WHERE date !~ '^\d{4}-\d{2}-\d{2}$';
+```
+
+### phase 2 實作清單（下一批）
+
+1. 程式：移除匯出 `channel_daily_stats` raw 查詢（改輸出空陣列）、
+   刪帳三處 legacy raw scrub；schema 移除 `@ignore` 欄位、
+   `ChannelDailyStat` model 與 `Channel.dailyStats` relation。
+2. Migration（guarded、離峰、備份後）：先明寫
+   `ALTER TABLE ... DROP CONSTRAINT IF EXISTS ...` 移除將刪欄/表的
+   數值 CHECK（`stream_metrics_chatCount_check`、
+   `channel_daily_stats_streamSeconds_check`、
+   `channel_daily_stats_streamCount_check`、
+   `channel_daily_stats_avgViewers_check`、
+   `channel_daily_stats_peakViewers_check`、
+   `channel_daily_stats_subsTotal_check`），再刪
+   `streamers.email`、`stream_metrics."chatCount"`、
+   `viewer_channel_messages."messageText"/badges/"emotesUsed"`、
+   `cheer_events.message` 與 `channel_daily_stats` 表；同步更新
+   `backend/src/types/db-values.ts` 清單與本 README 約束總數
+   （70 扣掉上述 6 個，`db-values.test.ts` 會鎖定）。
+3. 日期轉型：日欄位統一 `date`，轉換一律 `col::date`（不要
+   `(col AT TIME ZONE 'UTC')::date`，負時區 session 會少一天）；
+   含 `viewer_channel_daily_stats.date`、
+   `viewer_channel_message_daily_aggs.date`、
+   `subscription_snapshots."snapshotDate"`、`cheer_events."cheeredDate"`、
+   `cheer_daily_agg.date`（String 轉 date）。整表重寫/鎖表可能超過
+   8 秒 statement timeout，挑離峰並先以盤點耗時估算；schema 對應
+   加 `@db.Date`。phase 1 raw SQL 已寫成兩種型別都能跑
+   （`::date` 比較/寫入、`date::text`/`MAX(date)::text` 讀取）。
+4. 復原：phase 2 刪欄/刪表不可逆，靠套用前備份還原；不要在未備份、
+   未盤點、phase 1 尚未穩定時執行。

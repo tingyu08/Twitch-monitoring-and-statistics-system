@@ -8,6 +8,7 @@
  * import 本模組本身不啟動任何 worker。
  */
 import { processRevenueSyncJob } from "./jobs/sync-subscriptions.job";
+import { revenueService } from "./modules/streamer/revenue.service";
 import { dataExportService } from "./services/data-export.service";
 import { dataExportQueue } from "./utils/data-export-queue";
 import { logger } from "./utils/logger";
@@ -25,7 +26,7 @@ export function startWorkers(): void {
     await dataExportService.processExportJob(exportJobId, { isFinalAttempt });
   });
 
-  revenueSyncQueue.process(processRevenueSyncJob);
+  revenueSyncQueue.process((data, attempt) => processRevenueSyncJob(data, revenueService, attempt));
 
   logger.info("Workers", "佇列 worker 已啟動（data-export / revenue-sync）");
 }

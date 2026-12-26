@@ -10,7 +10,7 @@
  * P2021/P2022 為 Prisma ORM 路徑的表/欄位不存在碼，防禦性一併認。
  * 42501（權限）不認：設定問題應大聲失敗。
  */
-import { sqlStateCode } from "../../utils/db-errors";
+import { sqlStateCode } from "../utils/db-errors";
 
 const SCHEMA_NOT_READY_PRISMA_CODES = new Set(["P2021", "P2022"]);
 const SCHEMA_NOT_READY_SQLSTATES = new Set(["42P01", "42703"]);

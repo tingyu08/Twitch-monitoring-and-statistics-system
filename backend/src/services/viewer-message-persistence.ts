@@ -1,11 +1,4 @@
 import { Prisma } from "@prisma/client";
-import { logger } from "../utils/logger";
-import { webSocketGateway } from "./websocket.gateway";
-import {
-  CACHE_INVALIDATION_CONCURRENCY,
-  mapBoundedParallelSettled,
-} from "../utils/bounded-parallel";
-import { cacheManager } from "../utils/cache-manager";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { MessageType } from "../types/db-values";
 import {
@@ -283,7 +276,7 @@ async function insertMessages(
 ): Promise<FlushMessage[] | null> {
   const messageValues = eligibleBatch.map(
     (msg) =>
-      Prisma.sql`(${msg.fingerprint}::text, ${msg.viewerId}::text, ${msg.channelId}::text, ${msg.messageText}::text, ${msg.messageType}::text, ${msg.timestamp}::timestamptz, ${msg.badges}::text, ${msg.emotesUsed}::text, ${msg.bitsAmount}::integer, CURRENT_TIMESTAMP)`
+      Prisma.sql`(${msg.fingerprint}::text, ${msg.viewerId}::text, ${msg.channelId}::text, ${msg.messageType}::text, ${msg.timestamp}::timestamptz, ${msg.bitsAmount}::integer, CURRENT_TIMESTAMP)`
   );
 
   // 先落地原始訊息（DB dedup），與後續聚合在同一個 tx 內
@@ -292,11 +285,8 @@ async function insertMessages(
       "messageDedupKey",
       "viewerId",
       "channelId",
-      "messageText",
       "messageType",
       timestamp,
-      badges,
-      "emotesUsed",
       "bitsAmount",
       "createdAt"
     ) AS (
@@ -307,11 +297,8 @@ async function insertMessages(
       "messageDedupKey",
       "viewerId",
       "channelId",
-      "messageText",
       "messageType",
       timestamp,
-      badges,
-      "emotesUsed",
       "bitsAmount",
       "createdAt"
     )
@@ -320,11 +307,8 @@ async function insertMessages(
       src."messageDedupKey",
       src."viewerId",
       src."channelId",
-      src."messageText",
       src."messageType",
       src.timestamp,
-      src.badges,
-      src."emotesUsed",
       src."bitsAmount",
       src."createdAt"
     FROM src
@@ -354,7 +338,9 @@ async function upsertMessageAggs(
   if (messageAggRows.length > 0) {
     const aggValues = messageAggRows.map(
       (agg) =>
-        Prisma.sql`(${agg.viewerId}::text, ${agg.channelId}::text, ${agg.date}::timestamptz, ${agg.totalMessages}::integer, ${
+        Prisma.sql`(${agg.viewerId}::text, ${agg.channelId}::text, ${agg.date
+          .toISOString()
+          .slice(0, 10)}::date, ${agg.totalMessages}::integer, ${
           agg.chatMessages
         }::integer, ${agg.subscriptions}::integer, ${agg.cheers}::integer, ${agg.giftSubs}::integer, ${agg.raids}::integer, ${agg.totalBits}::integer)`
     );
@@ -424,7 +410,9 @@ async function upsertDailyStats(
   if (dailyRows.length > 0) {
     const dailyValues = dailyRows.map(
       (daily) =>
-        Prisma.sql`(${daily.viewerId}::text, ${daily.channelId}::text, ${daily.date}::timestamptz, ${daily.messageCount}::integer, ${daily.emoteCount}::integer)`
+        Prisma.sql`(${daily.viewerId}::text, ${daily.channelId}::text, ${daily.date
+          .toISOString()
+          .slice(0, 10)}::date, ${daily.messageCount}::integer, ${daily.emoteCount}::integer)`
     );
 
     await tx.$executeRaw(Prisma.sql`
@@ -557,70 +545,5 @@ async function upsertLifetimeStats(
         "totalBits" = viewer_channel_lifetime_stats."totalBits" + excluded."totalBits",
         "updatedAt" = CURRENT_TIMESTAMP
     `);
-  }
-}
-
-// commit 後副作用自帶 try/catch，失敗仍回 true 不重排。
-export async function runPostCommitEffects(
-  result: FlushBatchResult,
-  enqueueWatchTimeTargets: (targets: Iterable<WatchTimeRecalculationTarget>) => void
-): Promise<void> {
-  // commit 之後的副作用另外包 try/catch：資料已落地，這些失敗不該觸發整批
-  // 重排（否則 flushBuffers 會 break、整個 flush 迴圈停下來）。
-  try {
-    enqueueWatchTimeTargets(result.watchTimeTargets.values());
-
-    const viewerDeltaMap = new Map<string, Map<string, number>>();
-    const affectedViewerIds = new Set<string>();
-
-    for (const daily of result.dailyStatIncrements.values()) {
-      if (daily.messageCount <= 0) {
-        continue;
-      }
-
-      affectedViewerIds.add(daily.viewerId);
-      const perViewer = viewerDeltaMap.get(daily.viewerId) || new Map<string, number>();
-      perViewer.set(daily.channelId, (perViewer.get(daily.channelId) || 0) + daily.messageCount);
-      viewerDeltaMap.set(daily.viewerId, perViewer);
-    }
-
-    for (const [viewerId, perChannel] of viewerDeltaMap.entries()) {
-      const updates = Array.from(perChannel.entries()).map(([channelId, messageCountDelta]) => ({
-        channelId,
-        messageCountDelta,
-      }));
-
-      if (updates.length === 1) {
-        webSocketGateway.emitViewerStats(viewerId, updates[0]);
-      } else {
-        webSocketGateway.emitViewerStatsBatch(viewerId, updates);
-      }
-    }
-
-    // AEK（rescore-2 #14）：逐一 await 拉長 flush 且首個失敗害其餘
-    // 觀眾不失效；改有限並行 allSettled 全部嘗試，失敗只計數 log
-    // 不往外拋（資料已 commit，維持不重排語意）。Set 已去重，
-    // 不會重複失效同一觀眾。
-    const invalidations = await mapBoundedParallelSettled(
-      Array.from(affectedViewerIds),
-      CACHE_INVALIDATION_CONCURRENCY,
-      (viewerId) => cacheManager.invalidateTag(`viewer:${viewerId}`)
-    );
-    const failures = invalidations.filter(
-      (result): result is PromiseRejectedResult => result.status === "rejected"
-    );
-    if (failures.length > 0) {
-      logger.warn(
-        "ViewerMessage",
-        `批次寫入後快取失效失敗 ${failures.length}/${invalidations.length} 位觀眾（資料已落地，靠 TTL 兜底）`,
-        failures[0].reason
-      );
-    }
-  } catch (sideEffectError) {
-    logger.error(
-      "ViewerMessage",
-      "批次寫入 commit 後副作用失敗（資料已落地，不重排）",
-      sideEffectError
-    );
   }
 }

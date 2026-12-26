@@ -331,7 +331,7 @@ export class AccountDeletionService {
    *
    * 過去只刪訊息、版面、同意紀錄，留下 Twitch token、
    * 每日/終身/摘要統計、追蹤清單、heartbeat dedup、匯出工作與 ZIP 檔，
-   * 且 Streamer 列（email、本名）完全沒動。以下全部處理。
+   * 且 Streamer 列（本名與 legacy email）完全沒動。以下全部處理。
    */
   async executeAnonymization(viewerId: string): Promise<AnonymizationResult> {
     const viewer = await prisma.viewer.findUnique({
@@ -354,7 +354,7 @@ export class AccountDeletionService {
     }
 
     // 同一人登入時會同時建立 Streamer 與 Viewer 兩列（auth.service.ts），
-    // Streamer 列留有 email、本名、頭像，必須一起匿名化（列本身保留，
+    // Streamer 列留有本名、頭像（email 為 legacy 欄位），必須一起匿名化（列本身保留，
     // Video/Clip/Cheer 等紀錄仍以外鍵指向它，刪列會級聯刪掉那些資料）。
     const streamer = await prisma.streamer.findUnique({
       where: { twitchUserId: viewer.twitchUserId },
@@ -571,9 +571,14 @@ export class AccountDeletionService {
           twitchUserId: ctx.anonymizedUserId,
           displayName: "已刪除用戶",
           avatarUrl: null,
-          email: null,
         },
       });
+      // AEQ #57 phase 1：email 已 @ignore 且既有值已由舊 migration 清除；
+      // 刪帳仍以 raw SQL scrub，確保任何殘留值不因停讀寫而留存。
+      // phase 2 刪欄同批移除此句。
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE streamers SET email = NULL WHERE id = ${ctx.streamerId}
+      `);
       streamerAnonymized = true;
 
       // 實況主側的個人資料（設定模板、訂閱快照）streamer 列只匿名化
@@ -619,10 +624,13 @@ export class AccountDeletionService {
       WHERE vcs."channelId" = c.id
         AND vcs."channelId" IN (${Prisma.join(streamerChannels.map((c) => c.id))})
     `);
-        await tx.channelDailyStat.updateMany({
-          where: { channelId: { in: streamerChannels.map((c) => c.id) } },
-          data: { subsTotal: null, subsDelta: null },
-        });
+        // AEQ #57 phase 1：channel_daily_stats 已 @@ignore/停寫；刪帳仍須
+        // raw SQL 清 legacy 訂閱數，phase 2 刪表同批移除此句。
+        await tx.$executeRaw(Prisma.sql`
+          UPDATE channel_daily_stats
+          SET "subsTotal" = NULL, "subsDelta" = NULL
+          WHERE "channelId" IN (${Prisma.join(streamerChannels.map((c) => c.id))})
+        `);
       }
       await tx.channel.updateMany({
         where: { streamerId: ctx.streamerId },
@@ -646,12 +654,18 @@ export class AccountDeletionService {
     twitchUserId: string
   ): Promise<number> {
     // 觀眾側——在別人頻道的 cheer 以原 twitchUserId 匿名化，
-    // bits 保留給實況主收益統計（daily agg 總額不變），身分與留言清除；
+    // bits 保留給實況主收益統計（daily agg 總額不變），身分清除；
     // isAnonymous=true 使 getTopSupporters 不再顯示此人
+    // AEQ #57 phase 1：message 已 @ignore 且既有值已清除；刪帳仍 raw
+    // scrub 殘留留言，phase 2 刪欄同批移除此句。必須在 updateMany
+    // 把 twitchUserId 清成 null 之前，否則 WHERE 找不到原列。
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE cheer_events SET message = NULL WHERE "twitchUserId" = ${twitchUserId}
+    `);
     const anonymizedCheers = (
       await tx.cheerEvent.updateMany({
         where: { twitchUserId: twitchUserId },
-        data: { twitchUserId: null, userName: null, message: null, isAnonymous: true },
+        data: { twitchUserId: null, userName: null, isAnonymous: true },
       })
     ).count;
     // 本人在他人頻道剪的 clip 留有 creatorId/Name，一併清掉

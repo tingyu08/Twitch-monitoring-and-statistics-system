@@ -30,6 +30,10 @@ jest.mock("../../../db/prisma", () => ({
     viewerChannelSummary: {
       findMany: jest.fn(),
     },
+    // AEQ（#56）：留言數改讀 aggs
+    viewerChannelMessageDailyAgg: {
+      findMany: jest.fn(),
+    },
     viewerChannelLifetimeStats: {
       findMany: jest.fn(),
     },
@@ -81,6 +85,7 @@ type PrismaMock = {
   $executeRaw: jest.Mock;
   viewer: { update: jest.Mock };
   viewerChannelDailyStat: { findMany: jest.Mock; groupBy: jest.Mock };
+  viewerChannelMessageDailyAgg: { findMany: jest.Mock };
   viewerChannelSummary: { findMany: jest.Mock };
   viewerChannelLifetimeStats: { findMany: jest.Mock };
   channel: { findUnique: jest.Mock };
@@ -115,6 +120,7 @@ describe("viewer.service", () => {
     resetSummarySyncThrottleForTests();
     (prisma as any).viewerChannelLifetimeStats.findMany.mockResolvedValue([]);
     prisma.viewerChannelDailyStat.groupBy.mockResolvedValue([]);
+    prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([]);
     cache.getOrSetWithTags.mockImplementation(
       async (_key: string, factory: () => Promise<unknown>) => factory()
     );
@@ -153,6 +159,9 @@ describe("viewer.service", () => {
           messageCount: 12,
           emoteCount: 4,
         },
+      ]);
+      prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([
+        { date: new Date("2026-01-10T00:00:00.000Z"), totalMessages: 12 },
       ]);
       prisma.channel.findUnique.mockResolvedValue({
         id: "c1",
@@ -214,6 +223,42 @@ describe("viewer.service", () => {
       });
     });
 
+    it("messageCount comes from aggs, not daily_stats (AEQ #56 same source as message-stats)", async () => {
+      // daily_stats 的 messageCount 與 aggs 不一致（修正過的日子）：
+      // 同頁兩數必須同源，channel-stats 讀 aggs、不 fallback daily。
+      prisma.viewerChannelDailyStat.findMany.mockResolvedValue([
+        {
+          date: new Date("2026-01-10T00:00:00.000Z"),
+          watchSeconds: 3600,
+          messageCount: 999,
+          emoteCount: 4,
+        },
+        {
+          date: new Date("2026-01-11T00:00:00.000Z"),
+          watchSeconds: 0,
+          messageCount: 50,
+          emoteCount: 0,
+        },
+      ]);
+      prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([
+        { date: new Date("2026-01-10T00:00:00.000Z"), totalMessages: 12 },
+      ]);
+      prisma.channel.findUnique.mockResolvedValue(null);
+
+      const result = await getChannelStats(
+        "viewer-1",
+        "c1",
+        30,
+        new Date("2026-01-01T00:00:00.000Z"),
+        new Date("2026-01-31T00:00:00.000Z")
+      );
+
+      expect(result.dailyStats.find((d) => d.date === "2026-01-10")?.messageCount).toBe(12);
+      // 無 agg 列的日子不 fallback daily 的 50
+      expect(result.dailyStats.find((d) => d.date === "2026-01-11")?.messageCount).toBe(0);
+      expect(result.summary.totalMessages).toBe(12);
+    });
+
     it("builds summary from raw watchSeconds, not the zero-padded rounded series (review-r6-CB)", async () => {
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue([
         // 120 秒：逐日四捨五入成 0.0h，舊做法不計次
@@ -237,6 +282,10 @@ describe("viewer.service", () => {
           messageCount: 0,
           emoteCount: 2,
         })),
+      ]);
+      prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([
+        { date: new Date("2026-01-05T00:00:00.000Z"), totalMessages: 1 },
+        { date: new Date("2026-01-07T00:00:00.000Z"), totalMessages: 2 },
       ]);
       prisma.channel.findUnique.mockResolvedValue(null);
 

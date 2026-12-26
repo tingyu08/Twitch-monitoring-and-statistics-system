@@ -77,7 +77,7 @@ async function loadRevenueCsvExportData(
       COUNT(*) as "eventCount"
     FROM cheer_events
     WHERE "streamerId" = ${streamerId}
-      AND "cheeredDate" >= ${startDateOnly.toISOString()}
+      AND "cheeredDate" >= ${startDateOnly.toISOString().slice(0, 10)}::date
     GROUP BY to_char("cheeredDate", 'YYYY-MM-DD')
     ORDER BY date ASC
   `;

@@ -401,7 +401,6 @@ describe("AccountDeletionService", () => {
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           findMany: jest.fn().mockResolvedValue([{ id: "c1" }]),
         },
-        channelDailyStat: { updateMany: jest.fn().mockResolvedValue({ count: 5 }) },
         // 第 6 輪審查 EH：實況主側模板與訂閱快照在 tx 內刪除
         streamerSettingTemplate: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
         subscriptionSnapshot: { deleteMany: jest.fn().mockResolvedValue({ count: 7 }) },
@@ -485,18 +484,27 @@ describe("AccountDeletionService", () => {
           }),
         })
       );
-      // Streamer 列一起匿名化（email、本名都清掉），頻道改為外部頻道
+      // Streamer 列一起匿名化（本名清掉；legacy email 改 raw scrub），頻道改外部
       expect(tx.streamer.update).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { id: "streamer-1" },
-          data: expect.objectContaining({
+          data: {
             twitchUserId: "DELETED_USER_12345678",
             displayName: "已刪除用戶",
             avatarUrl: null,
-            email: null,
-          }),
+          },
         })
       );
+      // AEQ #57 phase 1：ignored legacy 欄位只在刪帳以 raw SQL scrub
+      const executeSql = (tx.$executeRaw as jest.Mock).mock.calls
+        .map((call: unknown[]) => {
+          const arg = call[0] as { strings?: string[] };
+          return arg.strings?.join("?") ?? "";
+        })
+        .join("\n");
+      expect(executeSql).toContain("UPDATE streamers SET email = NULL");
+      expect(executeSql).toContain("UPDATE channel_daily_stats");
+      expect(executeSql).toContain("UPDATE cheer_events SET message = NULL");
       // 第 6 輪審查 ET：source 一併改 external，否則 cleanup 永遠不會停用
       expect(tx.channel.updateMany).toHaveBeenCalledWith({
         where: { streamerId: "streamer-1" },
@@ -515,7 +523,7 @@ describe("AccountDeletionService", () => {
       });
       expect(tx.cheerEvent.updateMany).toHaveBeenCalledWith({
         where: { twitchUserId: "twitch-123" },
-        data: { twitchUserId: null, userName: null, message: null, isAnonymous: true },
+        data: { twitchUserId: null, userName: null, isAnonymous: true },
       });
       expect(tx.subscriptionSnapshot.deleteMany).toHaveBeenCalledWith({
         where: { streamerId: "streamer-1" },

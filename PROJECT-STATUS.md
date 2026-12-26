@@ -45,7 +45,10 @@
   `20261226020000_add_db_value_check_constraints`（9 欄 CHECK，
   套用前後須依 migrations README 盤點確認約束齊全）、
   `20261226030000_add_numeric_range_check_constraints`（61 欄數值範圍
-  CHECK，排在前一支之後、離峰套用）。共 6 支，套用順序與復原步驟見
+  CHECK，排在前一支之後、離峰套用）、
+  `20261226120000_aeq_dead_fields_phase1`（AEQ #57 phase 1，只加
+  `messageText` DEFAULT ''；死欄/死表刪除與日期型別轉換待本批上線
+  穩定後 phase 2 第二次部署）。共 7 支，套用順序與復原步驟見
   `backend/prisma/migrations/README.md`。
 - 下方「最新發布」起至歷史更新紀錄為 2026-02-14 以前的歷史紀錄，
   其中的百分比、時程與功能宣稱不代表現況（已逐處標示更正）。

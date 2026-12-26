@@ -15,6 +15,11 @@ jest.mock("../../../services/token-validation.service", () => ({
       .fn()
       .mockResolvedValue([{ id: "tok1", ownerType: "viewer", streamerId: null, viewerId: "v1" }]),
     getTokenStats: jest.fn().mockResolvedValue({ active: 10, expired: 2 }),
+    validateAndUpdateToken: jest.fn().mockResolvedValue({
+      isValid: true,
+      status: "active",
+      message: "Token is valid",
+    }),
   },
   TokenStatus: {
     ACTIVE: "active",
@@ -24,7 +29,7 @@ jest.mock("../../../services/token-validation.service", () => ({
   },
 }));
 
-jest.mock("../../../jobs/validate-tokens.job", () => ({
+jest.mock("../../../services/token-validation-job.service", () => ({
   validateTokensJob: jest.fn().mockResolvedValue({
     success: true,
     durationMs: 123,
@@ -32,12 +37,6 @@ jest.mock("../../../jobs/validate-tokens.job", () => ({
     errors: [],
   }),
   getLastRunResult: jest.fn().mockReturnValue(null),
-  getTokenStatusStats: jest.fn().mockResolvedValue({ active: 10, expired: 2 }),
-  validateSingleToken: jest.fn().mockResolvedValue({
-    isValid: true,
-    status: "active",
-    message: "Token is valid",
-  }),
 }));
 
 jest.mock("../../../utils/logger", () => ({
@@ -53,8 +52,7 @@ import tokenMgmtRouter from "../token-management.routes";
 import {
   validateTokensJob,
   getLastRunResult,
-  validateSingleToken,
-} from "../../../jobs/validate-tokens.job";
+} from "../../../services/token-validation-job.service";
 import { tokenValidationService } from "../../../services/token-validation.service";
 
 const app = express();
@@ -71,7 +69,7 @@ describe("token-management.routes", () => {
       errors: [],
     });
     (getLastRunResult as jest.Mock).mockReturnValue(null);
-    (validateSingleToken as jest.Mock).mockResolvedValue({
+    (tokenValidationService.validateAndUpdateToken as jest.Mock).mockResolvedValue({
       isValid: true,
       status: "active",
       message: "Token is valid",
@@ -96,8 +94,7 @@ describe("token-management.routes", () => {
     });
 
     it("returns 500 on error", async () => {
-      const { getTokenStatusStats } = jest.requireMock("../../../jobs/validate-tokens.job");
-      (getTokenStatusStats as jest.Mock).mockRejectedValueOnce(new Error("fail"));
+      (tokenValidationService.getTokenStats as jest.Mock).mockRejectedValueOnce(new Error("fail"));
       const res = await request(app).get("/api/admin/tokens/stats");
       expect(res.status).toBe(500);
       expect(res.body.success).toBe(false);
@@ -180,7 +177,9 @@ describe("token-management.routes", () => {
     });
 
     it("returns 500 on thrown error", async () => {
-      (validateSingleToken as jest.Mock).mockRejectedValue(new Error("fail"));
+      (tokenValidationService.validateAndUpdateToken as jest.Mock).mockRejectedValue(
+        new Error("fail")
+      );
       const res = await request(app).post(
         "/api/admin/tokens/550e8400-e29b-41d4-a716-446655440000/validate"
       );
@@ -230,7 +229,7 @@ describe("token-management.routes", () => {
       expect(res.body.code).toBe("VALIDATION_ERROR");
       expect(res.body).not.toHaveProperty("success");
       expect(tokenValidationService.markTokenStatus).not.toHaveBeenCalled();
-      expect(validateSingleToken).not.toHaveBeenCalled();
+      expect(tokenValidationService.validateAndUpdateToken).not.toHaveBeenCalled();
     });
 
     it("returns 500 on thrown error", async () => {

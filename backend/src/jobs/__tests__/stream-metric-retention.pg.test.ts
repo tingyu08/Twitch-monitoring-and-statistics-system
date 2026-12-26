@@ -90,7 +90,7 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
       )`);
   });
 
-  it("把截止日前同一場、同一小時的多筆合併成一筆（平均觀眾、加總聊天、取最早時間）", async () => {
+  it("把截止日前同一場、同一小時的多筆合併成一筆（平均觀眾、取最早時間；chatCount 停寫）", async () => {
     const viewers = [10, 20, 30, 40, 50, 60];
     for (const [i, v] of viewers.entries()) {
       await insertMetric(
@@ -110,7 +110,8 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
     expect(rows[0]).toMatchObject({
       timestamp: "2026-09-20T10:00:00",
       viewerCount: 35,
-      chatCount: 6,
+      // AEQ #57：chatCount 不再複製/加總，合併列走欄位預設 0
+      chatCount: 0,
     });
   });
 
@@ -191,12 +192,12 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
     }
   });
 
-  it("chatCount 全為 NULL 時合併結果仍是 NULL", async () => {
+  it("chatCount 全為 NULL 時合併結果走預設 0（AEQ #57 停寫）", async () => {
     await insertMetric("a-1", "session-a", "2026-09-20T10:00:00", 10, null);
     await insertMetric("a-2", "session-a", "2026-09-20T10:10:00", 20, null);
 
     await runDownsample();
 
-    expect((await rowsOf("session-a"))[0].chatCount).toBeNull();
+    expect((await rowsOf("session-a"))[0].chatCount).toBe(0);
   });
 });

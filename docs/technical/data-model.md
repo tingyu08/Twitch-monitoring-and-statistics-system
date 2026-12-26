@@ -5,7 +5,12 @@
 > 圖只畫 Prisma `@relation` 關聯（不畫欄位；`viewerId` 為 `@unique` 者畫一對一），欄位與索引以 schema 為準；
 > CHECK 約束不在 Prisma 建模，見 `backend/prisma/migrations/README.md`。
 
-共 35 個 model。觀看時數三份儲存（daily / lifetime / summary）
+共 35 個 model（含 AEQ #57 phase 1 已停寫並標 `@@ignore` 的
+`ChannelDailyStat`；歷史列暫留供匯出 raw 讀取，phase 2 才刪表，
+屆時 model 數與本圖同步扣減。`Streamer.email`、
+`StreamMetric.chatCount`、`ViewerChannelMessage.messageText/badges/emotesUsed`、
+`CheerEvent.message` 同為 phase 1 `@ignore` 停寫、phase 2 刪欄）。
+觀看時數三份儲存（daily / lifetime / summary）
 的單一來源方案尚未拍板，見 [`../adr/0002-watch-time-single-source-pending.md`](../adr/0002-watch-time-single-source-pending.md)。
 
 ```mermaid
@@ -65,7 +70,7 @@ erDiagram
 | Channel | `channels` |
 | StreamSession | `stream_sessions` |
 | StreamMetric | `stream_metrics` |
-| ChannelDailyStat | `channel_daily_stats` |
+| ChannelDailyStat | `channel_daily_stats`（AEQ phase 1 `@@ignore`/停寫，phase 2 刪表） |
 | ViewerChannelDailyStat | `viewer_channel_daily_stats` |
 | WatchTimeRecalcQueue | `watch_time_recalc_queue` |
 | ViewerChannelMessage | `viewer_channel_messages` |

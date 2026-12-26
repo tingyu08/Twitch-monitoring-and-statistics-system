@@ -3,12 +3,12 @@ import { hashLogId } from "../../utils/log-hash";
 import { prisma } from "../../db/prisma";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import { CacheTags } from "../../constants";
-import { persistSummaryRows } from "./viewer-summary-persistence.repository";
+import { persistSummaryRows } from "../../services/viewer-summary-persistence.repository";
 import {
   buildFollowedChannelsFromSource,
   fetchSummaryRows,
-} from "./viewer-summary-read.repository";
-import { scheduleSummaryStatsSync } from "./viewer-summary-refresh.service";
+} from "../../services/viewer-summary-read.repository";
+import { scheduleSummaryStatsSync } from "../../services/viewer-summary-refresh.service";
 import { applyLiveSnapshot } from "../../services/viewer-live-snapshot.service";
 import type { FollowedChannel, ViewerChannelSummaryRow } from "./viewer.types";
 

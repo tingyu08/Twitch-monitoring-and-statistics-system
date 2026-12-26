@@ -1,11 +1,11 @@
 import { Prisma } from "@prisma/client";
 
-import { prisma } from "../../db/prisma";
-import { logger } from "../../utils/logger";
-import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
-import { ChannelSource } from "../../types/db-values";
+import { prisma } from "../db/prisma";
+import { logger } from "../utils/logger";
+import { cacheManager, CacheTTL, getAdaptiveTTL } from "../utils/cache-manager";
+import { ChannelSource } from "../types/db-values";
 import { isSummarySchemaNotReadyError } from "./viewer-summary.errors";
-import type { FollowedChannelResult, ViewerChannelSummaryRow } from "./viewer.types";
+import type { FollowedChannelResult, ViewerChannelSummaryRow } from "./viewer-summary.types";
 
 interface DailyWatchAggregateRow {
   channelId: string;

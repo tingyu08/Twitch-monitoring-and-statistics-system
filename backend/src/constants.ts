@@ -82,7 +82,6 @@ export const WriteGuardKeys = {
 
   // Channel stats sync
   CHANNEL_STATS_RENAME: "channel-stats-sync:rename-channel",
-  CHANNEL_STATS_DAILY_UPSERT: "channel-stats-sync:daily-stats-upsert",
 
   // Video sync
   SYNC_VIDEOS_UPSERT: "sync-videos:videos-upsert",

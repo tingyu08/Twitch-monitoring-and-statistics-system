@@ -365,9 +365,9 @@ describe("RevenueService", () => {
     const [strings, ...values] = (prisma.$executeRaw as jest.Mock).mock.calls[0];
     const sql = (strings as string[]).join("?");
     expect(sql).not.toMatch(/DATE\("cheeredDate"\)/);
-    expect(sql).toMatch(/"cheeredDate" >= \?::timestamp/);
-    expect(sql).toMatch(/to_char\("cheeredDate", 'YYYY-MM-DD'\) as date/);
-    expect(sql).toMatch(/GROUP BY "streamerId", to_char\("cheeredDate", 'YYYY-MM-DD'\)/);
+    expect(sql).toMatch(/"cheeredDate" >= \?::date/);
+    expect(sql).toMatch(/"cheeredDate"::date as date/);
+    expect(sql).toMatch(/GROUP BY "streamerId", "cheeredDate"::date/);
     expect(values).toEqual(["streamer-1", "2025-01-01"]);
   });
 

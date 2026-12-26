@@ -24,6 +24,8 @@ const mockChatShutdown = jest.fn();
 const mockGatewayInitialize = jest.fn();
 const mockGatewayShutdown = jest.fn();
 const mockStartAllJobs = jest.fn(() => true); // AEP #54：回傳是否已排程
+const mockStartAllJobs = jest.fn();
+const mockStartAutoJoin = jest.fn();
 const mockStopAllJobs = jest.fn();
 const mockStartWorkers = jest.fn();
 const mockRegisterShutdownHandlers = jest.fn();
@@ -68,6 +70,7 @@ jest.mock("../services/websocket.gateway", () => ({
 }));
 jest.mock("../jobs", () => ({
   startAllJobs: (...args: unknown[]) => mockStartAllJobs(...args),
+  startAutoJoinLiveChannelsJob: (...args: unknown[]) => mockStartAutoJoin(...args),
   stopAllJobs: (...args: unknown[]) => mockStopAllJobs(...args),
 }));
 jest.mock("../workers", () => ({
@@ -271,16 +274,23 @@ describe("server 啟動編排（VZ / TEST-4）", () => {
     expect(mockChatStart.mock.invocationCallOrder[0]).toBeLessThan(
       mockUnifiedInitialize.mock.invocationCallOrder[0]
     );
+    // AEQ（#58）：auto-join 在 unified initialize 後由 server 顯式啟動
+    // （前一測試殘留 timer 可能多觸發一次，只驗本輪有啟動且順序在後）
+    expect(mockStartAutoJoin).toHaveBeenCalled();
+    expect(mockUnifiedInitialize.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      mockStartAutoJoin.mock.invocationCallOrder.at(-1) as number
+    );
     expect(loaded.getFailedStartupComponents()).toEqual([]);
   });
 
-  it("prod 延遲：不手動啟動記憶體監控，Twitch 5 秒、jobs 60 秒", async () => {
+  it("prod 延遲：記憶體監控 15 秒顯式啟動，Twitch 5 秒、jobs 60 秒", async () => {
     const loaded = loadServer({ NODE_ENV: "production" });
     loaded.listenCallback();
     await flushUntil(() => mockInitRedis.mock.calls.length > 0, "initRedis");
     await flushTicks();
 
-    expect(mockMemoryStart).not.toHaveBeenCalled();
+    // AEQ（#58）：production 改由 server 顯式 start(15000)，不再 import 自動啟動
+    expect(mockMemoryStart).toHaveBeenCalledWith(15000);
     expect(mockStartAllJobs).not.toHaveBeenCalled();
     expect(mockChatStart).not.toHaveBeenCalled();
 

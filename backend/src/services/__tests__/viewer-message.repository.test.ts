@@ -723,10 +723,11 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(queued.viewerId).toBe("viewer-1");
     expect(queued.channelId).toBeNull();
     expect(queued.channelName).toBe("demo");
-    // 第 6 輪審查 FM：原文/徽章/表情不落地，emoteCount 仍計數
+    // 第 6 輪審查 FM/AEQ #57：原文/徽章/表情不落地，emoteCount 仍計數；
+    // buffer 不再攜帶 badges/emotesUsed 死欄位
     expect(queued.messageText).toBe("");
-    expect(queued.badges).toBeNull();
-    expect(queued.emotesUsed).toBeNull();
+    expect(queued).not.toHaveProperty("badges");
+    expect(queued).not.toHaveProperty("emotesUsed");
     expect(queued.bitsAmount).toBe(100);
     expect(queued.emoteCount).toBe(1);
   });
@@ -2157,9 +2158,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
       JSON.stringify(args).includes("INSERT INTO viewer_channel_messages")
     );
     const insertJson = JSON.stringify(insertCall);
+    // AEQ #57：INSERT 不再攜帶 messageText，以 channel+timestamp 驗證篩選結果
     expect(insertJson).not.toContain("old-cleared-msg");
-    expect(insertJson).toContain("new-after-clear-msg");
-    expect(insertJson).toContain("other-channel-msg");
+    expect(insertJson).not.toContain("new-after-clear-msg");
+    expect(insertJson).not.toContain("other-channel-msg");
+    expect(insertJson).toContain('"c1","CHAT","2026-02-26T10:00:11.000Z"');
+    expect(insertJson).toContain('"c2","CHAT","2026-02-26T09:59:59.000Z"');
+    expect(insertJson).not.toContain('"c1","CHAT","2026-02-26T09:59:59.000Z"');
   });
 
   // WH（PERF-3）：100ms 窗口內多位陌生聊天者合併成一次 findMany IN 查，

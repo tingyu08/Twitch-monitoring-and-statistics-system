@@ -14,6 +14,8 @@ jest.mock("../../../services/token-validation.service", () => ({
       skipped: 0,
     }),
     getTokensNeedingRefresh: jest.fn().mockResolvedValue([]),
+    validateAndUpdateToken: jest.fn().mockResolvedValue({ isValid: true }),
+    getTokenStats: jest.fn().mockResolvedValue({}),
   },
   TokenStatus: {
     ACTIVE: "active",
@@ -23,7 +25,7 @@ jest.mock("../../../services/token-validation.service", () => ({
   },
 }));
 
-jest.mock("../../../jobs/validate-tokens.job", () => ({
+jest.mock("../../../services/token-validation-job.service", () => ({
   validateTokensJob: jest.fn().mockResolvedValue({
     success: true,
     durationMs: 1,
@@ -31,8 +33,6 @@ jest.mock("../../../jobs/validate-tokens.job", () => ({
     errors: [],
   }),
   getLastRunResult: jest.fn().mockReturnValue(null),
-  getTokenStatusStats: jest.fn().mockResolvedValue({}),
-  validateSingleToken: jest.fn().mockResolvedValue({ isValid: true }),
 }));
 
 jest.mock("../../../utils/logger", () => ({
@@ -42,7 +42,7 @@ jest.mock("../../../utils/logger", () => ({
 import request from "supertest";
 import express from "express";
 import tokenMgmtRouter from "../token-management.routes";
-import { validateTokensJob, validateSingleToken } from "../../../jobs/validate-tokens.job";
+import { validateTokensJob } from "../../../services/token-validation-job.service";
 import { tokenValidationService } from "../../../services/token-validation.service";
 
 const app = express();
@@ -89,7 +89,7 @@ describe("admin token strict validation (ZK)", () => {
     const res = await request(app).post(`/api/admin/tokens/${validId}/validate?dryRun=true`);
     expect(res.status).toBe(400);
     expect(res.body.code).toBe("VALIDATION_ERROR");
-    expect(validateSingleToken).not.toHaveBeenCalled();
+    expect(tokenValidationService.validateAndUpdateToken).not.toHaveBeenCalled();
   });
 
   it("PATCH /:tokenId/status rejects misspelled body field and query misuse", async () => {

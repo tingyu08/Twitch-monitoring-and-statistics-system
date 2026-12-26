@@ -11,9 +11,6 @@
 import { twurpleChatService } from "./twitch-chat.service";
 import { twurpleHelixService } from "./twitch-helix.service";
 import type { TwitchChannelSnapshot } from "./twitch-helix.service";
-// ARC-2 例外：initialize() 啟動 auto-join 排程屬啟動編排，搬到 server 會改 initialize 語意。
-// eslint-disable-next-line no-restricted-imports
-import { autoJoinLiveChannelsJob } from "../jobs/auto-join-live-channels.job";
 import { logger } from "../utils/logger";
 import { readEnv } from "../config/env-schema";
 
@@ -120,8 +117,8 @@ export class UnifiedTwitchService {
       logger.warn("Twitch Service", "Helix API 連線失敗，部分功能可能無法使用");
     }
 
-    // 啟動排程任務
-    autoJoinLiveChannelsJob.start();
+    // AEQ（#58）：auto-join 排程啟動移至組合根 server.ts（initialize 後
+    // 顯式啟動），services 不再 import jobs。
 
     logger.info("Twitch Service", "統一 Twitch 服務初始化完成（Twurple）");
   }

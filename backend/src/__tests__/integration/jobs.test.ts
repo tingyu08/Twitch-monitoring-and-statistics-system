@@ -38,9 +38,6 @@ jest.mock("../../db/prisma", () => ({
     streamMetric: {
       create: jest.fn(),
     },
-    channelDailyStat: {
-      upsert: jest.fn(),
-    },
   },
 }));
 
@@ -124,53 +121,19 @@ describe("Story 3.3: Jobs Integration", () => {
   });
 
   describe("ChannelStatsSyncJob", () => {
-    it("should sync stats and update daily aggregation", async () => {
+    it("should sync stats without writing channel_daily_stats (AEQ #57)", async () => {
       (prisma.channel.findMany as jest.Mock).mockResolvedValue([
         { id: "c1", channelName: "User", twitchChannelId: "t1" },
       ]);
       (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(
-        new Map([
-          [
-            "t1",
-            {
-              login: "User",
-              isLive: true,
-              viewerCount: 50,
-              streamTitle: "Hi",
-              currentGame: "IRL",
-            },
-          ],
-        ])
+        new Map([["t1", { login: "User", isLive: true }]])
       );
 
-      // Mock findMany specifically for updateDailyStats to ensure it returns data.
-      // updateDailyStats 按重疊秒數聚合，需要 startedAt/endedAt（今天 10:00–11:00）；
-      // 昨天那次查詢會因為重疊為 0 而不寫入，所以只算今天一列。
-      const todayStart = new Date();
-      todayStart.setUTCHours(0, 0, 0, 0);
-      const mockSessions = [
-        {
-          channelId: "c1",
-          startedAt: new Date(todayStart.getTime() + 10 * 60 * 60 * 1000),
-          endedAt: new Date(todayStart.getTime() + 11 * 60 * 60 * 1000),
-          durationSeconds: 3600,
-          avgViewers: 50,
-          peakViewers: 100,
-        },
-      ];
+      const result = await channelStatsSyncJob.execute();
 
-      (prisma.streamSession.findMany as jest.Mock).mockImplementation(() => {
-        console.log("Mock findMany called, returning:", mockSessions);
-        return Promise.resolve(mockSessions);
-      });
-
-      (prisma.channelDailyStat.upsert as jest.Mock).mockResolvedValue({});
-
-      await channelStatsSyncJob.execute();
-
-      expect(prisma.streamSession.update).not.toHaveBeenCalled();
-      expect(prisma.streamSession.findMany).toHaveBeenCalled();
-      expect(prisma.$executeRaw).toHaveBeenCalled();
+      expect(result.synced).toBe(1);
+      expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
+      expect(prisma.$executeRaw).not.toHaveBeenCalled();
     });
   });
 });

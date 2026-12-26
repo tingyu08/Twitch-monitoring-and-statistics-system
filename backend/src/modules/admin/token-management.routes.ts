@@ -10,14 +10,7 @@
 import { Router, Request, Response } from "express";
 import type { z } from "zod";
 import { tokenValidationService } from "../../services/token-validation.service";
-// ARC-2 例外：admin 路由直接觸發/查詢 token 驗證 job，屬管理端編排入口。
-// eslint-disable-next-line no-restricted-imports
-import {
-  validateTokensJob,
-  getLastRunResult,
-  getTokenStatusStats,
-  validateSingleToken,
-} from "../../jobs/validate-tokens.job";
+import { validateTokensJob, getLastRunResult } from "../../services/token-validation-job.service";
 import { logger } from "../../utils/logger";
 import { validateRequest } from "../../middlewares/validate.middleware";
 import * as schemas from "./token-management.schema";
@@ -30,7 +23,7 @@ const router = Router();
  */
 router.get("/stats", async (_req: Request, res: Response) => {
   try {
-    const stats = await getTokenStatusStats();
+    const stats = await tokenValidationService.getTokenStats();
 
     // 第 6 輪審查 NY：移除 activeProviders/activeUserIds 假統計
     //（user provider 死碼移除後永遠 0/[]，且原本還重複查一次 tokenStats）
@@ -129,7 +122,13 @@ router.post(
       // 以 schema 型別收窄，日後 schema 漂移 tsc 會紅。
       const { tokenId } = req.params as z.infer<typeof schemas.validateTokenSchema.params>;
 
-      const result = await validateSingleToken(tokenId);
+      const validated = await tokenValidationService.validateAndUpdateToken(tokenId);
+      const result = {
+        isValid: validated.isValid,
+        status: validated.status,
+        message: validated.message,
+        notFound: validated.notFound,
+      };
 
       // 第 6 輪審查 IR：不存在的 tokenId 回 404，與 PATCH status 一致
       if (result.notFound) {

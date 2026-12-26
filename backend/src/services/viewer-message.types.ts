@@ -16,11 +16,11 @@ export interface BufferedMessage {
   displayName?: string | null;
   channelId: string | null;
   channelName?: string;
+  // AEQ #57：原文不落地；此欄只保留空字串供無 fingerprint 的
+  // fallback 去重材料形狀不變，DB 已不再寫 messageText/badges/emotesUsed。
   messageText: string;
   messageType: MessageTypeValue;
   timestamp: Date;
-  badges: string | null;
-  emotesUsed: string | null;
   bitsAmount: number | null;
   emoteCount: number;
   retryCount: number;

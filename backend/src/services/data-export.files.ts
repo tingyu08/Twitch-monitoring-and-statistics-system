@@ -104,7 +104,8 @@ export async function generateFollowsJson(
   );
 }
 
-// 本人送出的 cheer 也是個資，納入匯出（message 恆為 null：cheer 留言原文不落地）
+// 本人送出的 cheer 也是個資，納入匯出。AEQ #57：message 已停讀寫
+// （留言原文不落地、既有值已清除），保留 null 鍵維持匯出形狀。
 export async function generateCheerEventsJson(
   exportDir: string,
   twitchUserId: string | null
@@ -115,7 +116,6 @@ export async function generateCheerEventsJson(
         select: {
           bits: true,
           userName: true,
-          message: true,
           isAnonymous: true,
           cheeredAt: true,
           streamer: { select: { displayName: true } },
@@ -130,7 +130,7 @@ export async function generateCheerEventsJson(
         channelName: r.streamer?.displayName,
         userName: r.userName,
         bits: r.bits,
-        message: r.message,
+        message: null,
         isAnonymous: r.isAnonymous,
         cheeredAt: r.cheeredAt,
       })),

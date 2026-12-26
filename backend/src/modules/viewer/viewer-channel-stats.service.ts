@@ -76,22 +76,34 @@ type DailyStatAggregate = Map<
   { watchSeconds: number; messageCount: number; emoteCount: number }
 >;
 
+// AEQ（rescore-2 #56）：留言數唯一來源改為 message_daily_aggs（與同頁
+// getViewerMessageStats 同源），daily_stats 只提供 watchSeconds/emoteCount。
+// 原先兩數來自不同表：aggs 被聚合 job 以原始訊息修正、daily_stats 只有
+// flush increment 永不修正，修正過的日子同頁兩數不一致。不 fallback
+// daily_stats.messageCount（混源會重現不一致）；無 agg 列的日子留言數為 0。
+// 歷史日 aggs 可能含舊雙寫翻倍值（原始訊息已逾保留期無法重建），盤點
+// SQL 見 prisma/migrations/README.md AEQ 節，修正方向待使用者決定。
 function aggregateStatsByDate(
-  stats: Array<{ date: Date; watchSeconds: number; messageCount: number; emoteCount: number }>
+  stats: Array<{ date: Date; watchSeconds: number; emoteCount: number }>,
+  messageAggs: Array<{ date: Date; totalMessages: number }>
 ): DailyStatAggregate {
   const statsMap: DailyStatAggregate = new Map();
-  for (const stat of stats) {
-    const dateKey = stat.date.toISOString().split("T")[0];
+  const ensure = (dateKey: string) => {
     const existing = statsMap.get(dateKey) || {
       watchSeconds: 0,
       messageCount: 0,
       emoteCount: 0,
     };
-    statsMap.set(dateKey, {
-      watchSeconds: existing.watchSeconds + stat.watchSeconds,
-      messageCount: existing.messageCount + stat.messageCount,
-      emoteCount: existing.emoteCount + stat.emoteCount,
-    });
+    statsMap.set(dateKey, existing);
+    return existing;
+  };
+  for (const stat of stats) {
+    const entry = ensure(stat.date.toISOString().split("T")[0]);
+    entry.watchSeconds += stat.watchSeconds;
+    entry.emoteCount += stat.emoteCount;
+  }
+  for (const agg of messageAggs) {
+    ensure(agg.date.toISOString().split("T")[0]).messageCount += agg.totalMessages;
   }
   return statsMap;
 }
@@ -166,7 +178,7 @@ async function loadChannelStats(
 ): Promise<ViewerChannelStatsResponse> {
   const { queryStartDate, queryEndDate, actualDays } = range;
   // 1. 併發查詢: 統計數據 + 頻道資訊
-  const [stats, channelInfo] = await Promise.all([
+  const [stats, messageAggs, channelInfo] = await Promise.all([
     prisma.viewerChannelDailyStat.findMany({
       where: {
         viewerId,
@@ -179,6 +191,22 @@ async function loadChannelStats(
       orderBy: {
         date: "asc",
       },
+      select: { date: true, watchSeconds: true, emoteCount: true },
+    }),
+    // AEQ（#56）：留言數與 message-stats 同源（aggs）
+    prisma.viewerChannelMessageDailyAgg.findMany({
+      where: {
+        viewerId,
+        channelId,
+        date: {
+          gte: queryStartDate,
+          lte: queryEndDate,
+        },
+      },
+      orderBy: {
+        date: "asc",
+      },
+      select: { date: true, totalMessages: true },
     }),
     prisma.channel.findUnique({
       where: { id: channelId },
@@ -194,7 +222,7 @@ async function loadChannelStats(
   ]);
 
   // 轉換為前端友好的格式，並填補缺失日期（確保圖表完整顯示所有天）
-  const statsMap = aggregateStatsByDate(stats);
+  const statsMap = aggregateStatsByDate(stats, messageAggs);
   const dailyStats = buildDailySeries(statsMap, queryStartDate, queryEndDate);
 
   // 構建頻道基本資訊（逐日四捨五入累加，與摘要的原始秒數算法不同，不可合併）

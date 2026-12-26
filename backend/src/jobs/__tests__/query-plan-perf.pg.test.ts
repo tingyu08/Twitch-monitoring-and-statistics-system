@@ -438,11 +438,11 @@ describePg("熱查詢執行計畫（VY PERF-4 / AEJ #11, PostgreSQL）", () => {
   it("bits 每日聚合走 (streamerId, cheeredDate) 索引", async () => {
     // revenue-bits-agg.service refreshBitsDailyAgg 形狀
     await expectIndexPlan(
-      `SELECT to_char("cheeredDate", 'YYYY-MM-DD') AS date, SUM(bits)
+      `SELECT "cheeredDate"::date AS date, SUM(bits)
        FROM cheer_events
-       WHERE "streamerId" = $1 AND "cheeredDate" >= $2::timestamp
-       GROUP BY to_char("cheeredDate", 'YYYY-MM-DD')`,
-      ["s1", "2027-01-01 00:00:00"],
+       WHERE "streamerId" = $1 AND "cheeredDate" >= $2::date
+       GROUP BY "cheeredDate"::date`,
+      ["s1", "2027-01-01"],
       {
         table: "cheer_events",
         indexes: ["cheer_events_streamerId_cheeredDate_idx"],

@@ -1,9 +1,9 @@
 /**
  * Tests for ChannelStatsSyncJob
- * Covers: isRunning guard, empty channels, syncChannelStats, updateDailyStats paths
+ * Covers: isRunning guard, empty channels, syncChannelStats（AEQ #57：daily 彙總已停寫）
  */
 
-import { ChannelStatsSyncJob, __channelStatsTestables } from "../channel-stats-sync.job";
+import { ChannelStatsSyncJob } from "../channel-stats-sync.job";
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
 
@@ -140,7 +140,7 @@ describe("ChannelStatsSyncJob", () => {
       await firstCall;
 
       // Assert
-      expect(secondResult).toEqual({ synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 });
+      expect(secondResult).toEqual({ synced: 0, failed: 0, notFound: 0 });
     });
   });
 
@@ -148,7 +148,7 @@ describe("ChannelStatsSyncJob", () => {
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(true);
     const result = await job.execute();
 
-    expect(result).toEqual({ synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 });
+    expect(result).toEqual({ synced: 0, failed: 0, notFound: 0 });
     expect(prisma.channel.findMany).not.toHaveBeenCalled();
   });
 
@@ -160,7 +160,7 @@ describe("ChannelStatsSyncJob", () => {
 
       const result = await job.execute();
 
-      expect(result).toEqual({ synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 });
+      expect(result).toEqual({ synced: 0, failed: 0, notFound: 0 });
       expect(unifiedTwitchService.getChannelInfoByIds).not.toHaveBeenCalled();
     });
   });
@@ -208,7 +208,7 @@ describe("ChannelStatsSyncJob", () => {
   // ── Failed sync ───────────────────────────────────────────────────────
 
   describe("when syncChannelStats throws", () => {
-    it("counts whole batch as failed when Twitch API is down and still updates daily stats (VU ERR-2)", async () => {
+    it("counts whole batch as failed when Twitch API is down (VU ERR-2; AEQ daily stats停寫)", async () => {
       const channels = [
         makeChannel({ id: "ch1", channelName: "streamer1", twitchChannelId: "twitch-1" }),
         makeChannel({ id: "ch2", channelName: "streamer2", twitchChannelId: "twitch-2" }),
@@ -220,12 +220,12 @@ describe("ChannelStatsSyncJob", () => {
         new Error("Twitch API error")
       );
 
-      // 一批失敗不中止整輪：整批計 failed、每日統計照跑、不 throw
+      // 一批失敗不中止整輪：整批計 failed、不 throw；AEQ 後不再查 sessions 寫 daily
       const result = await job.execute();
       expect(result.synced).toBe(0);
       expect(result.failed).toBe(2);
       expect(result.notFound).toBe(0);
-      expect(prisma.streamSession.findMany).toHaveBeenCalled();
+      expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
 
       const entry = getJobStatusSnapshot().find((j) => j.jobName === "channel-stats-sync");
       expect(entry?.lastOutcome).toBe("failure");
@@ -362,167 +362,13 @@ describe("ChannelStatsSyncJob", () => {
     });
   });
 
-  // ── updateDailyStats - overlap aggregation ─────────────────────────
-
-  describe("updateDailyStats - overlap aggregation", () => {
-    // 以 UTC 午夜為準的今天/昨天（與實作相同的算法）
-    const now = new Date();
-    const todayStart = new Date(now);
-    todayStart.setUTCHours(0, 0, 0, 0);
-    const yesterdayStart = new Date(todayStart);
-    yesterdayStart.setUTCDate(yesterdayStart.getUTCDate() - 1);
-    const todayKey = todayStart.toISOString().slice(0, 10);
-    const yesterdayKey = yesterdayStart.toISOString().slice(0, 10);
-
-    // 跨午夜場：昨天 23:00 → 今天 01:00；今天白天場：10:00 → 11:00
-    const crossMidnight = {
-      channelId: "ch1",
-      startedAt: new Date(yesterdayStart.getTime() + 23 * 60 * 60 * 1000),
-      endedAt: new Date(todayStart.getTime() + 1 * 60 * 60 * 1000),
-      avgViewers: 100,
-      peakViewers: 200,
-    };
-    const todaySession = {
-      channelId: "ch1",
-      startedAt: new Date(todayStart.getTime() + 10 * 60 * 60 * 1000),
-      endedAt: new Date(todayStart.getTime() + 11 * 60 * 60 * 1000),
-      avgViewers: 50,
-      peakViewers: 150,
-    };
-
-    beforeEach(() => {
-      (prisma.streamSession.findMany as jest.Mock).mockImplementation(async (args: any) => {
-        // 依查詢的日期（endedAt.gt）回傳該天的 session
-        const dayKey = (args.where.endedAt.gt as Date).toISOString().slice(0, 10);
-        if (dayKey === yesterdayKey) return [crossMidnight];
-        if (dayKey === todayKey) return [crossMidnight, todaySession];
-        return [];
-      });
-    });
-
-    it("counts a cross-midnight session on both days (yesterday backfill)", async () => {
-      const channels = [makeChannel()];
-      (prisma.channel.findMany as jest.Mock).mockResolvedValue(channels);
+  describe("channel_daily_stats stopped (AEQ #57)", () => {
+    it("execute does not query sessions or write daily stats", async () => {
+      (prisma.channel.findMany as jest.Mock).mockResolvedValue([makeChannel()]);
       (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(new Map());
-      (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
-
-      const result = await job.execute();
-
-      // 昨天與今天各寫一列（同一頻道）
-      expect(prisma.streamSession.findMany).toHaveBeenCalledTimes(2);
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
-      expect(result.dailyStatsUpdated).toBe(2);
-    });
-
-    it("queries overlapping sessions with UTC day boundaries", async () => {
-      const channels = [makeChannel()];
-      (prisma.channel.findMany as jest.Mock).mockResolvedValue(channels);
-      (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(new Map());
-      (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
-
       await job.execute();
-
-      const calls = (prisma.streamSession.findMany as jest.Mock).mock.calls;
-      expect(calls[0][0].where).toEqual({
-        startedAt: { lt: todayStart },
-        endedAt: { gt: yesterdayStart },
-      });
-      expect(calls[1][0].where).toEqual({
-        startedAt: { lt: new Date(todayStart.getTime() + 24 * 60 * 60 * 1000) },
-        endedAt: { gt: todayStart },
-      });
-    });
-
-    it("should return dailyStatsUpdated: 0 when no sessions exist", async () => {
-      const channels = [makeChannel()];
-      (prisma.channel.findMany as jest.Mock).mockResolvedValue(channels);
-      (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(new Map());
-
-      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
-      (prisma.$executeRaw as jest.Mock).mockResolvedValue(0);
-
-      const result = await job.execute();
-
-      expect(result.dailyStatsUpdated).toBe(0);
-      // No entries, no $executeRaw call
+      expect(prisma.streamSession.findMany).not.toHaveBeenCalled();
       expect(prisma.$executeRaw).not.toHaveBeenCalled();
-    });
-  });
-
-  // ── aggregateSessionsForDay (pure function) ──────────────────────────
-
-  describe("aggregateSessionsForDay", () => {
-    const dayStart = new Date("2026-02-26T00:00:00.000Z");
-    const prevDayStart = new Date("2026-02-25T00:00:00.000Z");
-
-    it("splits a cross-midnight session across the day boundary", () => {
-      const session = {
-        channelId: "ch1",
-        startedAt: new Date("2026-02-25T23:00:00.000Z"),
-        endedAt: new Date("2026-02-26T01:00:00.000Z"),
-        avgViewers: 100,
-        peakViewers: 200,
-      };
-
-      const prevDay = __channelStatsTestables.aggregateSessionsForDay([session], prevDayStart);
-      expect(prevDay.get("ch1")).toEqual({
-        streamSeconds: 3600,
-        avgViewersSum: 100,
-        peakViewers: 200,
-        count: 1,
-      });
-
-      const nextDay = __channelStatsTestables.aggregateSessionsForDay([session], dayStart);
-      expect(nextDay.get("ch1")).toEqual({
-        streamSeconds: 3600,
-        avgViewersSum: 100,
-        peakViewers: 200,
-        count: 1,
-      });
-    });
-
-    it("excludes a session ending exactly at midnight from the next day", () => {
-      const session = {
-        channelId: "ch1",
-        startedAt: new Date("2026-02-25T22:00:00.000Z"),
-        endedAt: new Date("2026-02-26T00:00:00.000Z"),
-        avgViewers: 100,
-        peakViewers: 200,
-      };
-
-      const nextDay = __channelStatsTestables.aggregateSessionsForDay([session], dayStart);
-      expect(nextDay.size).toBe(0);
-    });
-
-    it("excludes live sessions (endedAt null)", () => {
-      const session = {
-        channelId: "ch1",
-        startedAt: new Date("2026-02-26T10:00:00.000Z"),
-        endedAt: null,
-        avgViewers: 100,
-        peakViewers: 200,
-      };
-
-      const result = __channelStatsTestables.aggregateSessionsForDay([session], dayStart);
-      expect(result.size).toBe(0);
-    });
-
-    it("handles sessions with null viewer counts gracefully", () => {
-      const session = {
-        channelId: "ch1",
-        startedAt: new Date("2026-02-26T10:00:00.000Z"),
-        endedAt: new Date("2026-02-26T11:00:00.000Z"),
-        avgViewers: null,
-        peakViewers: null,
-      };
-
-      const result = __channelStatsTestables.aggregateSessionsForDay([session], dayStart);
-      expect(result.get("ch1")).toEqual({
-        streamSeconds: 3600,
-        avgViewersSum: 0,
-        peakViewers: 0,
-        count: 1,
-      });
     });
   });
 
@@ -549,7 +395,7 @@ describe("ChannelStatsSyncJob", () => {
       // After error, isRunning should be false so next call can proceed
       (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
       const result = await job.execute();
-      expect(result).toEqual({ synced: 0, failed: 0, notFound: 0, dailyStatsUpdated: 0 });
+      expect(result).toEqual({ synced: 0, failed: 0, notFound: 0 });
     });
   });
 

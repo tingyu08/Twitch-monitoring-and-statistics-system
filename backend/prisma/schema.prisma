@@ -1,3 +1,7 @@
+// AEQ #57 日期慣例：日欄位最終統一 PostgreSQL date（UTC 日），瞬時欄位
+// 新表用 timestamptz、舊 timestamp 視 UTC wall time。phase 1 只讓 raw SQL
+// 同時相容現行型別與 date；實際轉型待本批上線穩定後 phase 2 離峰執行，
+// 轉換用 col::date（不可 AT TIME ZONE，負時區 session 會少一天）。
 // 數值欄位的範圍約束不在本檔建模（Prisma 不支援 CHECK）：
 // migration 20261226030000 為 61 個 Int/Float 欄位加了 DB 層
 // 範圍約束，單一來源與排除清單見 backend/src/types/db-values.ts
@@ -19,9 +23,10 @@ model Streamer {
   twitchUserId String        @unique
   displayName  String
   avatarUrl    String?
-  // 第 6 輪審查 CR：已停用，不再寫入；既有值由 migration
-  // 20261212000000_clear_streamer_email 清成 NULL。欄位保留避免破壞性變更。
-  email        String?
+  // 第 6 輪審查 CR/AEQ #57 phase 1：已停讀寫，既有值已清成 NULL；
+  // @ignore 讓 client 不碰欄位，phase 2（本批上線穩定後）才刪欄，
+  // 避免先套 migration 時舊碼無 select 讀取而壞。刪帳 raw scrub 除外。
+  email        String? @ignore
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
   channels     Channel[]
@@ -126,7 +131,7 @@ model Channel {
   source                   String                         @default("platform") // ChannelSource: "platform" | "external" (CHECK channels_source_check)
   createdAt                DateTime                       @default(now())
   updatedAt                DateTime                       @updatedAt
-  dailyStats               ChannelDailyStat[]
+  dailyStats               ChannelDailyStat[] @ignore
   streamer                 Streamer?                      @relation(fields: [streamerId], references: [id], onDelete: Cascade)
   streamSessions           StreamSession[]
   viewerStats              ViewerChannelDailyStat[]
@@ -178,7 +183,8 @@ model StreamMetric {
   streamSessionId String
   timestamp       DateTime @default(now())
   viewerCount     Int      @default(0)
-  chatCount       Int?     @default(0)
+  // AEQ #57 phase 1：恆為預設值且無讀者，停寫/@ignore，phase 2 刪欄。
+  chatCount       Int?     @default(0) @ignore
 
   streamSession StreamSession @relation(fields: [streamSessionId], references: [id], onDelete: Cascade)
 
@@ -188,6 +194,9 @@ model StreamMetric {
   @@map("stream_metrics")
 }
 
+// AEQ #57 phase 1：只寫不讀彙總已停寫；@@ignore 讓 client 不碰整表。
+// 歷史列暫留供匯出 raw 讀取與刪帳 raw 清 subs，subsTotal 盤點/處置後
+// phase 2 才刪表（先套刪表 migration 會讓舊碼在部署窗口壞，見 migrations README）。
 model ChannelDailyStat {
   id            String   @id @default(uuid())
   channelId     String
@@ -204,6 +213,7 @@ model ChannelDailyStat {
 
   @@unique([channelId, date])
   @@map("channel_daily_stats")
+  @@ignore
 }
 
 model ViewerChannelDailyStat {
@@ -252,11 +262,13 @@ model ViewerChannelMessage {
   messageDedupKey String @unique
   viewerId    String
   channelId   String
-  messageText String
+  // AEQ #57 phase 1：原文/徽章/表情不落地，恆空欄停寫/@ignore；
+  // messageText 為 NOT NULL，migration 先加 DEFAULT ''，phase 2 刪欄。
+  messageText String @ignore
   messageType String // MessageType: "CHAT" | "SUBSCRIPTION" | "CHEER" | "GIFT_SUBSCRIPTION" | "RAID" (CHECK viewer_channel_messages_messageType_check)
   timestamp   DateTime
-  badges      String? // JSON string
-  emotesUsed  String? // JSON string
+  badges      String? @ignore // JSON string（legacy，恆 NULL）
+  emotesUsed  String? @ignore // JSON string（legacy，恆 NULL）
   bitsAmount  Int?
   createdAt   DateTime @default(now())
 
@@ -722,7 +734,8 @@ model CheerEvent {
   twitchUserId String?
   userName     String?
   bits         Int
-  message      String?
+  // AEQ #57 phase 1：cheer 留言不落地，恆 NULL 欄停寫/@ignore，phase 2 刪欄。
+  message      String?   @ignore
   isAnonymous  Boolean   @default(false)
   cheeredAt    DateTime
   cheeredDate  DateTime?

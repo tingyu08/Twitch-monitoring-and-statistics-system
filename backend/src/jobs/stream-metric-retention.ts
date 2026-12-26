@@ -12,7 +12,8 @@ import { Prisma } from "@prisma/client";
 
 /**
  * 產生一批降採樣 SQL：挑出 [from, before) 內「同一場、同一小時有多筆」的區段，最多 batchSize 個，
- * 刪掉原始資料並插入一筆合併結果（平均觀眾數四捨五入、聊天數加總、時間取該小時最早一筆）。
+ * 刪掉原始資料並插入一筆合併結果（平均觀眾數四捨五入、時間取該小時最早一筆）。
+ * AEQ #57：chatCount 恆為預設值且無讀者，降採樣不再複製/加總。
  *
  * - 回傳筆數（executeRaw）= 本批合併的小時區段數；不足 batchSize 代表已處理完
  * - 冪等：合併後每個區段只剩一筆，不會再被 HAVING count(*) > 1 挑中
@@ -46,18 +47,17 @@ export function buildStreamMetricDownsampleSql(
       WHERE m."streamSessionId" = t.session_id AND date_trunc('hour', m."timestamp") = t.hour
         AND m."timestamp" >= ${from} AND m."timestamp" < ${before}
       RETURNING m."streamSessionId" AS session_id, m."timestamp" AS sampled_at,
-                m."viewerCount" AS viewer_count, m."chatCount" AS chat_count
+                m."viewerCount" AS viewer_count
     ),
     merged AS (
       SELECT session_id,
              min(sampled_at) AS sampled_at,
-             round(avg(viewer_count))::int AS viewer_count,
-             sum(chat_count)::int AS chat_count
+             round(avg(viewer_count))::int AS viewer_count
       FROM removed
       GROUP BY session_id, date_trunc('hour', sampled_at)
     )
-    INSERT INTO stream_metrics (id, "streamSessionId", "timestamp", "viewerCount", "chatCount")
-    SELECT gen_random_uuid()::text, session_id, sampled_at, viewer_count, chat_count
+    INSERT INTO stream_metrics (id, "streamSessionId", "timestamp", "viewerCount")
+    SELECT gen_random_uuid()::text, session_id, sampled_at, viewer_count
     FROM merged
   `;
 }

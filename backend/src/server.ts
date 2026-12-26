@@ -3,7 +3,7 @@ import app from "./app";
 import { unifiedTwitchService } from "./services/unified-twitch.service";
 import { chatListenerManager } from "./services/chat-listener-manager";
 import { webSocketGateway } from "./services/websocket.gateway";
-import { startAllJobs, stopAllJobs } from "./jobs";
+import { startAllJobs, startAutoJoinLiveChannelsJob, stopAllJobs } from "./jobs";
 import { startWorkers } from "./workers";
 import {
   createGracefulShutdownTrigger,
@@ -201,10 +201,9 @@ httpServer.listen(PORT, "0.0.0.0", () => {
   console.log(`伺服器運行於 http://0.0.0.0:${PORT}`);
   console.log(`🚀 環境: ${process.env.NODE_ENV || "development"}`);
 
-  // 啟動記憶體監控（生產環境自動啟動，開發環境手動啟動）
-  if (process.env.NODE_ENV !== "production") {
-    memoryMonitor.start(60000); // 開發環境每分鐘檢查一次
-  }
+  // AEQ（#58）：記憶體監控改顯式啟動（原 import 時 production 自動啟動）。
+  // 生產 15 秒、開發 60 秒，間隔與原行為相同。
+  memoryMonitor.start(process.env.NODE_ENV === "production" ? 15000 : 60000);
 
   // 延遲初始化：使用 setImmediate 避免啟動時記憶體峰值
   // 先讓 Express 伺服器完全啟動，再逐步載入背景服務
@@ -319,6 +318,11 @@ httpServer.listen(PORT, "0.0.0.0", () => {
           // 先啟動協調器（分散式鎖心跳），自動 join 自己頻道才取得到鎖
           await chatListenerManager.start();
           await unifiedTwitchService.initialize();
+          // AEQ（#58）：auto-join 改由組合根顯式啟動（原 unified 內啟動）；
+          // 初始化途中已關機就不排程，避免 stopAllJobs 後又被排上。
+          if (!shutdownTrigger.isShuttingDown()) {
+            startAutoJoinLiveChannelsJob();
+          }
           logger.info("Server", "Twitch 服務初始化完成");
           markStartupSuccess("twitch");
         } catch (error) {

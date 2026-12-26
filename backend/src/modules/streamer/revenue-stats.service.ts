@@ -57,7 +57,7 @@ export class RevenueStats {
                 }>
               >`
               SELECT
-                "snapshotDate",
+                "snapshotDate"::timestamp AS "snapshotDate",
                 "tier1Count",
                 "tier2Count",
                 "tier3Count",
@@ -65,7 +65,7 @@ export class RevenueStats {
                 "estimatedRevenue"
               FROM subscription_snapshots
               WHERE "streamerId" = ${streamerId}
-                AND "snapshotDate" >= ${startDate.toISOString()}
+                AND "snapshotDate" >= ${toUtcDateKey(startDate)}::date
               ORDER BY "snapshotDate" ASC
               LIMIT ${effectiveDays}
             `
@@ -137,12 +137,12 @@ export class RevenueStats {
                 }>
               >`
               SELECT
-                date,
+                date::text AS date,
                 "totalBits",
                 "eventCount"
               FROM cheer_daily_agg
               WHERE "streamerId" = ${streamerId}
-                AND date >= ${startDateKey}
+                AND date >= ${startDateKey}::date
               ORDER BY date ASC
               LIMIT ${effectiveDays}
             `
@@ -243,7 +243,7 @@ export class RevenueStats {
                 COALESCE(SUM("eventCount"), 0) as "eventCount"
               FROM cheer_daily_agg
               WHERE "streamerId" = ${streamerId}
-                AND date >= ${startOfMonthKey}
+                AND date >= ${startOfMonthKey}::date
             `,
           ])
         );

@@ -122,10 +122,10 @@ export class RevenueBitsDailyAgg {
   ): Promise<void> {
     // WHERE 用 DATE("cheeredDate") 會讓 (streamerId, cheeredDate) 索引
     // 只能用到 streamerId，每次重算都掃該實況主全部歷史 cheer。cheeredDate 寫入時即為
-    // UTC 午夜，直接拿欄位跟 startDateKey::timestamp 比較就能走索引範圍掃描；
-    // date 欄位是字串，輸出用 to_char 維持 YYYY-MM-DD 格式。
-    // GROUP BY 用同一個 to_char 運算式：萬一有非午夜的舊資料也只會併成同一天，
-    // 不會讓 ON CONFLICT 在同一句裡更新同一列兩次而整句失敗。
+    // UTC 午夜，直接拿欄位跟 startDateKey::date 比較就能走索引範圍掃描。
+    // AEQ #57：寫入/GROUP BY 用 cheeredDate::date，同時相容現行
+    // cheer_daily_agg.date 字串欄與 phase 2 的 date 欄；非午夜舊資料
+    // 也只會併成同一天，不會讓 ON CONFLICT 同句更新同一列兩次。
     await this.runBitsDailyAggWithRetry(
       "refreshBitsDailyAgg",
       async () => {
@@ -140,14 +140,14 @@ export class RevenueBitsDailyAgg {
         INSERT INTO cheer_daily_agg ("streamerId", date, "totalBits", "eventCount", "updatedAt")
         SELECT
           "streamerId",
-          to_char("cheeredDate", 'YYYY-MM-DD') as date,
+          "cheeredDate"::date as date,
           COALESCE(SUM(bits), 0) as "totalBits",
           COUNT(*) as "eventCount",
           CURRENT_TIMESTAMP as "updatedAt"
         FROM cheer_events
         WHERE "streamerId" = ${streamerId}
-          AND "cheeredDate" >= ${startDateKey}::timestamp
-        GROUP BY "streamerId", to_char("cheeredDate", 'YYYY-MM-DD')
+          AND "cheeredDate" >= ${startDateKey}::date
+        GROUP BY "streamerId", "cheeredDate"::date
         ON CONFLICT("streamerId", date) DO UPDATE SET
           "totalBits" = excluded."totalBits",
           "eventCount" = excluded."eventCount",
@@ -166,7 +166,7 @@ export class RevenueBitsDailyAgg {
   // 沒人看收益頁」的空窗；走 (streamerId, date) 主鍵，成本是一次索引查詢。
   async getLatestBitsDailyAggDateKey(streamerId: string): Promise<string | null> {
     const rows = await prisma.$queryRaw<Array<{ latest: string | null }>>`
-      SELECT MAX(date) as latest
+      SELECT MAX(date)::text as latest
       FROM cheer_daily_agg
       WHERE "streamerId" = ${streamerId}
     `;

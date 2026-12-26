@@ -29,7 +29,7 @@ jest.mock("../../utils/redis-client", () => ({
   isRedisEnabled: jest.fn().mockReturnValue(false),
   redisGetJsonRaw: jest.fn(),
 }));
-jest.mock("../../modules/viewer/viewer.service", () => ({
+jest.mock("../../services/viewer-summary-refresh.service", () => ({
   refreshViewerChannelSummaryForViewer: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("../../utils/esm-import", () => ({
@@ -45,7 +45,7 @@ jest.mock("../../utils/job-circuit-breaker", () => ({
 
 import { rename, writeFile } from "fs/promises";
 
-import { refreshViewerChannelSummaryForViewer } from "../../modules/viewer/viewer.service";
+import { refreshViewerChannelSummaryForViewer } from "../../services/viewer-summary-refresh.service";
 import {
   __followSyncMaintenanceTestables as t,
   flushPendingFollowSyncMaintenance,

@@ -7,9 +7,6 @@ jest.mock("../../../db/prisma", () => ({
     channel: {
       findFirst: jest.fn(),
     },
-    channelDailyStat: {
-      findMany: jest.fn(),
-    },
   },
 }));
 
@@ -32,7 +29,7 @@ describe("SubscriptionSyncService", () => {
 
   describe("getSubscriptionTrend", () => {
     beforeEach(() => {
-      // 預設沒有 subscription_snapshots，走舊表 fallback（第 6 輪審查 BU）
+      // AEQ（#57）：唯一來源 subscription_snapshots，舊表 fallback 已移除
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
     });
 
@@ -54,7 +51,6 @@ describe("SubscriptionSyncService", () => {
       ]);
       expect(res.availableDays).toBe(3);
       expect(res.currentDataDays).toBe(3);
-      expect(prisma.channelDailyStat.findMany).not.toHaveBeenCalled();
 
       const sql = ((prisma.$queryRaw as jest.Mock).mock.calls[0][0] as string[]).join("?");
       expect(sql).toContain("subscription_snapshots");
@@ -64,20 +60,15 @@ describe("SubscriptionSyncService", () => {
       expect((prisma.$queryRaw as jest.Mock).mock.calls[0][1]).toBe("s1");
     });
 
-    it("falls back to legacy channel_daily_stats when no snapshots exist", async () => {
+    it("returns empty when no snapshots exist (no legacy fallback, AEQ #57)", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      (prisma.channelDailyStat.findMany as jest.Mock).mockResolvedValue([
-        { date: new Date("2026-12-01T00:00:00.000Z"), subsTotal: 5, subsDelta: 1 },
-      ]);
-
       const res = await getSubscriptionTrend("s1", "30d");
-
-      expect(res.data).toEqual([{ date: "2026-12-01", subsTotal: 5, subsDelta: 1 }]);
+      expect(res.data).toEqual([]);
+      expect(res.availableDays).toBe(0);
     });
 
     it("should default range to 30d when omitted", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
-      (prisma.channelDailyStat.findMany as jest.Mock).mockResolvedValue([]);
 
       const res = await getSubscriptionTrend("s1");
 
@@ -88,8 +79,8 @@ describe("SubscriptionSyncService", () => {
     it("should support 7d range", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
       const today = new Date();
-      (prisma.channelDailyStat.findMany as jest.Mock).mockResolvedValue([
-        { date: today, subsTotal: 100, subsDelta: 1 },
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        { snapshotDate: today, subsTotal: 100, subsDelta: 1 },
       ]);
 
       const res = await getSubscriptionTrend("s1", "7d");
@@ -97,17 +88,14 @@ describe("SubscriptionSyncService", () => {
       expect(res.range).toBe("7d");
       expect(res.minDataDays).toBe(7);
       expect(res.currentDataDays).toBe(1);
-      expect(prisma.channelDailyStat.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: expect.objectContaining({ channelId: "c1" }) })
-      );
     });
 
     it("should support 90d range", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
       const today = new Date();
-      (prisma.channelDailyStat.findMany as jest.Mock).mockResolvedValue([
-        { date: today, subsTotal: 100, subsDelta: null },
-        { date: today, subsTotal: 101, subsDelta: 1 },
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        { snapshotDate: today, subsTotal: 100, subsDelta: null },
+        { snapshotDate: today, subsTotal: 101, subsDelta: 1 },
       ]);
 
       const res = await getSubscriptionTrend("s1", "90d");
@@ -127,8 +115,8 @@ describe("SubscriptionSyncService", () => {
     it("should return aggregated data", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
       const today = new Date();
-      (prisma.channelDailyStat.findMany as jest.Mock).mockResolvedValue([
-        { date: today, subsTotal: 100, subsDelta: 5 },
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+        { snapshotDate: today, subsTotal: 100, subsDelta: 5 },
       ]);
 
       const res = await getSubscriptionTrend("s1", "30d");

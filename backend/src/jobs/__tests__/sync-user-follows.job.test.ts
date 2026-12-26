@@ -59,7 +59,7 @@ jest.mock("../../utils/redis-client", () => ({
   redisGetJsonRaw: jest.fn(),
   redisMergeFollowSyncState: jest.fn().mockResolvedValue(null),
 }));
-jest.mock("../../modules/viewer/viewer.service", () => ({
+jest.mock("../../services/viewer-summary-refresh.service", () => ({
   refreshViewerChannelSummaryForViewer: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock("../../utils/job-circuit-breaker", () => ({

@@ -1,7 +1,7 @@
 import cron from "node-cron";
 import { prisma } from "../../db/prisma";
 import { lifetimeStatsAggregator } from "../../services/lifetime-stats-aggregator.service";
-import { refreshViewerChannelSummaryForViewer } from "../../modules/viewer/viewer.service";
+import { refreshViewerChannelSummaryForViewer } from "../../services/viewer-summary-refresh.service";
 import { logger } from "../../utils/logger";
 import { queueViewerSummaryRefresh } from "../../services/summary-refresh-queue.service";
 import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
@@ -49,7 +49,7 @@ jest.mock("../../services/lifetime-stats-aggregator.service", () => ({
   },
 }));
 
-jest.mock("../../modules/viewer/viewer.service", () => ({
+jest.mock("../../services/viewer-summary-refresh.service", () => ({
   refreshViewerChannelSummaryForViewer: jest.fn().mockResolvedValue(undefined),
 }));
 

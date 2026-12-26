@@ -27,7 +27,7 @@ export {
   refreshViewerChannelSummaryForViewer,
   resetSummarySyncThrottleForTests,
   syncSummaryStatsFromLifetime,
-} from "./viewer-summary-refresh.service";
+} from "../../services/viewer-summary-refresh.service";
 export type {
   FollowedChannel,
   ViewerChannelInfo,

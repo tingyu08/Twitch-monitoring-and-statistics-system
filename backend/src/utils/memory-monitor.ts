@@ -260,8 +260,3 @@ export const memoryMonitor = new MemoryMonitor(
     criticalCooldownMs: readEnv("MEMORY_CRITICAL_COOLDOWN_MS"),
   }
 );
-
-// 自動啟動監控（生產環境）
-if (process.env.NODE_ENV === "production") {
-  memoryMonitor.start(15000); // 從 30 秒縮短到 15 秒，更頻繁檢查
-}

@@ -147,8 +147,9 @@ export default [
   // 第 6 輪審查 VQ（ARC-2）：鎖依賴方向。下層（utils/config/db/types/
   // constants）不准 import 上層；services 不准 import modules/jobs；
   // modules 不准 import jobs；jobs 不准 import modules。modules→services、
-  // jobs→services 為允許方向。既有 5 處啟動/觸發編排例外在 import 處
-  // 以 eslint-disable-next-line 逐行標明理由，不得新增未標明的跨層 import。
+  // jobs→services 為允許方向。AEQ（#58）已清完既有 5 處跨層例外
+  // （啟動編排移組合根、共用實作下移 services、處理器依賴注入），
+  // 不得新增跨層 import 或逐行 disable 放行。
   // 測試檔豁免（mock 路徑與被測模組同層引用屬正常）。
   {
     files: [

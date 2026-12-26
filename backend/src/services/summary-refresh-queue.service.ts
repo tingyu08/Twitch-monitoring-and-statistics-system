@@ -4,7 +4,7 @@
  * 原本藏在 jobs/sync-user-follows.job.ts（69-470 行）：pending/inFlight
  * 集合、debounce timer、失敗重試上限、Redis/檔案持久化、live-status
  * 合併刷新。抽到 services 後，實際刷新實作以依賴注入註冊
- * （jobs/summary-refresh-wiring.ts）：摘要實作在 modules/viewer、
+ * （jobs/summary-refresh-wiring.ts）：摘要實作已下移 services/viewer-summary-refresh、
  * live 實作在 jobs，services 依 ARC-2 不得直接 import 兩者。
  *
  * AEP #53 查證：本佇列維護的不是 summary 直播欄位（已停維護、

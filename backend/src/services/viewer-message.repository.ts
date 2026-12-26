@@ -18,7 +18,8 @@ import {
 import { buildMessageFingerprint, FingerprintTracker } from "./viewer-message-fingerprint";
 import { resolveChannelIds, resolveViewerIds, ViewerLookupBatcher } from "./viewer-message-lookup";
 import { WatchTimeRecalcQueue } from "./watch-time-recalc-queue";
-import { persistBatch, runPostCommitEffects } from "./viewer-message-persistence";
+import { persistBatch } from "./viewer-message-persistence";
+import { notifyViewerStatsAfterFlush } from "./viewer-message-notifier";
 import {
   MessageBuffer,
   MESSAGE_BATCH_MAX_RETRIES,
@@ -64,7 +65,13 @@ export class ViewerMessageRepository {
   private readonly watchTimeQueue: WatchTimeRecalcQueue;
   private readonly buffer: MessageBuffer;
 
-  constructor() {
+  // AEQ（#58）：推播/快取失效經注入 handler，repository 不直接推播；
+  // 預設為真 notifier，singleton 與既有測試行為不變。
+  constructor(
+    private readonly onFlushCommitted: (
+      result: FlushBatchResult
+    ) => Promise<void> = notifyViewerStatsAfterFlush
+  ) {
     this.lookup = new ViewerLookupBatcher({
       isShuttingDown: () => this.shuttingDown,
     });
@@ -196,8 +203,18 @@ export class ViewerMessageRepository {
   private flushBuffers(): Promise<void> {
     return this.buffer.flushBuffers();
   }
-  private runPostCommitEffects(result: FlushBatchResult): Promise<void> {
-    return runPostCommitEffects(result, (targets) => this.enqueueWatchTimeTargets(targets));
+  // commit 後副作用自帶 try/catch，失敗仍回 true 不重排（資料已落地）。
+  private async runPostCommitEffects(result: FlushBatchResult): Promise<void> {
+    try {
+      this.enqueueWatchTimeTargets(result.watchTimeTargets.values());
+      await this.onFlushCommitted(result);
+    } catch (sideEffectError) {
+      logger.error(
+        "ViewerMessage",
+        "批次寫入 commit 後副作用失敗（資料已落地，不重排）",
+        sideEffectError
+      );
+    }
   }
 
   resumePersistedWatchTimeTargets(): void {
@@ -291,12 +308,10 @@ export class ViewerMessageRepository {
         channelName,
         // 不落地聊天原文/徽章/表情（無任何功能讀取，
         // 隱私政策只揭露訊息數量，PRD 設計為僅存彙總）。fingerprint
-        // 仍用原文在記憶體計算去重，不受影響。
+        // 仍用原文在記憶體計算去重，不受影響；buffer 只留空字串。
         messageText: "",
         messageType: message.messageType,
         timestamp: message.timestamp,
-        badges: null,
-        emotesUsed: null,
         bitsAmount: message.bits > 0 ? message.bits : null,
         emoteCount: message.emotes ? message.emotes.length : 0,
         retryCount: 0,

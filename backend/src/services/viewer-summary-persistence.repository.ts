@@ -1,14 +1,14 @@
 import { Prisma } from "@prisma/client";
 
-import { prisma } from "../../db/prisma";
-import { logger } from "../../utils/logger";
-import { lockViewerEligible } from "../../utils/viewer-eligibility";
-import { lockViewerWrites } from "../../utils/viewer-write-lock";
+import { prisma } from "../db/prisma";
+import { logger } from "../utils/logger";
+import { lockViewerEligible } from "../utils/viewer-eligibility";
+import { lockViewerWrites } from "../utils/viewer-write-lock";
 import type {
   ExistingSummaryRow,
   FollowedChannelResult,
   PersistableSummaryRow,
-} from "./viewer.types";
+} from "./viewer-summary.types";
 
 const IN_QUERY_CHUNK_SIZE = 100;
 const SUMMARY_WRITE_CHUNK_SIZE = 50;
