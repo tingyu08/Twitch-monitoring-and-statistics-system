@@ -244,9 +244,12 @@ describe("ViewerSettingsPage", () => {
     expect(screen.queryByAltText("Streamer User")).not.toBeInTheDocument();
     expect(screen.getByText("Twitch ID:")).toBeInTheDocument();
     expect(screen.getAllByText("-").length).toBeGreaterThan(0);
-    expect(
-      screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
-    ).toBeDisabled();
+    // ADB：pending 時刪除鈕 aria-disabled（保焦點），非原生 disabled
+    const deleteButton = screen.getByRole("button", {
+      name: "🗑️ settings.dataManagement.deleteButton",
+    });
+    expect(deleteButton).toHaveAttribute("aria-disabled", "true");
+    expect(deleteButton).not.toBeDisabled();
   });
 
   it("covers export button states and success cancellation flow", async () => {

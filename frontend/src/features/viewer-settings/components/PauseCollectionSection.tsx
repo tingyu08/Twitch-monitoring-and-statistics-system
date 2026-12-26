@@ -29,7 +29,8 @@ export function PauseCollectionSection({
         label={t("settings.privacy.pauseCollection")}
         description={t("settings.privacy.pauseCollectionDesc")}
         checked={pauseCollection}
-        disabled={pauseSaving || !pauseLoaded}
+        disabled={!pauseLoaded}
+        busy={pauseSaving}
         onToggle={onToggle}
       >
         {pauseLoadError && (

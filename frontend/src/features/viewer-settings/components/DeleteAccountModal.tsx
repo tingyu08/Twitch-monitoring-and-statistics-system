@@ -61,9 +61,21 @@ export function DeleteAccountModal({
                 {t("common.cancel")}
               </button>
               <button
-                onClick={handleDeleteAccount}
-                disabled={deletionActionInFlight}
-                className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 rounded-lg transition-colors text-white"
+                // ADB：送出中 aria-disabled+guard 保焦點（原生 disabled
+                // 掉焦點、AAS 守衛拉回 panel；改後焦點留在確認鈕，
+                // 長按 Enter repeat 擋 keydown 防完成後重複 POST）。
+                // 取消/Esc 維持可用（ACU：送出中關閉、失敗走頁面橫幅）。
+                aria-disabled={deletionActionInFlight || undefined}
+                onClick={() => {
+                  if (deletionActionInFlight) return;
+                  handleDeleteAccount();
+                }}
+                onKeyDown={(e) => {
+                  if (e.repeat && e.key === "Enter") e.preventDefault();
+                }}
+                className={`flex-1 px-4 py-2 bg-red-600 rounded-lg transition-colors text-white ${
+                  deletionActionInFlight ? "opacity-50 cursor-not-allowed" : "hover:bg-red-700"
+                }`}
               >
                 {t("settings.deleteModal.confirmButton")}
               </button>

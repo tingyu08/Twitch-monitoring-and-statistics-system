@@ -54,7 +54,8 @@ export function PrivacyCategoriesSection({
                   label={t(`settings.privacy.${setting.key}`)}
                   description={t(`settings.privacy.${setting.key}Desc`)}
                   checked={!!settings[setting.key]}
-                  disabled={isSaving || !setting.enforced || !consentLoaded}
+                  disabled={!setting.enforced || !consentLoaded}
+                  busy={isSaving}
                   onToggle={() => onToggle(setting.key)}
                 >
                   {!setting.enforced && (

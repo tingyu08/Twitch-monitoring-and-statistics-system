@@ -115,19 +115,26 @@ describe("DeleteAccountModal (AAN)", () => {
     expect(cancel).toHaveFocus();
   });
 
-  // 焦點在取消時；焦點原在刪除鈕的 disabled 掉焦點由 AAS 守衛接（見下）。
-  it("keeps Tab on cancel while deletion is in flight (confirm disabled, focus on cancel)", async () => {
+  // ADB：確認鈕送出中 aria-disabled 保焦點且留在 Tab 循環（原生
+  // disabled 會掉焦點）；取消維持可用（ACU 送出中關閉走頁面橫幅）。
+  it("aria-disables confirm in flight, keeps it in Tab order, cancel still closes", async () => {
     const user = userEvent.setup();
     render(<Harness deletionActionInFlight />);
 
     await user.click(screen.getByRole("button", { name: "opener" }));
     const cancel = screen.getByRole("button", { name: "common.cancel" });
-    expect(
-      screen.getByRole("button", { name: "settings.deleteModal.confirmButton" })
-    ).toBeDisabled();
+    const confirm = screen.getByRole("button", {
+      name: "settings.deleteModal.confirmButton",
+    });
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    expect(confirm).not.toBeDisabled();
     expect(cancel).toHaveFocus();
     await user.tab();
+    expect(confirm).toHaveFocus();
+    await user.tab();
     expect(cancel).toHaveFocus();
+    await user.click(cancel);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
   });
 
   it("does not close on overlay click", async () => {
@@ -141,9 +148,10 @@ describe("DeleteAccountModal (AAN)", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
-  // AAS：焦點在刪除鈕送出後鈕 disabled，守衛拉回 panel 本身，
-  // Esc 仍可關、長按 Enter repeat 不誤觸取消也不重複刪除。
-  it("pulls focus to the panel when confirm becomes disabled in flight", async () => {
+  // ADB：焦點在確認鈕送出後 aria-disabled，焦點留在原鈕（不再靠 AAS
+  // 守衛拉回 panel）；guard 擋重複送出、長按 Enter repeat 擋 keydown，
+  // 完成後 repeat 不會重複 POST。
+  it("keeps focus on confirm in flight and ignores repeat submission", async () => {
     const user = userEvent.setup();
     function InFlightHarness() {
       const [inFlight, setInFlight] = useState(false);
@@ -170,13 +178,14 @@ describe("DeleteAccountModal (AAN)", () => {
     confirm.focus();
     await user.keyboard("{Enter}");
     expect(screen.getByTestId("confirm-count")).toHaveTextContent("1");
-    expect(confirm).toBeDisabled();
-    expect(screen.getByRole("alertdialog")).toHaveFocus();
-    expect(screen.getByRole("button", { name: "common.cancel" })).not.toHaveFocus();
+    expect(confirm).toHaveAttribute("aria-disabled", "true");
+    expect(confirm).not.toBeDisabled();
+    expect(confirm).toHaveFocus();
 
-    // 長按 Enter 的 repeat 落在 panel，不重複刪除、不誤觸取消關閉
-    fireEvent.keyDown(document.activeElement as Element, { key: "Enter", repeat: true });
-    fireEvent.keyDown(document.activeElement as Element, { key: "Enter", repeat: true });
+    // 送出中再按 Enter/click 不重複刪除；repeat keydown 被擋
+    await user.keyboard("{Enter}");
+    fireEvent.click(confirm);
+    expect(fireEvent.keyDown(confirm, { key: "Enter", repeat: true })).toBe(false);
     expect(screen.getByTestId("confirm-count")).toHaveTextContent("1");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });

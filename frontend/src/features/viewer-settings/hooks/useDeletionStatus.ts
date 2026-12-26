@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
 import { cancelDeletion, deleteAccount, getDeletionStatus } from "@/lib/api/privacy";
@@ -19,6 +19,9 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   // 刪帳/撤銷送出中停用按鈕，防連點造成狀態與畫面相反
   const [deletionActionInFlight, setDeletionActionInFlight] = useState(false);
+  // ADB：刪除/撤銷共用 ref 防重入第二層（第一層是按鈕 aria-disabled+
+  // guard）；state guard 擋不住同 tick 連點，refresh 後才放開。
+  const deletionActionRef = useRef(false);
   const [deletionStatus, setDeletionStatus] = useState<DeletionStatus | null>(null);
 
   const privacyData = source.data;
@@ -61,7 +64,8 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
 
   // 請求刪除帳號 (Replaces Revoke/Clear logic with story 2.5 logic)
   const handleDeleteAccount = async () => {
-    if (deletionActionInFlight) return;
+    if (deletionActionRef.current) return;
+    deletionActionRef.current = true;
     setDeletionActionInFlight(true);
     let message: SettingsMessage | null = null;
     try {
@@ -82,6 +86,7 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
       setMessage(message);
     } finally {
       await refreshDeletionStatus();
+      deletionActionRef.current = false;
       setDeletionActionInFlight(false);
     }
     // timer 維持 refresh 後才起算：refresh 慢時成功訊息不能先消失。
@@ -90,7 +95,8 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
 
   // 撤銷刪除請求
   const handleCancelDeletion = async () => {
-    if (deletionActionInFlight) return;
+    if (deletionActionRef.current) return;
+    deletionActionRef.current = true;
     setDeletionActionInFlight(true);
     let message: SettingsMessage | null = null;
     try {
@@ -102,6 +108,7 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
       setMessage(message);
     } finally {
       await refreshDeletionStatus();
+      deletionActionRef.current = false;
       setDeletionActionInFlight(false);
     }
     if (message) scheduleMessageClear(setMessage, message, 3000);

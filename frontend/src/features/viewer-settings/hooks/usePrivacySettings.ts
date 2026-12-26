@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation } from "@tanstack/react-query";
 import { viewerApi } from "@/lib/api/viewer";
@@ -31,6 +31,11 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
   // 「關閉」且可點，但實際預設是全開，會誤導使用者。pauseCollection：
   // 未載入成功時停用開關、不顯示 Impact 警告，失敗時顯示錯誤。
   const [consentLoaded, setConsentLoaded] = useState(false);
+  // ADB：儲存中防重入第二層（第一層是開關 aria-disabled+guard）。
+  // state guard 擋不住同 tick 程式化連點，ref 同步上鎖；放開與
+  // setIsSaving(false) 同步、中間不插 await，避免舊 closure 重入。
+  const consentSavingRef = useRef(false);
+  const pauseSavingRef = useRef(false);
   const [consentLoadError, setConsentLoadError] = useState(false);
 
   const privacyData = source.data;
@@ -79,6 +84,8 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
   const handleToggle = async (key: ConsentCollectKey) => {
     // 狀態未載入成功時不可切換（不知道目前值）。
     if (!consentLoaded) return;
+    if (consentSavingRef.current) return;
+    consentSavingRef.current = true;
     const newValue = !settings[key];
     const newSettings = { ...settings, [key]: newValue };
     setSettings(newSettings);
@@ -96,6 +103,7 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
       message = { type: "error", text: t("settings.dataManagement.settingsSaveFailed") };
       setMessage(message);
     } finally {
+      consentSavingRef.current = false;
       setIsSaving(false);
       if (message) scheduleMessageClear(setMessage, message, 3000);
     }
@@ -105,6 +113,8 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
   const handlePauseToggle = async () => {
     // 狀態未載入成功時不可切換（不知道目前值）。
     if (!pauseLoaded) return;
+    if (pauseSavingRef.current) return;
+    pauseSavingRef.current = true;
     const newValue = !pauseCollection;
     setPauseCollection(newValue);
 
@@ -125,6 +135,7 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
       message = { type: "error", text: t("settings.dataManagement.settingsSaveFailed") };
       setMessage(message);
     } finally {
+      pauseSavingRef.current = false;
       setPauseSaving(false);
       if (message) scheduleMessageClear(setMessage, message, 3000);
     }

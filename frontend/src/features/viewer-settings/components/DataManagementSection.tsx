@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { PENDING_DELETION_MESSAGE_ID } from "./PendingDeletionBanner";
 import type { DeletionStatus } from "../types";
 
 interface DataManagementSectionProps {
@@ -11,6 +12,8 @@ interface DataManagementSectionProps {
   onLogout: () => void;
   deletionStatus: DeletionStatus | null;
   deletionStatusError: boolean;
+  /** ADB：刪除/撤銷送出中（對話框關閉到 refresh 完成之間防重開）。 */
+  deletionActionInFlight?: boolean;
   onRequestDelete: () => void;
 }
 
@@ -22,6 +25,7 @@ export function DataManagementSection({
   onLogout,
   deletionStatus,
   deletionStatusError,
+  deletionActionInFlight = false,
   onRequestDelete,
 }: DataManagementSectionProps) {
   const t = useTranslations();
@@ -102,12 +106,29 @@ export function DataManagementSection({
               </p>
             )}
           </div>
-          {/* 刪除狀態未載入成功前停用（可能已有待處理請求） */}
+          {/* 刪除狀態未載入成功前原生停用（可能已有待處理請求）；
+              ADB：pending/送出中改 aria-disabled+guard——刪除成功後
+              焦點由 DialogPanel 還給本鈕，refresh 設 pending 若原生
+              disabled 會再掉焦點；送出中（對話框已關、refresh 未完）
+              也擋重開對話框重複確認。pending 時 describedby 指向
+              橫幅說明解釋為何不能按。 */}
           <button
-            onClick={() => setShowDeleteModal(true)}
-            disabled={!deletionStatus || deletionStatus.hasPendingDeletion}
+            onClick={() => {
+              if (deletionStatus?.hasPendingDeletion || deletionActionInFlight) return;
+              setShowDeleteModal(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.repeat && e.key === "Enter") e.preventDefault();
+            }}
+            disabled={!deletionStatus}
+            aria-disabled={
+              deletionStatus?.hasPendingDeletion || deletionActionInFlight || undefined
+            }
+            aria-describedby={
+              deletionStatus?.hasPendingDeletion ? PENDING_DELETION_MESSAGE_ID : undefined
+            }
             className={`flex-shrink-0 px-6 py-2 rounded-lg font-medium transition-colors ${
-              !deletionStatus || deletionStatus.hasPendingDeletion
+              !deletionStatus || deletionStatus.hasPendingDeletion || deletionActionInFlight
                 ? "bg-gray-400 dark:bg-gray-600 cursor-not-allowed"
                 : "bg-red-600 hover:bg-red-700 text-white"
             }`}

@@ -58,4 +58,39 @@ describe("DataManagementSection download button (ABM)", () => {
     fireEvent.click(button);
     expect(props.onDownload).toHaveBeenCalledTimes(1);
   });
+  // ADB：pending/送出中刪除鈕 aria-disabled+guard（成功後焦點還給本鈕
+  // 不再被 refresh 的 pending 原生 disabled 掉焦點；送出中擋重開對話框）；
+  // 狀態未載入維持原生 disabled。pending 時 describedby 指向橫幅說明。
+  it("aria-disables the delete button while deletion is pending", () => {
+    const props = renderSection({ deletionStatus: { hasPendingDeletion: true } });
+    const button = screen.getByRole("button", {
+      name: "🗑️ settings.dataManagement.deleteButton",
+    });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAttribute("aria-describedby", "pending-deletion-message");
+    fireEvent.click(button);
+    expect(props.onRequestDelete).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
+  });
+
+  it("aria-disables the delete button while a deletion action is in flight", () => {
+    const props = renderSection({ deletionActionInFlight: true });
+    const button = screen.getByRole("button", {
+      name: "🗑️ settings.dataManagement.deleteButton",
+    });
+    expect(button).toHaveAttribute("aria-disabled", "true");
+    expect(button).not.toBeDisabled();
+    fireEvent.click(button);
+    expect(props.onRequestDelete).not.toHaveBeenCalled();
+  });
+
+  it("keeps the delete button natively disabled before status loads", () => {
+    renderSection({ deletionStatus: null });
+    const button = screen.getByRole("button", {
+      name: "🗑️ settings.dataManagement.deleteButton",
+    });
+    expect(button).toBeDisabled();
+    expect(button).not.toHaveAttribute("aria-disabled");
+  });
 });

@@ -2,7 +2,7 @@
 
 // 第 6 輪審查 VX（QUA-8）：狀態機/抓取/畫面拆至
 // features/viewer-settings 的 hooks 與子元件，本頁只組裝，行為不變。
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useAuthSession } from "@/features/auth/AuthContext";
@@ -28,6 +28,8 @@ export default function ViewerSettingsPage() {
   // 狀態訊息改走 settings.dataManagement.* 翻譯，en 語系不再顯示中文。
   // 原始 setMessage 直接傳給各 hook，清除計時留在各操作原位。
   const [message, setMessage] = useState<SettingsMessage | null>(null);
+  // ADB：待處理刪除橫幅卸載且焦點在橫幅內時的焦點去向（h1 常駐有名稱）。
+  const headingRef = useRef<HTMLHeadingElement>(null);
 
   const { source, dataSummary, isLoading: privacyLoading } = usePrivacyData(user, loading);
   const privacy = usePrivacySettings(source, setMessage);
@@ -83,7 +85,9 @@ export default function ViewerSettingsPage() {
             </svg>
             {t("settings.backToDashboard")}
           </button>
-          <h1 className="text-lg font-semibold theme-text-gradient">{t("settings.title")}</h1>
+          <h1 ref={headingRef} tabIndex={-1} className="text-lg font-semibold theme-text-gradient">
+            {t("settings.title")}
+          </h1>
           <div className="w-24" />
         </div>
       </header>
@@ -97,6 +101,7 @@ export default function ViewerSettingsPage() {
             deletionStatus={deletion.deletionStatus}
             deletionActionInFlight={deletion.deletionActionInFlight}
             onCancelDeletion={deletion.handleCancelDeletion}
+            fallbackFocusRef={headingRef}
           />
 
           <ProfileSection viewerUser={viewerUser} />
@@ -127,6 +132,7 @@ export default function ViewerSettingsPage() {
             onLogout={logout}
             deletionStatus={deletion.deletionStatus}
             deletionStatusError={deletion.deletionStatusError}
+            deletionActionInFlight={deletion.deletionActionInFlight}
             onRequestDelete={() => deletion.setShowDeleteModal(true)}
           />
 
