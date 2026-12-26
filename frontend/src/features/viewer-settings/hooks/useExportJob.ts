@@ -20,6 +20,14 @@ const EXPORT_POLL_MAX_DELAY_MS = 60_000;
 // 預設 60 秒可能永遠下不完且無出路，個資匯出代價高，故下載路徑
 // 自帶 180 秒 client 兜底上限（代理可能更早切斷，走既有失敗文案）；
 // 一般 API 與收益匯出（檔案小、產生有 25 秒上限）維持 60 秒。
+// ABZ 各層查證：後端 Node 未設 requestTimeout/headersTimeout（只限
+// 收完請求、不切慢速回應）與 server.timeout（預設 0），不擋下載；
+// Next Node server 的 rewrite proxy 預設閒置 30 秒（httpxy socket
+// setTimeout，無資料才切、非總時長）只影響 dev/self-host，正式
+// Vercel 路由層與 VPS 反向代理上限 repo 查不到（待使用者確認，見
+// PROJECT-STATUS）；後端重啟 shutdown 約 10 秒切連線。180 秒為含
+// refresh 重打的總預算，ensureSession 自身 10 秒不受此 signal
+// 控制，實際上限約 190 秒（比照 httpClient 預設 60→約 70 秒）。
 const EXPORT_DOWNLOAD_TIMEOUT_MS = 180_000;
 
 const EXPORT_OUTCOME_MESSAGE_KEYS = {
@@ -49,8 +57,13 @@ async function pollExportJob(
   // 失效（暫時性 refresh 失敗合成 503/429、DB 故障回 503/500，
   // 都不會變 401），再輪詢只會繼續 401，立即停並顯示登入失效文案；
   // 恢復路徑是重新登入後再按匯出，後端回既有 processing/completed
-  // job，無損失。403/404 維持重試：文案不誤導（重按匯出有效），
-  // 且代理短暫 403 時重試撐得過去。
+  // job，無損失。403/404 維持重試（ABZ 查證）：403 文案不誤導
+  // （重按匯出有效）；404 真終局只剩手動動 DB（cleanup 只標
+  // expired 不刪列），立即停只省約 8 秒，而刪帳 raw SQL 刪
+  // export_jobs 列、viewer 只匿名化，auth 快取清除前的空窗會回
+  // 真 404、下一輪轉 401 登入失效，立即停反而叫已刪帳者重新
+  // 匯出；代理層暫時 403/404（設定查不到、無法排除）重試也撐
+  // 得過去。
   let consecutiveFailures = 0;
   let nextDelayMs = EXPORT_POLL_INTERVAL_MS;
   for (let attempt = 0; attempt < EXPORT_POLL_MAX_ATTEMPTS; attempt++) {

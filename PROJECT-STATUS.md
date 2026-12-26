@@ -33,7 +33,9 @@
   可調）是否短於 Vercel rewrite 與 VPS 反向代理逾時待確認；串流
   設定讀寫前端逾時 90 秒（ABW，後端最壞約 81.2 秒）同樣待確認
   Vercel rewrite 與 VPS 反向代理是否容許，先被切斷時效果打折
-  但不比原 30 秒差。
+  但不比原 30 秒差；viewer 匯出 zip 下載前端上限 180 秒（client
+  兜底，ABZ）同理，Vercel 路由層與 VPS 反向代理會不會提早切斷
+  慢速下載待確認（代理先切走既有下載失敗文案、非靜默損壞）。
 - 近期 migration 是否已在 VPS 套用待確認（repo 無法證明，以部署 log 的
   `pending migrations:` 或 `prisma migrate status` 為準；未套用部署會中止）：
   `20261225010000_drop_redundant_indexes`、

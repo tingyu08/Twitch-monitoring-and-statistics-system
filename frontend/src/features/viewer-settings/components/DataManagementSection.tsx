@@ -55,9 +55,11 @@ export function DataManagementSection({
           >
             {exportStatus.isExporting
               ? t("settings.dataManagement.exporting")
-              : exportStatus.downloadReady
-                ? `📥 ${t("settings.dataManagement.download")}`
-                : `📤 ${t("settings.dataManagement.exportButton")}`}
+              : isDownloading
+                ? t("settings.dataManagement.downloading")
+                : exportStatus.downloadReady
+                  ? `📥 ${t("settings.dataManagement.download")}`
+                  : `📤 ${t("settings.dataManagement.exportButton")}`}
           </button>
         </div>
 

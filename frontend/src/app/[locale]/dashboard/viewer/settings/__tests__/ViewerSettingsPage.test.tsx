@@ -972,6 +972,7 @@ describe("settings.dataManagement status message keys", () => {
     "settingsSaveFailed",
     "exportCompleted",
     "exportProcessing",
+    "downloading",
     "exportFailed",
     "exportDownloadFailed",
     "exportUnavailable",

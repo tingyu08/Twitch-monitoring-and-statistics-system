@@ -1010,7 +1010,7 @@ describe("useExportJob download auth copy / export re-entry (ABR)", () => {
   });
 });
 
-// ABV（ABR 殘餘）：輪詢 401 立即停+登入失效文案；403 維持重試鎖現狀。
+// ABV（ABR 殘餘）：輪詢 401 立即停+登入失效文案；403/404 維持重試鎖現狀（ABZ）。
 describe("useExportJob poll session expiry (ABV)", () => {
   const create = () => createExportJob as jest.Mock;
   const poll = () => getExportJobStatus as jest.Mock;
@@ -1093,16 +1093,21 @@ describe("useExportJob poll session expiry (ABV)", () => {
     expect(messages).toEqual([PROCESSING, SESSION_EXPIRED]);
   });
 
-  it("keeps retrying on 403 until the consecutive failure limit", async () => {
-    poll().mockRejectedValue({ status: 403 });
-    const { result, messages } = setup();
-    const done = start(result);
-    await advance(10000);
-    await finish(done);
+  // ABZ：404 同 403 維持重試（刪帳空窗下一輪轉 401、代理暫時錯誤
+  // 重試可撐，真終局立即停只省約 8 秒），鎖打滿 5 次落 FAILED。
+  it.each([403, 404])(
+    "keeps retrying on %s until the consecutive failure limit",
+    async (status) => {
+      poll().mockRejectedValue({ status });
+      const { result, messages } = setup();
+      const done = start(result);
+      await advance(10000);
+      await finish(done);
 
-    expect(poll()).toHaveBeenCalledTimes(5);
-    expect(messages).toEqual([PROCESSING, FAILED]);
-  });
+      expect(poll()).toHaveBeenCalledTimes(5);
+      expect(messages).toEqual([PROCESSING, FAILED]);
+    }
+  );
 
   it("can re-export after a poll 401 and reach download-ready", async () => {
     poll().mockRejectedValueOnce({ status: 401 });
