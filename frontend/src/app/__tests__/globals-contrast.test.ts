@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 import postcss from "postcss";
@@ -49,5 +49,72 @@ describe("globals.css 對比 token（ACH）", () => {
     expect(css).toMatch(/\.theme-text-primary \{[^}]*font-weight: var\(--font-weight-bold\);/);
     expect(css).toMatch(/\.theme-text-muted \{\s*color: var\(--color-gray-600\);/);
     expect(css).toContain("color: var(--color-purple-200);");
+  }, 30000);
+});
+
+// ACM：fade-in/zoom-in-95/slide-in-from-bottom-4/animate-fade-in 曾無
+// 定義、編譯後不存在（class 在 DOM 上測不出來）；改以 CSS 變數組合
+// 入場動畫，鎖編譯結果、順序與 fill 模式，並掃 src 實際用到的
+// 動畫 class 逐一斷言有對應規則，防再寫死 class。
+describe("globals.css 入場動畫（ACM）", () => {
+  it("編譯後 animate-in 組合規則存在、backwards 且變數重設在修飾 class 之前", async () => {
+    const probe = `${source}\n@source inline("duration-500");\n`;
+    const result = await postcss([tailwindcss()]).process(probe, { from: globalsPath });
+    const css = result.css;
+    expect(css).toMatch(/@keyframes enter \{[^}]*opacity: var\(--enter-opacity, 1\);/);
+    expect(css).toMatch(
+      /\.animate-in \{[^}]*--enter-opacity: initial;[^}]*animation-name: enter;[^}]*animation-duration: var\(--tw-duration, 200ms\);[^}]*animation-fill-mode: backwards;/
+    );
+    // both/forwards 結束後視同 will-change:transform，會困住 fixed 子孫
+    expect(css).not.toContain("animation-fill-mode: both");
+    expect(css).not.toContain("animation-fill-mode: forwards");
+    expect(css).toMatch(/\.fade-in \{\s*--enter-opacity: 0;/);
+    expect(css).toMatch(/\.zoom-in-95 \{\s*--enter-scale: 0\.95;/);
+    expect(css).toMatch(/\.slide-in-from-bottom-4 \{\s*--enter-translate-y: 1rem;/);
+    expect(css).toMatch(/\.slide-in-from-top-2 \{\s*--enter-translate-y: -0\.5rem;/);
+    // 修飾 class 必須在 .animate-in 之後，否則變數重設蓋掉修飾值
+    const animateInAt = css.indexOf(".animate-in {");
+    for (const modifier of [".fade-in {", ".zoom-in-95 {", ".slide-in-from-bottom-4 {"]) {
+      expect(css.indexOf(modifier)).toBeGreaterThan(animateInAt);
+    }
+    // reduced-motion 關閉入場動畫，且排在 .animate-in 之後才蓋得過
+    const reducedAt = css.indexOf("@media (prefers-reduced-motion: reduce)");
+    expect(reducedAt).toBeGreaterThan(animateInAt);
+    expect(css.slice(reducedAt)).toMatch(/\.animate-in \{\s*animation: none;/);
+    // duration-* 寫入 --tw-duration 供 animate-in 讀取
+    expect(css).toMatch(/\.duration-500 \{[^}]*--tw-duration: 500ms;/);
+    // 死 keyframes 已刪、Heatmap inline 引用的 fadeIn 保留
+    expect(css).not.toContain("@keyframes slideIn");
+    expect(css).toContain("@keyframes fadeIn");
+    // theme-btn-primary hover 700 階（500 階白字不過 AA）
+    expect(source).toContain("hover:from-purple-700 hover:to-pink-700");
+    expect(source).not.toContain("hover:from-purple-500 hover:to-pink-500");
+  }, 30000);
+
+  it("src 非測試 tsx 用到的動畫 class 編譯後都有對應規則", async () => {
+    const srcRoot = path.join(__dirname, "..", "..");
+    const used = new Set<string>();
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name !== "__tests__") walk(full);
+        } else if (entry.name.endsWith(".tsx")) {
+          const text = readFileSync(full, "utf8");
+          for (const match of text.matchAll(
+            /\b(animate-[a-z0-9-]+|fade-in|zoom-in-\d+|slide-in-from-[a-z]+-\d+)\b/g
+          )) {
+            used.add(match[1]);
+          }
+        }
+      }
+    };
+    walk(srcRoot);
+    expect(used.size).toBeGreaterThan(0);
+    const probe = `${source}\n@source inline("${[...used].join(" ")}");\n`;
+    const result = await postcss([tailwindcss()]).process(probe, { from: globalsPath });
+    for (const cls of used) {
+      expect(result.css).toContain(`.${cls} {`);
+    }
   }, 30000);
 });

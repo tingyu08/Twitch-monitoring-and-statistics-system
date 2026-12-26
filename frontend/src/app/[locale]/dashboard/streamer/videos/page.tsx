@@ -137,7 +137,7 @@ export default function VideosPage() {
         <Link
           href="/dashboard/streamer"
 
-          className="inline-flex items-center gap-2 text-gray-500 hover:text-purple-600 dark:text-gray-400 dark:hover:text-purple-400 transition-colors"
+          className="inline-flex items-center gap-2 text-gray-600 hover:text-purple-600 dark:text-gray-300 dark:hover:text-purple-300 transition-colors"
         >
           <ArrowLeft className="w-5 h-5" />
 
@@ -165,7 +165,7 @@ export default function VideosPage() {
             className={`px-6 py-2.5 rounded-lg font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
               activeTab === tab
                 ? "bg-white dark:bg-purple-600 text-purple-600 dark:text-white shadow-sm"
-                : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
+                : "text-gray-600 dark:text-gray-300 hover:text-gray-700 dark:hover:text-white"
             }`}
             onClick={() => handleTabChange(tab)}
           >

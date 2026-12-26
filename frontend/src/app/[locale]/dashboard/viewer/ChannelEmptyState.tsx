@@ -14,7 +14,7 @@ export function ChannelEmptyState({
 }) {
   return (
     <div className="text-center py-20 bg-white/40 dark:bg-white/5 backdrop-blur-sm rounded-2xl border border-purple-300 dark:border-white/10 border-dashed">
-      <p className="text-purple-800/80 dark:text-purple-300/70 mb-4 text-lg">
+      <p className="text-purple-800/80 dark:text-purple-200 mb-4 text-lg">
         {error && !searchQuery
           ? t("viewer.loadFailed")
           : searchQuery
@@ -25,7 +25,7 @@ export function ChannelEmptyState({
         <button
           type="button"
           onClick={onRetry}
-          className="px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-500 hover:to-pink-500 transition-all font-medium shadow-lg shadow-purple-900/30"
+          className="px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-700 hover:to-pink-700 transition-all font-medium shadow-lg shadow-purple-900/30"
         >
           {t("viewer.retry")}
         </button>
@@ -35,7 +35,7 @@ export function ChannelEmptyState({
             href="https://www.twitch.tv/directory"
             target="_blank"
             rel="noreferrer"
-            className="inline-block px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-500 hover:to-pink-500 transition-all font-medium shadow-lg shadow-purple-900/30"
+            className="inline-block px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-700 hover:to-pink-700 transition-all font-medium shadow-lg shadow-purple-900/30"
           >
             {t("viewer.exploreStreamers")}
           </a>

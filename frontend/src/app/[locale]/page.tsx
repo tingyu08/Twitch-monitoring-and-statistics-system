@@ -82,11 +82,11 @@ function LandingPageContent() {
       )}
 
       <div className="w-full max-w-md theme-card p-6 shadow-sm space-y-4">
-        <p className="text-sm text-gray-600 dark:text-gray-400 text-center">
+        <p className="text-sm text-gray-600 dark:text-gray-300 text-center">
           {t("home.loginHint")}
         </p>
         {loginBlocked && (
-          <p className="text-sm text-red-600 dark:text-red-300 text-center">
+          <p className="text-sm text-red-700 dark:text-red-200 text-center">
             {t("home.logoutPendingRetry")}
           </p>
         )}

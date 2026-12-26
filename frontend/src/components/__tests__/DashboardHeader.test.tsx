@@ -98,6 +98,20 @@ describe("DashboardHeader", () => {
 
     expect(screen.getByText("nav.switchRole")).toBeInTheDocument();
     expect(screen.getByText("nav.appearance")).toBeInTheDocument();
+    // ACM：alpha 標籤深色僅約 2.9-3.1:1、current badge 白字 on
+    // purple-500 4.12:1，改 solid 階與 bg-purple-600
+    expect(screen.getByText("nav.switchRole")).toHaveClass(
+      "text-purple-700",
+      "dark:text-purple-300"
+    );
+    expect(screen.getByText("STREAMER DASHBOARD")).toHaveClass(
+      "text-purple-900",
+      "dark:text-purple-300"
+    );
+    expect(screen.getByText("nav.current")).toHaveClass("bg-purple-600", "text-white");
+    expect(screen.getByRole("button", { name: /nav\.viewerDashboard/ })).toHaveClass(
+      "dark:text-purple-300"
+    );
     expect(screen.queryByText("nav.settings")).not.toBeInTheDocument();
     expect(screen.getByText("common.logout")).toBeInTheDocument();
 

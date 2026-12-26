@@ -36,10 +36,10 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
         <div className="flex justify-between items-center">
           {/* Logo / Dashboard Label */}
           <div className="flex items-center gap-3">
-            <span className="text-xs text-purple-900 dark:text-purple-400/70 font-mono tracking-wider hidden sm:block font-bold">
+            <span className="text-xs text-purple-900 dark:text-purple-300 font-mono tracking-wider hidden sm:block font-bold">
               {isStreamer ? "STREAMER DASHBOARD" : "VIEWER DASHBOARD"}
             </span>
-            <span className="text-xs text-purple-900 dark:text-purple-400/70 font-mono tracking-wider sm:hidden font-bold">
+            <span className="text-xs text-purple-900 dark:text-purple-300 font-mono tracking-wider sm:hidden font-bold">
               {isStreamer ? t("viewer.roleStreamer") : t("viewer.roleViewer")}
             </span>
           </div>
@@ -76,12 +76,12 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
         {mobileMenuOpen && (
           <div
             id="dashboard-mobile-menu"
-            className="md:hidden mt-4 pb-4 border-t border-purple-300 dark:border-dark-border pt-4 animate-in slide-in-from-top-2 duration-200"
+            className="md:hidden mt-4 pb-4 border-t border-purple-300 dark:border-dark-border pt-4 animate-in fade-in slide-in-from-top-2 duration-200"
           >
             <div className="space-y-3">
               {/* Role Switcher - Mobile */}
               <div className="flex flex-col gap-2">
-                <p className="text-xs text-purple-900/50 dark:text-purple-300/50 uppercase tracking-wider mb-1">
+                <p className="text-xs text-purple-700 dark:text-purple-300 uppercase tracking-wider mb-1">
                   {t("nav.switchRole")}
                 </p>
                 <button
@@ -94,13 +94,13 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
                   className={`flex items-center gap-3 w-full px-4 py-3 rounded-lg text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
                     isViewer
                       ? "bg-purple-600/20 dark:bg-purple-600/30 text-purple-900 dark:text-purple-300 border border-purple-500/50"
-                      : "bg-purple-100/30 dark:bg-white/5 text-purple-800 dark:text-purple-300/70 hover:bg-purple-100/50 dark:hover:bg-white/10"
+                      : "bg-purple-100/30 dark:bg-white/5 text-purple-800 dark:text-purple-300 hover:bg-purple-100/50 dark:hover:bg-white/10"
                   }`}
                 >
                   <User size={18} />
                   <span>{t("nav.viewerDashboard")}</span>
                   {isViewer && (
-                    <span className="ml-auto text-xs bg-purple-500 text-white px-2 py-0.5 rounded">
+                    <span className="ml-auto text-xs bg-purple-600 text-white px-2 py-0.5 rounded">
                       {t("nav.current")}
                     </span>
                   )}
@@ -115,13 +115,13 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
                   className={`flex items-center gap-3 w-full px-4 py-3 rounded-lg text-left transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
                     isStreamer
                       ? "bg-purple-600/20 dark:bg-purple-600/30 text-purple-900 dark:text-purple-300 border border-purple-500/50"
-                      : "bg-purple-100/30 dark:bg-white/5 text-purple-800 dark:text-purple-300/70 hover:bg-purple-100/50 dark:hover:bg-white/10"
+                      : "bg-purple-100/30 dark:bg-white/5 text-purple-800 dark:text-purple-300 hover:bg-purple-100/50 dark:hover:bg-white/10"
                   }`}
                 >
                   <LayoutDashboard size={18} />
                   <span>{t("nav.streamerDashboard")}</span>
                   {isStreamer && (
-                    <span className="ml-auto text-xs bg-purple-500 text-white px-2 py-0.5 rounded">
+                    <span className="ml-auto text-xs bg-purple-600 text-white px-2 py-0.5 rounded">
                       {t("nav.current")}
                     </span>
                   )}
@@ -130,7 +130,7 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
 
               {/* Theme & Language Switcher - Mobile */}
               <div className="pt-3 border-t border-purple-300 dark:border-white/10">
-                <p className="text-xs text-purple-900/50 dark:text-purple-300/50 uppercase tracking-wider mb-2">
+                <p className="text-xs text-purple-700 dark:text-purple-300 uppercase tracking-wider mb-2">
                   {t("nav.appearance")}
                 </p>
                 <div className="flex justify-center items-center gap-4">
@@ -148,7 +148,7 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
                       router.push(`/${currentLocale}/dashboard/viewer/settings`);
                       setMobileMenuOpen(false);
                     }}
-                    className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-left bg-purple-100/30 dark:bg-white/5 text-purple-800 dark:text-purple-300/70 hover:bg-purple-100/50 dark:hover:bg-white/10 transition-[color,background-color,border-color,box-shadow,transform,opacity]"
+                    className="flex items-center gap-3 w-full px-4 py-3 rounded-lg text-left bg-purple-100/30 dark:bg-white/5 text-purple-800 dark:text-purple-300 hover:bg-purple-100/50 dark:hover:bg-white/10 transition-[color,background-color,border-color,box-shadow,transform,opacity]"
                   >
                     <Settings size={18} />
                     <span>{t("nav.settings")}</span>

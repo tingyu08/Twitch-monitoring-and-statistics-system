@@ -42,19 +42,35 @@ describe("ViewerChannelCard", () => {
       />
     );
 
-    // ACD：LIVE 徽章/時長/category 裸淺色字淺底約 1.4-2.3:1
+    // ACD：LIVE 徽章/時長/category 裸淺色字淺底約 1.4-2.3:1；
+    // ACM：深色側 alpha/400 階在卡片 hover（white/15 疊 purple-900）
+    // 僅 2.2-3.6:1，改 solid 200 階（hover 卡 4.7-5.4:1）
     expect(screen.getByText("LIVE")).toHaveClass(
       "text-red-700",
-      "dark:text-red-400",
+      "dark:text-red-200",
       "bg-red-100",
       "dark:bg-red-500/20"
     );
     expect(screen.getByText("LIVE")).not.toHaveClass("text-red-400");
     expect(screen.getByText("viewer.streamDuration")).toHaveClass(
       "text-red-700",
-      "dark:text-red-300/70"
+      "dark:text-red-200"
     );
-    expect(screen.getByText(/Action/)).toHaveClass("text-purple-700", "dark:text-purple-400/70");
+    expect(screen.getByText(/Action/)).toHaveClass("text-purple-700", "dark:text-purple-200");
+    expect(screen.getByText("@demochannel")).toHaveClass("text-purple-700", "dark:text-purple-200");
+    expect(screen.getByRole("link", { name: "viewer.watchNow" })).toHaveClass(
+      "text-purple-700",
+      "dark:text-purple-200"
+    );
+    expect(screen.getByText("stats.watchHours")).toHaveClass("text-blue-800", "dark:text-blue-200");
+    expect(screen.getByText("stats.messageCount")).toHaveClass(
+      "text-green-800",
+      "dark:text-green-300"
+    );
+    expect(screen.getByText("viewer.lastWatched").parentElement?.parentElement).toHaveClass(
+      "text-purple-700",
+      "dark:text-purple-200"
+    );
 
     fireEvent.click(container.querySelector('[role="button"]') as HTMLElement);
     expect(onOpen).toHaveBeenCalledWith("channel-1");

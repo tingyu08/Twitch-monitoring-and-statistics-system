@@ -95,7 +95,7 @@ export function ChannelVideosSection({ channelId }: Props) {
             className={`px-3 py-1.5 rounded-md text-sm font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
               activeTab === "vods"
                 ? "bg-white dark:bg-purple-600 text-purple-600 dark:text-white shadow-sm"
-                : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
+                : "text-gray-600 dark:text-gray-300 hover:text-gray-700 dark:hover:text-white"
             }`}
           >
             {t("vods")}
@@ -106,7 +106,7 @@ export function ChannelVideosSection({ channelId }: Props) {
             className={`px-3 py-1.5 rounded-md text-sm font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] ${
               activeTab === "clips"
                 ? "bg-white dark:bg-purple-600 text-purple-600 dark:text-white shadow-sm"
-                : "text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300"
+                : "text-gray-600 dark:text-gray-300 hover:text-gray-700 dark:hover:text-white"
             }`}
           >
             {t("clips")}
@@ -176,7 +176,7 @@ function VideoCard({ video, locale }: { video: PublicChannelVideo; locale: strin
             className="object-cover transition-transform duration-500 group-hover:scale-105"
           />
         ) : (
-          <div className="w-full h-full bg-gray-800 flex items-center justify-center text-gray-500 text-xs">
+          <div className="w-full h-full bg-gray-800 flex items-center justify-center text-gray-300 text-xs">
             {t("noThumbnail")}
           </div>
         )}
@@ -186,7 +186,7 @@ function VideoCard({ video, locale }: { video: PublicChannelVideo; locale: strin
       </div>
       <div className="p-3">
         <h3
-          className="font-medium text-sm line-clamp-2 leading-snug group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors"
+          className="font-medium text-sm line-clamp-2 leading-snug group-hover:text-purple-600 dark:group-hover:text-purple-200 transition-colors"
           title={video.title}
         >
           {video.title}
@@ -219,7 +219,7 @@ function ClipCard({ clip, locale }: { clip: PublicChannelClip; locale: string })
             className="object-cover transition-transform duration-500 group-hover:scale-105"
           />
         ) : (
-          <div className="w-full h-full bg-gray-800 flex items-center justify-center text-gray-500 text-xs">
+          <div className="w-full h-full bg-gray-800 flex items-center justify-center text-gray-300 text-xs">
             {t("noThumbnail")}
           </div>
         )}
@@ -229,7 +229,7 @@ function ClipCard({ clip, locale }: { clip: PublicChannelClip; locale: string })
       </div>
       <div className="p-3">
         <h3
-          className="font-medium text-sm line-clamp-2 leading-snug group-hover:text-purple-600 dark:group-hover:text-purple-400 transition-colors"
+          className="font-medium text-sm line-clamp-2 leading-snug group-hover:text-purple-600 dark:group-hover:text-purple-200 transition-colors"
           title={clip.title}
         >
           {clip.title}

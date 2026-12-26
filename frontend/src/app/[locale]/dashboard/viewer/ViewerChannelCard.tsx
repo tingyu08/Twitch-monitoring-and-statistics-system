@@ -59,11 +59,11 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
           )}
         </div>
         <div>
-          <h3 className="font-bold text-lg text-purple-900 dark:text-white group-hover:text-purple-700 dark:group-hover:text-purple-300 transition-colors">
+          <h3 className="font-bold text-lg text-purple-900 dark:text-white group-hover:text-purple-700 dark:group-hover:text-purple-200 transition-colors">
             {channel.displayName}
           </h3>
           <div className="flex items-center gap-2 flex-wrap">
-            <p className="text-sm text-purple-800/60 dark:text-purple-300/50 font-mono">
+            <p className="text-sm text-purple-700 dark:text-purple-200 font-mono">
               @{channel.channelName}
             </p>
             {channel.isLive && (
@@ -72,7 +72,7 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
-                className="text-xs text-purple-700 hover:text-purple-800 dark:text-purple-400 dark:hover:text-white hover:underline flex items-center gap-0.5 transition-colors z-10 relative"
+                className="text-xs text-purple-700 hover:text-purple-800 dark:text-purple-200 dark:hover:text-white hover:underline flex items-center gap-0.5 transition-colors z-10 relative"
               >
                 {t("viewer.watchNow")}
                 <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -87,17 +87,17 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
             )}
           </div>
           {channel.isLive && channel.category && (
-            <p className="text-xs text-purple-700 dark:text-purple-400/70 mt-0.5 truncate max-w-[180px]">
+            <p className="text-xs text-purple-700 dark:text-purple-200 mt-0.5 truncate max-w-[180px]">
               🎮 {channel.category}
             </p>
           )}
           {channel.isLive && (
             <div className="flex items-center gap-2 mt-1">
-              <span className="text-[10px] uppercase tracking-wider text-red-700 dark:text-red-400 font-bold bg-red-100 dark:bg-red-500/20 px-1.5 py-0.5 rounded">
+              <span className="text-[10px] uppercase tracking-wider text-red-700 dark:text-red-200 font-bold bg-red-100 dark:bg-red-500/20 px-1.5 py-0.5 rounded">
                 LIVE
               </span>
               {channel.viewerCount !== null && (
-                <span className="text-[10px] text-purple-800/70 dark:text-purple-300/70">
+                <span className="text-[10px] text-purple-800 dark:text-purple-200">
                   {t("viewer.viewers", { count: channel.viewerCount.toLocaleString() })}
                 </span>
               )}
@@ -109,8 +109,8 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
       {channel.isLive && channel.streamStartedAt && (
         <div className="mb-3 px-3 py-2 bg-red-500/10 rounded-lg border border-red-500/20">
           <div className="flex justify-between items-center text-xs">
-            <span className="text-red-700 dark:text-red-300/70">{t("viewer.streamDuration")}</span>
-            <span className="text-red-700 dark:text-red-400 font-mono">
+            <span className="text-red-700 dark:text-red-200">{t("viewer.streamDuration")}</span>
+            <span className="text-red-700 dark:text-red-200 font-mono">
               {formatStreamDuration(channel.streamStartedAt)}
             </span>
           </div>
@@ -119,35 +119,33 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
 
       <div className="grid grid-cols-2 gap-3 text-sm">
         <div className="bg-blue-600/5 dark:bg-blue-500/10 rounded-xl p-3 border border-blue-200 dark:border-blue-500/20">
-          <p className="text-blue-800 dark:text-blue-300/70 text-xs mb-1">
-            {t("stats.watchHours")}
-          </p>
-          <p className="font-semibold text-blue-900 dark:text-blue-400 text-lg">
+          <p className="text-blue-800 dark:text-blue-200 text-xs mb-1">{t("stats.watchHours")}</p>
+          <p className="font-semibold text-blue-900 dark:text-blue-200 text-lg">
             {(channel.totalWatchMinutes / 60).toFixed(1)}{" "}
-            <span className="text-xs text-blue-700/60 dark:text-blue-400/60">h</span>
+            <span className="text-xs text-blue-700 dark:text-blue-200">h</span>
           </p>
         </div>
         <div className="bg-green-600/5 dark:bg-green-500/10 rounded-xl p-3 border border-green-200 dark:border-green-500/20">
-          <p className="text-green-800 dark:text-green-300/70 text-xs mb-1">
+          <p className="text-green-800 dark:text-green-300 text-xs mb-1">
             {t("stats.messageCount")}
           </p>
-          <p className="font-semibold text-green-900 dark:text-green-400 text-lg">
+          <p className="font-semibold text-green-900 dark:text-green-300 text-lg">
             {channel.messageCount}
           </p>
         </div>
       </div>
 
-      <div className="mt-4 pt-3 border-t border-purple-200 dark:border-white/10 text-xs text-purple-800/60 dark:text-purple-300/50 space-y-1">
+      <div className="mt-4 pt-3 border-t border-purple-200 dark:border-white/10 text-xs text-purple-700 dark:text-purple-200 space-y-1">
         <div className="flex justify-between items-center">
           <span>{t("viewer.lastWatched")}</span>
-          <span className="text-purple-900 dark:text-purple-300 font-medium">
+          <span className="text-purple-900 dark:text-purple-100 font-medium">
             {channel.lastWatched ? channel.lastWatched.split("T")[0] : "N/A"}
           </span>
         </div>
         {channel.followedAt && (
           <div className="flex justify-between items-center">
             <span>{t("viewer.followedAt")}</span>
-            <span className="text-purple-900 dark:text-purple-300 font-medium">
+            <span className="text-purple-900 dark:text-purple-100 font-medium">
               {formatLocalDate(channel.followedAt)}
             </span>
           </div>

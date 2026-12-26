@@ -22,11 +22,11 @@ export function ClipCards({
 
   if (loading) {
     return (
-      <div className="col-span-full py-10 text-center text-gray-500">{tv("loadingClips")}</div>
+      <div className="col-span-full py-10 text-center theme-text-muted">{tv("loadingClips")}</div>
     );
   }
   if (clips.length === 0 && !hasError) {
-    return <div className="col-span-full py-10 text-center text-gray-500">{tv("noClips")}</div>;
+    return <div className="col-span-full py-10 text-center theme-text-muted">{tv("noClips")}</div>;
   }
   return (
     <>

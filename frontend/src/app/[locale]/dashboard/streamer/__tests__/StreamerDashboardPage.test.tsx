@@ -354,12 +354,15 @@ describe("StreamerDashboardPage", () => {
     await user.click(screen.getByRole("button", { name: "range-7d" }));
     expect(screen.getByText("games:7d")).toBeInTheDocument();
 
-    // ACD：登出鈕裸 red-300 疊 red-500/20 淺色約 1.4:1，比照 ViewerUserHeader
+    // ACD：登出鈕裸 red-300 疊 red-500/20 淺色約 1.4:1，比照 ViewerUserHeader；
+    // ACM：hover 淺 4.43/深 base 3.95、hover 3.68，改 hover:text-red-800
+    // 與 dark:text-red-200（淺 hover 5.78、深 5.23/4.88）
     expect(screen.getByTestId("logout-button")).toHaveClass(
       "bg-red-100",
       "text-red-700",
+      "hover:text-red-800",
       "dark:bg-red-500/20",
-      "dark:text-red-300"
+      "dark:text-red-200"
     );
     expect(screen.getByTestId("logout-button")).not.toHaveClass("text-red-300");
     await user.click(screen.getByTestId("logout-button"));

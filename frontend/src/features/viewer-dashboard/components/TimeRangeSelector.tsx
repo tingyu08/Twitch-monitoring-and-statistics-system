@@ -150,7 +150,7 @@ export function TimeRangeSelector({
       </div>
 
       {currentRange === "custom" && (
-        <span className="text-xs text-purple-600 dark:text-purple-400 animate-fade-in">
+        <span className="text-xs text-purple-600 dark:text-purple-300 animate-in fade-in">
           {t("custom")}
         </span>
       )}

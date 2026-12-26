@@ -23,12 +23,12 @@ export function VideoCards({
 
   if (loading) {
     return (
-      <div className="col-span-full py-10 text-center text-gray-500">{tv("loadingVideos")}</div>
+      <div className="col-span-full py-10 text-center theme-text-muted">{tv("loadingVideos")}</div>
     );
   }
   if (videos.length === 0 && !hasError) {
     return (
-      <div className="col-span-full py-10 text-center text-gray-500">
+      <div className="col-span-full py-10 text-center theme-text-muted">
         {tv("noVideos")} - {tv("noVideosDesc")}
       </div>
     );

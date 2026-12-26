@@ -82,13 +82,13 @@ function AuthErrorContent() {
           </Link>
           <button
             onClick={() => void handleRetry()}
-            className="px-6 py-3 rounded-lg border border-purple-600 text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-900/20 transition-colors"
+            className="px-6 py-3 rounded-lg border border-purple-600 text-purple-600 hover:bg-purple-50 dark:border-purple-300 dark:text-purple-300 dark:hover:bg-white/10 transition-colors"
           >
             {isEn ? "Sign in again" : "重新登入"}
           </button>
         </div>
         {loginBlocked && (
-          <p className="text-sm text-red-600 dark:text-red-300 text-center mt-4">
+          <p className="text-sm text-red-700 dark:text-red-300 text-center mt-4">
             {isEn
               ? "Sign-out cleanup is not finished yet. Please try again in a moment."
               : "登出清理尚未完成，請稍後再試一次。"}
