@@ -46,7 +46,7 @@ describe("PerformanceMonitor", () => {
       const stats = monitor.getStats();
       expect(stats.totalRequests).toBe(1);
       expect(stats.requestsByPath["GET /test"]).toBeDefined();
-      expect(stats.requestsByPath["GET /test"].count).toBe(1);
+      expect(stats.requestsByPath["GET /test"]!.count).toBe(1);
       done();
     }, 50);
   });
@@ -277,7 +277,7 @@ describe("PerformanceMonitor", () => {
     const stats = monitor.getStats();
     minSpy.mockRestore();
 
-    expect(stats.requestsByPath["GET /inf"].minDuration).toBe(0);
+    expect(stats.requestsByPath["GET /inf"]!.minDuration).toBe(0);
   });
 
   it("returns memory snapshot in MB", () => {
@@ -363,8 +363,8 @@ describe("PerformanceMonitor", () => {
     expect(stats.clientErrorRequests).toBe(1);
     expect(stats.errorRate).toBe(0.5);
     expect(stats.statusClasses).toEqual({ "2xx": 0, "3xx": 0, "4xx": 1, "5xx": 1, other: 0 });
-    expect(stats.requestsByPath["GET /a"].errorCount).toBe(1);
-    expect(stats.requestsByPath["GET /a"].errorRate).toBe(0.5);
+    expect(stats.requestsByPath["GET /a"]!.errorCount).toBe(1);
+    expect(stats.requestsByPath["GET /a"]!.errorRate).toBe(0.5);
     expect(stats.cumulative.totalRequests).toBe(3);
     expect(stats.cumulative.errorRequests).toBe(1);
     expect(stats.cumulative.clientErrorRequests).toBe(1);
@@ -392,14 +392,14 @@ describe("PerformanceMonitor", () => {
     const next = jest.fn();
     m.middleware()({ path: "/slow", method: "GET", requestId: "req-9" } as any, res, next);
     expect(next).toHaveBeenCalled();
-    handlers.close();
-    handlers.finish(); // 中斷後 finish 不應重複記錄
+    handlers.close!();
+    handlers.finish!(); // 中斷後 finish 不應重複記錄
 
     const stats = m.getStats();
     expect(stats.totalRequests).toBe(1);
     expect(stats.abortedRequests).toBe(1);
     expect(stats.cumulative.abortedRequests).toBe(1);
-    expect(m.getMetrics()[0].requestId).toBe("req-9");
+    expect(m.getMetrics()[0]!.requestId).toBe("req-9");
 
     const optionsNext = jest.fn();
     m.middleware()({ path: "/a", method: "OPTIONS" } as any, res, optionsNext);

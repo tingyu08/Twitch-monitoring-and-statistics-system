@@ -373,7 +373,7 @@ describe("TwurpleHelixService", () => {
 
       await twurpleHelixService.getFollowedChannels("user-refresh", undefined, tokenInfo);
 
-      const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
+      const authProvider = mockRefreshingAuthProviderCtor.mock.results[0]!.value as {
         onRefresh: jest.Mock;
       };
       // 工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
@@ -406,7 +406,7 @@ describe("TwurpleHelixService", () => {
         tokenId: "token-deleted",
       };
       await twurpleHelixService.getFollowedChannels("user-deleted", undefined, tokenInfo);
-      const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
+      const authProvider = mockRefreshingAuthProviderCtor.mock.results[0]!.value as {
         onRefresh: jest.Mock;
       };
       // 工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
@@ -443,7 +443,7 @@ describe("TwurpleHelixService", () => {
 
       await twurpleHelixService.getFollowedChannels("user-refresh-persist", undefined, tokenInfo);
 
-      const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
+      const authProvider = mockRefreshingAuthProviderCtor.mock.results[0]!.value as {
         onRefresh: jest.Mock;
       };
       // 工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
@@ -489,7 +489,7 @@ describe("TwurpleHelixService", () => {
 
       await twurpleHelixService.getFollowedChannels("user-refresh-error", undefined, tokenInfo);
 
-      const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
+      const authProvider = mockRefreshingAuthProviderCtor.mock.results[0]!.value as {
         onRefresh: jest.Mock;
       };
       // 工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
@@ -525,7 +525,7 @@ describe("TwurpleHelixService", () => {
       // onRefreshFailure 回調為 sync void，呼叫後以 setImmediate flush
       async function getFailureCallback(): Promise<(userId: string, error: Error) => void> {
         await twurpleHelixService.getFollowedChannels("user-dj", undefined, tokenInfo);
-        const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
+        const authProvider = mockRefreshingAuthProviderCtor.mock.results[0]!.value as {
           onRefreshFailure: jest.Mock;
         };
         expect(authProvider.onRefreshFailure).toHaveBeenCalledTimes(1);
@@ -830,7 +830,7 @@ describe("TwurpleHelixService", () => {
       expect(mockUsersApi.getUsersByIds).toHaveBeenCalledTimes(2);
       expect(mockStreamsApi.getStreamsByUserIds).toHaveBeenCalledTimes(2);
       expect(result).toHaveLength(120);
-      expect(result[0].broadcasterId).toBe("1");
+      expect(result[0]!.broadcasterId).toBe("1");
     });
 
     it("rethrows on snapshots exception so callers count failure (VU ERR-2)", async () => {

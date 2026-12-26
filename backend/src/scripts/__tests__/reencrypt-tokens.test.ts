@@ -96,8 +96,8 @@ describe("reencryptTokens", () => {
         expect(isEncryptedWithCurrentKey(row.refreshToken)).toBe(true);
       }
     }
-    expect(decryptToken(client.rows[0].accessToken)).toBe("access-a");
-    expect(decryptToken(client.rows[0].refreshToken as string)).toBe("refresh-a");
+    expect(decryptToken(client.rows[0]!.accessToken)).toBe("access-a");
+    expect(decryptToken(client.rows[0]!.refreshToken as string)).toBe("refresh-a");
 
     // 中斷後重跑：全部已是現行金鑰
     const rerun = await reencryptTokens(client, { apply: true });
@@ -106,12 +106,12 @@ describe("reencryptTokens", () => {
 
   it("解不開的列整列跳過並計失敗", async () => {
     const rows = seedRows();
-    rows[0].refreshToken = "v1:deadbeef:not-valid-ciphertext";
+    rows[0]!.refreshToken = "v1:deadbeef:not-valid-ciphertext";
     const client = makeClient(rows);
     const summary = await reencryptTokens(client, { apply: true });
     expect(summary.failed).toBe(1);
     // 整列跳過：access 也沒被換掉
-    expect(isEncryptedWithCurrentKey(client.rows[0].accessToken)).toBe(false);
+    expect(isEncryptedWithCurrentKey(client.rows[0]!.accessToken)).toBe(false);
   });
 
   it("併發改動的列不被覆蓋", async () => {
@@ -119,12 +119,12 @@ describe("reencryptTokens", () => {
     const originalUpdate = client.updateRow.bind(client);
     client.updateRow = async (row, newAccessToken, newRefreshToken) => {
       if (row.id === "a") {
-        client.rows[0].accessToken = encryptToken("concurrent-access");
+        client.rows[0]!.accessToken = encryptToken("concurrent-access");
       }
       return originalUpdate(row, newAccessToken, newRefreshToken);
     };
     const summary = await reencryptTokens(client, { apply: true });
     expect(summary.concurrentSkipped).toBe(1);
-    expect(decryptToken(client.rows[0].accessToken)).toBe("concurrent-access");
+    expect(decryptToken(client.rows[0]!.accessToken)).toBe("concurrent-access");
   });
 });

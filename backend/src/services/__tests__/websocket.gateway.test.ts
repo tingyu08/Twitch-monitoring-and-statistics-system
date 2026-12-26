@@ -323,19 +323,19 @@ describe("WebSocketGateway", () => {
 
     expect(socket.emit).toHaveBeenCalledWith("connected", { socketId: "sock-1" });
 
-    handlers["join-channel"]("c1");
-    handlers["join-channel"]({ channelId: "c2" });
-    handlers["join-channel"]({});
+    handlers["join-channel"]!("c1");
+    handlers["join-channel"]!({ channelId: "c2" });
+    handlers["join-channel"]!({});
 
-    handlers["leave-channel"]("c1");
-    handlers["leave-channel"]({ channelId: "c2" });
-    handlers["leave-channel"]({});
+    handlers["leave-channel"]!("c1");
+    handlers["leave-channel"]!({ channelId: "c2" });
+    handlers["leave-channel"]!({});
 
-    handlers["join-viewer"]("v1");
-    handlers["join-viewer"]({ viewerId: "v2" });
-    handlers["join-viewer"]({});
+    handlers["join-viewer"]!("v1");
+    handlers["join-viewer"]!({ viewerId: "v2" });
+    handlers["join-viewer"]!({});
 
-    handlers.disconnect("transport close");
+    handlers.disconnect!("transport close");
 
     expect(socket.join).toHaveBeenCalledWith("channel:c1");
     expect(socket.join).toHaveBeenCalledWith("channel:c2");
@@ -603,8 +603,8 @@ describe("WebSocketGateway", () => {
       ["c1"],
     ];
     for (const payload of invalid) {
-      handlers["join-channel"](payload);
-      handlers["leave-channel"](payload);
+      handlers["join-channel"]!(payload);
+      handlers["leave-channel"]!(payload);
     }
 
     expect(socket.join).not.toHaveBeenCalled();
@@ -618,10 +618,10 @@ describe("WebSocketGateway", () => {
 
     // 合法值：DB uuid、Twitch 數字 ID、剛好 64 字元
     const uuid = "123e4567-e89b-12d3-a456-426614174000";
-    handlers["join-channel"](uuid);
-    handlers["join-channel"]({ channelId: "141981764" });
-    handlers["join-channel"]("a".repeat(64));
-    handlers["leave-channel"](uuid);
+    handlers["join-channel"]!(uuid);
+    handlers["join-channel"]!({ channelId: "141981764" });
+    handlers["join-channel"]!("a".repeat(64));
+    handlers["leave-channel"]!(uuid);
     expect(socket.join).toHaveBeenCalledWith(`channel:${uuid}`);
     expect(socket.join).toHaveBeenCalledWith("channel:141981764");
     expect(socket.join).toHaveBeenCalledWith(`channel:${"a".repeat(64)}`);
@@ -650,7 +650,7 @@ describe("WebSocketGateway", () => {
     (logger.debug as jest.Mock).mockClear();
 
     for (let i = 0; i < 200; i += 1) {
-      handlers["join-channel"](`c${i}`);
+      handlers["join-channel"]!(`c${i}`);
     }
 
     expect(socket.join).toHaveBeenCalledTimes(50);
@@ -660,13 +660,13 @@ describe("WebSocketGateway", () => {
     expect(limitWarns).toHaveLength(1);
 
     // 已在房間內的頻道重送 join 不算被拒
-    handlers["join-channel"]("c0");
+    handlers["join-channel"]!("c0");
     // leave 騰出名額後可再加入
-    handlers["leave-channel"]("c0");
-    handlers["join-channel"]("c-new");
+    handlers["leave-channel"]!("c0");
+    handlers["join-channel"]!("c-new");
     expect(socket.join).toHaveBeenLastCalledWith("channel:c-new");
 
-    handlers.disconnect("transport close");
+    handlers.disconnect!("transport close");
     expect(logger.debug).toHaveBeenCalledWith(
       "WebSocket",
       "Client sock-cq had 150 join-channel rejected by room limit"

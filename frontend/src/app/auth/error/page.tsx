@@ -59,7 +59,10 @@ function AuthErrorContent() {
     },
   };
   const messages = isEn ? errorMessagesEn : errorMessages;
-  const error = messages[reason] || messages.unknown;
+  // unknown 為兩份對照表都有的固定 key；型別上仍可能是 undefined，
+  // 以字面量後備避免 ! 斷言（no-non-null-assertion 規則）。
+  const error = messages[reason] ??
+    messages.unknown ?? { title: "未知錯誤", description: "發生了未知的認證錯誤，請重新嘗試。" };
   // 補撤銷未完成時 redirectToLogin 回 false，要提示不可按了沒反應（同首頁 TJ）
   const [loginBlocked, setLoginBlocked] = useState(false);
   const handleRetry = async () => {

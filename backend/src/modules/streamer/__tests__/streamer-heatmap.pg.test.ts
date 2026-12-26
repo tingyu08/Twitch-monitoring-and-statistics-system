@@ -137,7 +137,7 @@ describePg("熱力圖 getStreamerHeatmap（PostgreSQL）", () => {
         WHERE "channelId" = $1 AND "range" = '7d'`,
       [CHANNEL_ID]
     );
-    expect(Number(persisted[0].count)).toBe(7 * 24);
+    expect(Number(persisted[0]!.count)).toBe(7 * 24);
     expect(getHeatmapSqlFallbackCountForTests()).toBe(0);
   });
 

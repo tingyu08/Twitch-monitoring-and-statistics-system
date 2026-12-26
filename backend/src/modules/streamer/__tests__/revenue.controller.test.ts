@@ -1148,7 +1148,7 @@ describe("RevenueController", () => {
           res2
         );
         expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
-        resolvers[0]([]);
+        resolvers[0]!([]);
         await Promise.all([p1, p2]);
         expect(res1.end).toHaveBeenCalledTimes(1);
         expect(res2.end).toHaveBeenCalledTimes(1);
@@ -1162,8 +1162,8 @@ describe("RevenueController", () => {
           makeRes()
         );
         expect(prisma.$queryRaw).toHaveBeenCalledTimes(3);
-        resolvers[1]([]);
-        resolvers[2]([]);
+        resolvers[1]!([]);
+        resolvers[2]!([]);
         await Promise.all([p3, p4]);
       } finally {
         (prisma.$queryRaw as jest.Mock).mockReset();

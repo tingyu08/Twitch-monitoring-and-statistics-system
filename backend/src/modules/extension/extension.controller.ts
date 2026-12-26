@@ -16,8 +16,9 @@ import {
 } from "../../utils/jwt.utils";
 import type { ExtensionAuthRequest } from "./extension.middleware";
 import { getViewerAuthSnapshotById } from "../../services/viewer-auth-snapshot.service";
-import { ingestHeartbeat, type HeartbeatBody } from "./heartbeat-ingest.service";
+import { ingestHeartbeat } from "./heartbeat-ingest.service";
 import type { HeartbeatSuccessResponse } from "../../types/heartbeat-contract";
+import { getStringField } from "../../utils/request-values";
 
 /**
  * POST /api/extension/auth-token
@@ -27,7 +28,7 @@ import type { HeartbeatSuccessResponse } from "../../types/heartbeat-contract";
 export async function getExtensionTokenHandler(req: Request, res: Response): Promise<void> {
   try {
     // Get auth token from cookie
-    const authToken = req.cookies?.auth_token;
+    const authToken = getStringField(req.cookies, "auth_token");
     if (!authToken) {
       sendError(res, 401, "UNAUTHORIZED", "Not authenticated");
       return;
@@ -89,11 +90,7 @@ export async function postHeartbeatHandler(
       return;
     }
 
-    const result = await ingestHeartbeat(
-      viewerId,
-      req.extensionUser?.collectionPaused,
-      req.body as HeartbeatBody
-    );
+    const result = await ingestHeartbeat(viewerId, req.extensionUser?.collectionPaused, req.body);
     switch (result.kind) {
       case "shutting-down":
         sendError(res, 503, "SERVICE_UNAVAILABLE", "Server is shutting down, please retry later");

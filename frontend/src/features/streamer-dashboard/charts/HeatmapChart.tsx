@@ -56,12 +56,13 @@ function getBinColor(hours: number, legendBins: number[]): string {
   if (hours <= 0) return BIN_COLORS[0];
 
   for (let idx = 1; idx < legendBins.length; idx += 1) {
-    if (hours <= legendBins[idx]) {
-      return BIN_COLORS[idx];
+    const bin = legendBins[idx];
+    if (bin !== undefined && hours <= bin) {
+      return BIN_COLORS[idx] ?? BIN_COLORS[6];
     }
   }
 
-  return BIN_COLORS[BIN_COLORS.length - 1];
+  return BIN_COLORS[6];
 }
 
 interface HeatmapSummary {
@@ -145,7 +146,7 @@ export function HeatmapChart({ data, range = "30d" }: HeatmapChartProps) {
     if (!summary) return t("noData");
     const peakInfo = summary.peak
       ? t("peak", {
-          day: DAYS[summary.peak.day === 0 ? 6 : summary.peak.day - 1],
+          day: DAYS[summary.peak.day === 0 ? 6 : summary.peak.day - 1] ?? "",
           hour: summary.peak.hour,
           hours: summary.peak.value.toFixed(1),
         })
@@ -216,13 +217,13 @@ export function HeatmapChart({ data, range = "30d" }: HeatmapChartProps) {
                       } as React.CSSProperties
                     }
                     title={t("cellTooltip", {
-                      day: DAYS[dayIndex],
+                      day: DAYS[dayIndex] ?? "",
                       hour: hour,
                       hours: hours.toFixed(1),
                     })}
                     role="gridcell"
                     aria-label={t("cellAria", {
-                      day: DAYS[dayIndex],
+                      day: DAYS[dayIndex] ?? "",
                       hour: hour,
                       hours: hours.toFixed(1),
                     })}

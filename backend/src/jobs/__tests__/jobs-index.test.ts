@@ -162,7 +162,7 @@ function allTasks(m: Loaded): Task[] {
   ];
   return starts.map((fn) => {
     expect(fn).toHaveBeenCalledTimes(1);
-    return fn.mock.results[0].value as Task;
+    return fn.mock.results[0]!.value as Task;
   });
 }
 
@@ -273,7 +273,7 @@ describe("jobs/index 排程註冊（VZ / TEST-4）", () => {
     for (const fn of [...stage2Starts(m), ...stage3Starts(m)]) {
       expect(fn).not.toHaveBeenCalled();
     }
-    expect(m.streamStatusStart.mock.results[0].value.stop).toHaveBeenCalledTimes(1);
+    expect(m.streamStatusStart.mock.results[0]!.value.stop).toHaveBeenCalledTimes(1);
   });
 
   it("registerTask 去重：兩個 start 回傳同一 task 只停一次", () => {

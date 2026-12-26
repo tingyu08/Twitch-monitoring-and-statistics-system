@@ -94,8 +94,8 @@ describe("BadgeService", () => {
 
     const badges = badgeService.checkBadges({ ...mockStats, totalWatchTimeMinutes: 0 });
 
-    expect(badges[0].unlockedAt).toBeDefined();
-    expect(badges[0].progress).toBe(100);
+    expect(badges[0]!.unlockedAt).toBeDefined();
+    expect(badges[0]!.progress).toBe(100);
     (badgeService as any).BADGES = originalBadges;
   });
 });

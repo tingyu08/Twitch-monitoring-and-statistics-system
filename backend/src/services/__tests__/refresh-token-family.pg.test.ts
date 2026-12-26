@@ -78,7 +78,7 @@ describePg("refresh token family 輪換（真 PostgreSQL）", () => {
       `SELECT "tokenVersion" FROM "viewers" WHERE "id" = $1`,
       ["viewer-lost"]
     );
-    expect(viewers[0].tokenVersion).toBe(1);
+    expect(viewers[0]!.tokenVersion).toBe(1);
   });
 
   it("差 2 代：bump tokenVersion 並刪所有 family", async () => {
@@ -96,7 +96,7 @@ describePg("refresh token family 輪換（真 PostgreSQL）", () => {
       `SELECT "tokenVersion" FROM "viewers" WHERE "id" = $1`,
       ["viewer-reuse"]
     );
-    expect(viewers[0].tokenVersion).toBe(2);
+    expect(viewers[0]!.tokenVersion).toBe(2);
     const families = await pg.query(
       `SELECT "id" FROM "refresh_token_families" WHERE "viewerId" = $1`,
       ["viewer-reuse"]
@@ -118,6 +118,6 @@ describePg("refresh token family 輪換（真 PostgreSQL）", () => {
       `SELECT "tokenVersion" FROM "viewers" WHERE "id" = $1`,
       ["viewer-logout"]
     );
-    expect(viewers[0].tokenVersion).toBe(2);
+    expect(viewers[0]!.tokenVersion).toBe(2);
   });
 });

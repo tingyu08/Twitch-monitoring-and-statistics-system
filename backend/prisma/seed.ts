@@ -5,6 +5,7 @@
  * 執行方式：npm run db:seed
  */
 
+import { toUtcDateKey } from "../src/utils/iso-date";
 import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { assertSeedTargetAllowed } from "../src/utils/seed-guard";
@@ -30,6 +31,13 @@ const prisma = new PrismaClient({ adapter });
 
 function randomInt(min: number, max: number): number {
   return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+// 隨機取元素（NUI 後索引可能 undefined，空陣列直接 throw）
+function pickRandom<T>(items: readonly T[]): T {
+  const item = items[randomInt(0, items.length - 1)];
+  if (item === undefined) throw new Error("pickRandom: empty array");
+  return item;
 }
 
 function randomDateInRange(startDate: Date, endDate: Date): Date {
@@ -293,8 +301,8 @@ async function main() {
           startedAt,
           endedAt,
           durationSeconds,
-          title: titles[randomInt(0, titles.length - 1)],
-          category: categories[randomInt(0, categories.length - 1)],
+          title: pickRandom(titles),
+          category: pickRandom(categories),
           avgViewers,
           peakViewers: avgViewers + randomInt(50, 200),
         });
@@ -389,7 +397,7 @@ async function main() {
     // 建立訊息每日聚合
     const messagesByDate = new Map<string, typeof messages>();
     for (const msg of messages) {
-      const dateKey = msg.timestamp.toISOString().split("T")[0];
+      const dateKey = toUtcDateKey(msg.timestamp);
       const bucket = messagesByDate.get(dateKey);
       if (bucket) {
         bucket.push(msg);
@@ -475,7 +483,7 @@ async function main() {
       // 建立訊息每日聚合
       const mockMsgsByDate = new Map<string, typeof mockMessages>();
       for (const msg of mockMessages) {
-        const dateKey = msg.timestamp.toISOString().split("T")[0];
+        const dateKey = toUtcDateKey(msg.timestamp);
         const bucket = mockMsgsByDate.get(dateKey);
         if (bucket) {
           bucket.push(msg);

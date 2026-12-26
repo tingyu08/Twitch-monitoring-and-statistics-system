@@ -2370,12 +2370,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
     await jest.advanceTimersByTimeAsync(100);
     expect(prisma.viewer.findMany).toHaveBeenCalledTimes(2);
 
-    resolvers[0]([]);
+    resolvers[0]!([]);
     await jest.advanceTimersByTimeAsync(0);
     expect(prisma.viewer.findMany).toHaveBeenCalledTimes(3);
 
-    resolvers[1]([]);
-    resolvers[2]([]);
+    resolvers[1]!([]);
+    resolvers[2]!([]);
     await expect(pa).resolves.toEqual({ kind: "found", viewerId: "v-tu-cap-a" });
     await expect(pb).resolves.toEqual({ kind: "found", viewerId: "v-tu-cap-b" });
     await expect(pc).resolves.toEqual({ kind: "found", viewerId: "v-tu-cap-c" });

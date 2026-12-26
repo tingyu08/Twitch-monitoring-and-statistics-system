@@ -36,8 +36,8 @@ describe("GlobalError", () => {
     const doc = new DOMParser().parseFromString(html, "text/html");
     const mains = doc.querySelectorAll("main");
     expect(mains).toHaveLength(1);
-    expect(mains[0].querySelector("h1")?.textContent).toBe("500");
-    expect(mains[0].querySelector("button")).not.toBeNull();
+    expect(mains[0]!.querySelector("h1")?.textContent).toBe("500");
+    expect(mains[0]!.querySelector("button")).not.toBeNull();
   });
 
   it("shows the message in development", () => {

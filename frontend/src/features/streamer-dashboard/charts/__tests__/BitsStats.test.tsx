@@ -152,7 +152,7 @@ describe("BitsStats", () => {
     // DOM 順序與輸入一致（不重排）
     for (let i = 1; i < names.length; i += 1) {
       expect(
-        names[i - 1].compareDocumentPosition(names[i]) & Node.DOCUMENT_POSITION_FOLLOWING
+        names[i - 1]!.compareDocumentPosition(names[i]!) & Node.DOCUMENT_POSITION_FOLLOWING
       ).toBeTruthy();
     }
     expect(screen.getByText("9,999 Bits")).toBeInTheDocument();

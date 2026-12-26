@@ -27,7 +27,7 @@ export class DashboardLayoutService {
     }
 
     try {
-      const parsed = JSON.parse(layout.layout);
+      const parsed: unknown = JSON.parse(layout.layout);
       const validated = dashboardLayoutSchema.safeParse(parsed);
       return validated.success ? validated.data : null;
     } catch {

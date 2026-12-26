@@ -135,7 +135,7 @@ describe("DaySessionsDialog (AAN)", () => {
         open
         onOpenChange={jest.fn()}
         date="2026-03-10"
-        sessions={[{ ...sessions[0], date: "not-a-date" }]}
+        sessions={[{ ...sessions[0]!, date: "not-a-date" }]}
         onSelectSession={jest.fn()}
       />
     );

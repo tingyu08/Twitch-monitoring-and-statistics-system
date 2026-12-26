@@ -305,7 +305,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     const events: Array<[number, string]> = [];
     const collectRaw = (mock: jest.Mock, label: (text: string) => string) => {
       mock.mock.calls.forEach((args: unknown[], i: number) => {
-        events.push([mock.mock.invocationCallOrder[i], label(JSON.stringify(args))]);
+        events.push([mock.mock.invocationCallOrder[i]!, label(JSON.stringify(args))]);
       });
     };
     collectRaw(txMock.$executeRaw as jest.Mock, (text) =>
@@ -322,14 +322,17 @@ describe("watch-time.service updateViewerWatchTime", () => {
     collectRaw(txMock.$queryRaw as jest.Mock, (text) =>
       text.includes("FOR SHARE") ? "eligibility" : "segments"
     );
-    events.push([txMock.viewerChannelDailyStat.findFirst.mock.invocationCallOrder[0], "prevDaily"]);
     events.push([
-      (prisma.streamSession.findMany as jest.Mock).mock.invocationCallOrder[0],
+      txMock.viewerChannelDailyStat.findFirst.mock.invocationCallOrder[0]!,
+      "prevDaily",
+    ]);
+    events.push([
+      (prisma.streamSession.findMany as jest.Mock).mock.invocationCallOrder[0]!,
       "sessions",
     ]);
-    events.push([txMock.channel.findUnique.mock.invocationCallOrder[0], "channel"]);
+    events.push([txMock.channel.findUnique.mock.invocationCallOrder[0]!, "channel"]);
     events.push([
-      txMock.viewerMessageClearMarker.findFirst.mock.invocationCallOrder[0],
+      txMock.viewerMessageClearMarker.findFirst.mock.invocationCallOrder[0]!,
       "clearMarker",
     ]);
     events.sort((a, b) => a[0] - b[0]);
@@ -915,7 +918,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
       let cursor = dayStart.getTime() + Math.floor(rand() * 3600_000);
       for (let i = 0; i < messageCount; i++) {
         timestamps.push(new Date(cursor));
-        cursor += gapChoicesMs[Math.floor(rand() * gapChoicesMs.length)];
+        cursor += gapChoicesMs[Math.floor(rand() * gapChoicesMs.length)]!;
         if (cursor >= dayEnd.getTime()) break;
       }
 

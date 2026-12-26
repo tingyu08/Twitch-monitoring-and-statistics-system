@@ -4,7 +4,7 @@ import { dashboardLayoutService } from "./dashboard-layout.service";
 import { logger } from "../../utils/logger";
 import { BadRequestError, NotFoundError } from "../../utils/errors";
 import type { AuthRequest } from "../auth/auth.middleware";
-import { getSingleStringValue } from "../../utils/request-values";
+import { getRecordField, getSingleStringValue, getStringField } from "../../utils/request-values";
 
 export class DashboardLayoutController {
   public getLayout = async (req: AuthRequest, res: Response) => {
@@ -32,7 +32,8 @@ export class DashboardLayoutController {
       // Or /api/viewer/stats/:channelId/layout
       // Let's stick to using token for viewerId.
 
-      const { channelId, layout } = req.body;
+      const channelId = getStringField(req.body, "channelId");
+      const layout: unknown = getRecordField(req.body, "layout");
       const viewerId = req.user?.viewerId;
 
       if (!viewerId) return sendError(res, 401, "UNAUTHORIZED", "Unauthorized");

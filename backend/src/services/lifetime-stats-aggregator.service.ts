@@ -1,3 +1,4 @@
+import { toUtcDateKey } from "../utils/iso-date";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { hashLogId } from "../utils/log-hash";
@@ -58,19 +59,19 @@ function normalizeDateToDay(value: unknown): string | null {
   if (typeof value === "number") {
     const fromNumber = new Date(value);
     if (!Number.isNaN(fromNumber.getTime())) {
-      return fromNumber.toISOString().split("T")[0];
+      return toUtcDateKey(fromNumber);
     }
     return null;
   }
 
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    return value.toISOString().split("T")[0];
+    return toUtcDateKey(value);
   }
 
   if (typeof value === "string") {
     const fromString = new Date(value);
     if (!Number.isNaN(fromString.getTime())) {
-      return fromString.toISOString().split("T")[0];
+      return toUtcDateKey(fromString);
     }
   }
 

@@ -196,7 +196,7 @@ export class WebSocketGateway {
     next: (err?: Error) => void
   ): Promise<void> {
     try {
-      const token = socket.handshake.auth?.token;
+      const token: unknown = socket.handshake.auth?.token;
       if (typeof token !== "string" || token.length === 0) {
         return next(new Error("missing socket token"));
       }

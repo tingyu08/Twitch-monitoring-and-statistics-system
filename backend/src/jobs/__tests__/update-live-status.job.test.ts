@@ -530,7 +530,7 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
     const broadcast = webSocketGateway.broadcastStreamStatus as jest.Mock;
     expect(broadcast).toHaveBeenCalled();
     expect((cacheManager.invalidateTag as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
-      broadcast.mock.invocationCallOrder[0]
+      broadcast.mock.invocationCallOrder[0]!
     );
   });
 
@@ -726,12 +726,12 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     // ($executeRaw) 之前（WP 拆分語意，寫入失敗也照推 channel.update）
     const channelUpdateOrders = broadcast()
       .mock.calls.map((c, i) =>
-        c[0] === "channel.update" ? broadcast().mock.invocationCallOrder[i] : -1
+        c[0] === "channel.update" ? (broadcast().mock.invocationCallOrder[i] ?? -1) : -1
       )
       .filter((order) => order >= 0);
     expect(channelUpdateOrders).toHaveLength(ids.length);
     expect(Math.max(...channelUpdateOrders)).toBeLessThan(
-      (prisma.$executeRaw as jest.Mock).mock.invocationCallOrder[0]
+      (prisma.$executeRaw as jest.Mock).mock.invocationCallOrder[0]!
     );
     for (const id of ids) {
       expect(emittedFor("channel.update", id)).toHaveLength(1);
@@ -1001,7 +1001,7 @@ describe("mergeChannelUpdates (review-r6-WP)", () => {
       gameName: "g2",
       startedAt,
     });
-    expect(merged[1].isLive).toBe(false);
+    expect(merged[1]!.isLive).toBe(false);
   });
 
   it("keeps isLive undefined for metadata-only updates (SQL NULL)", () => {
@@ -1010,7 +1010,7 @@ describe("mergeChannelUpdates (review-r6-WP)", () => {
       [{ twitchId: "a", viewerCount: 1, title: "t", gameName: "g", startedAt }]
     );
     expect(merged).toHaveLength(1);
-    expect(merged[0].isLive).toBeUndefined();
+    expect(merged[0]!.isLive).toBeUndefined();
   });
 });
 
@@ -1205,14 +1205,14 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
       .mockRejectedValueOnce(pageError);
     mockGetStreamsByUserIdsStrict.mockReset();
     mockGetStreamsByUserIdsStrict.mockImplementation(async (ids: string[]) => {
-      if (ids.includes(rows[200].twitchChannelId)) throw helixError;
+      if (ids.includes(rows[200]!.twitchChannelId)) throw helixError;
       return ids.map((id) => streamByTwitchId.get(id)).filter(Boolean);
     });
 
     await updateLiveStatusFn();
 
     expect(prisma.channel.findMany).toHaveBeenCalledTimes(2);
-    expect((prisma.channel.findMany as jest.Mock).mock.calls[1][0].where.id.gt).toBe(rows[499].id);
+    expect((prisma.channel.findMany as jest.Mock).mock.calls[1][0].where.id.gt).toBe(rows[499]!.id);
     expect(jobEntry("update-live-status")?.lastOutcome).toBe("partial");
     expect(jobEntry("update-live-status")?.lastSucceeded).toBe(400);
     expect(jobEntry("update-live-status")?.lastFailed).toBe(101);
@@ -1255,7 +1255,7 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
 
     expect(prisma.channel.findMany).toHaveBeenCalledTimes(2);
     expect((prisma.channel.findMany as jest.Mock).mock.calls[1][0].where.id.gt).toBe(
-      filteredPage[499].id
+      filteredPage[499]!.id
     );
     expect(mockGetStreamsByUserIdsStrict).toHaveBeenCalledTimes(1);
     expect(mockGetStreamsByUserIdsStrict).toHaveBeenCalledWith([liveRow.twitchChannelId]);
@@ -1345,17 +1345,17 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
       // 101 個頻道分 2 批（100 + 1）；批首頻道依 kind 變動，其餘未變化
       const rows = Array.from({ length: 101 }, (_, i) => xbRow(`${prefix}-${i}`));
       const streams = new Map(rows.map((r) => [r.twitchChannelId, xbStream(r.twitchChannelId)]));
-      if (firstKind === "transition") streams.delete(rows[0].twitchChannelId);
+      if (firstKind === "transition") streams.delete(rows[0]!.twitchChannelId);
       if (firstKind === "game") {
         streams.set(
-          rows[0].twitchChannelId,
-          xbStream(rows[0].twitchChannelId, { gameName: "Other" })
+          rows[0]!.twitchChannelId,
+          xbStream(rows[0]!.twitchChannelId, { gameName: "Other" })
         );
       }
       if (secondKind === "game") {
         streams.set(
-          rows[100].twitchChannelId,
-          xbStream(rows[100].twitchChannelId, { gameName: "Other" })
+          rows[100]!.twitchChannelId,
+          xbStream(rows[100]!.twitchChannelId, { gameName: "Other" })
         );
       }
       (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce(rows);
@@ -1397,11 +1397,11 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
       const streams = new Map(rows.map((r) => [r.twitchChannelId, xbStream(r.twitchChannelId)]));
       if (firstKind === "game") {
         streams.set(
-          rows[0].twitchChannelId,
-          xbStream(rows[0].twitchChannelId, { gameName: "Other" })
+          rows[0]!.twitchChannelId,
+          xbStream(rows[0]!.twitchChannelId, { gameName: "Other" })
         );
       } else {
-        streams.delete(rows[0].twitchChannelId);
+        streams.delete(rows[0]!.twitchChannelId);
       }
       const pageError = Object.assign(new Error("page2 down"), { code: "PAGE2_DOWN" });
       (prisma.channel.groupBy as jest.Mock).mockResolvedValue([

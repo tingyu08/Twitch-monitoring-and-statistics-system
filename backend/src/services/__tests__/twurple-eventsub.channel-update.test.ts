@@ -220,7 +220,7 @@ describe("TwurpleEventSubService channel.update in eventsub mode (WL)", () => {
     ]);
 
     const startedAt = new Date("2026-12-26T00:00:00Z");
-    await callbacks["stream.online"]({
+    await callbacks["stream.online"]!({
       broadcasterId: "b1",
       broadcasterDisplayName: "Demo",
       startDate: startedAt,
@@ -235,7 +235,7 @@ describe("TwurpleEventSubService channel.update in eventsub mode (WL)", () => {
     dbAny.channel.findUnique.mockResolvedValue(channel);
     dbAny.streamSession.findFirst.mockResolvedValue({ id: "s1" });
     dbAny.streamSession.update.mockResolvedValue({});
-    await callbacks["channel.update"]({
+    await callbacks["channel.update"]!({
       broadcasterId: "b1",
       broadcasterDisplayName: "Demo",
       streamTitle: "新標題",
@@ -250,7 +250,7 @@ describe("TwurpleEventSubService channel.update in eventsub mode (WL)", () => {
     jest.clearAllMocks();
     dbAny.channel.findUnique.mockResolvedValue(channel);
     dbAny.streamSession.findFirst.mockResolvedValue(null);
-    await callbacks["stream.offline"]({
+    await callbacks["stream.offline"]!({
       broadcasterId: "b1",
       broadcasterDisplayName: "Demo",
     } as never);

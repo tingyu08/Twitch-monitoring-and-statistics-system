@@ -159,8 +159,8 @@ function buildViewerChannelSummary(
     sessionCount,
     averageWatchMinutesPerDay: avgWatchMin,
     // 後備路徑也以有觀看的日子為首末，不用補零陣列的範圍起訖
-    firstWatchDate: watchedDays.length > 0 ? watchedDays[0].date : "",
-    lastWatchDate: watchedDays.length > 0 ? watchedDays[watchedDays.length - 1].date : "",
+    firstWatchDate: watchedDays[0]?.date ?? "",
+    lastWatchDate: watchedDays[watchedDays.length - 1]?.date ?? "",
   };
 }
 

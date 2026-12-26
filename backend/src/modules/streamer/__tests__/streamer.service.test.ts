@@ -878,12 +878,12 @@ describe("StreamerService", () => {
 
       const res = await getStreamerGameStats("s1", "30d");
       expect(res).toHaveLength(1);
-      expect(res[0].gameName).toBe("Minecraft");
-      expect(res[0].totalHours).toBeCloseTo(2);
-      expect(res[0].avgViewers).toBe(2); // 14400/7200
-      expect(res[0].peakViewers).toBe(500);
-      expect(res[0].streamCount).toBe(2);
-      expect(res[0].percentage).toBe(100);
+      expect(res[0]!.gameName).toBe("Minecraft");
+      expect(res[0]!.totalHours).toBeCloseTo(2);
+      expect(res[0]!.avgViewers).toBe(2); // 14400/7200
+      expect(res[0]!.peakViewers).toBe(500);
+      expect(res[0]!.streamCount).toBe(2);
+      expect(res[0]!.percentage).toBe(100);
     });
 
     it("should handle 7d range", async () => {
@@ -922,8 +922,8 @@ describe("StreamerService", () => {
       ]);
 
       const res = await getStreamerGameStats("s1_multi", "30d");
-      expect(res[0].gameName).toBe("GameB"); // higher hours first
-      expect(res[1].gameName).toBe("GameA");
+      expect(res[0]!.gameName).toBe("GameB"); // higher hours first
+      expect(res[1]!.gameName).toBe("GameA");
     });
 
     it("should calculate percentage correctly across multiple games", async () => {
@@ -946,8 +946,8 @@ describe("StreamerService", () => {
       ]);
 
       const res = await getStreamerGameStats("s1_pct", "30d");
-      expect(res[0].percentage).toBeCloseTo(50);
-      expect(res[1].percentage).toBeCloseTo(50);
+      expect(res[0]!.percentage).toBeCloseTo(50);
+      expect(res[1]!.percentage).toBeCloseTo(50);
     });
 
     it("should serve from cache on second call", async () => {
@@ -973,7 +973,7 @@ describe("StreamerService", () => {
       ]);
 
       const res = await getStreamerGameStats("s1_zero", "30d");
-      expect(res[0].avgViewers).toBe(0);
+      expect(res[0]!.avgViewers).toBe(0);
     });
 
     it("should default range to 30d when omitted", async () => {
@@ -1013,7 +1013,7 @@ describe("StreamerService", () => {
 
       const res = await getChannelGameStats("ch1_game", "7d");
       expect(res).toHaveLength(1);
-      expect(res[0].gameName).toBe("Fortnite");
+      expect(res[0]!.gameName).toBe("Fortnite");
     });
 
     it("should handle 7d range", async () => {

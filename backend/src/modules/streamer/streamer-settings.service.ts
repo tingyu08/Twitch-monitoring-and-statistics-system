@@ -23,6 +23,45 @@ import {
 } from "./template.service";
 import type { UpdateChannelInfoDto } from "./streamer-settings.schema";
 import { AccountType, TokenStatus } from "../../types/db-values";
+import { z } from "zod";
+
+// Helix 回應以 zod 寬鬆驗證（欄位缺失/型別異常降為預設值，
+// 保留舊 || 預設行為；data 缺失視為空陣列）。
+const looseString = z
+  .string()
+  .nullish()
+  .catch(undefined)
+  .transform((value) => value ?? "");
+const channelInfoResponseSchema = z.object({
+  data: z
+    .array(
+      z.object({
+        title: looseString,
+        game_id: looseString,
+        game_name: looseString,
+        tags: z
+          .array(z.string())
+          .nullish()
+          .catch(undefined)
+          .transform((value) => value ?? []),
+        broadcaster_language: looseString,
+      })
+    )
+    .nullish()
+    .transform((value) => value ?? []),
+});
+const categorySearchResponseSchema = z.object({
+  data: z
+    .array(
+      z.object({
+        id: looseString,
+        name: looseString,
+        box_art_url: looseString,
+      })
+    )
+    .nullish()
+    .transform((value) => value ?? []),
+});
 
 export type { UpdateChannelInfoDto };
 
@@ -90,7 +129,8 @@ export class StreamerSettingsService {
     }
     // 實況主存在但沒有 active token（已被標 invalid 或從未授權）
     // 代表需要重新登入 Twitch，不再回 null 讓 controller 誤報 404/500。
-    if (streamer.twitchTokens.length === 0) {
+    const tokenRecord = streamer.twitchTokens[0];
+    if (!tokenRecord) {
       logger.warn(
         "StreamerSettings",
         `No active token found for streamer ${hashLogId(streamerId)}`
@@ -100,7 +140,7 @@ export class StreamerSettingsService {
 
     return {
       streamer,
-      tokenRecord: streamer.twitchTokens[0],
+      tokenRecord,
       broadcasterId: streamer.twitchUserId,
     };
   }
@@ -238,24 +278,29 @@ export class StreamerSettingsService {
       });
     }
 
-    let data;
+    let raw: unknown;
     try {
-      data = await response.json();
+      raw = await response.json();
     } catch (error) {
       // 讀 body 中斷/壞 JSON 是上游失敗，不是本站 500。
       throw new TwitchUpstreamError("Twitch API response unreadable", { cause: error });
     }
-    const channel = data.data?.[0];
+    const parsed = channelInfoResponseSchema.safeParse(raw);
+    if (!parsed.success) {
+      // 上游回應形狀異常是上游失敗（502），不偽裝成查無頻道（404）
+      throw new TwitchUpstreamError("Twitch API response malformed");
+    }
+    const channel = parsed.data.data[0];
 
     if (!channel) {
       return null;
     }
 
     return {
-      title: channel.title || "",
-      gameId: channel.game_id || "",
-      gameName: channel.game_name || "",
-      tags: channel.tags || [],
+      title: channel.title,
+      gameId: channel.game_id,
+      gameName: channel.game_name,
+      tags: channel.tags,
       language: channel.broadcaster_language || "zh",
     };
   }
@@ -388,10 +433,15 @@ export class StreamerSettingsService {
         throw new Error(`Game search upstream error: ${response.status}`);
       }
 
-      const data = await response.json();
-      return (data.data || []).map((game: { id: string; name: string; box_art_url: string }) => {
-        const boxArtUrl =
-          game.box_art_url?.replace("{width}", "52").replace("{height}", "72") || "";
+      const parsed = categorySearchResponseSchema.safeParse(await response.json());
+      if (!parsed.success) {
+        // data 型別異常（非陣列/元素欄位非字串）不可偽裝成查無結果；
+        // data 缺失/null 仍降為空清單（schema 的 nullish 寬鬆）。
+        throw new Error("Game search upstream response malformed");
+      }
+      const games = parsed.data.data;
+      return games.map((game) => {
+        const boxArtUrl = game.box_art_url.replace("{width}", "52").replace("{height}", "72");
         // box art host 不在前端白名單時記 warn（只加 log、行為不變）
         warnUnknownImageHost("boxArt", boxArtUrl);
         return { id: game.id, name: game.name, boxArtUrl };

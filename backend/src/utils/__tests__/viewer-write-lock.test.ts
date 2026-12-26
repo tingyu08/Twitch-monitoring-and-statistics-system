@@ -20,9 +20,9 @@ describe("lockViewerWrites", () => {
     // 單一語句以 unnest 展開排序去重後的 id 陣列取鎖，
     // 不再逐一往返；陣列順序即取鎖順序。
     expect(calls).toHaveLength(1);
-    expect(calls[0].strings.join(" ")).toContain("pg_advisory_xact_lock");
-    expect(calls[0].strings.join(" ")).toContain("unnest");
-    expect(calls[0].values).toEqual([VIEWER_WRITE_ADVISORY_LOCK_NAMESPACE, "v1", "v10", "v2"]);
+    expect(calls[0]!.strings.join(" ")).toContain("pg_advisory_xact_lock");
+    expect(calls[0]!.strings.join(" ")).toContain("unnest");
+    expect(calls[0]!.values).toEqual([VIEWER_WRITE_ADVISORY_LOCK_NAMESPACE, "v1", "v10", "v2"]);
   });
 
   it("does nothing for an empty list", async () => {

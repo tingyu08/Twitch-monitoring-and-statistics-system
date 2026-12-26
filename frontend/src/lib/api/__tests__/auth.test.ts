@@ -274,7 +274,7 @@ describe("auth.ts", () => {
       expect(postMessageSpy).toHaveBeenCalledWith({ type: "BMAD_LOGOUT" }, window.location.origin);
       // BMAD_LOGOUT 在 fetch 之前送出，後端失敗也不影響
       expect(postMessageSpy.mock.invocationCallOrder[0]).toBeLessThan(
-        (global.fetch as jest.Mock).mock.invocationCallOrder[0]
+        (global.fetch as jest.Mock).mock.invocationCallOrder[0]!
       );
       postMessageSpy.mockRestore();
     });

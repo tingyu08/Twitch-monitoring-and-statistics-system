@@ -228,7 +228,7 @@ describe("StreamSettingsEditor", () => {
 
     await user.click(screen.getByRole("button", { name: "saveAsTemplate" }));
     await user.type(screen.getByPlaceholderText("templateNamePlaceholder"), "New Template");
-    await user.click(screen.getAllByRole("button", { name: "save" })[1]);
+    await user.click(screen.getAllByRole("button", { name: "save" })[1]!);
 
     await waitFor(() => {
       expect(mockToastSuccess).toHaveBeenCalledWith("templateCreateSuccess");
@@ -246,7 +246,7 @@ describe("StreamSettingsEditor", () => {
 
     await user.clear(screen.getByPlaceholderText("streamTitlePlaceholder"));
     await user.type(screen.getByPlaceholderText("streamTitlePlaceholder"), "Updated title");
-    await user.click(screen.getAllByRole("button", { name: "save" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "save" })[0]!);
 
     await waitFor(() => {
       expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess");
@@ -281,7 +281,7 @@ describe("StreamSettingsEditor", () => {
       }
     );
 
-    await user.click(screen.getAllByRole("button", { name: "save" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "save" })[0]!);
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledWith("saveError");
     });
@@ -305,7 +305,7 @@ describe("StreamSettingsEditor", () => {
 
     await user.click(screen.getByRole("button", { name: "saveAsTemplate" }));
     expect(screen.getByPlaceholderText("templateNamePlaceholder")).toBeInTheDocument();
-    await user.click(screen.getAllByRole("button", { name: "cancel" })[1]);
+    await user.click(screen.getAllByRole("button", { name: "cancel" })[1]!);
     expect(screen.queryByPlaceholderText("templateNamePlaceholder")).not.toBeInTheDocument();
 
     await user.click(screen.getByTitle("manageTemplates"));
@@ -360,7 +360,7 @@ describe("StreamSettingsEditor", () => {
     });
     expect(screen.getByPlaceholderText("gameCategoryPlaceholder")).toHaveValue("game-9");
 
-    await user.click(screen.getAllByRole("button", { name: "save" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "save" })[0]!);
     await waitFor(() => {
       expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess");
     });
@@ -494,7 +494,7 @@ describe("StreamSettingsEditor", () => {
     const saveButtons = screen.getAllByRole("button", { name: "save" });
     expect(saveButtons[1]).toBeDisabled();
     await user.type(screen.getByPlaceholderText("templateNamePlaceholder"), "Pending template");
-    await user.click(saveButtons[1]);
+    await user.click(saveButtons[1]!);
     await waitFor(() => expect(resolveCreate).toBeDefined());
     expect(screen.getAllByRole("button", { name: "save" })[1]).toBeDisabled();
     resolveCreate?.(createJsonResponse({ success: true }));
@@ -859,7 +859,7 @@ describe("StreamSettingsEditor", () => {
     const nameInput = screen.getByPlaceholderText("templateNamePlaceholder");
     expect(nameInput).toHaveAttribute("maxLength", "80");
     await user.type(nameInput, "Over Limit");
-    await user.click(screen.getAllByRole("button", { name: "save" })[1]);
+    await user.click(screen.getAllByRole("button", { name: "save" })[1]!);
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledWith("templateLimitReached");
@@ -878,7 +878,7 @@ describe("StreamSettingsEditor", () => {
     (global.fetch as jest.Mock).mockImplementationOnce(() => Promise.resolve({ ok: false }));
     await user.click(screen.getByRole("button", { name: "saveAsTemplate" }));
     await user.type(screen.getByPlaceholderText("templateNamePlaceholder"), "Broken Template");
-    await user.click(screen.getAllByRole("button", { name: "save" })[1]);
+    await user.click(screen.getAllByRole("button", { name: "save" })[1]!);
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledWith("templateCreateError");
@@ -922,7 +922,7 @@ describe("StreamSettingsEditor", () => {
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findAllByDisplayValue("Current title");
-    await user.click(screen.getAllByTitle("manageTemplates")[1]);
+    await user.click(screen.getAllByTitle("manageTemplates")[1]!);
     await user.click(screen.getByTitle("deleteTemplate"));
 
     await waitFor(() => {
@@ -937,7 +937,7 @@ describe("StreamSettingsEditor", () => {
     await screen.findByDisplayValue("Old Game");
 
     await user.clear(screen.getByPlaceholderText("gameCategoryPlaceholder"));
-    await user.click(screen.getAllByRole("button", { name: "save" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "save" })[0]!);
 
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess"));
     const settingsPost = (global.fetch as jest.Mock).mock.calls.find(
@@ -976,7 +976,7 @@ describe("StreamSettingsEditor", () => {
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
-    await user.click(screen.getAllByRole("button", { name: "save" })[0]);
+    await user.click(screen.getAllByRole("button", { name: "save" })[0]!);
 
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess"));
     const settingsPost = (global.fetch as jest.Mock).mock.calls.find(

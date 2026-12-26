@@ -54,7 +54,7 @@ function findSessionFor(
       break; // sessions 已按 startedAt 排序
     }
   }
-  return found ?? sessions[0];
+  return found ?? sessions[0] ?? null;
 }
 
 function accumulateWatchTime(

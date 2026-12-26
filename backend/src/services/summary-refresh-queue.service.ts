@@ -34,6 +34,7 @@ import { cacheManager } from "../utils/cache-manager";
 import { importPLimit } from "../utils/esm-import";
 import { isRedisEnabled, redisGetJsonRaw, redisMergeFollowSyncState } from "../utils/redis-client";
 import { readEnv } from "../config/env-schema";
+import { getRecordField } from "../utils/request-values";
 
 export interface SummaryRefreshHandlers {
   refreshSummary: (viewerId: string) => Promise<void>;
@@ -163,35 +164,27 @@ async function ensureMaintenanceStateLoaded(maxWaitMs?: number): Promise<void> {
   if (!maintenanceStateLoading) {
     const loading = (async () => {
       try {
-        let parsed: {
-          pendingSummaryViewerIds?: string[];
-          liveStatusRefreshPending?: boolean;
-        } | null = null;
+        // 維護狀態（Redis/檔案）以 unknown 收下逐欄窄化，
+        // 不再 as 形狀蒙混；壞形狀視為無待辦。
+        let parsed: unknown = null;
 
         if (isRedisEnabled()) {
-          parsed = await redisGetJsonRaw<{
-            pendingSummaryViewerIds?: string[];
-            liveStatusRefreshPending?: boolean;
-          }>(FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY);
+          parsed = await redisGetJsonRaw<unknown>(FOLLOW_SYNC_MAINTENANCE_STATE_CACHE_KEY);
         }
 
         if (!parsed) {
           const raw = await readFile(FOLLOW_SYNC_MAINTENANCE_STATE_PATH, "utf8");
-          parsed = JSON.parse(raw) as {
-            pendingSummaryViewerIds?: string[];
-            liveStatusRefreshPending?: boolean;
-          };
+          parsed = JSON.parse(raw) as unknown;
         }
 
-        for (const viewerId of Array.isArray(parsed.pendingSummaryViewerIds)
-          ? parsed.pendingSummaryViewerIds
-          : []) {
-          if (viewerId) {
+        const rawIds: unknown = getRecordField(parsed, "pendingSummaryViewerIds");
+        for (const viewerId of Array.isArray(rawIds) ? rawIds : []) {
+          if (typeof viewerId === "string" && viewerId) {
             pendingSummaryRefreshViewerIds.add(viewerId);
           }
         }
 
-        if (parsed.liveStatusRefreshPending) {
+        if (getRecordField(parsed, "liveStatusRefreshPending")) {
           scheduleLiveStatusRefresh();
         }
 

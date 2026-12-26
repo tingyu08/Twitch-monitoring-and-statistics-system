@@ -9,10 +9,10 @@
  * 讓既有 CSV 測試以 prisma mock 原樣驗證行為不變。
  */
 
+import { toUtcDateKey, addUtcDays, startOfUtcDay } from "../../utils/iso-date";
 import type PDFDocument from "pdfkit";
 
 import { prisma } from "../../db/prisma";
-import { addUtcDays, startOfUtcDay } from "../../utils/iso-date";
 import { BITS_TO_USD_RATE, PDF_EXPORT } from "../../config/revenue.config";
 import type { BitsStats, RevenueOverview, SubscriptionStats } from "./revenue.types";
 
@@ -84,9 +84,7 @@ async function loadRevenueCsvExportData(
 
   for (const row of bitsResults) {
     const dateKey =
-      row.date instanceof Date
-        ? row.date.toISOString().split("T")[0]
-        : String(row.date).split("T")[0];
+      row.date instanceof Date ? toUtcDateKey(row.date) : String(row.date).slice(0, 10);
     // 同日多列累加，不覆寫
     const existing = bitsByDate.get(dateKey);
     bitsByDate.set(dateKey, {
@@ -112,7 +110,7 @@ async function loadRevenueCsvExportData(
     });
 
     for (const sub of subs) {
-      const dateStr = sub.snapshotDate.toISOString().split("T")[0];
+      const dateStr = toUtcDateKey(sub.snapshotDate);
       const rows = subsByDate.get(dateStr) ?? [];
       rows.push(sub);
       subsByDate.set(dateStr, rows);
@@ -169,7 +167,7 @@ export function renderRevenuePdf(
   doc.fontSize(20).font("Helvetica-Bold").text("TWITCH REVENUE REPORT", { align: "center" });
   doc.moveDown(0.5);
   doc.fontSize(12).font("Helvetica").text(`Period: Last ${days} Days`, { align: "center" });
-  doc.text(`Generated: ${new Date().toISOString().split("T")[0]}`, { align: "center" });
+  doc.text(`Generated: ${toUtcDateKey(new Date())}`, { align: "center" });
   doc.moveDown(1);
 
   // 分隔線
@@ -196,7 +194,7 @@ export function renderRevenuePdf(
     let x = 50;
     cells.forEach((cell, i) => {
       doc.text(cell, x, y);
-      x += widths[i];
+      x += widths[i] ?? 0;
     });
     doc.x = 50;
     doc.y = y + rowHeight;

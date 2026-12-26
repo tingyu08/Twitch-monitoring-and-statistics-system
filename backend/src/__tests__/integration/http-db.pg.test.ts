@@ -248,11 +248,11 @@ describePg("HTTP → 真 PostgreSQL 整合（TEST-9）", () => {
       select: { accessToken: true, refreshToken: true, status: true, ownerType: true },
     });
     expect(tokenRows).toHaveLength(1);
-    const plainAccess = decryptToken(tokenRows[0].accessToken);
+    const plainAccess = decryptToken(tokenRows[0]!.accessToken);
     expect(plainAccess).toMatch(/^twitch-access-900001-/);
-    expect(tokenRows[0].accessToken).not.toContain(plainAccess);
-    expect(decryptToken(tokenRows[0].refreshToken ?? "")).toMatch(/^twitch-refresh-900001-/);
-    expect(tokenRows[0].status).toBe("active");
+    expect(tokenRows[0]!.accessToken).not.toContain(plainAccess);
+    expect(decryptToken(tokenRows[0]!.refreshToken ?? "")).toMatch(/^twitch-refresh-900001-/);
+    expect(tokenRows[0]!.status).toBe("active");
 
     const me = await request(app).get("/api/auth/me").set("Cookie", session.cookie);
     expect(me.status).toBe(200);
@@ -377,7 +377,7 @@ describePg("HTTP → 真 PostgreSQL 整合（TEST-9）", () => {
     const responses = await Promise.all(
       Array.from({ length: 30 }, (_, i) =>
         request(app)
-          .get(paths[i % paths.length])
+          .get(paths[i % paths.length]!)
           .set("Cookie", session.cookie)
           .set("X-Request-Id", `load-burst-${i}`)
       )

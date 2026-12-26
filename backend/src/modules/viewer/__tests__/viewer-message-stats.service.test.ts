@@ -193,7 +193,7 @@ describe("getViewerMessageStats", () => {
 
       const result = await getViewerMessageStats("viewer1", "channel1");
 
-      expect(result.dailyBreakdown[0].date).toBe("2026-01-05");
+      expect(result.dailyBreakdown[0]!.date).toBe("2026-01-05");
     });
   });
 

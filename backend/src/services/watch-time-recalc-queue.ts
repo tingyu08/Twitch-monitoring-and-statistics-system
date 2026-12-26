@@ -235,8 +235,7 @@ export class WatchTimeRecalcQueue {
       // - 訊息批次 commit 時就失效過 viewer tag，但觀看時數最多 60 秒後才重算，
       //   中間被重新填入的快取會帶舊時數；重算成功後再失效一次。
       const worker = async (): Promise<void> => {
-        while (nextIndex < targets.length) {
-          const target = targets[nextIndex++];
+        for (let target = targets[nextIndex++]; target; target = targets[nextIndex++]) {
           let ok = false;
           let transientFailure = false;
           try {

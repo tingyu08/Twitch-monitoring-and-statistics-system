@@ -419,11 +419,11 @@ describe("ViewerController", () => {
       await controller.getChannelStats(req, res);
 
       expect(mockedGetChannelStats).toHaveBeenCalledTimes(1);
-      expect(mockedGetChannelStats.mock.calls[0][0]).toBe("viewer-1");
-      expect(mockedGetChannelStats.mock.calls[0][1]).toBe("channel-1");
-      expect(mockedGetChannelStats.mock.calls[0][2]).toBeUndefined();
-      expect(mockedGetChannelStats.mock.calls[0][3]).toBeInstanceOf(Date);
-      expect(mockedGetChannelStats.mock.calls[0][4]).toBeInstanceOf(Date);
+      expect(mockedGetChannelStats.mock.calls[0]![0]).toBe("viewer-1");
+      expect(mockedGetChannelStats.mock.calls[0]![1]).toBe("channel-1");
+      expect(mockedGetChannelStats.mock.calls[0]![2]).toBeUndefined();
+      expect(mockedGetChannelStats.mock.calls[0]![3]).toBeInstanceOf(Date);
+      expect(mockedGetChannelStats.mock.calls[0]![4]).toBeInstanceOf(Date);
     });
 
     it("returns 400 when custom range exceeds 365 days", async () => {
@@ -684,7 +684,7 @@ describe("ViewerController", () => {
         { shouldCache: expect.any(Function) }
       );
       // 全部成功時可寫快取
-      const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
+      const options = mockedCacheManager.getOrSetWithTags.mock.calls[0]![4] as {
         shouldCache: (value: unknown) => boolean;
       };
       expect(options.shouldCache({})).toBe(true);
@@ -780,7 +780,7 @@ describe("ViewerController", () => {
         error: "Channel not found",
         code: "CHANNEL_NOT_FOUND",
       });
-      const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
+      const options = mockedCacheManager.getOrSetWithTags.mock.calls[0]![4] as {
         shouldCache: (value: unknown) => boolean;
       };
       expect(options.shouldCache({ channelStats: { channel: null } })).toBe(false);
@@ -841,7 +841,7 @@ describe("ViewerController", () => {
         // 部分失敗明確標示，前端顯示提示不消失
         partialFailures: ["messageStats"],
       });
-      const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
+      const options = mockedCacheManager.getOrSetWithTags.mock.calls[0]![4] as {
         shouldCache: (value: unknown) => boolean;
       };
       expect(options.shouldCache({})).toBe(false);

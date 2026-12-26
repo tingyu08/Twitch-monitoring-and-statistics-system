@@ -85,7 +85,8 @@ export function TimeRangeSelector({
     event.preventDefault();
     if (disabled) return;
     radioRefs.current[next]?.focus();
-    onRangeChange(displayOptions[next].value as TimeRange);
+    const nextOption = displayOptions[next];
+    if (nextOption) onRangeChange(nextOption.value as TimeRange);
   };
 
   return (

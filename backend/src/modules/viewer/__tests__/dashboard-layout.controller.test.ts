@@ -69,7 +69,7 @@ describe("DashboardLayoutController", () => {
       await controller.getLayout(req, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(401);
-      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      const statusRes = (res.status as jest.Mock).mock.results[0]!.value;
       expect(statusRes.json).toHaveBeenCalledWith({ error: "Unauthorized", code: "UNAUTHORIZED" });
     });
 
@@ -82,7 +82,7 @@ describe("DashboardLayoutController", () => {
       await controller.getLayout(req, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(500);
-      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      const statusRes = (res.status as jest.Mock).mock.results[0]!.value;
       expect(statusRes.json).toHaveBeenCalledWith({
         error: "Internal server error",
         code: "INTERNAL_ERROR",
@@ -96,7 +96,7 @@ describe("DashboardLayoutController", () => {
       await controller.getLayout(req, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      const statusRes = (res.status as jest.Mock).mock.results[0]!.value;
       expect(statusRes.json).toHaveBeenCalledWith({
         error: "channelId is required",
         code: "BAD_REQUEST",
@@ -134,7 +134,7 @@ describe("DashboardLayoutController", () => {
       await controller.saveLayout(req, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(401);
-      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      const statusRes = (res.status as jest.Mock).mock.results[0]!.value;
       expect(statusRes.json).toHaveBeenCalledWith({ error: "Unauthorized", code: "UNAUTHORIZED" });
     });
 
@@ -148,7 +148,7 @@ describe("DashboardLayoutController", () => {
       await controller.saveLayout(req, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      const statusRes = (res.status as jest.Mock).mock.results[0]!.value;
       expect(statusRes.json).toHaveBeenCalledWith({
         error: "Missing channelId or layout",
         code: "BAD_REQUEST",
@@ -165,7 +165,7 @@ describe("DashboardLayoutController", () => {
       await controller.saveLayout(req, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      const statusRes = (res.status as jest.Mock).mock.results[0]!.value;
       expect(statusRes.json).toHaveBeenCalledWith({
         error: "Missing channelId or layout",
         code: "BAD_REQUEST",
@@ -184,7 +184,7 @@ describe("DashboardLayoutController", () => {
       await controller.saveLayout(req, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(500);
-      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      const statusRes = (res.status as jest.Mock).mock.results[0]!.value;
       expect(statusRes.json).toHaveBeenCalledWith({
         error: "Internal server error",
         code: "INTERNAL_ERROR",
@@ -206,7 +206,7 @@ describe("DashboardLayoutController", () => {
       await controller.saveLayout(req, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(404);
-      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      const statusRes = (res.status as jest.Mock).mock.results[0]!.value;
       expect(statusRes.json).toHaveBeenCalledWith({
         error: "Channel not found",
         code: "CHANNEL_NOT_FOUND",
@@ -236,7 +236,7 @@ describe("DashboardLayoutController", () => {
       await controller.resetLayout(req, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(401);
-      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      const statusRes = (res.status as jest.Mock).mock.results[0]!.value;
       expect(statusRes.json).toHaveBeenCalledWith({ error: "Unauthorized", code: "UNAUTHORIZED" });
     });
 
@@ -249,7 +249,7 @@ describe("DashboardLayoutController", () => {
       await controller.resetLayout(req, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(500);
-      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      const statusRes = (res.status as jest.Mock).mock.results[0]!.value;
       expect(statusRes.json).toHaveBeenCalledWith({
         error: "Internal server error",
         code: "INTERNAL_ERROR",
@@ -263,7 +263,7 @@ describe("DashboardLayoutController", () => {
       await controller.resetLayout(req, res as Response);
 
       expect(res.status).toHaveBeenCalledWith(400);
-      const statusRes = (res.status as jest.Mock).mock.results[0].value;
+      const statusRes = (res.status as jest.Mock).mock.results[0]!.value;
       expect(statusRes.json).toHaveBeenCalledWith({
         error: "channelId is required",
         code: "BAD_REQUEST",

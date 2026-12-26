@@ -344,7 +344,7 @@ describe("ViewerSettingsPage", () => {
     // viewerApi.updatePrivacySettings；其餘依序是各 collect* 開關。
     // pause 要等 privacy settings 載入成功才啟用。
     await waitFor(() => expect(toggles[0]).toBeEnabled());
-    await user.click(toggles[0]);
+    await user.click(toggles[0]!);
 
     await waitFor(() => {
       expect(viewerApi.updatePrivacySettings).toHaveBeenCalledWith(true);
@@ -353,7 +353,7 @@ describe("ViewerSettingsPage", () => {
 
     // 同意開關要等 pref/status 載入成功才啟用。
     await waitFor(() => expect(toggles[1]).toBeEnabled());
-    await user.click(toggles[1]);
+    await user.click(toggles[1]!);
 
     await waitFor(() => {
       expect(httpClient).toHaveBeenCalledWith("/api/viewer/pref/status", {
@@ -366,7 +366,7 @@ describe("ViewerSettingsPage", () => {
     // toggles[2]、[3] 是未生效的 disabled 開關（collectWatchTimeDistribution、
     // collectMonthlyAggregates），點了不會觸發儲存；要用下一個 enforced 的
     // collectChatMessages（toggles[4]）驗證失敗回滾。
-    await user.click(toggles[4]);
+    await user.click(toggles[4]!);
     await waitFor(() => {
       expect(screen.getByText("settings.dataManagement.settingsSaveFailed")).toBeInTheDocument();
     });
@@ -525,7 +525,7 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
     await screen.findAllByText("settings.dataManagement.delete");
     await user.click(
-      screen.getAllByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })[0]
+      screen.getAllByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })[0]!
     );
     expect(screen.getByText("⚠️ settings.deleteModal.title")).toBeInTheDocument();
 
@@ -695,7 +695,7 @@ describe("ViewerSettingsPage", () => {
 
     const toggles = screen.getAllByRole("switch");
     await waitFor(() => expect(toggles[0]).toBeEnabled());
-    await user.click(toggles[0]); // pause toggle
+    await user.click(toggles[0]!); // pause toggle
     await waitFor(() => {
       expect(screen.getByText("settings.dataManagement.settingsSaved")).toBeInTheDocument();
     });
@@ -704,7 +704,7 @@ describe("ViewerSettingsPage", () => {
     // 清除窗（3 秒）內再切 consent，同文案 settingsSaved：
     // region 不換、橫幅節點必須換新，否則無 mutation 不重播
     await waitFor(() => expect(toggles[1]).toBeEnabled());
-    await user.click(toggles[1]);
+    await user.click(toggles[1]!);
     await waitFor(() => {
       expect(screen.getByText("settings.dataManagement.settingsSaved")).not.toBe(firstBanner);
     });

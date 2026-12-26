@@ -18,6 +18,7 @@ import { TokenRevokedError } from "../utils/errors";
 import { TokenStatus, type TokenStatusType } from "../types/db-values";
 import { API_TIMEOUT_MS, TimeoutError, withTimeout } from "../utils/timeout.utils";
 import { isInfrastructureError } from "../utils/db-errors";
+import { getRecordField } from "../utils/request-values";
 
 // Token 狀態常量集中於 types/db-values，此處 re-export 保持既有匯入不變
 export { TokenStatus, type TokenStatusType };
@@ -38,12 +39,12 @@ interface ValidationResult {
   notFound?: boolean;
 }
 
-interface TwitchValidateResponse {
-  client_id: string;
-  login: string;
-  scopes: string[];
-  user_id: string;
-  expires_in: number;
+// validate 回應只用到 expires_in（訊息文字）。以 unknown 窄化
+// 取值，不做整包 schema parse——200 但形狀異常時仍回 ACTIVE，parse
+// throw 進 catch 會把有效 token 誤判成暫時失敗。
+function readExpiresIn(data: unknown): number | undefined {
+  const value = getRecordField(data, "expires_in");
+  return typeof value === "number" ? value : undefined;
 }
 
 class TokenValidationService {
@@ -104,6 +105,7 @@ class TokenValidationService {
         }
 
         const token = batch[currentIndex];
+        if (!token) return;
 
         try {
           const result = await this.validateAndUpdateToken(token.id);
@@ -144,12 +146,12 @@ class TokenValidationService {
       });
 
       if (response.status === 200) {
-        const data: TwitchValidateResponse = response.data;
-        logger.debug("Token Validation", `Token valid, expires in ${data.expires_in}s`);
+        const expiresIn = readExpiresIn(response.data);
+        logger.debug("Token Validation", `Token valid, expires in ${expiresIn}s`);
         return {
           isValid: true,
           status: TokenStatus.ACTIVE,
-          message: `Token valid, expires in ${data.expires_in} seconds`,
+          message: `Token valid, expires in ${expiresIn} seconds`,
           shouldRetry: false,
           transient: false,
         };
@@ -157,8 +159,12 @@ class TokenValidationService {
 
       // 處理錯誤狀態碼
       if (response.status === 401) {
-        const errorBody = response.data || {};
-        const message = errorBody.message || "Invalid access token";
+        // message 非字串時用預設訊息判 INVALID（舊寫法對非字串呼叫
+        // toLowerCase 會 TypeError 進 catch 變 transient；401 本身已是
+        // 真正的驗證失敗，改判 INVALID 是刻意的行為修正）。
+        const rawMessage: unknown = getRecordField(response.data, "message");
+        const message =
+          typeof rawMessage === "string" && rawMessage ? rawMessage : "Invalid access token";
 
         // 判斷是過期還是已撤銷。注意：Twitch 對過期和撤銷都回同一個
         // "invalid access token"，只看 401 分不出來；真正的判斷在

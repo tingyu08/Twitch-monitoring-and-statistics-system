@@ -117,7 +117,7 @@ async function dailyRow(
     [viewerId, channelId]
   );
   expect(rows).toHaveLength(1);
-  return rows[0];
+  return rows[0]!;
 }
 
 async function lifetimeMinutes(viewerId: string, channelId: string): Promise<number> {
@@ -127,7 +127,7 @@ async function lifetimeMinutes(viewerId: string, channelId: string): Promise<num
     [viewerId, channelId]
   );
   expect(rows).toHaveLength(1);
-  return rows[0].totalWatchTimeMinutes;
+  return rows[0]!.totalWatchTimeMinutes;
 }
 
 describePg("extension 心跳 flush（PostgreSQL）", () => {
@@ -175,7 +175,7 @@ describePg("extension 心跳 flush（PostgreSQL）", () => {
         WHERE "viewerId" = $1 AND "channelId" = $2`,
       ["viewer-hb-msg", "channel-hb-msg"]
     );
-    expect(summary[0].totalWatchMin).toBe(1);
+    expect(summary[0]!.totalWatchMin).toBe(1);
   });
 
   it("chat 列被實測取代（不疊加聊天估算秒數）", async () => {

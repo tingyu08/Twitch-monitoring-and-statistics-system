@@ -1,7 +1,7 @@
+import { toUtcDateKey, isSupportedStatsYear } from "../../utils/iso-date";
 import { prisma } from "../../db/prisma";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
-import { isSupportedStatsYear } from "../../utils/iso-date";
 
 const MAX_RANGE_DAYS = MAX_STATS_RANGE_DAYS;
 const MAX_DAILY_BREAKDOWN_ROWS = 400;
@@ -111,8 +111,8 @@ export async function getViewerMessageStats(
 ): Promise<ViewerMessageStatsResult> {
   const { startDate, endDate } = resolveMessageStatsRange(startDateStr, endDateStr);
 
-  const startKey = startDate.toISOString().split("T")[0];
-  const endKey = endDate.toISOString().split("T")[0];
+  const startKey = toUtcDateKey(startDate);
+  const endKey = toUtcDateKey(endDate);
   const cacheKey = `viewer:${viewerId}:channel:${channelId}:msgstats:${startKey}:${endKey}`;
   const ttl = getAdaptiveTTL(CacheTTL.MEDIUM, cacheManager);
 
@@ -162,7 +162,7 @@ export async function getViewerMessageStats(
         summary.totalBits += agg.totalBits || 0;
 
         return {
-          date: agg.date.toISOString().split("T")[0],
+          date: toUtcDateKey(agg.date),
           totalMessages: agg.totalMessages,
           chatMessages: agg.chatMessages,
           subscriptions: agg.subscriptions,
@@ -211,22 +211,20 @@ export async function getViewerMessageStats(
       );
 
       const lastAggregate = aggs.length > 0 ? aggs[aggs.length - 1] : null;
-      const mostActiveDateStr = mostActive.date
-        ? mostActive.date.toISOString().split("T")[0]
-        : null;
+      const mostActiveDateStr = mostActive.date ? toUtcDateKey(mostActive.date) : null;
 
       return {
         channelId,
         timeRange: {
-          startDate: startDate.toISOString().split("T")[0],
-          endDate: endDate.toISOString().split("T")[0],
+          startDate: toUtcDateKey(startDate),
+          endDate: toUtcDateKey(endDate),
         },
         summary: {
           totalMessages: summary.totalMessages,
           avgMessagesPerStream,
           mostActiveDate: mostActiveDateStr,
           mostActiveDateCount: mostActive.count,
-          lastMessageAt: lastAggregate ? lastAggregate.date.toISOString().split("T")[0] : null,
+          lastMessageAt: lastAggregate ? toUtcDateKey(lastAggregate.date) : null,
         },
         interactionBreakdown: {
           chatMessages: summary.chatMessages,

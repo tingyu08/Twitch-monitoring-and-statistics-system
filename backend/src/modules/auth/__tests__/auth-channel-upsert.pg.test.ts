@@ -191,7 +191,7 @@ describePg("auth 頻道 upsert CASE（PostgreSQL）", () => {
         `SELECT to_char("updatedAt", 'YYYY-MM-DD') AS "updatedDay" FROM channels
          WHERE "twitchChannelId" = 'twitch-auth-chan-pg'`
       );
-      if (rows[0].updatedDay !== "2026-01-01") break;
+      if (rows[0]!.updatedDay !== "2026-01-01") break;
       if (Date.now() > deadline) throw new Error("第二次 channel upsert 未落地");
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
@@ -208,7 +208,7 @@ describePg("auth 頻道 upsert CASE（PostgreSQL）", () => {
       `SELECT id, "ownerType" FROM twitch_tokens ORDER BY "ownerType", id`
     );
     expect(tokens).toHaveLength(2);
-    expect(tokens[0].ownerType).toBe("streamer");
+    expect(tokens[0]!.ownerType).toBe("streamer");
     expect(tokens[1]).toEqual({ id: "token-viewer-keep", ownerType: "viewer" });
   });
 

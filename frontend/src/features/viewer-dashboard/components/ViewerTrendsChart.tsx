@@ -125,8 +125,9 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
   const handleDaySelect = (point: DailyViewerTrendPoint) => {
     if (onDayClick) {
       onDayClick(point.sessions, point.date);
-    } else if (onPointClick && point.sessions.length > 0) {
-      onPointClick(point.sessions[0]);
+    } else if (onPointClick) {
+      const firstSession = point.sessions[0];
+      if (firstSession) onPointClick(firstSession);
     }
   };
 
@@ -217,7 +218,7 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
                   const point = payload[0].payload as DailyViewerTrendPoint;
                   const sessionCount = point.sessions.length;
                   if (sessionCount === 1) {
-                    return `${label} - ${point.sessions[0].title}`;
+                    return `${label} - ${point.sessions[0]?.title ?? ""}`;
                   }
                   return `${label} (${t("charts.sessionCount", { count: sessionCount })})`;
                 }

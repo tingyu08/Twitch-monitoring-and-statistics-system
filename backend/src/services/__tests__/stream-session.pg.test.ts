@@ -57,7 +57,7 @@ async function sessionRow(id: string): Promise<SessionRow> {
     `SELECT id, "endedAt", "durationSeconds", "avgViewers" FROM stream_sessions WHERE id = $1`,
     [id]
   );
-  return rows[0];
+  return rows[0]!;
 }
 
 describePg("endOpenSessionsForDisabledChannels (WL)", () => {

@@ -5,6 +5,14 @@
     "allowJs": false,
     "skipLibCheck": true,
     "strict": true,
+    // 開 noUncheckedIndexedAccess +
+    // noImplicitOverride（量測：NUI 159 處、正式碼 39；override 4
+    // 處；tsconfig.e2e 繼承後量測 0 處）。exactOptionalPropertyTypes
+    // 不開（64 處、正式碼 52：多為 React props/JSON body 明確傳
+    // undefined 清欄位的既有慣用法，未見真 bug，修法多是加
+    // |undefined 抵銷收益）。
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
     "noImplicitAny": true,
     "noEmit": true,
     "module": "esnext",

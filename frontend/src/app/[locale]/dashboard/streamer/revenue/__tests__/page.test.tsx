@@ -372,7 +372,7 @@ describe("RevenuePage 匯出", () => {
       "/api/streamer/revenue/export?format=pdf&days=7",
       expect.anything()
     );
-    expect(clicks[0].download).toBe("revenue-report-7days.pdf");
+    expect(clicks[0]!.download).toBe("revenue-report-7days.pdf");
   });
 
   // 匯出進行中改 days，檔名天數必須與實際匯出內容（請求當下的
@@ -394,7 +394,7 @@ describe("RevenuePage 匯出", () => {
     resolveExport({ ok: true, blob: async () => new Blob(["csv"]) });
 
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("exportSuccess"));
-    expect(clicks[0].download).toBe("revenue-report-30days.csv");
+    expect(clicks[0]!.download).toBe("revenue-report-30days.csv");
   });
 
   it("匯出失敗 toast 在地化訊息（504 → timeout）", async () => {
@@ -474,7 +474,7 @@ describe("RevenuePage 匯出", () => {
       "/api/streamer/revenue/export?format=pdf&days=7",
       expect.anything()
     );
-    expect(clicks[0].download).toBe("revenue-report-7days.pdf");
+    expect(clicks[0]!.download).toBe("revenue-report-7days.pdf");
   });
 
   it("同步進行中匯出鈕不 disabled", async () => {

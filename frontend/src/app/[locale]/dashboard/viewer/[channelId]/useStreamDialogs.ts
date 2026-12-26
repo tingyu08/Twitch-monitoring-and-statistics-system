@@ -15,9 +15,10 @@ export function useStreamDialogs() {
   const [isDaySessionsOpen, setIsDaySessionsOpen] = useState(false);
 
   const handleDayClick = (sessions: ViewerTrendPoint[], date: string) => {
-    if (sessions.length === 1) {
+    const onlySession = sessions.length === 1 ? sessions[0] : undefined;
+    if (onlySession) {
       // 當天只有一場直播，直接開啟小時分析
-      setSelectedStream(sessions[0]);
+      setSelectedStream(onlySession);
       setIsHourlyModalOpen(true);
     } else {
       // 當天有多場直播，顯示列表讓使用者選擇

@@ -81,7 +81,7 @@ const VERSIONED_CIPHERTEXT = /^v1:([0-9a-f]{8}):(.+)$/s;
  */
 export function parseCiphertextFingerprint(encrypted: string): string | null {
   const match = VERSIONED_CIPHERTEXT.exec(encrypted);
-  return match ? match[1] : null;
+  return match?.[1] ?? null;
 }
 
 /** 密文是否已由現行金鑰加密（帶前綴且指紋相符）。 */
@@ -128,7 +128,7 @@ function decryptWithKey(key: Buffer, bodyBase64: string): string {
 export function decryptToken(encrypted: string): string {
   try {
     const match = VERSIONED_CIPHERTEXT.exec(encrypted);
-    const body = match ? match[2] : encrypted;
+    const body = match?.[2] ?? encrypted;
     const current = getCurrentKey();
     const previous = getPreviousKey();
     // 依指紋把相符的金鑰排前面；其餘仍試（GCM tag 擋錯鑰，

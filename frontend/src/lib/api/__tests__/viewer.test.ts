@@ -129,8 +129,8 @@ describe("viewer api", () => {
       ]);
 
       expect(result).toHaveLength(2);
-      expect(result[0].totalWatchMinutes).toBe(30);
-      expect(result[1].messageCount).toBe(12);
+      expect(result[0]!.totalWatchMinutes).toBe(30);
+      expect(result[1]!.messageCount).toBe(12);
     });
   });
 

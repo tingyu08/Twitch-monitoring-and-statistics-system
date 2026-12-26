@@ -23,10 +23,10 @@ const mockChatStart = jest.fn();
 const mockChatShutdown = jest.fn();
 const mockGatewayInitialize = jest.fn();
 const mockGatewayShutdown = jest.fn();
-const mockStartAllJobs = jest.fn(() => true); // 回傳是否已排程
-const mockStartAutoJoin = jest.fn();
-const mockStopAllJobs = jest.fn();
-const mockStartWorkers = jest.fn();
+const mockStartAllJobs = jest.fn((..._args: unknown[]) => true); // 回傳是否已排程
+const mockStartAutoJoin = jest.fn((..._args: unknown[]) => undefined);
+const mockStopAllJobs = jest.fn((..._args: unknown[]) => undefined);
+const mockStartWorkers = jest.fn((..._args: unknown[]) => undefined);
 const mockRegisterShutdownHandlers = jest.fn();
 const mockRunGracefulShutdown = jest.fn();
 const mockEventSubInitialize = jest.fn();
@@ -167,7 +167,7 @@ function loadServer(env: Record<string, string | undefined> = {}): LoadedServer 
   }
   jest.resetModules();
   require("../server");
-  const httpServer = mockCreateServer.mock.results[mockCreateServer.mock.results.length - 1]
+  const httpServer = mockCreateServer.mock.results[mockCreateServer.mock.results.length - 1]!
     .value as LoadedServer["httpServer"];
   return {
     httpServer,
@@ -258,10 +258,10 @@ describe("server 啟動編排（VZ / TEST-4）", () => {
     await flushUntil(() => mockStartAllJobs.mock.calls.length > 0, "startAllJobs");
     expect(mockWarmupConnection).toHaveBeenCalledWith(2, 8000);
     expect(mockWarmupConnection.mock.invocationCallOrder[0]).toBeLessThan(
-      mockInitRedis.mock.invocationCallOrder[0]
+      mockInitRedis.mock.invocationCallOrder[0]!
     );
     expect(mockInitRedis.mock.invocationCallOrder[0]).toBeLessThan(
-      mockStartAllJobs.mock.invocationCallOrder[0]
+      mockStartAllJobs.mock.invocationCallOrder[0]!
     );
 
     expect(mockChatStart).not.toHaveBeenCalled();
@@ -271,13 +271,19 @@ describe("server 啟動編排（VZ / TEST-4）", () => {
     await flushUntil(() => mockUnifiedInitialize.mock.calls.length > 0, "unified initialize");
     // 先啟動協調器（分散式鎖心跳）才初始化 Twitch 服務
     expect(mockChatStart.mock.invocationCallOrder[0]).toBeLessThan(
-      mockUnifiedInitialize.mock.invocationCallOrder[0]
+      mockUnifiedInitialize.mock.invocationCallOrder[0]!
     );
     // auto-join 在 unified initialize 後由 server 顯式啟動
     // （前一測試殘留 timer 可能多觸發一次，只驗本輪有啟動且順序在後）
     expect(mockStartAutoJoin).toHaveBeenCalled();
-    expect(mockUnifiedInitialize.mock.invocationCallOrder.at(-1)).toBeLessThan(
-      mockStartAutoJoin.mock.invocationCallOrder.at(-1) as number
+    expect(
+      mockUnifiedInitialize.mock.invocationCallOrder[
+        mockUnifiedInitialize.mock.invocationCallOrder.length - 1
+      ]
+    ).toBeLessThan(
+      mockStartAutoJoin.mock.invocationCallOrder[
+        mockStartAutoJoin.mock.invocationCallOrder.length - 1
+      ] as number
     );
     expect(loaded.getFailedStartupComponents()).toEqual([]);
   });
@@ -506,22 +512,22 @@ describe("server 啟動編排（VZ / TEST-4）", () => {
     expect(opts).toEqual({ deadlineMs: 8000 });
     expect(deps.httpServer).toBe(loaded.httpServer);
 
-    deps.stopAcceptingHeartbeats();
+    deps.stopAcceptingHeartbeats!();
     expect(mockStopAcceptingHeartbeats).toHaveBeenCalledTimes(1);
-    deps.stopAllJobs();
+    deps.stopAllJobs!();
     expect(mockStopAllJobs).toHaveBeenCalledTimes(1);
-    await deps.shutdownChat();
+    await deps.shutdownChat!();
     expect(mockChatShutdown).toHaveBeenCalledTimes(1);
-    await deps.shutdownGateway();
+    await deps.shutdownGateway!();
     expect(mockGatewayShutdown).toHaveBeenCalledTimes(1);
-    await deps.drainMessages(111);
+    await deps.drainMessages!(111);
     expect(mockDrainMessages).toHaveBeenCalledWith(111);
-    await deps.drainHeartbeats(222);
+    await deps.drainHeartbeats!(222);
     expect(mockDrainHeartbeats).toHaveBeenCalledWith(222);
-    await deps.shutdownQueues();
+    await deps.shutdownQueues!();
     expect(mockRevenueQueueShutdown).toHaveBeenCalledTimes(1);
     expect(mockDataExportQueueShutdown).toHaveBeenCalledTimes(1);
-    const disconnecting = deps.disconnectPrisma() as Promise<void>;
+    const disconnecting = deps.disconnectPrisma!() as Promise<void>;
     await flushUntil(() => mockPrismaDisconnect.mock.calls.length > 0, "prisma disconnect");
     await disconnecting;
   });

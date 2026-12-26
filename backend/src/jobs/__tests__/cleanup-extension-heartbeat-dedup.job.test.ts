@@ -205,12 +205,12 @@ describe("CleanupExtensionHeartbeatDedupJob（VZ / TEST-4）", () => {
     const task = startCleanupExtensionHeartbeatDedupJob();
 
     expect(mockCronSchedule).toHaveBeenCalledTimes(1);
-    expect(mockCronSchedule.mock.calls[0][0]).toBe("20 5 * * *");
+    expect(mockCronSchedule.mock.calls[0]![0]).toBe("20 5 * * *");
     // 台北時間 05:20，程序 TZ=UTC 須明示
-    expect(mockCronSchedule.mock.calls[0][2]).toEqual({ timezone: "Asia/Taipei" });
-    expect(task).toBe(mockCronSchedule.mock.results[0].value);
+    expect(mockCronSchedule.mock.calls[0]![2]).toEqual({ timezone: "Asia/Taipei" });
+    expect(task).toBe(mockCronSchedule.mock.results[0]!.value);
 
-    const callback = mockCronSchedule.mock.calls[0][1] as () => Promise<void>;
+    const callback = mockCronSchedule.mock.calls[0]![1] as () => Promise<void>;
     await callback();
     expect(mockExecuteRaw).toHaveBeenCalledTimes(1);
   });
@@ -220,6 +220,6 @@ describe("CleanupExtensionHeartbeatDedupJob（VZ / TEST-4）", () => {
       CLEANUP_HEARTBEAT_DEDUP_CRON: "5 3 * * *",
     });
     startCleanupExtensionHeartbeatDedupJob();
-    expect(mockCronSchedule.mock.calls[0][0]).toBe("5 3 * * *");
+    expect(mockCronSchedule.mock.calls[0]![0]).toBe("5 3 * * *");
   });
 });

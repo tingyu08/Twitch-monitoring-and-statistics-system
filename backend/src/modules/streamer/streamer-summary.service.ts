@@ -224,7 +224,7 @@ function buildDailyTimeSeries(
   const dayCount = resolveRangeDays(range);
   for (let i = 0; i < dayCount; i++) {
     const date = new Date(startDate.getTime() + i * DAY_MS);
-    const dateKey = date.toISOString().split("T")[0];
+    const dateKey = toUtcDateKey(date);
     dataMap.set(dateKey, { totalSeconds: 0, count: 0 });
   }
 
@@ -253,7 +253,7 @@ function buildDailyTimeSeries(
 }
 
 function getWeekStartIso(date: Date): string {
-  return startOfUTCWeek(date).toISOString().split("T")[0];
+  return toUtcDateKey(startOfUTCWeek(date));
 }
 
 function buildWeeklyTimeSeries(

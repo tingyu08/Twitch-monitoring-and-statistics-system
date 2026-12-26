@@ -192,7 +192,7 @@ describe("getViewerDataSummary（ZX）", () => {
   // 循序短路：第 n 支失敗後面的不發出（Promise.all 化會紅）
   it.each([1, 2, 3, 4])("第 %i 支查詢失敗時短路且原樣 throw", async (failAt) => {
     const dbError = new Error(`fail-${failAt}`);
-    [msgCount, aggCount, groupBy, findFirst][failAt - 1].mockReset().mockRejectedValue(dbError);
+    [msgCount, aggCount, groupBy, findFirst][failAt - 1]!.mockReset().mockRejectedValue(dbError);
 
     await expect(getViewerDataSummary("viewer-1")).rejects.toBe(dbError);
     const issued = [msgCount, aggCount, groupBy, findFirst].map((m) => m.mock.calls.length);

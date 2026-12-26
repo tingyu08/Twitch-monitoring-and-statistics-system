@@ -23,6 +23,20 @@ export interface TemplateResponse {
 export const MAX_TEMPLATES_PER_STREAMER = 50;
 export const TEMPLATE_LIMIT_REACHED_CODE = "TEMPLATE_LIMIT_REACHED";
 
+// DB 內 tags JSON 以 unknown 窄化，只留字串元素；壞 JSON 回空陣列
+// （舊寫法 JSON.parse 直接回 any，壞資料會 throw 讓列表整支 500）。
+function parseTemplateTags(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((tag): tag is string => typeof tag === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 export class TemplateService {
   /**
    * 建立新模板
@@ -167,7 +181,7 @@ export class TemplateService {
       title: template.title,
       gameId: template.gameId,
       gameName: template.gameName,
-      tags: template.tags ? JSON.parse(template.tags) : [],
+      tags: parseTemplateTags(template.tags),
       language: template.language,
       createdAt: template.createdAt,
       updatedAt: template.updatedAt,

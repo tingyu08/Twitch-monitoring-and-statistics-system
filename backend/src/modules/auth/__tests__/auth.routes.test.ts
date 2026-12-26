@@ -161,7 +161,8 @@ describe("auth.routes", () => {
       routesModule = require("../auth.routes") as typeof import("../auth.routes");
     });
 
-    [oauthRouter, apiRouter] = routerInstances;
+    oauthRouter = routerInstances[0]!;
+    apiRouter = routerInstances[1]!;
   });
 
   afterEach(() => {
@@ -834,11 +835,11 @@ describe("auth.routes", () => {
     expect(disconnectViewerSocketsMock).toHaveBeenCalledWith("viewer-4");
     const order = (mock: jest.Mock) => mock.mock.invocationCallOrder[0];
     expect(order(snapshotServiceMock.refreshViewerAuthSnapshot)).toBeLessThan(
-      order(disconnectViewerSocketsMock)
+      order(disconnectViewerSocketsMock)!
     );
-    expect(order(disconnectViewerSocketsMock)).toBeLessThan(order(clearAuthCookiesMock));
-    expect(order(clearAuthCookiesMock)).toBeLessThan(order(res.json));
-    expect(order(res.json)).toBeLessThan(order(revokeMock));
+    expect(order(disconnectViewerSocketsMock)).toBeLessThan(order(clearAuthCookiesMock)!);
+    expect(order(clearAuthCookiesMock)).toBeLessThan(order(res.json)!);
+    expect(order(res.json)).toBeLessThan(order(revokeMock)!);
     expect(revokeMock).toHaveBeenCalledWith(["enc-1"]);
   });
 

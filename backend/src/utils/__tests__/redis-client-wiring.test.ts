@@ -63,7 +63,7 @@ describe("redis-client characterization (AEH)", () => {
   });
 
   it("redisSetJson 失敗記錄 lastFailureReason", async () => {
-    client.set.mockRejectedValueOnce(new Error("MISCONF set failed"));
+    client.set!.mockRejectedValueOnce(new Error("MISCONF set failed"));
     await rc.redisSetJson("k", { v: 1 }, 30);
     expect(rc.getRedisCircuitBreakerStats().lastFailureReason).toBe("MISCONF set failed");
   });
@@ -74,7 +74,7 @@ describe("redis-client characterization (AEH)", () => {
       [null, 1500],
     ]);
     const chain = { get: jest.fn().mockReturnThis(), pttl: jest.fn().mockReturnThis(), exec };
-    client.pipeline.mockReturnValue(chain);
+    client.pipeline!.mockReturnValue(chain);
     await expect(rc.redisGetJsonWithTtl("k")).resolves.toEqual({
       value: { v: 2 },
       ttlSeconds: 2,
@@ -88,7 +88,7 @@ describe("redis-client characterization (AEH)", () => {
       [new Error("pipeline boom"), undefined],
       [null, 1000],
     ]);
-    client.pipeline.mockReturnValue({
+    client.pipeline!.mockReturnValue({
       get: jest.fn().mockReturnThis(),
       pttl: jest.fn().mockReturnThis(),
       exec,
@@ -98,7 +98,7 @@ describe("redis-client characterization (AEH)", () => {
   });
 
   it("redisMergeFollowSyncState 以 raw key 與固定 ARGV 順序呼叫 Lua 並解析回傳", async () => {
-    client.eval.mockResolvedValueOnce(
+    client.eval!.mockResolvedValueOnce(
       JSON.stringify({ pendingSummaryViewerIds: ["a"], updatedAt: 123 })
     );
     const result = await rc.redisMergeFollowSyncState(
@@ -111,7 +111,7 @@ describe("redis-client characterization (AEH)", () => {
     );
     expect(result).toEqual({ pendingSummaryViewerIds: ["a"], updatedAt: 123 });
     const [script, numKeys, key, pending, completed, live, , ttl, cleared] =
-      client.eval.mock.calls[0];
+      client.eval!.mock.calls[0];
     expect(script).toContain("pendingSummaryViewerIds");
     expect(numKeys).toBe(1);
     expect(key).toBe("bmad:cache:raw:follow-sync");
@@ -126,22 +126,22 @@ describe("redis-client characterization (AEH)", () => {
     await rc.redisBumpTagVersion("tag1", "begin", "m1");
     await rc.redisBumpTagVersion("tag1", "end", "m1");
     await rc.redisBumpTagVersion("tag1");
-    const [beginScript, , verKey, invalKey, verTtl, invalTtl, marker] = client.eval.mock.calls[0];
+    const [beginScript, , verKey, invalKey, verTtl, invalTtl, marker] = client.eval!.mock.calls[0];
     expect(beginScript).toContain("ZADD");
     expect(verKey).toBe("bmad:cache-tag-ver:tag1");
     expect(invalKey).toBe("bmad:cache-tag-inval:tag1");
     expect(verTtl).toBe(7 * 24 * 60 * 60);
     expect(invalTtl).toBe(30);
     expect(marker).toBe("m1");
-    expect(client.eval.mock.calls[1][0]).toContain("ZREM");
-    expect(client.eval.mock.calls[2][0]).not.toContain("ZADD");
-    expect(client.eval.mock.calls[2][0]).not.toContain("ZREM");
+    expect(client.eval!.mock.calls[1][0]).toContain("ZREM");
+    expect(client.eval!.mock.calls[2][0]).not.toContain("ZADD");
+    expect(client.eval!.mock.calls[2][0]).not.toContain("ZREM");
   });
 
   it("redisDeleteByPrefix 世代同步到較大值後 scan pattern 用新世代", async () => {
     const onAdopted = jest.fn();
     rc.setOnCacheGenerationAdopted(onAdopted);
-    client.get.mockResolvedValueOnce("9");
+    client.get!.mockResolvedValueOnce("9");
     await rc.redisDeleteByPrefix("viewer:");
     expect(client.scan).toHaveBeenCalledWith("0", "MATCH", "bmad:cache:g9:viewer:*", "COUNT", 200);
     expect(onAdopted).toHaveBeenCalledTimes(1);
@@ -149,7 +149,7 @@ describe("redis-client characterization (AEH)", () => {
   });
 
   it("redisDeleteByPrefix 世代同步失敗回 0 且不記錄 lastFailureReason", async () => {
-    client.get.mockRejectedValueOnce(new Error("sync boom"));
+    client.get!.mockRejectedValueOnce(new Error("sync boom"));
     await expect(rc.redisDeleteByPrefix("viewer:")).resolves.toBe(0);
     expect(client.scan).not.toHaveBeenCalled();
     expect(rc.getRedisCircuitBreakerStats().lastFailureReason).toBeNull();
@@ -164,7 +164,7 @@ describe("redis-client characterization (AEH)", () => {
   });
 
   it("tags 失敗打開熔斷後 cache 與 lock 共用同一熔斷狀態", async () => {
-    client.eval.mockRejectedValue(new Error("eval down"));
+    client.eval!.mockRejectedValue(new Error("eval down"));
     for (let i = 0; i < 5; i += 1) {
       await rc.redisTagAddKeys("tag1", ["k"], 60);
     }
@@ -173,7 +173,7 @@ describe("redis-client characterization (AEH)", () => {
       state: "unavailable",
       lockKey: null,
     });
-    client.set.mockClear();
+    client.set!.mockClear();
     await rc.redisSetJson("k", { v: 1 }, 30);
     expect(client.set).not.toHaveBeenCalled();
   });

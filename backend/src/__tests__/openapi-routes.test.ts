@@ -43,7 +43,7 @@ function actualOperations(): Set<string> {
     const src = fs.readFileSync(path.join(BACKEND_ROOT, file), "utf8");
     const re = /(\w+)\.(get|post|put|patch|delete)\(\s*"([^"]*)"/g;
     for (const m of src.matchAll(re)) {
-      const prefix = vars[m[1]];
+      const prefix = vars[m[1]!];
       if (!prefix) continue; // 非 router 變數（如 cache.get）
       const full = prefix + (m[3] === "/" ? "" : m[3]);
       ops.add(`${m[2]} ${full.replace(/:(\w+)/g, "{$1}")}`);
@@ -59,7 +59,7 @@ function documentedOperations(): Set<string> {
   for (const line of yaml.split("\n")) {
     const pathMatch = line.match(/^ {2}(\/\S*):$/);
     if (pathMatch) {
-      currentPath = pathMatch[1];
+      currentPath = pathMatch[1] ?? null;
       continue;
     }
     const methodMatch = line.match(/^ {4}(get|post|put|patch|delete):$/);
@@ -132,16 +132,16 @@ describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
     let currentPath = "";
     let currentMethod = "";
     for (let i = 0; i < lines.length; i++) {
-      const pathMatch = lines[i].match(/^ {2}(\/\S*):$/);
-      if (pathMatch) currentPath = pathMatch[1];
-      const methodMatch = lines[i].match(/^ {4}(get|post|put|patch|delete):$/);
-      if (methodMatch) currentMethod = methodMatch[1];
-      if (/^ {8}"(200|201)":$/.test(lines[i])) {
+      const pathMatch = lines[i]!.match(/^ {2}(\/\S*):$/);
+      if (pathMatch) currentPath = pathMatch[1] ?? "";
+      const methodMatch = lines[i]!.match(/^ {4}(get|post|put|patch|delete):$/);
+      if (methodMatch) currentMethod = methodMatch[1] ?? "";
+      if (/^ {8}"(200|201)":$/.test(lines[i]!)) {
         // 回應區塊到下一個同層狀態碼/method/path 為止，內含 content: 才算有 schema
         let hasContent = false;
         for (let j = i + 1; j < lines.length; j++) {
-          if (/^ {8}"\d{3}":$/.test(lines[j]) || /^ {2,4}\S/.test(lines[j])) break;
-          if (/^ {10}content:$/.test(lines[j])) hasContent = true;
+          if (/^ {8}"\d{3}":$/.test(lines[j]!) || /^ {2,4}\S/.test(lines[j]!)) break;
+          if (/^ {10}content:$/.test(lines[j]!)) hasContent = true;
         }
         if (!hasContent) missing.push(`${currentMethod} ${currentPath}`);
       }
@@ -402,7 +402,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
     expect(required.filter((key) => !documented.has(key))).toEqual([]);
     for (const key of required) {
       const [method, pathName, status] = key.split(" ");
-      expect(responseSchema(doc, method, pathName, Number(status))).toBeTruthy();
+      expect(responseSchema(doc, method!, pathName!, Number(status))).toBeTruthy();
     }
   });
 
@@ -518,7 +518,7 @@ describe("原始碼 500 回應形狀集合（ZP）", () => {
     for (const file of sourceFiles(path.join(BACKEND_ROOT, "src"))) {
       const src = fs.readFileSync(file, "utf8");
       for (const m of src.matchAll(/sendError\(\s*res,\s*500,\s*"([A-Z_]+)"/g)) {
-        codes.add(m[1]);
+        codes.add(m[1]!);
       }
     }
     expect([...codes].sort()).toEqual([
@@ -584,7 +584,7 @@ describe("錯誤 code 文件化集合", () => {
     for (const file of sourceFiles(path.join(BACKEND_ROOT, "src"))) {
       const src = fs.readFileSync(file, "utf8");
       for (const m of src.matchAll(/sendError\(\s*res,\s*\d+,\s*"([A-Z_]+)"/g)) {
-        codes.add(m[1]);
+        codes.add(m[1]!);
       }
     }
     expect(codes.size).toBeGreaterThan(20);
@@ -596,7 +596,7 @@ describe("錯誤 code 文件化集合", () => {
     for (const file of sourceFiles(path.join(BACKEND_ROOT, "src"))) {
       const src = fs.readFileSync(file, "utf8");
       for (const m of src.matchAll(/sendError\(\s*res,\s*401,\s*"([A-Z_]+)"/g)) {
-        codes.add(m[1]);
+        codes.add(m[1]!);
       }
     }
     expect([...codes].sort()).toEqual([
@@ -614,7 +614,7 @@ describe("錯誤 code 文件化集合", () => {
       paths: Record<string, Record<string, { description?: string }>>;
       responses: Record<string, { description?: string }>;
     };
-    const unauthorized = doc.responses.Unauthorized.description ?? "";
+    const unauthorized = doc.responses.Unauthorized?.description ?? "";
     for (const code of ["UNAUTHORIZED", "AUTH_TOKEN_INVALID", "AUTH_TOKEN_INVALIDATED"]) {
       expect(unauthorized).toMatch(new RegExp(`\\b${code}\\b`));
     }
@@ -640,7 +640,7 @@ describe("錯誤 code 文件化集合", () => {
       ],
     };
     for (const [pathName, codes] of Object.entries(exceptions)) {
-      const description = doc.paths[pathName].post.description ?? "";
+      const description = doc.paths[pathName]?.post?.description ?? "";
       for (const code of codes) {
         expect({ pathName, code, ok: new RegExp(`\\b${code}\\b`).test(description) }).toEqual({
           pathName,
@@ -655,11 +655,11 @@ describe("錯誤 code 文件化集合", () => {
     const codes = new Set<string>();
     for (const file of sourceFiles(path.join(BACKEND_ROOT, "src"))) {
       const src = fs.readFileSync(file, "utf8");
-      for (const m of src.matchAll(/super\([^)]*"([A-Z][A-Z_]+)"/g)) codes.add(m[1]);
+      for (const m of src.matchAll(/super\([^)]*"([A-Z][A-Z_]+)"/g)) codes.add(m[1]!);
       for (const m of src.matchAll(
         /new (?:BadRequestError|ForbiddenError|NotFoundError)\([^)]*"([A-Z][A-Z_]+)"/g
       )) {
-        codes.add(m[1]);
+        codes.add(m[1]!);
       }
     }
     expect(codes.size).toBeGreaterThan(5);
@@ -742,7 +742,8 @@ describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
       adminInternalErrorOperations: tables.adminInternalErrorOperations ?? new Set(),
       specialInternalErrorCodes: tables.specialInternalErrorCodes ?? {},
     });
-  const responsesOf = (doc: MutableDoc) => doc.paths["/x"].get.responses as Record<string, unknown>;
+  const responsesOf = (doc: MutableDoc) =>
+    doc.paths["/x"]!.get!.responses as Record<string, unknown>;
 
   it("合成基準文件通過稽核且 responseSchema 解析 $ref", () => {
     const doc = syntheticDoc();
@@ -804,7 +805,7 @@ describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
     [
       "description 缺錯誤回應段",
       (doc: MutableDoc) => {
-        doc.paths["/x"].get.description = "沒有說明";
+        doc.paths["/x"]!.get!.description = "沒有說明";
       },
     ],
     [
@@ -887,7 +888,7 @@ describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
 
   it("變異：表外操作 description 提 500 會紅", () => {
     const doc = syntheticDoc() as unknown as MutableDoc;
-    doc.paths["/x"].get.description = "錯誤回應：400 參數不合法（BAD_REQUEST）；500 未預期錯誤";
+    doc.paths["/x"]!.get!.description = "錯誤回應：400 參數不合法（BAD_REQUEST）；500 未預期錯誤";
     expect(audit(doc as unknown as OpenApiDoc).join("\n")).toMatch(/不在專屬 code 表/);
   });
 

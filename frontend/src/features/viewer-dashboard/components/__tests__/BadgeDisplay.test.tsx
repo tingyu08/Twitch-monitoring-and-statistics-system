@@ -113,8 +113,8 @@ describe("BadgeDisplay", () => {
     // hover 時名稱出現兩次（標籤 + tooltip 標題）；鎖定名稱 hover 後不透明
     expect(screen.getAllByText("忠實觀眾")).toHaveLength(2);
     const nameLabel = screen.getAllByText("忠實觀眾")[0];
-    expect(nameLabel.className).toContain("opacity-100");
-    expect(nameLabel.className).not.toContain("opacity-50");
+    expect(nameLabel!.className).toContain("opacity-100");
+    expect(nameLabel!.className).not.toContain("opacity-50");
 
     fireEvent.mouseLeave(container.firstElementChild!);
     expect(screen.queryByText("未解鎖")).not.toBeInTheDocument();

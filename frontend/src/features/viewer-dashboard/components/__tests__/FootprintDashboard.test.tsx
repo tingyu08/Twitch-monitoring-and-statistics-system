@@ -604,8 +604,8 @@ describe("FootprintDashboard", () => {
     const flushOrder = mockDebounceFlush.mock.invocationCallOrder[0];
     const cancelOrder = mockDebounceCancel.mock.invocationCallOrder[0];
     const resetOrder = mockResetDashboardLayout.mock.invocationCallOrder[0];
-    expect(flushOrder).toBeLessThan(cancelOrder);
-    expect(cancelOrder).toBeLessThan(resetOrder);
+    expect(flushOrder).toBeLessThan(cancelOrder!);
+    expect(cancelOrder).toBeLessThan(resetOrder!);
     expect(gridLayoutPropsRef.current.layout).toHaveLength(9);
     expect(gridLayoutPropsRef.current.layout[0]).toEqual({
       i: "total-watch-time",

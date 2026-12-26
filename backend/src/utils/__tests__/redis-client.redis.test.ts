@@ -173,15 +173,15 @@ describeRedis("redis-client – real Redis Lua (TEST-8)", () => {
       tagzKeys.push(...batch);
     } while (scanCursor !== "0");
     expect(tagzKeys).toHaveLength(1);
-    const pttlBefore = await raw.pttl(tagzKeys[0]);
+    const pttlBefore = await raw.pttl(tagzKeys[0]!);
     expect(pttlBefore).toBeGreaterThan(3500_000);
     await rc.redisTagAddKeys(t, [k1], 60);
-    expect(await raw.pttl(tagzKeys[0])).toBeGreaterThan(3500_000);
+    expect(await raw.pttl(tagzKeys[0]!)).toBeGreaterThan(3500_000);
 
     // 已過期成員在下次寫入時被 ZREMRANGEBYSCORE 清掉
-    await raw.zadd(tagzKeys[0], Date.now() - 1000, "expired-member");
+    await raw.zadd(tagzKeys[0]!, Date.now() - 1000, "expired-member");
     await rc.redisTagAddKeys(t, [k2], 3600);
-    expect(await raw.zscore(tagzKeys[0], "expired-member")).toBeNull();
+    expect(await raw.zscore(tagzKeys[0]!, "expired-member")).toBeNull();
 
     await rc.redisTagDelete(t, [k1]);
     const afterDelete = await rc.redisTagGetKeys(t);

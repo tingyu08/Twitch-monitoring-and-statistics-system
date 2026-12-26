@@ -16,7 +16,7 @@ type PingListener = (
 
 let runtime: {
   id?: string;
-  sendMessage: ReturnType<typeof vi.fn>;
+  sendMessage: ReturnType<typeof vi.fn<(...args: never[]) => unknown>>;
   onMessage: { addListener: ReturnType<typeof vi.fn> };
 };
 let pingListener: PingListener | null;
@@ -89,7 +89,7 @@ describe("content script heartbeat (DA)", () => {
     vi.advanceTimersByTime(HEARTBEAT_INTERVAL_MS);
 
     expect(runtime.sendMessage).toHaveBeenCalledTimes(2);
-    expect(runtime.sendMessage.mock.calls[0][0]).toMatchObject({
+    expect(runtime.sendMessage.mock.calls[0]![0]).toMatchObject({
       type: "HEARTBEAT",
       channel: "foo",
     });
@@ -165,8 +165,8 @@ describe("content script dashboard bridge (DH)", () => {
 
   let dashRuntime: {
     id?: string;
-    lastError?: { message: string };
-    sendMessage: ReturnType<typeof vi.fn>;
+    lastError?: { message: string } | undefined;
+    sendMessage: ReturnType<typeof vi.fn<(...args: never[]) => unknown>>;
     onMessage: { addListener: ReturnType<typeof vi.fn> };
   };
   let fakeWindow: {

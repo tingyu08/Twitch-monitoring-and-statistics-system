@@ -19,7 +19,7 @@ import {
 import { dataExportQueue } from "../../utils/data-export-queue";
 import { logger } from "../../utils/logger";
 import { sendError } from "../../utils/error-response";
-import { getSingleStringValue } from "../../utils/request-values";
+import { getRecordField, getSingleStringValue } from "../../utils/request-values";
 import { getViewerAuthSnapshotByTwitchUserId } from "../../services/viewer-auth-snapshot.service";
 import { invalidateViewerAuthSnapshot } from "../../services/viewer-auth-snapshot.service";
 import { viewerMessageRepository } from "../../services/viewer-message.repository";
@@ -90,18 +90,31 @@ export class ViewerPrivacyController {
         return;
       }
 
-      const settings: PrivacySettingsUpdate = req.body;
+      const body: unknown = req.body;
+      if (body === null || typeof body !== "object" || Array.isArray(body)) {
+        sendError(res, 400, "BAD_REQUEST", "無效的請求內容");
+        return;
+      }
+      const rawSettings = body as Record<string, unknown>;
 
       // 驗證輸入。1：欄位清單以 PRIVACY_COLLECT_FIELDS 為唯一
       // 來源，和 Zod schema 共用同一份；schema 已擋掉拼錯的欄位，這裡是第二
       // 道防線（viewer-privacy-full.test.ts 的 /無效的欄位/ 測試依賴它）。
       const validFields: readonly string[] = PRIVACY_COLLECT_FIELDS;
 
-      const invalidFields = Object.keys(settings).filter((key) => !validFields.includes(key));
+      const invalidFields = Object.keys(rawSettings).filter((key) => !validFields.includes(key));
 
       if (invalidFields.length > 0) {
         sendError(res, 400, "BAD_REQUEST", `無效的欄位: ${invalidFields.join(", ")}`);
         return;
+      }
+
+      const settings: PrivacySettingsUpdate = {};
+      for (const field of PRIVACY_COLLECT_FIELDS) {
+        const value = rawSettings[field];
+        if (typeof value === "boolean") {
+          settings[field] = value;
+        }
       }
 
       const updatedConsent = await updateConsentWithAudit(viewer.id, settings, {
@@ -465,7 +478,7 @@ export class ViewerPrivacyController {
         return;
       }
 
-      const { pauseCollection } = req.body;
+      const pauseCollection: unknown = getRecordField(req.body, "pauseCollection");
 
       if (typeof pauseCollection !== "boolean") {
         sendError(res, 400, "BAD_REQUEST", "pauseCollection 必須是布林值");

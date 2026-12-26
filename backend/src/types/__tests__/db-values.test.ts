@@ -123,7 +123,7 @@ describe("db-values / schema.prisma 註解一致性", () => {
       expect(matches.length).toBeGreaterThan(0);
       for (const match of matches) {
         matchedFields += 1;
-        const documented = [...match[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+        const documented = [...match[1]!.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
         expect(new Set(documented)).toEqual(new Set(Object.values(group)));
       }
     }
@@ -189,20 +189,20 @@ describe("db-values / migration CHECK 最終定義一致性（ZU + AAD）", () =
       for (const alter of sql.matchAll(alterPattern)) {
         const table = alter[1];
         const body = alter[2];
-        for (const drop of body.matchAll(dropPattern)) {
+        for (const drop of body!.matchAll(dropPattern)) {
           parsedDrops += 1;
           final.delete(`${table}.${drop[1]}`);
         }
-        for (const add of body.matchAll(addValuesPattern)) {
+        for (const add of body!.matchAll(addValuesPattern)) {
           parsedAdds += 1;
-          const values = [...add[3].matchAll(/'([^']*)'/g)].map((m) => m[1]);
-          final.set(`${table}.${add[1]}`, { kind: "values", column: add[2], values });
+          const values = [...add[3]!.matchAll(/'([^']*)'/g)].map((m) => m[1]!);
+          final.set(`${table}.${add[1]}`, { kind: "values", column: add[2]!, values });
         }
-        for (const add of body.matchAll(addRangePattern)) {
+        for (const add of body!.matchAll(addRangePattern)) {
           parsedAdds += 1;
           final.set(`${table}.${add[1]}`, {
             kind: "range",
-            column: add[2],
+            column: add[2]!,
             min: Number(add[3]),
             max: add[4] === undefined ? null : Number(add[4]),
             finite: add[0].includes("'Infinity'::float8"),
@@ -258,11 +258,11 @@ describe("db-values / 數值欄位完整性（AAD）", () => {
   function schemaNumericFields(): { table: string; column: string; kind: "int" | "float" }[] {
     const fields: { table: string; column: string; kind: "int" | "float" }[] = [];
     for (const model of schema.matchAll(/model (\w+) \{([\s\S]*?)\n\}/g)) {
-      const table = model[2].match(/@@map\("([^"]+)"\)/)?.[1] ?? model[1];
-      for (const field of model[2].matchAll(/^\s+(\w+)\s+(Int|Float)\??(?:\s|$)/gm)) {
+      const table = model[2]!.match(/@@map\("([^"]+)"\)/)?.[1] ?? model[1];
+      for (const field of model[2]!.matchAll(/^\s+(\w+)\s+(Int|Float)\??(?:\s|$)/gm)) {
         fields.push({
-          table,
-          column: field[1],
+          table: table!,
+          column: field[1]!,
           kind: field[2] === "Int" ? "int" : "float",
         });
       }

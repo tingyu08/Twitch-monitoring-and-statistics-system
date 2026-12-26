@@ -17,7 +17,7 @@ import proxy, { config } from "../proxy";
 function nonceOf(csp: string): string {
   const match = csp.match(/'nonce-([A-Za-z0-9+/=_-]+)'/);
   if (!match) throw new Error(`CSP 無 nonce: ${csp}`);
-  return match[1];
+  return match[1]!;
 }
 
 describe("proxy CSP nonce (WR)", () => {

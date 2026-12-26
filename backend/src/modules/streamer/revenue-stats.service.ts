@@ -150,10 +150,7 @@ export class RevenueStats {
           );
 
           return results.map((row) => ({
-            date:
-              row.date instanceof Date
-                ? row.date.toISOString().split("T")[0]
-                : String(row.date).split("T")[0],
+            date: row.date instanceof Date ? toUtcDateKey(row.date) : String(row.date).slice(0, 10),
             totalBits: Number(row.totalBits),
             estimatedRevenue: Number(row.totalBits) * BITS_TO_USD_RATE,
             eventCount: Number(row.eventCount),

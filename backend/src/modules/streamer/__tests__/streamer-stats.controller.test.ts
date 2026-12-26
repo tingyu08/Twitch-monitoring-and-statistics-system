@@ -786,7 +786,7 @@ describe("streamer-stats.controller", () => {
     const res = mockRes();
     await getPublicViewerTrendsHandler(req, res);
     const data = (res.json as jest.Mock).mock.calls[0][0] as Array<{ date: string }>;
-    expect(data[0].date).toBe("2026-01-02");
+    expect(data[0]!.date).toBe("2026-01-02");
     const call = (cacheManager.getOrSetWithTags as jest.Mock).mock.calls[0];
     expect(call[3]).toEqual(["channel:ch1", "streamer:public:viewer_trends"]);
     expect(getAdaptiveTTL).toHaveBeenCalledWith(CacheTTL.MEDIUM, cacheManager);

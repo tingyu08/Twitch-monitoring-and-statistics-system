@@ -176,7 +176,7 @@ export async function getPublicViewerTrends(channelId: string, range: ViewerTren
         }) => ({
           // 與 BFF 一致帶出 sessionId
           sessionId: s.id,
-          date: s.startedAt.toISOString().split("T")[0],
+          date: s.startedAt.toISOString().slice(0, 10),
           title: s.title || "Untitled",
           avgViewers: s.avgViewers || 0,
           peakViewers: s.peakViewers || 0,

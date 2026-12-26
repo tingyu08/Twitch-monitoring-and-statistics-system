@@ -61,6 +61,7 @@ function isSameLayout(prevLayout: DashboardGridItem[], nextLayout: DashboardGrid
   for (let i = 0; i < prevLayout.length; i += 1) {
     const prev = prevLayout[i];
     const next = nextLayout[i];
+    if (!prev || !next) return false;
 
     if (
       prev.i !== next.i ||

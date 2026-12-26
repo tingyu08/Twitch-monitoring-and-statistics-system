@@ -22,7 +22,7 @@ const ENV_TEST_EXAMPLE_ENC_KEY = (
   fs
     .readFileSync(path.resolve(__dirname, "..", "..", "..", ".env.test.example"), "utf8")
     .match(/^VIEWER_TOKEN_ENCRYPTION_KEY=(.+)$/m) as RegExpMatchArray
-)[1].trim();
+)[1]!.trim();
 
 afterEach(() => {
   // Restore original environment completely.
@@ -432,7 +432,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
       fs
         .readFileSync(path.resolve(__dirname, "..", "..", "..", ".env.example"), "utf8")
         .match(/^EVENTSUB_SECRET=(.+)$/m) as RegExpMatchArray
-    )[1].trim();
+    )[1]!.trim();
     expect(() => loadEnvModule({ ...prodWithJwt, EVENTSUB_SECRET: templateSecret })).toThrow(
       "EVENTSUB_SECRET"
     );
@@ -498,7 +498,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
           "utf8"
         )
         .match(/^#\s*EXCHANGE_CLIENT_IP_SECRET=(.+)$/m) as RegExpMatchArray
-    )[1].trim();
+    )[1]!.trim();
     expect(() =>
       loadEnvModule({ ...prodWithJwt, EXCHANGE_CLIENT_IP_SECRET: templateSecret })
     ).toThrow("EXCHANGE_CLIENT_IP_SECRET");

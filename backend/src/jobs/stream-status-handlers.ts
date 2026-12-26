@@ -221,7 +221,8 @@ export async function runWithConcurrency(
         return;
       }
 
-      await tasks[taskIndex]();
+      const task = tasks[taskIndex];
+      if (task) await task();
     }
   });
 

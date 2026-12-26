@@ -98,9 +98,9 @@ describe("logout.service runLogoutTransaction (ZS)", () => {
     expect(tokenSql.values).toEqual(["viewer-1", "streamer-1"]);
 
     const order = (mock: jest.Mock) => mock.mock.invocationCallOrder[0];
-    expect(order(txMock.viewer.updateMany)).toBeLessThan(order(txMock.viewer.findUnique));
-    expect(order(txMock.viewer.findUnique)).toBeLessThan(order(txMock.$executeRaw));
-    expect(order(txMock.$executeRaw)).toBeLessThan(order(txMock.$queryRaw));
+    expect(order(txMock.viewer.updateMany)).toBeLessThan(order(txMock.viewer.findUnique)!);
+    expect(order(txMock.viewer.findUnique)).toBeLessThan(order(txMock.$executeRaw)!);
+    expect(order(txMock.$executeRaw)).toBeLessThan(order(txMock.$queryRaw)!);
 
     // refreshToken 為 null 的列只收 accessToken
     expect(result).toEqual({

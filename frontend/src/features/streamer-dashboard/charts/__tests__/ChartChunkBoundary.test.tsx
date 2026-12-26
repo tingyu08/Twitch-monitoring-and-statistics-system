@@ -124,7 +124,7 @@ describe("ChartChunkBoundary alert 槽位與 resetProps (ACB)", () => {
   it("withChartBoundary resetProps：render 錯誤遇新 data 自動恢復", () => {
     const Chart = withChartBoundary(
       ({ data }: { data: number[] }) => {
-        if (data[0] < 0) throw new Error("bad data");
+        if (data[0]! < 0) throw new Error("bad data");
         return <div>chart-{data[0]}</div>;
       },
       "heatmap",
@@ -176,7 +176,7 @@ describe("ChartChunkBoundary ACF", () => {
   it("reset 後仍 throw：同一張卡 DOM、焦點保留、單一 alert", () => {
     const Chart = withChartBoundary(
       ({ data }: { data: number[] }) => {
-        if (data[0] < 0) throw new Error("bad data");
+        if (data[0]! < 0) throw new Error("bad data");
         return <div>chart-{data[0]}</div>;
       },
       "heatmap",
@@ -204,7 +204,7 @@ describe("ChartChunkBoundary ACF", () => {
   it("真恢復後再壞：新卡重新播報", () => {
     const Chart = withChartBoundary(
       ({ data }: { data: number[] }) => {
-        if (data[0] < 0) throw new Error("bad data");
+        if (data[0]! < 0) throw new Error("bad data");
         return <div>chart-{data[0]}</div>;
       },
       "heatmap",

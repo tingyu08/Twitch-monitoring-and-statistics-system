@@ -449,11 +449,12 @@ export class EventSubEventHandlers {
             this.cheerRetryInFlight += 1;
             counted = true;
           }
+          const delayMs = delaysMs[attempt] ?? 0;
           logger.warn(
             "TwurpleEventSub",
-            `cheer 寫入前遇暫時性 DB 錯誤，${delaysMs[attempt] / 1000} 秒後重試 (${attempt + 1}/${delaysMs.length})`
+            `cheer 寫入前遇暫時性 DB 錯誤，${delayMs / 1000} 秒後重試 (${attempt + 1}/${delaysMs.length})`
           );
-          await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]));
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
         }
       }
     } catch (error) {

@@ -19,6 +19,8 @@ import {
 } from "../../services/viewer-auth-snapshot.service";
 import { rotateRefreshTokenFamily } from "../../services/refresh-token-family.service";
 import { webSocketGateway } from "../../services/websocket.gateway";
+import { getRecordField, getStringField } from "../../utils/request-values";
+import { TimeoutError } from "../../utils/timeout.utils";
 
 const STREAMER_STATE_COOKIE = "twitch_auth_state";
 
@@ -147,10 +149,15 @@ function handleExchangeError(
   const errorMessage = error instanceof Error ? error.message : "Unknown error";
   const statusCode = axios.isAxiosError(error) ? error.response?.status : undefined;
   const errorCode = axios.isAxiosError(error) ? error.code : undefined;
-  const twitchResponse = axios.isAxiosError(error) ? error.response?.data : undefined;
+  const twitchResponse: unknown = axios.isAxiosError(error) ? error.response?.data : undefined;
+  // deadline 到期丟的是 TimeoutError（非 axios、訊息不含 timeout），
+  // 與 axios 逾時同屬上游逾時，回 504 而非 500。
   const isTimeout =
-    axios.isAxiosError(error) &&
-    (error.code === "ECONNABORTED" || errorMessage.toLowerCase().includes("timeout"));
+    error instanceof TimeoutError ||
+    (axios.isAxiosError(error) &&
+      (error.code === "ECONNABORTED" ||
+        error.code === "ETIMEDOUT" ||
+        errorMessage.toLowerCase().includes("timeout")));
 
   const logContext = {
     errorMessage,
@@ -254,7 +261,7 @@ export class AuthController {
       }
 
       // 1. 驗證 State (CSRF 防護)
-      const storedState = req.cookies[STREAMER_STATE_COOKIE];
+      const storedState = getStringField(req.cookies, STREAMER_STATE_COOKIE);
       if (!state || !storedState || state !== storedState) {
         authLogger.error("CSRF State Mismatch");
         return sendError(res, 403, "AUTH_STATE_INVALID", "Invalid state parameter (CSRF detected)");
@@ -296,17 +303,20 @@ export class AuthController {
 
   // Exchange code for tokens (BFF callback)
   public exchange = async (req: Request, res: Response) => {
-    const code = req.body?.code as string | undefined;
-    const redirectUri = req.body?.redirectUri as string | undefined;
-    const state = req.body?.state as string | undefined;
+    const code = getStringField(req.body, "code");
+    const redirectUri = getStringField(req.body, "redirectUri");
+    const state = getStringField(req.body, "state");
 
     try {
       if (!code) {
         return sendError(res, 400, "AUTH_CODE_MISSING", "Authorization code missing");
       }
 
-      const storedState = req.cookies?.[STREAMER_STATE_COOKIE] as string | undefined;
-      if (storedState) {
+      // 先判 cookie 存在再判型別——cookie-parser 把 j: 開頭值解成
+      // 物件時也要走比對失敗 403，不可因非字串當沒帶跳過 CSRF 檢查。
+      const hasStoredState = getRecordField(req.cookies, STREAMER_STATE_COOKIE) !== undefined;
+      const storedState = getStringField(req.cookies, STREAMER_STATE_COOKIE);
+      if (hasStoredState) {
         if (!state || state !== storedState) {
           return sendError(
             res,
@@ -334,7 +344,7 @@ export class AuthController {
   };
 
   public refresh = async (req: Request, res: Response) => {
-    const refreshToken = req.cookies?.refresh_token;
+    const refreshToken = getStringField(req.cookies, "refresh_token");
     if (!refreshToken) {
       return sendError(res, 401, "AUTH_REFRESH_TOKEN_MISSING", "Missing refresh token");
     }

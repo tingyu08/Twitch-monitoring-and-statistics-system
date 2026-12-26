@@ -130,8 +130,9 @@ export async function rotateRefreshTokenFamily(input: {
       AND v."tokenVersion" = ${tokenVersion}
       AND NOT v."isAnonymized"
     RETURNING f."generation"`;
-  if (rotated.length === 1) {
-    return { kind: "rotated", gen: rotated[0].generation };
+  const rotatedRow = rotated[0];
+  if (rotated.length === 1 && rotatedRow) {
+    return { kind: "rotated", gen: rotatedRow.generation };
   }
 
   const rows = await prisma.$queryRaw<FamilyDiagnosticRow[]>`

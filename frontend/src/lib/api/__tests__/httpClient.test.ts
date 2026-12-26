@@ -370,7 +370,7 @@ describe("httpClient", () => {
 
     await expect(httpClient("/secure")).resolves.toEqual({ ok: true });
     expect(mockFetch).toHaveBeenCalledTimes(3);
-    expect(mockFetch.mock.calls[2][0]).toBe("/secure");
+    expect(mockFetch.mock.calls[2]![0]).toBe("/secure");
   });
 
   // refresh 暫時失敗（502）丟 503，不誤判登出
@@ -435,8 +435,8 @@ describe("httpClient", () => {
       // 60 秒預設逾時只建一次（ensureSession 自身 10 秒另計）
       expect(timeoutSpy).toHaveBeenCalledWith(60_000);
       expect(timeoutSpy).toHaveBeenCalledWith(10_000);
-      const firstSignal = (mockFetch.mock.calls[0][1] as RequestInit).signal;
-      const retrySignal = (mockFetch.mock.calls[2][1] as RequestInit).signal;
+      const firstSignal = (mockFetch.mock.calls[0]![1] as RequestInit).signal;
+      const retrySignal = (mockFetch.mock.calls[2]![1] as RequestInit).signal;
       expect(firstSignal).toBeInstanceOf(AbortSignal);
       expect(retrySignal).toBe(firstSignal);
       // 不改動呼叫端的 init
@@ -455,7 +455,7 @@ describe("httpClient", () => {
       await fetchWithRefresh("/secure", { signal: controller.signal });
 
       expect(timeoutSpy).not.toHaveBeenCalledWith(60_000);
-      expect((mockFetch.mock.calls[0][1] as RequestInit).signal).toBe(controller.signal);
+      expect((mockFetch.mock.calls[0]![1] as RequestInit).signal).toBe(controller.signal);
     } finally {
       timeoutSpy.mockRestore();
     }
@@ -574,12 +574,12 @@ describe("httpClient", () => {
     __resetSessionRefreshForTesting();
     const current = ensureSession();
 
-    resolvers[0](jsonResponse({ error: "bad gateway" }, 502));
+    resolvers[0]!(jsonResponse({ error: "bad gateway" }, 502));
     await expect(stale).resolves.toBe("transient");
     expect(ensureSession()).toBe(current);
     expect(mockFetch).toHaveBeenCalledTimes(2);
 
-    resolvers[1](jsonResponse({ message: "refreshed" }, 200));
+    resolvers[1]!(jsonResponse({ message: "refreshed" }, 200));
     await expect(current).resolves.toBe("ok");
   });
 

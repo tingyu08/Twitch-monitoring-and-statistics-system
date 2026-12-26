@@ -136,7 +136,7 @@ async function listCheckConstraints(): Promise<ConstraintRow[]> {
 
 function valuesOf(definition: string): string[] {
   // pg_get_constraintdef 形如 CHECK ((source = ANY (ARRAY['a'::text, ...])))
-  return [...definition.matchAll(/'([^']*)'::text/g)].map((m) => m[1]);
+  return [...definition.matchAll(/'([^']*)'::text/g)].map((m) => m[1]!);
 }
 
 describePg("DB CHECK 約束（PostgreSQL）", () => {

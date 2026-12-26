@@ -271,6 +271,32 @@ export default [
     rules: {
       "@typescript-eslint/no-floating-promises": "error",
       "@typescript-eslint/no-misused-promises": "error",
+      // no-unsafe-* 五條全開：axios/fetch 回應、req.body/cookies、
+      // JSON.parse、redis 回傳的 any 流入須以 zod 驗證或 unknown 窄化，
+      // 不得新增 disable 或 as any 蒙混。已知盲區：any as T 斷言五條
+      // 都不報，現存 redis-client.cache 的 redisGetJson<T>/
+      // redisGetJsonRaw<T> 泛型斷言（快取內容為自家寫入，呼叫端宣告
+      // 型別）屬殘餘，新增外部輸入斷言須改 unknown 窄化。
+      "@typescript-eslint/no-unsafe-assignment": "error",
+      "@typescript-eslint/no-unsafe-member-access": "error",
+      "@typescript-eslint/no-unsafe-call": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
+      "@typescript-eslint/no-unsafe-argument": "error",
+    },
+  },
+  {
+    // 測試檔豁免 no-unsafe-*（量測 4955 處：assignment 771、
+    // member-access 2675、call 1098、return 173、argument 238，皆為
+    // jest mock 的 any 流入；比照 no-explicit-any 測試豁免，正式碼
+    // 零豁免、seed 照管）。本區塊必須在 type-aware 區塊之後，否則
+    // 後者同名規則整條取代會悄悄取消豁免。
+    files: ["src/**/__tests__/**/*.ts"],
+    rules: {
+      "@typescript-eslint/no-unsafe-assignment": "off",
+      "@typescript-eslint/no-unsafe-member-access": "off",
+      "@typescript-eslint/no-unsafe-call": "off",
+      "@typescript-eslint/no-unsafe-return": "off",
+      "@typescript-eslint/no-unsafe-argument": "off",
     },
   },
   // XJ type-aware ratchet 已清空（2026-12-25 XV/XZ/XY 修復最後四檔，

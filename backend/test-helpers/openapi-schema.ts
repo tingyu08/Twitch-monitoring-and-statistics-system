@@ -99,7 +99,7 @@ function parseFlow(text: string, no: number): YamlValue {
       return parseScalar(raw, no);
     }
     let end = pos;
-    while (end < text.length && !",}]".includes(text[end])) end++;
+    while (end < text.length && !",}]".includes(text[end] ?? "")) end++;
     const raw = text.slice(pos, end).trim();
     pos = end;
     if (raw === "") fail("空值");
@@ -171,13 +171,13 @@ function splitKey(text: string): { key: string; rest: string } | null {
   const quoted = clean.match(/^("(?:[^"\\]|\\.)*"|'[^']*')\s*:(?:\s+(.*))?$/);
   if (quoted) {
     return {
-      key: String(parseScalar(quoted[1], 0)),
+      key: String(parseScalar(quoted[1] ?? "", 0)),
       rest: quoted[2] ?? "",
     };
   }
   const m = clean.match(/^([^:\s][^:]*?):(?:\s+(.*))?$/);
   if (!m) return null;
-  return { key: m[1].trim(), rest: m[2] ?? "" };
+  return { key: (m[1] ?? "").trim(), rest: m[2] ?? "" };
 }
 
 class Parser {
@@ -187,7 +187,7 @@ class Parser {
   parse(): YamlValue {
     const value = this.parseBlock(this.lines[0]?.indent ?? 0);
     if (this.pos < this.lines.length) {
-      throw new Error(`openapi.yaml:${this.lines[this.pos].no} 無法解析的行`);
+      throw new Error(`openapi.yaml:${this.lines[this.pos]?.no} 無法解析的行`);
     }
     return value;
   }
@@ -328,7 +328,7 @@ export function resolveResponseRef(
   const ref = response.$ref;
   const match = typeof ref === "string" ? ref.match(/^#\/components\/responses\/(\w+)$/) : null;
   if (!match) throw new Error(`openapi.yaml ${at} 不支援的 response $ref "${String(ref)}"`);
-  const target = doc.responses[match[1]] as Record<string, YamlValue> | undefined;
+  const target = doc.responses[match[1] ?? ""] as Record<string, YamlValue> | undefined;
   if (!target) throw new Error(`openapi.yaml ${at} $ref 指向不存在的 responses/${match[1]}`);
   if ("$ref" in target) {
     throw new Error(`openapi.yaml components/responses/${match[1]} 不可再 $ref（形狀須攤平）`);

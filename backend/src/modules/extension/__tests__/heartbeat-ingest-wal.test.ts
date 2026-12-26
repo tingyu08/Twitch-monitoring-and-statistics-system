@@ -54,7 +54,7 @@ describe("heartbeat WAL (AER #60)", () => {
       "k2",
       "viewer-1:channel-1:2026-12-26T00:00:00.000Z:1800",
     ]);
-    expect(recovered[0].receivedAt).toBeInstanceOf(Date);
+    expect(recovered[0]!.receivedAt).toBeInstanceOf(Date);
   });
 
   it("壞行與超過 24 小時略過，不 throw", () => {

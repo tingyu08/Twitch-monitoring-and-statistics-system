@@ -106,7 +106,7 @@ import { ViewerController } from "../viewer.controller";
 
 // viewer.routes.ts runs `new ViewerController()` once at import time. Capture that instance now:
 // the beforeEach below calls jest.clearAllMocks(), which wipes ViewerController.mock.results.
-const viewerControllerInstance = (ViewerController as unknown as jest.Mock).mock.results[0].value;
+const viewerControllerInstance = (ViewerController as unknown as jest.Mock).mock.results[0]!.value;
 
 describe("Viewer Privacy Routes", () => {
   const mockViewer = {

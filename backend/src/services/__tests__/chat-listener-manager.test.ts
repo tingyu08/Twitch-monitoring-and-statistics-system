@@ -146,8 +146,8 @@ describe("ChatListenerManager", () => {
     expect(twurpleChatService.joinChannel).toHaveBeenCalledTimes(1);
     const channels = manager.getChannels();
     expect(channels).toHaveLength(1);
-    expect(channels[0].priority).toBe(5);
-    expect(channels[0].isLive).toBe(false);
+    expect(channels[0]!.priority).toBe(5);
+    expect(channels[0]!.isLive).toBe(false);
   });
 
   it("requestListen keeps existing values when update options are omitted", async () => {
@@ -162,8 +162,8 @@ describe("ChatListenerManager", () => {
     expect(ok).toBe(true);
     expect(twurpleChatService.joinChannel).toHaveBeenCalledTimes(1);
     const [info] = manager.getChannels();
-    expect(info.priority).toBe(3);
-    expect(info.isLive).toBe(true);
+    expect(info!.priority).toBe(3);
+    expect(info!.isLive).toBe(true);
   });
 
   it("requestListen tolerates inconsistent has/get state", async () => {
@@ -266,7 +266,7 @@ describe("ChatListenerManager", () => {
 
     expect(ok).toBe(true);
     expect(twurpleChatService.joinChannel).toHaveBeenCalledTimes(2);
-    expect(manager.getChannels()[0].priority).toBe(2);
+    expect(manager.getChannels()[0]!.priority).toBe(2);
   });
 
   it("requestListen returns false when tracked channel re-join fails", async () => {
@@ -298,9 +298,9 @@ describe("ChatListenerManager", () => {
     manager.updateChannelStatus("#demo", false, 123);
 
     const [info] = manager.getChannels();
-    expect(info.isLive).toBe(false);
-    expect(info.viewerCount).toBe(123);
-    expect(info.priority).toBe(1);
+    expect(info!.isLive).toBe(false);
+    expect(info!.viewerCount).toBe(123);
+    expect(info!.priority).toBe(1);
   });
 
   it("updateChannelStatus ignores unknown channel", () => {
@@ -630,9 +630,9 @@ describe("ChatListenerManager", () => {
 
         expect(ctx.chat.joinChannel).toHaveBeenCalledWith("demo");
         const [info] = ctx.manager.getChannels();
-        expect(info.priority).toBe(5);
-        expect(info.isLive).toBe(true);
-        expect(info.lastActivity.getTime()).toBeGreaterThan(0);
+        expect(info!.priority).toBe(5);
+        expect(info!.isLive).toBe(true);
+        expect(info!.lastActivity.getTime()).toBeGreaterThan(0);
       } finally {
         ctx.restore();
       }

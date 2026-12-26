@@ -62,7 +62,7 @@ test.describe("Display Preferences (Story 1.5)", () => {
     // Mock time series data
     await page.route("**/api/streamer/me/time-series**", async (route) => {
       const mockData = Array.from({ length: 7 }, (_, i) => ({
-        date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+        date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000).toISOString().split("T")[0]!,
         totalHours: Math.random() * 8 + 2,
         sessionCount: Math.floor(Math.random() * 3) + 1,
       }));
@@ -106,7 +106,7 @@ test.describe("Display Preferences (Story 1.5)", () => {
       const mockData = {
         range: "30d",
         data: Array.from({ length: 7 }, (_, i) => ({
-          date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+          date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000).toISOString().split("T")[0]!,
           subsTotal: 100 + Math.floor(Math.random() * 20),
           subsDelta: Math.floor(Math.random() * 10) - 5,
         })),

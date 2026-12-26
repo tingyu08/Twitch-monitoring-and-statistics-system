@@ -95,8 +95,8 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     const inserts = insertUserFollowCalls();
     expect(inserts).toHaveLength(1);
     // 只有日期有變的 b2 被寫入，b1 不進 upsert
-    expect(inserts[0].values).toContain("channel-b2");
-    expect(inserts[0].values).not.toContain("channel-b1");
+    expect(inserts[0]!.values).toContain("channel-b2");
+    expect(inserts[0]!.values).not.toContain("channel-b1");
     expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
     expect(result.ownerIneligible).toBe(false);
     expect(onFollowsWritten).toHaveBeenCalledTimes(1);

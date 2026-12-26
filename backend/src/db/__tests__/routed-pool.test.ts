@@ -14,11 +14,11 @@ function stubPool(label: string) {
   pool.connect = (async () => {
     calls.push(`${label}:connect`);
     return { label };
-  }) as typeof pool.connect;
+  }) as unknown as typeof pool.connect;
   pool.query = (async () => {
     calls.push(`${label}:query`);
     return { rows: [{ label }] };
-  }) as typeof pool.query;
+  }) as unknown as typeof pool.query;
   pool.end = async () => {
     calls.push(`${label}:end`);
   };

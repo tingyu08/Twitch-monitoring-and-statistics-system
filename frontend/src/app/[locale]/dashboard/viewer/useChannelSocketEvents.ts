@@ -47,6 +47,7 @@ export function useChannelSocketEvents(
           if (targetIndex === -1) continue;
 
           const current = next[targetIndex];
+          if (!current) continue;
           const updated = mutation.updater(current);
           /* istanbul ignore next */
           if (updated === current) continue;

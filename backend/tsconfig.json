@@ -7,6 +7,17 @@
     "outDir": "dist",
     "esModuleInterop": true,
     "strict": true,
+    // 開 noUncheckedIndexedAccess +
+    // noImplicitOverride（量測：NUI 正式碼 81 處、含測試 545；
+    // override 8 處，逐處修）。exactOptionalPropertyTypes 不開
+    // （量測 139 處、正式碼 49：多為 Prisma create/update data 帶
+    // undefined，Prisma 語意即忽略該欄位；唯一 where 類
+    // stream-session channelId 已有前置守衛 throw，非 bug；其餘為
+    // 內部 DTO 明確傳 undefined，修法多是到處加 |undefined 抵銷
+    // 收益）。noPropertyAccessFromIndexSignature 不開（1012 處，
+    // 多為 process.env/Record 點存取，純 churn）。
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
     "resolveJsonModule": true,
     "skipLibCheck": true,
     "declaration": false

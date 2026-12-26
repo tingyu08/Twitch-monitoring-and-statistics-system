@@ -1,3 +1,4 @@
+import { toUtcDateKey } from "../../utils/iso-date";
 import { prisma } from "../../db/prisma";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
@@ -98,12 +99,12 @@ function aggregateStatsByDate(
     return existing;
   };
   for (const stat of stats) {
-    const entry = ensure(stat.date.toISOString().split("T")[0]);
+    const entry = ensure(toUtcDateKey(stat.date));
     entry.watchSeconds += stat.watchSeconds;
     entry.emoteCount += stat.emoteCount;
   }
   for (const agg of messageAggs) {
-    ensure(agg.date.toISOString().split("T")[0]).messageCount += agg.totalMessages;
+    ensure(toUtcDateKey(agg.date)).messageCount += agg.totalMessages;
   }
   return statsMap;
 }
@@ -123,7 +124,7 @@ function buildDailySeries(
   const end = new Date(queryEndDate);
   end.setUTCHours(23, 59, 59, 999);
   while (cursor <= end) {
-    const dateKey = cursor.toISOString().split("T")[0];
+    const dateKey = toUtcDateKey(cursor);
     const existing = statsMap.get(dateKey);
     dailyStats.push({
       date: dateKey,
@@ -246,16 +247,18 @@ async function loadChannelStats(
         isLive: channelInfo.isLive,
         totalWatchHours,
         totalMessages,
-        lastWatched:
-          stats.length > 0 ? stats[stats.length - 1].date.toISOString().split("T")[0] : "",
+        lastWatched: (() => {
+          const lastStat = stats[stats.length - 1];
+          return lastStat ? toUtcDateKey(lastStat.date) : "";
+        })(),
       }
     : null;
 
   return {
     dailyStats,
     timeRange: {
-      startDate: queryStartDate.toISOString().split("T")[0],
-      endDate: queryEndDate.toISOString().split("T")[0],
+      startDate: toUtcDateKey(queryStartDate),
+      endDate: toUtcDateKey(queryEndDate),
       days: actualDays,
     },
     channel: channelDisplay,

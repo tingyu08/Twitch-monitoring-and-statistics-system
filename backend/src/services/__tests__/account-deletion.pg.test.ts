@@ -316,12 +316,12 @@ describePg("executeAnonymization（PostgreSQL）", () => {
       [VIEWER_ID]
     );
     expect(viewer[0]).toMatchObject({ isAnonymized: true, tokenVersion: 4, consentedAt: null });
-    expect(String(viewer[0].twitchUserId)).toMatch(/^DELETED_USER_/);
+    expect(String(viewer[0]!.twitchUserId)).toMatch(/^DELETED_USER_/);
     const streamer = await pg.query<Record<string, unknown>>(
       `SELECT "twitchUserId", email FROM streamers WHERE id = $1`,
       [STREAMER_ID]
     );
-    expect(streamer[0]).toEqual({ twitchUserId: viewer[0].twitchUserId, email: null });
+    expect(streamer[0]).toEqual({ twitchUserId: viewer[0]!.twitchUserId, email: null });
 
     const channels = await pg.query<Record<string, unknown>>(
       `SELECT id, "streamerId", source, "isMonitored" FROM channels ORDER BY id`

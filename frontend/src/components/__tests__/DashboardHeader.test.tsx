@@ -130,7 +130,7 @@ describe("DashboardHeader", () => {
 
     await user.click(screen.getByRole("button", { name: "common.openMenu" }));
 
-    await user.click(screen.getAllByText("common.logout")[0]);
+    await user.click(screen.getAllByText("common.logout")[0]!);
 
     expect(mockLogout).toHaveBeenCalled();
     expect(screen.queryByText("nav.switchRole")).not.toBeInTheDocument();

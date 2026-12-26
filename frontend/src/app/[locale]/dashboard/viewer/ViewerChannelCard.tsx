@@ -9,7 +9,7 @@ import { buildAvatarUrl, formatStreamDuration } from "./viewerDashboard.helpers"
 // lastWatched 混有 UTC 午夜的日統計值，維持原切法不套用。
 function formatLocalDate(iso: string): string {
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso.split("T")[0];
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 10);
   const pad = (n: number) => String(n).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
@@ -139,7 +139,7 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
         <div className="flex justify-between items-center">
           <span>{t("viewer.lastWatched")}</span>
           <span className="text-purple-900 dark:text-purple-100 font-medium">
-            {channel.lastWatched ? channel.lastWatched.split("T")[0] : "N/A"}
+            {channel.lastWatched ? channel.lastWatched.slice(0, 10) : "N/A"}
           </span>
         </div>
         {channel.followedAt && (

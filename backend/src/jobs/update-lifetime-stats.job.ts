@@ -357,7 +357,7 @@ async function processTargets(
   // processed 含失敗、不含逾時跳過者。
   const targetsByViewer = new Map<string, string[]>();
   for (const target of targetSet) {
-    const viewerId = target.split("|")[0];
+    const viewerId = target.split("|")[0] ?? target;
     const group = targetsByViewer.get(viewerId);
     if (group) {
       group.push(target);
@@ -375,6 +375,9 @@ async function processTargets(
       }
       const [viewerId, channelId] = target.split("|");
       try {
+        if (!viewerId || !channelId) {
+          throw new Error(`Invalid lifetime stats target: ${target}`);
+        }
         const aggregate = () =>
           lifetimeStatsAggregator.aggregateStats(viewerId, channelId, {
             preventDecreases: !state.fullUpdate,
@@ -658,9 +661,12 @@ async function updateRankings(state: LifetimeRunState, limit: LimitRunner): Prom
     );
     const rankingFailed = rankingResults.filter((r) => r.status === "rejected").length;
     // 只有 fresh/backfill 頻道的排名失敗擋推進。
-    const changedRankingFailed = rankingResults.filter(
-      (r, idx) => r.status === "rejected" && state.changedChannels.has(batch[idx])
-    ).length;
+    const changedRankingFailed = rankingResults.filter((r, idx) => {
+      const channelId = batch[idx];
+      return (
+        r.status === "rejected" && channelId !== undefined && state.changedChannels.has(channelId)
+      );
+    }).length;
     if (changedRankingFailed > 0) {
       state.checkpointBlockReasons.push(`changed 頻道排名失敗 ${changedRankingFailed} 個`);
     }
@@ -729,8 +735,9 @@ async function refreshSummaries(state: LifetimeRunState, limit: LimitRunner): Pr
     summaryResults.forEach((r, idx) => {
       if (r.status === "rejected") {
         summaryFailed += 1;
-        if (!state.fullUpdate) {
-          queueViewerSummaryRefresh(batch[idx]);
+        const failedViewerId = batch[idx];
+        if (!state.fullUpdate && failedViewerId !== undefined) {
+          queueViewerSummaryRefresh(failedViewerId);
         }
       }
     });

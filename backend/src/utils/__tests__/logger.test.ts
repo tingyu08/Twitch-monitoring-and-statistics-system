@@ -209,13 +209,13 @@ describe("Logger", () => {
         cause: { name: string; code: string; errors: Array<{ code: string }>; errorsTotal: number };
       }>;
 
-      expect(normalized.status).toBe(502);
-      expect(normalized.statusCode).toBe(502);
-      expect(normalized.cause.name).toBe("AggregateError");
-      expect(normalized.cause.code).toBe("ECONNREFUSED");
-      expect(normalized.cause.errors).toHaveLength(5);
-      expect(normalized.cause.errors[0].code).toBe("ECONNREFUSED");
-      expect(normalized.cause.errorsTotal).toBe(7);
+      expect(normalized!.status).toBe(502);
+      expect(normalized!.statusCode).toBe(502);
+      expect(normalized!.cause.name).toBe("AggregateError");
+      expect(normalized!.cause.code).toBe("ECONNREFUSED");
+      expect(normalized!.cause.errors).toHaveLength(5);
+      expect(normalized!.cause.errors[0]!.code).toBe("ECONNREFUSED");
+      expect(normalized!.cause.errorsTotal).toBe(7);
       expect(JSON.stringify(normalized)).not.toContain("FAKE_TOKEN");
     });
 

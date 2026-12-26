@@ -53,9 +53,9 @@ async function measurePerformance(
 
   return {
     testName: name,
-    passed: p95Time <= threshold,
+    passed: p95Time! <= threshold,
     avgTimeMs: Math.round(avgTime * 100) / 100,
-    p95TimeMs: Math.round(p95Time * 100) / 100,
+    p95TimeMs: Math.round(p95Time! * 100) / 100,
     threshold,
     iterations,
   };

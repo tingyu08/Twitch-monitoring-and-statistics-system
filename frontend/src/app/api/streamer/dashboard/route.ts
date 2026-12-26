@@ -167,12 +167,12 @@ export async function GET(request: Request) {
       fetchJson(`/api/streamer/me/subscription-trend?range=${subsRange}`),
     ]);
 
-    const failures = results.flatMap((result, index) =>
-      result.status === "rejected"
-        ? [{ upstream: UPSTREAM_NAMES[index], reason: result.reason }]
-        : []
-    );
-    if (failures.length > 0) {
+    const failures: AdditionalFailure[] = results.flatMap((result, index) => {
+      const upstream = UPSTREAM_NAMES[index];
+      return result.status === "rejected" && upstream ? [{ upstream, reason: result.reason }] : [];
+    });
+    const firstFailure = failures[0];
+    if (firstFailure) {
       // 多個上游錯誤同時發生時，401 優先（前端要先 refresh），其次 429、403。
       const priority = [401, 429, 403];
       const chosen =
@@ -180,7 +180,7 @@ export async function GET(request: Request) {
           .map((status) =>
             failures.find((failure) => (failure.reason as UpstreamError | null)?.status === status)
           )
-          .find(Boolean) ?? failures[0];
+          .find(Boolean) ?? firstFailure;
       // 直接回傳而非 throw，未選中失敗以 entry 比對排除選中者
       //（reason 共用同一 Error 實例時用 reason 比對會誤濾其他失敗），
       // 一併進 log；回應選擇與 body 不變。

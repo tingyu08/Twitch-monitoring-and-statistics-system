@@ -589,7 +589,7 @@ describe("useWebSocket reconnection", () => {
     expect(oldSocket.removeAllListeners).toHaveBeenCalledTimes(1);
     expect(oldSocket.disconnect).toHaveBeenCalledTimes(1);
     expect(oldSocket.removeAllListeners.mock.invocationCallOrder[0]).toBeLessThan(
-      oldSocket.disconnect.mock.invocationCallOrder[0]
+      oldSocket.disconnect.mock.invocationCallOrder[0]!
     );
     expect(onDisconnect).not.toHaveBeenCalled();
     expect(hook.result.current.socket).toBe(newSocket);

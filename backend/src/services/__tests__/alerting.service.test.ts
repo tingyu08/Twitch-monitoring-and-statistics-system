@@ -41,7 +41,7 @@ describe("alerting (AEX #63)", () => {
       { jobConsecutiveFailures: 3 }
     );
     expect(alerts).toHaveLength(1);
-    expect(alerts[0].key).toBe("job-failing:sync-user-follows");
+    expect(alerts[0]!.key).toBe("job-failing:sync-user-follows");
   });
 
   it("daily job alerts at 1 consecutive failure; JOB_STUCK is critical immediately", () => {
@@ -60,7 +60,7 @@ describe("alerting (AEX #63)", () => {
       "job-stuck:stream-status",
       "queue:Revenue queue waiting oldest > 120s",
     ]);
-    expect(alerts[1].severity).toBe("critical");
+    expect(alerts[1]!.severity).toBe("critical");
   });
 
   it("queueAlerts keeps performance-route thresholds and unavailable signal", () => {

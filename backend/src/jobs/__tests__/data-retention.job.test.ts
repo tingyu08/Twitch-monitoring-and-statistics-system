@@ -178,7 +178,7 @@ describe("DataRetentionJob", () => {
       const [messageQuery] = callsTouching("viewer_channel_messages");
       expect(messageQuery).toBeDefined();
       // 訊息截止用 new Date()（真實時間），不受 Date.now spy 影響
-      expectDateNear(messageQuery.values[0], new Date().getTime() - 90 * DAY_MS);
+      expectDateNear(messageQuery!.values[0], new Date().getTime() - 90 * DAY_MS);
     });
 
     it("第 6 輪審查 CU：帳號刪除步驟失敗時仍執行訊息清除與降採樣，並以 error 總結", async () => {
@@ -256,12 +256,12 @@ describe("DataRetentionJob", () => {
       const [query] = downsampleQueries;
       // SQL 參數順序：target(from, before, batch) → removed(from, before)
       // merged 依 removed RETURNING 計算，多實例並行不寫重複列
-      expect(query.text).toContain("RETURNING");
-      expect(query.text).toContain("FROM removed");
-      expect(query.values[0]).toEqual(new Date(CUTOFF_HOUR_MS - DAY_MS));
-      expect(query.values[1]).toEqual(new Date(CUTOFF_HOUR_MS));
-      expect(query.values[2]).toBe(2000);
-      expect(query.text).toContain('"timestamp" >= ?');
+      expect(query!.text).toContain("RETURNING");
+      expect(query!.text).toContain("FROM removed");
+      expect(query!.values[0]).toEqual(new Date(CUTOFF_HOUR_MS - DAY_MS));
+      expect(query!.values[1]).toEqual(new Date(CUTOFF_HOUR_MS));
+      expect(query!.values[2]).toBe(2000);
+      expect(query!.text).toContain('"timestamp" >= ?');
       // 視窗跑完才推進水印
       expect(watermarkWrites()).toEqual([new Date(CUTOFF_HOUR_MS).toISOString()]);
     });
@@ -342,7 +342,7 @@ describe("DataRetentionJob", () => {
       await job.execute();
 
       const [query] = callsTouching("stream_metrics");
-      expect(query.values[0]).toEqual(new Date(CUTOFF_HOUR_MS - DAY_MS));
+      expect(query!.values[0]).toEqual(new Date(CUTOFF_HOUR_MS - DAY_MS));
     });
 
     it("批次滿載時繼續下一批，直到某批不足一整批為止", async () => {
@@ -415,8 +415,8 @@ describe("DataRetentionJob", () => {
           .map(([q]) => q as FakeSql)
           .filter((q) => q.text.includes("stream_metrics"));
         expect(query).toBeDefined();
-        expect(query.values[1]).toEqual(new Date(Date.parse("2026-12-04T03:00:00.000Z")));
-        expect(query.values[2]).toBe(50);
+        expect(query!.values[1]).toEqual(new Date(Date.parse("2026-12-04T03:00:00.000Z")));
+        expect(query!.values[2]).toBe(50);
       } finally {
         restoreEnv("STREAM_METRIC_RAW_RETENTION_DAYS", previousDays);
         restoreEnv("STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE", previousBatch);

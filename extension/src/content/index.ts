@@ -25,8 +25,16 @@ const HEARTBEAT_INTERVAL_MS = 30 * 1000; // 30 秒
 // 啟用後，舊 orphan 收不到新 runtime 的訊息，background 據此判定需要重新注入。
 const CONTENT_PING_MESSAGE = "BMAD_CONTENT_PING";
 
+// postMessage / runtime message 以 unknown 收下逐欄窄化。
+function recordField(value: unknown, key: string): unknown {
+  if (value !== null && typeof value === "object") {
+    return (value as Record<string, unknown>)[key];
+  }
+  return undefined;
+}
+
 chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
-  if ((message as { type?: unknown } | null)?.type !== CONTENT_PING_MESSAGE) return false;
+  if (recordField(message, "type") !== CONTENT_PING_MESSAGE) return false;
   sendResponse({ alive: true });
   return false;
 });
@@ -51,19 +59,21 @@ function handleDashboardMessage(event: MessageEvent): void {
   if (event.source !== window) return;
   if (event.origin !== window.location.origin) return;
 
-  const data = event.data;
+  const data: unknown = event.data;
+  const dataType = recordField(data, "type");
 
   // background onInstalled 重新注入的新 content script 載入時會
   // 送 READY；舊 orphan 收到且自己的 runtime 已失效，代表已有新實例接手，
   // 移除自己的 listener，避免之後每次同步/登出都誤報 STALE。
-  if (data?.type === "BMAD_EXTENSION_READY") {
+  if (dataType === "BMAD_EXTENSION_READY") {
     if (!chrome.runtime?.id) {
       window.removeEventListener("message", handleDashboardMessage);
     }
     return;
   }
 
-  if (data?.type === "BMAD_SYNC_TOKEN" && data.token) {
+  const syncToken = recordField(data, "token");
+  if (dataType === "BMAD_SYNC_TOKEN" && typeof syncToken === "string" && syncToken) {
     console.log("[Bmad] Received token from web app");
 
     // 轉發給 Background
@@ -71,7 +81,7 @@ function handleDashboardMessage(event: MessageEvent): void {
       chrome.runtime.sendMessage(
         {
           type: "SYNC_TOKEN",
-          token: data.token,
+          token: syncToken,
         },
         (response?: { success?: boolean }) => {
           // 送達失敗（無接收端）不能回報成功
@@ -98,7 +108,7 @@ function handleDashboardMessage(event: MessageEvent): void {
   // M2：dashboard 登出時通知 background 清掉 token 與待上傳
   // session，避免登出後錄的觀看紀錄上傳給下一個登入者。放在同一個白名單
   // listener 內：Twitch 頁面不註冊這個 listener，收不到也轉發不了 BMAD_LOGOUT。
-  if (data?.type === "BMAD_PING") {
+  if (dataType === "BMAD_PING") {
     // orphan 不再回 READY（會讓自己移除 listener、也誤報已連線）
     if (!chrome.runtime?.id) {
       notifyExtensionStale();
@@ -107,7 +117,7 @@ function handleDashboardMessage(event: MessageEvent): void {
     window.postMessage({ type: "BMAD_EXTENSION_READY" }, window.location.origin);
   }
 
-  if (data?.type === "BMAD_LOGOUT") {
+  if (dataType === "BMAD_LOGOUT") {
     console.log("[Bmad] Received logout from web app");
     try {
       // 不帶 callback 時 MV3 回傳 Promise：rejection（無接收端）同樣視為失效。
@@ -129,7 +139,7 @@ function getTwitchChannel(): string | null {
   // URL 格式: https://www.twitch.tv/channelName
   const match = window.location.pathname.match(/^\/([a-zA-Z0-9_]+)$/);
   if (match) {
-    const channelName = match[1].toLowerCase();
+    const channelName = (match[1] ?? "").toLowerCase();
     // 排除非頻道頁面
     const excludedPaths = [
       "directory",

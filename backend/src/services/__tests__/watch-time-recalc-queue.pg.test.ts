@@ -94,7 +94,7 @@ async function queueRowCount(viewerId: string): Promise<number> {
     `SELECT COUNT(*)::integer AS count FROM watch_time_recalc_queue WHERE "viewerId" = $1`,
     [viewerId]
   );
-  return rows[0].count;
+  return rows[0]!.count;
 }
 
 async function dailyRow(
@@ -159,7 +159,7 @@ describePg("watch-time 重算待辦持久化（PostgreSQL，WN）", () => {
         WHERE "viewerId" = $1 AND "channelId" = $2`,
       [viewer, CHANNEL_ID]
     );
-    expect(lifetime[0].totalWatchTimeMinutes).toBe(Math.floor((daily?.watchSeconds ?? 0) / 60));
+    expect(lifetime[0]!.totalWatchTimeMinutes).toBe(Math.floor((daily?.watchSeconds ?? 0) / 60));
   });
 
   it("extension 日與不合資格者的待辦在提早 return 前刪除", async () => {
@@ -242,7 +242,7 @@ describePg("watch-time 重算待辦持久化（PostgreSQL，WN）", () => {
       [viewer]
     );
     // SUM(daily)/60 = 120 < 999，只升同步不下降（§5-2 未拍板）
-    expect(rows[0].totalWatchTimeMinutes).toBe(999);
+    expect(rows[0]!.totalWatchTimeMinutes).toBe(999);
 
     await pg.exec(
       `UPDATE viewer_channel_lifetime_stats SET "totalWatchTimeMinutes" = 0 WHERE "viewerId" = $1`,
@@ -253,6 +253,6 @@ describePg("watch-time 重算待辦持久化（PostgreSQL，WN）", () => {
       `SELECT "totalWatchTimeMinutes" FROM viewer_channel_lifetime_stats WHERE "viewerId" = $1`,
       [viewer]
     );
-    expect(rows[0].totalWatchTimeMinutes).toBe(120);
+    expect(rows[0]!.totalWatchTimeMinutes).toBe(120);
   });
 });

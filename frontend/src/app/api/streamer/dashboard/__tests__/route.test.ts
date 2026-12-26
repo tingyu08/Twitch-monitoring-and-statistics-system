@@ -351,7 +351,10 @@ describe("GET /api/streamer/dashboard characterization (ABG)", () => {
   function mockUpstream(outcomes: Record<string, UpstreamOutcome>) {
     const fetchMock = jest.fn((url: string, _init?: unknown) => {
       const key = Object.keys(outcomes).find((k) => url.includes(k));
-      const outcome: UpstreamOutcome = key ? outcomes[key] : { status: 200, body: {} };
+      const outcome: UpstreamOutcome = (key ? outcomes[key] : undefined) ?? {
+        status: 200,
+        body: {},
+      };
       if ("reject" in outcome) {
         return Promise.reject(outcome.reject);
       }
@@ -602,12 +605,12 @@ describe("GET /api/streamer/dashboard ABL multi-failure logging", () => {
     global.fetch = jest.fn((url: string) => {
       const key = Object.keys(outcomes).find((k) => url.includes(k));
       const outcome = key ? outcomes[key] : { status: 200 };
-      if ("reject" in outcome) {
+      if ("reject" in outcome!) {
         return Promise.reject(outcome.reject);
       }
       return Promise.resolve({
-        ok: outcome.status >= 200 && outcome.status < 300,
-        status: outcome.status,
+        ok: outcome!.status >= 200 && outcome!.status < 300,
+        status: outcome!.status,
         headers: { get: () => null },
         json: async () => ({}),
       });

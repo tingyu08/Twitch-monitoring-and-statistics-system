@@ -92,7 +92,7 @@ describe("InteractionDetailModal (AAN)", () => {
       name: "stats.interactionModal.close",
     });
 
-    footerClose.focus();
+    footerClose!.focus();
     await user.tab();
     expect(iconClose).toHaveFocus();
     await user.tab({ shift: true });

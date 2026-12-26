@@ -1103,7 +1103,7 @@ describe("viewer.service", () => {
         "off-no-last-a",
         "off-no-last-b",
       ]);
-      expect(result[0].category).toBe("Uncategorized");
+      expect(result[0]!.category).toBe("Uncategorized");
     });
 
     it("maps mixed Twitch IDs from summary rows without Helix or snapshot writes", async () => {
@@ -1703,7 +1703,7 @@ describe("viewer.service", () => {
       const result = await getFollowedChannels("viewer-vc");
 
       expect(result.map((c) => c.id)).toEqual(["vc-new"]);
-      expect(result[0].avatarUrl).toContain("ui-avatars.com");
+      expect(result[0]!.avatarUrl).toContain("ui-avatars.com");
       const summarySql: string = prisma.$queryRaw.mock.calls[0][0].strings.join(" ");
       expect(summarySql).toContain("merged_channels AS");
       expect(summarySql).toMatch(
@@ -2062,8 +2062,8 @@ describe("viewer.service", () => {
 
       const deletes = executedSql().filter((q) => q.text.includes("DELETE FROM"));
       expect(deletes).toHaveLength(1);
-      expect(deletes[0].values).toContain("ghost-old");
-      expect(deletes[0].values).not.toContain("ghost-new");
+      expect(deletes[0]!.values).toContain("ghost-old");
+      expect(deletes[0]!.values).not.toContain("ghost-new");
     });
 
     it("skips all summary writes when viewer is ineligible inside the tx", async () => {
@@ -2077,7 +2077,7 @@ describe("viewer.service", () => {
       // 只有 advisory lock 一句 $executeRaw，沒有任何 summary 寫入
       const sql = executedSql();
       expect(sql).toHaveLength(1);
-      expect(sql[0].text).toContain("pg_advisory_xact_lock");
+      expect(sql[0]!.text).toContain("pg_advisory_xact_lock");
       expect(prisma.viewerChannelSummary.findMany).not.toHaveBeenCalled();
       expect(prisma.viewerChannelLifetimeStats.findMany).not.toHaveBeenCalled();
     });
@@ -2092,10 +2092,10 @@ describe("viewer.service", () => {
 
       const inserts = executedSql().filter((q) => q.text.includes("INSERT INTO"));
       expect(inserts).toHaveLength(1);
-      expect(inserts[0].values).toContain(7);
-      expect(inserts[0].values).toContain(0);
-      expect(inserts[0].values).not.toContain(-25);
-      expect(inserts[0].values).not.toContain(40);
+      expect(inserts[0]!.values).toContain(7);
+      expect(inserts[0]!.values).toContain(0);
+      expect(inserts[0]!.values).not.toContain(-25);
+      expect(inserts[0]!.values).not.toContain(40);
     });
   });
 });

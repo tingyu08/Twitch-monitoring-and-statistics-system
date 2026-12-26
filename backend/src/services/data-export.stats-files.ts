@@ -1,6 +1,7 @@
 /**
  * Data Export 每日統計串流檔案生成（AEF 自 data-export.service 拆出）。
  */
+import { toUtcDateKey } from "../utils/iso-date";
 import { prisma } from "../db/prisma";
 import * as path from "path";
 import type { ExportStreamWriter } from "./data-export.shared";
@@ -51,13 +52,15 @@ export async function generateDailyStatsFiles(
 
         await writer.writeLine(
           csvStream,
-          `${stat.date.toISOString().split("T")[0]},${stat.channel?.channelName || ""},${
+          `${toUtcDateKey(stat.date)},${stat.channel?.channelName || ""},${
             stat.watchSeconds
           },${Math.round(stat.watchSeconds / 60)},${stat.messageCount},${stat.emoteCount}\n`
         );
       }
 
-      cursorId = batch[batch.length - 1].id;
+      const lastStat = batch[batch.length - 1];
+      if (!lastStat) break;
+      cursorId = lastStat.id;
     }
 
     await writer.writeLine(jsonStream, "\n]");
@@ -132,7 +135,7 @@ export async function generateMessageAggFiles(
 
         await writer.writeLine(
           csvStream,
-          `${agg.date.toISOString().split("T")[0]},${agg.channel?.channelName || ""},${
+          `${toUtcDateKey(agg.date)},${agg.channel?.channelName || ""},${
             agg.totalMessages
           },${agg.chatMessages},${agg.subscriptions},${agg.cheers},${agg.giftSubs},${agg.raids},${
             agg.totalBits || 0
@@ -141,6 +144,7 @@ export async function generateMessageAggFiles(
       }
 
       const last = batch[batch.length - 1];
+      if (!last) break;
       lastKey = { channelId: last.channelId, date: last.date };
     }
 

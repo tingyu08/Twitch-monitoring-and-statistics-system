@@ -1433,7 +1433,8 @@ describe("DataExportService", () => {
       let allContents = "";
       jest
         .spyOn(service as any, "createZipArchive")
-        .mockImplementation(async (exportDir: string) => {
+        .mockImplementation(async (...args: unknown[]) => {
+          const exportDir = args[0] as string;
           const walk = async (dir: string, prefix: string): Promise<void> => {
             for (const entry of await fs.promises.readdir(dir, { withFileTypes: true })) {
               const rel = prefix ? `${prefix}/${entry.name}` : entry.name;

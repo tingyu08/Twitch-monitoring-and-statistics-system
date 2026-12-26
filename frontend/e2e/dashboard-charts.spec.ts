@@ -61,7 +61,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     // Mock time series data (修正 API 路徑和響應格式)
     await page.route("**/api/streamer/me/time-series**", async (route) => {
       const mockData = Array.from({ length: 7 }, (_, i) => ({
-        date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+        date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000).toISOString().split("T")[0]!,
         totalHours: Math.random() * 8 + 2,
         sessionCount: Math.floor(Math.random() * 3) + 1,
       }));
@@ -106,7 +106,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
       const mockData = {
         range: "30d",
         data: Array.from({ length: 7 }, (_, i) => ({
-          date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+          date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000).toISOString().split("T")[0]!,
           subsTotal: 100 + Math.floor(Math.random() * 20),
           subsDelta: Math.floor(Math.random() * 10) - 5,
         })),
@@ -128,7 +128,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     // Mock dashboard bootstrap endpoint used by page-level prefetch
     await page.route("**/api/streamer/dashboard**", async (route) => {
       const timeSeriesData = Array.from({ length: 7 }, (_, i) => ({
-        date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000).toISOString().split("T")[0],
+        date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000).toISOString().split("T")[0]!,
         totalHours: Math.random() * 8 + 2,
         sessionCount: Math.floor(Math.random() * 3) + 1,
       }));
@@ -165,7 +165,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
             data: Array.from({ length: 7 }, (_, i) => ({
               date: new Date(Date.now() - (6 - i) * 24 * 60 * 60 * 1000)
                 .toISOString()
-                .split("T")[0],
+                .split("T")[0]!,
               subsTotal: 100 + Math.floor(Math.random() * 20),
               subsDelta: Math.floor(Math.random() * 10) - 5,
             })),

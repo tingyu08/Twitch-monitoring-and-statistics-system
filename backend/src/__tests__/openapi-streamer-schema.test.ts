@@ -198,7 +198,7 @@ describe("streamer videos/clips 回應符合 openapi schema（WQ）", () => {
       query: {},
     });
     expectResponseMatchesSchema(doc, "get", "/api/streamer/{streamerId}/clips", 200, body);
-    expect((body.data as Array<Record<string, unknown>>)[0].creatorName).toBeNull();
+    expect((body.data as Array<Record<string, unknown>>)[0]!.creatorName).toBeNull();
   });
 
   it("變異自測：公開 clip creatorName 改回字串、欄位改名都會紅", async () => {
@@ -210,14 +210,14 @@ describe("streamer videos/clips 回應符合 openapi schema（WQ）", () => {
     const leaked = JSON.parse(JSON.stringify(body)) as {
       data: Array<Record<string, unknown>>;
     };
-    leaked.data[0].creatorName = "creator";
+    leaked.data[0]!.creatorName = "creator";
     expect(validateAgainstSchema(doc, schema, leaked).length).toBeGreaterThan(0);
 
     const renamed = JSON.parse(JSON.stringify(body)) as {
       data: Array<Record<string, unknown>>;
     };
-    renamed.data[0].headline = renamed.data[0].title;
-    delete renamed.data[0].title;
+    renamed.data[0]!.headline = renamed.data[0]!.title;
+    delete renamed.data[0]!.title;
     expect(validateAgainstSchema(doc, schema, renamed).length).toBeGreaterThan(0);
   });
 });

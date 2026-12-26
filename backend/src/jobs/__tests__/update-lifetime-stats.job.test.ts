@@ -221,9 +221,9 @@ describe("update-lifetime-stats.job", () => {
       await run(false);
 
       expect(lifetimeStatsAggregator.updatePercentileRankings).toHaveBeenCalledWith(
-        rows[0].channelId
+        rows[0]!.channelId
       );
-      expect(refreshViewerChannelSummaryForViewer).toHaveBeenCalledWith(rows[0].viewerId);
+      expect(refreshViewerChannelSummaryForViewer).toHaveBeenCalledWith(rows[0]!.viewerId);
     });
 
     it("deduplicates duplicate viewer-channel pairs from both sources", async () => {
@@ -505,7 +505,7 @@ describe("update-lifetime-stats.job", () => {
 
       const calls = (prisma.viewerChannelDailyStat.findMany as jest.Mock).mock.calls;
       // Second call should include cursor pointing to last row of page1
-      expect(calls[1][0].where.id).toEqual({ gt: page1[page1.length - 1].id });
+      expect(calls[1][0].where.id).toEqual({ gt: page1[page1.length - 1]!.id });
     });
 
     it("fetches multiple pages from viewerChannelMessageDailyAgg until short page", async () => {
@@ -1288,8 +1288,8 @@ describe("update-lifetime-stats.job", () => {
         return info.mock.invocationCallOrder[idx];
       };
       expect(upsert()).toHaveBeenCalledTimes(1);
-      expect(upsert().mock.invocationCallOrder[0]).toBeLessThan(infoOrder("檢查點已推進至"));
-      expect(infoOrder("檢查點已推進至")).toBeLessThan(infoOrder("Lifetime Stats 更新完成"));
+      expect(upsert().mock.invocationCallOrder[0]).toBeLessThan(infoOrder("檢查點已推進至")!);
+      expect(infoOrder("檢查點已推進至")).toBeLessThan(infoOrder("Lifetime Stats 更新完成")!);
     });
 
     it("timeout warns run processTargets, checkpoint, partial in order (XU)", async () => {

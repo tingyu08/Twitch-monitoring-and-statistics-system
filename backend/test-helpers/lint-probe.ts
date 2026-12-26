@@ -8,7 +8,7 @@
  * 不在 tsconfig.test.json 的 TS program 內，type-aware parser 直接報
  * ruleId=null 的 fatal 錯誤，selector 從未被驗證（flags 全紅、allows 空過），
  * 且每案 spawn eslint 重建 program 耗時數百秒。故 CLI 只覆寫 type-aware
- * 部分（project:false + 關閉 floating/misused 兩規則），其餘區塊（含
+ * 部分（project:false + 關閉 floating/misused/no-unsafe-* 規則），其餘區塊（含
  * no-restricted-syntax 本體）仍全套用：日後有人在 type-aware 區塊加同名
  * 規則整條取代個資/錯誤碼 selector，探針仍抓得到。
  * 任何 ruleId=null（parser 錯誤、File ignored 警告等）或 spawn 異常直接
@@ -37,6 +37,18 @@ export function lintProbe(probeFilename: string, source: string): LintProbeMessa
       "@typescript-eslint/no-floating-promises: off",
       "--rule",
       "@typescript-eslint/no-misused-promises: off",
+      // no-unsafe-* 同為 type-aware，探針虛擬檔不在 program
+      // 內，一併關閉（同 floating/misused 理由）。
+      "--rule",
+      "@typescript-eslint/no-unsafe-assignment: off",
+      "--rule",
+      "@typescript-eslint/no-unsafe-member-access: off",
+      "--rule",
+      "@typescript-eslint/no-unsafe-call: off",
+      "--rule",
+      "@typescript-eslint/no-unsafe-return: off",
+      "--rule",
+      "@typescript-eslint/no-unsafe-argument: off",
     ],
     { cwd: BACKEND_ROOT, input: source, encoding: "utf8" }
   );

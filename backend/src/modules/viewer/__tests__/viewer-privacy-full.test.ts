@@ -1239,7 +1239,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       aggCount.mockResolvedValue(1);
       groupBy.mockResolvedValue([]);
       findFirst.mockResolvedValue(null);
-      [msgCount, aggCount, groupBy, findFirst][failAt - 1].mockReset().mockRejectedValue(dbError);
+      [msgCount, aggCount, groupBy, findFirst][failAt - 1]!.mockReset().mockRejectedValue(dbError);
 
       const res = await request(app).get("/api/viewer/privacy/data-summary");
       expect(res.status).toBe(500);

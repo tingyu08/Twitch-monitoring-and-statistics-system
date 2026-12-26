@@ -108,7 +108,10 @@ export function isRefreshTokenInvalidError(error: unknown): boolean {
  * 不命中，兩項殘餘在該模式只是多打一次請求；多實例部署不防。
  */
 const REFRESH_FLIGHT_TIMEOUT_MS = 120_000;
-const refreshFlights = new Map<string, Promise<{ accessToken: string; expiresIn: number }>>();
+const refreshFlights = new Map<
+  string,
+  Promise<{ accessToken: string; expiresIn: number | null }>
+>();
 
 /**
  * Refresh the token and persist the new pair.
@@ -118,7 +121,7 @@ const refreshFlights = new Map<string, Promise<{ accessToken: string; expiresIn:
 export async function refreshAndPersistToken(
   tokenId: string,
   encryptedRefreshToken: string
-): Promise<{ accessToken: string; expiresIn: number }> {
+): Promise<{ accessToken: string; expiresIn: number | null }> {
   const key = `${tokenId}\0${encryptedRefreshToken}`;
   const existing = refreshFlights.get(key);
   if (existing) {
@@ -210,7 +213,7 @@ function supersededRowAccess(
 async function runRefreshAndPersistToken(
   tokenId: string,
   encryptedRefreshToken: string
-): Promise<{ accessToken: string; expiresIn: number }> {
+): Promise<{ accessToken: string; expiresIn: number | null }> {
   // 刷新前先記下擁有者，寫回 missing（列被重新登入換掉）
   // 時才能查現存列濾同值再撤銷（owner=null 時撤銷端只撤 access）。
   // 純讀包 LONG（與批次 job 共用尺寸、比照 AAF 首查與 chat ZE
@@ -316,5 +319,6 @@ async function runRefreshAndPersistToken(
     "Token Refresh",
     `Token ${tokenId} refreshed successfully refreshReused=${refreshReused}`
   );
-  return { accessToken: newTokenData.access_token, expiresIn: newTokenData.expires_in };
+  // expires_in 缺失回 null（不假裝 0 秒），呼叫端目前不依賴此值。
+  return { accessToken: newTokenData.access_token, expiresIn: newTokenData.expires_in ?? null };
 }

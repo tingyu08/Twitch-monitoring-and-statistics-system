@@ -182,7 +182,7 @@ describe("revenue.service facade wiring (AEE)", () => {
     const latest = jest
       .spyOn(service as never, "getLatestBitsDailyAggDateKey" as never)
       .mockResolvedValue(null as never);
-    await anyService.ensureBitsDailyAggFresh("streamer-1", "2025-01-01");
+    await anyService.ensureBitsDailyAggFresh!("streamer-1", "2025-01-01");
     expect(refresh).toHaveBeenCalledWith("streamer-1", "2025-01-01", expect.any(Function));
     expect(latest).toHaveBeenCalledWith("streamer-1");
     stopTimer(service);

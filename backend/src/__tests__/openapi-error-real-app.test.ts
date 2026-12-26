@@ -576,6 +576,8 @@ describe("admin tokens 400 Error／404 Admin 形狀符合 openapi schema（YV/ZI
       status: "invalid",
       message: "Token not found",
       notFound: true,
+      shouldRetry: false,
+      transient: false,
     });
     const res = await request(app)
       .post(`/api/admin/tokens/${validUuid}/validate`)

@@ -315,10 +315,10 @@ describe("變異自測：真回應逐欄改名/刪除都必須被 schema 擋下"
       target = target[part] as Record<string, unknown>;
     }
     const last = pathParts[pathParts.length - 1];
-    if (mode === "delete") delete target[last];
+    if (mode === "delete") delete target[last!];
     else {
-      target[`${last}Renamed`] = target[last];
-      delete target[last];
+      target[`${last}Renamed`] = target[last!];
+      delete target[last!];
     }
     return copy;
   }

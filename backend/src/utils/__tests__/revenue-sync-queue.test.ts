@@ -322,7 +322,7 @@ describe("revenue-sync-queue", () => {
       );
       await expect(workerProcessor({ data: { streamerId: "s1" } })).rejects.toThrow("transient");
       // 第一次是 UnrecoverableError（mock class），第二次是一般 Error
-      const first = await processor.mock.results[0].value.catch((e: unknown) => e);
+      const first = await processor.mock.results[0]!.value.catch((e: unknown) => e);
       expect(first).toBeInstanceOf(NonRetryableError);
     });
 

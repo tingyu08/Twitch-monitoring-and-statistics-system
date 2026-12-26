@@ -76,8 +76,8 @@ describe("aggregateCountableHeartbeats", () => {
       ]
     );
     expect(result).toHaveLength(1);
-    expect(result[0].watchSeconds).toBe(30 + 60);
-    expect(result[0].lastWatchedAt).toEqual(new Date(T0.getTime() + 120_000));
+    expect(result[0]!.watchSeconds).toBe(30 + 60);
+    expect(result[0]!.lastWatchedAt).toEqual(new Date(T0.getTime() + 120_000));
   });
 
   it("excludes unaccepted dedup keys and fully overlapped segments", () => {
@@ -101,7 +101,7 @@ describe("aggregateCountableHeartbeats", () => {
     );
     const input = Object.freeze([a, b]);
     const result = aggregateCountableHeartbeats([...input], new Set(["a", "b"]), []);
-    expect(result[0].watchSeconds).toBe(120);
+    expect(result[0]!.watchSeconds).toBe(120);
     expect(a.watchSeconds).toBe(60);
     expect(b.watchSeconds).toBe(60);
   });
@@ -124,7 +124,7 @@ describe("buildLifetimeIncrements", () => {
       {
         viewerId: "v1",
         channelId: "c1",
-        date: clamped[0].date,
+        date: clamped[0]!.date,
         oldWatchSeconds: 50,
         newWatchSeconds: 130,
       },
@@ -142,12 +142,12 @@ describe("buildLifetimeIncrements", () => {
       {
         viewerId: "v1",
         channelId: "c1",
-        date: clamped[0].date,
+        date: clamped[0]!.date,
         oldWatchSeconds: 130,
         newWatchSeconds: 50,
       },
     ]);
-    expect(lifetimeIncrements[0].watchMinutes).toBe(0);
+    expect(lifetimeIncrements[0]!.watchMinutes).toBe(0);
     expect(negativePairs).toEqual(new Set(["v1:c1"]));
   });
 
@@ -161,7 +161,7 @@ describe("buildLifetimeIncrements", () => {
     });
     const { lifetimeIncrements } = buildLifetimeIncrements([day1, day2], []);
     expect(lifetimeIncrements).toHaveLength(1);
-    expect(lifetimeIncrements[0].watchMinutes).toBe(3);
-    expect(lifetimeIncrements[0].lastWatchedAt).toEqual(day2.lastWatchedAt);
+    expect(lifetimeIncrements[0]!.watchMinutes).toBe(3);
+    expect(lifetimeIncrements[0]!.lastWatchedAt).toEqual(day2.lastWatchedAt);
   });
 });

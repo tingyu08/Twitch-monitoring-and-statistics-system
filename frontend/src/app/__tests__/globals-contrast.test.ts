@@ -119,7 +119,7 @@ describe("globals.css 入場動畫（ACM）", () => {
           for (const match of text.matchAll(
             /\b(animate-[a-z0-9-]+|fade-in|zoom-in-\d+|slide-in-from-[a-z]+-\d+)\b/g
           )) {
-            used.add(match[1]);
+            used.add(match[1]!);
           }
         }
       }

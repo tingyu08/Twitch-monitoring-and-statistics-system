@@ -34,6 +34,56 @@ export default defineConfig([
     },
   },
   {
+    // type-aware lint：recommended 不含 type-aware 規則，漏接的
+    // promise 與 chrome.storage/message 的 any 流入都抓不到。
+    // src 走 tsconfig.app.json，vite/manifest config 走
+    // tsconfig.node.json（都在 tsconfig 內，不豁免）；
+    // vitest.config.ts 不在任何 tsconfig，維持非 type-aware
+    // （殘餘，該檔無 async/any 流入）。測試一併受管。
+    // no-non-null-assertion 一併開，正式碼以守衛取代 !；
+    // 測試碼豁免（下方區塊）。
+    files: ["src/**/*.{ts,tsx}"],
+    languageOptions: {
+      parserOptions: {
+        project: "./tsconfig.app.json",
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/no-unsafe-assignment": "error",
+      "@typescript-eslint/no-unsafe-member-access": "error",
+      "@typescript-eslint/no-unsafe-call": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
+      "@typescript-eslint/no-unsafe-argument": "error",
+      "@typescript-eslint/await-thenable": "error",
+      "@typescript-eslint/no-unnecessary-type-assertion": "error",
+      "@typescript-eslint/no-non-null-assertion": "error",
+    },
+  },
+  {
+    files: ["vite.config.ts", "manifest.config.ts"],
+    languageOptions: {
+      parserOptions: {
+        project: "./tsconfig.node.json",
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/no-unsafe-assignment": "error",
+      "@typescript-eslint/no-unsafe-member-access": "error",
+      "@typescript-eslint/no-unsafe-call": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
+      "@typescript-eslint/no-unsafe-argument": "error",
+      "@typescript-eslint/await-thenable": "error",
+      "@typescript-eslint/no-unnecessary-type-assertion": "error",
+      "@typescript-eslint/no-non-null-assertion": "error",
+    },
+  },
+  {
     // 測試檔比照 backend 豁免複雜度/行數門檻
     files: ["**/__tests__/**/*.{ts,tsx}", "**/*.test.{ts,tsx}"],
     rules: {
@@ -41,6 +91,9 @@ export default defineConfig([
       "max-lines-per-function": "off",
       // 測試檔豁免檔案行數門檻（background.test.ts 1310 行）
       "max-lines": "off",
+      // NUI 開啟後測試碼以 ! 表達「已斷言存在」，比照 backend
+      // 測試豁免 non-null assertion；正式碼維持 error。
+      "@typescript-eslint/no-non-null-assertion": "off",
     },
   },
 ]);

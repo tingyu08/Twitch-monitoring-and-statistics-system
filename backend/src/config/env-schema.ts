@@ -274,11 +274,6 @@ const FIELDS = {
     numericField(20000, { min: 0, max: TIMER_MAX_MS }),
     NON_NEGATIVE_HINT
   ),
-  // 預設等於 TWITCH_OAUTH_TIMEOUT_MS，留在呼叫端。
-  TWITCH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS: strict(
-    optionalNumericField({ min: 0, max: TIMER_MAX_MS }),
-    NON_NEGATIVE_HINT
-  ),
   // 呼叫端以 Math.max(…, 1) 夾下限；要擋的是 NaN 讓重試迴圈一次都不跑。
   TWITCH_OAUTH_MAX_ATTEMPTS: strict(numericField(3, { min: 0 }), NON_NEGATIVE_HINT),
   TWITCH_OAUTH_RETRY_BASE_DELAY_MS: strict(

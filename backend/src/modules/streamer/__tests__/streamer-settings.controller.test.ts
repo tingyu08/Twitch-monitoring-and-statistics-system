@@ -321,13 +321,14 @@ describe("StreamerSettingsController", () => {
     it("returns 201 with created template", async () => {
       const template = { id: "tpl-1", templateName: "Template A" };
       (streamerSettingsService.createTemplate as jest.Mock).mockResolvedValue(template);
-      const req = makeReq({ body: { templateName: "Template A" } });
+      const req = makeReq({ body: { templateName: "Template A", title: "Live title" } });
       const res = makeRes();
 
       await streamerSettingsController.createTemplate(req, res);
 
       expect(streamerSettingsService.createTemplate).toHaveBeenCalledWith("streamer-1", {
         templateName: "Template A",
+        title: "Live title",
       });
       expect(res.status).toHaveBeenCalledWith(201);
       expect(res.json).toHaveBeenCalledWith(template);
@@ -336,7 +337,7 @@ describe("StreamerSettingsController", () => {
     it("returns 500 and logs when create throws", async () => {
       const error = new Error("create error");
       (streamerSettingsService.createTemplate as jest.Mock).mockRejectedValue(error);
-      const req = makeReq({ body: { templateName: "Template A" } });
+      const req = makeReq({ body: { templateName: "Template A", title: "Live title" } });
       const res = makeRes();
 
       await streamerSettingsController.createTemplate(req, res);
@@ -358,7 +359,7 @@ describe("StreamerSettingsController", () => {
       (streamerSettingsService.createTemplate as jest.Mock).mockRejectedValue(
         new BadRequestError("Template limit reached (max 50)", "TEMPLATE_LIMIT_REACHED")
       );
-      const req = makeReq({ body: { templateName: "Template A" } });
+      const req = makeReq({ body: { templateName: "Template A", title: "Live title" } });
       const res = makeRes();
 
       await streamerSettingsController.createTemplate(req, res);
@@ -554,7 +555,8 @@ describe("StreamerSettingsController", () => {
         })
       );
       const res = makeRes();
-      await streamerSettingsController.updateSettings(makeReq(), res);
+      // controller 以 schema parse body，須傳合法 payload 才進 service
+      await streamerSettingsController.updateSettings(makeReq({ body: { title: "t" } }), res);
       expect(res.setHeader).toHaveBeenCalledWith("Retry-After", "13");
       expect(res.status).toHaveBeenCalledWith(429);
       expect(res.json).toHaveBeenCalledWith({

@@ -285,7 +285,7 @@ describe("auth.service", () => {
         "streamer"
       );
       expect((lockViewerEligible as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
-        (lockFollowOwnerEligible as jest.Mock).mock.invocationCallOrder[0]
+        (lockFollowOwnerEligible as jest.Mock).mock.invocationCallOrder[0]!
       );
       // 舊 token 送撤銷，清單不含新 token
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith([
@@ -295,7 +295,7 @@ describe("auth.service", () => {
       // lookup 快取在 tx commit 後才刪（token 寫入之後）
       expect(cacheManager.delete).toHaveBeenCalledWith("lookup:viewer:tu-1");
       expect((prisma.twitchToken.create as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
-        (cacheManager.delete as jest.Mock).mock.invocationCallOrder[0]
+        (cacheManager.delete as jest.Mock).mock.invocationCallOrder[0]!
       );
       expect(prisma.twitchToken.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -519,7 +519,7 @@ describe("auth.service", () => {
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
       const lockOrder = (prisma.$executeRaw as jest.Mock).mock.invocationCallOrder[0];
       const deleteOrder = (prisma.$queryRaw as jest.Mock).mock.invocationCallOrder[0];
-      expect(lockOrder).toBeLessThan(deleteOrder);
+      expect(lockOrder).toBeLessThan(deleteOrder!);
     });
 
     // fetchTwitchUser 失敗時 streamer 未知，只撤 access

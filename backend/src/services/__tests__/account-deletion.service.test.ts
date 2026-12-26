@@ -466,7 +466,7 @@ describe("AccountDeletionService", () => {
         tx.deletionRequest.updateMany,
       ];
       for (const mock of otherTxMocks) {
-        expect(viewerUpdateOrder).toBeLessThan((mock as jest.Mock).mock.invocationCallOrder[0]);
+        expect(viewerUpdateOrder).toBeLessThan((mock as jest.Mock).mock.invocationCallOrder[0]!);
       }
 
       expect(tx.viewer.update).toHaveBeenCalledWith(
@@ -597,7 +597,7 @@ describe("AccountDeletionService", () => {
       // 匯出 ZIP 在 commit 後才 unlink；舊 twitchUserId 的快取失效
       expect(fs.promises.unlink).toHaveBeenCalledWith("/tmp/exports/a.zip");
       expect((refreshViewerAuthSnapshot as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
-        (fs.promises.unlink as jest.Mock).mock.invocationCallOrder[0]
+        (fs.promises.unlink as jest.Mock).mock.invocationCallOrder[0]!
       );
       expect(viewerMessageRepository.invalidateViewerLookupCache).toHaveBeenCalledWith(
         "twitch-123"

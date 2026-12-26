@@ -77,7 +77,7 @@ describe("runGracefulShutdown (H4)", () => {
       deps.shutdownQueues.mock.invocationCallOrder[0],
       deps.disconnectPrisma.mock.invocationCallOrder[0],
     ];
-    const sorted = [...order].sort((a, b) => a - b);
+    const sorted = [...order].sort((a, b) => a! - b!);
     expect(order).toEqual(sorted);
     expect(deps.httpServer.closeAllConnections).toHaveBeenCalled();
   });

@@ -158,7 +158,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     // 以 DELETE 呼叫的日期為準：只處理 12/09 與 12/10，開放中的 12/11 絕不碰
     // （INSERT 的 WHERE 視窗 dayEnd 會帶到次日午夜，不能用全部 Date 值判斷）
     const deleteDates = executeRawCalls
-      .filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
+      .filter((call) => collectSqlTexts([call])[0]!.includes("DELETE FROM"))
       .map((call) => collectDates([call])[0]?.toISOString().slice(0, 10));
     expect(deleteDates).toEqual(["2026-12-09", "2026-12-10"]);
 
@@ -181,8 +181,8 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(queryTexts[shareIdx]).toContain("UNION");
     const firstDeleteOrder = Math.min(
       ...mockTx.$executeRaw.mock.calls.map((call, i) =>
-        collectSqlTexts([call])[0].includes("DELETE FROM")
-          ? mockTx.$executeRaw.mock.invocationCallOrder[i]
+        collectSqlTexts([call])[0]!.includes("DELETE FROM")
+          ? (mockTx.$executeRaw.mock.invocationCallOrder[i] ?? Number.POSITIVE_INFINITY)
           : Number.POSITIVE_INFINITY
       )
     );
@@ -196,7 +196,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     await aggregateDailyMessages();
 
     const insertCalls = mockTx.$executeRaw.mock.calls.filter((call) =>
-      collectSqlTexts([call])[0].includes("INSERT INTO")
+      collectSqlTexts([call])[0]!.includes("INSERT INTO")
     );
     expect(insertCalls.length).toBeGreaterThan(0);
     for (const call of insertCalls) {
@@ -243,7 +243,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
 
     // 以 DELETE 呼叫的日期為準：重算 12/09 與 12/10，開放中的 12/11 絕不碰
     const deleteDates = mockTx.$executeRaw.mock.calls
-      .filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
+      .filter((call) => collectSqlTexts([call])[0]!.includes("DELETE FROM"))
       .map((call) => collectDates([call])[0]?.toISOString().slice(0, 10));
     expect(deleteDates).toEqual(["2026-12-09", "2026-12-10"]);
   });
@@ -255,7 +255,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     await aggregateDailyMessages();
 
     const deleteDates = mockTx.$executeRaw.mock.calls
-      .filter((call) => collectSqlTexts([call])[0].includes("DELETE FROM"))
+      .filter((call) => collectSqlTexts([call])[0]!.includes("DELETE FROM"))
       .map((call) => collectDates([call])[0]?.toISOString().slice(0, 10));
     expect(deleteDates).toEqual([
       "2026-12-05",

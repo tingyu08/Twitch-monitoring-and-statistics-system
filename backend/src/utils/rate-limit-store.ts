@@ -61,7 +61,7 @@ class LazyRateLimitStore implements Store {
     this.redisStore = new RedisStore({
       prefix: this.prefix,
       sendCommand: (...args: string[]) =>
-        redisClient.call(args[0], ...args.slice(1)) as Promise<RedisReply>,
+        redisClient.call(args[0] ?? "", ...args.slice(1)) as Promise<RedisReply>,
     });
     if (this.options) void this.initRedisStore(this.redisStore, this.options);
     return this.redisStore;

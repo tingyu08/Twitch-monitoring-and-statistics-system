@@ -155,7 +155,29 @@ export async function redisMergeFollowSyncState(
       String(liveClearedAt)
     );
     markRedisSuccess();
-    return typeof result === "string" ? JSON.parse(result) : null;
+    // Lua 回傳 JSON 以 unknown 收下逐欄窄化，形狀不符回 null
+    // （呼叫端本就把 null 當合併失敗處理）。
+    if (typeof result !== "string") return null;
+    const parsed: unknown = JSON.parse(result);
+    if (parsed === null || typeof parsed !== "object") return null;
+    const record = parsed as Record<string, unknown>;
+    const ids = record.pendingSummaryViewerIds;
+    const updatedAt = record.updatedAt;
+    if (!Array.isArray(ids) || typeof updatedAt !== "number") return null;
+    const addedAtRaw = record.pendingSummaryViewerAddedAt;
+    // 舊 payload 無此欄位時維持缺欄位（呼叫端以 ?? {} 處理），不補空物件。
+    let pendingSummaryViewerAddedAt: Record<string, number> | undefined;
+    if (addedAtRaw !== null && typeof addedAtRaw === "object") {
+      pendingSummaryViewerAddedAt = {};
+      for (const [id, ts] of Object.entries(addedAtRaw as Record<string, unknown>)) {
+        if (typeof ts === "number") pendingSummaryViewerAddedAt[id] = ts;
+      }
+    }
+    return {
+      pendingSummaryViewerIds: ids.filter((id): id is string => typeof id === "string"),
+      ...(pendingSummaryViewerAddedAt ? { pendingSummaryViewerAddedAt } : {}),
+      updatedAt,
+    };
   } catch (error) {
     recordRedisFailureReason(error);
     markRedisFailure();

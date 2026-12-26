@@ -291,7 +291,7 @@ function scanNextImage(fileName: string, text: string): NextImageScan {
         if (srcAttributes.length !== 1) {
           flag(node, `<${node.tagName.text}> 須恰有一個 src 屬性`);
         } else {
-          const initializer = srcAttributes[0].initializer;
+          const initializer = srcAttributes[0]!.initializer;
           const expression =
             initializer && ts.isJsxExpression(initializer) ? initializer.expression : initializer;
           if (!expression) {

@@ -112,7 +112,9 @@ async function attemptFlushWithBisect(
       return { written: [], dropped: [], failed: entries };
     }
     if (entries.length === 1) {
-      const [key, pending] = entries[0];
+      const entry = entries[0];
+      if (!entry) return { written: [], dropped: [], failed: [] };
+      const [key, pending] = entry;
       if (isDataError(error)) {
         return {
           written: [],

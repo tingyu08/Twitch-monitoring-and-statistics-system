@@ -250,10 +250,10 @@ describePg("exportJob 狀態轉移（PostgreSQL）", () => {
       holderSql: string;
       mark: () => Promise<void>;
     }): Promise<boolean> {
-      const holderPid = (await pg.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`))[0].pid;
+      const holderPid = (await pg.query<{ pid: number }>(`SELECT pg_backend_pid() AS pid`))[0]!.pid;
       const prismaPid = (
         await prisma.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`
-      )[0].pid;
+      )[0]!.pid;
       if (holderPid === prismaPid) {
         // PGlite 單一底層連線：鎖互斥驗不到（CI postgres:17 會跑完整斷言）
         console.warn("exportJob 持鎖測試：單一 backend（PGlite），跳過鎖斷言");

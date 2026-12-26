@@ -20,7 +20,7 @@ function directives(csp: string): Map<string, string[]> {
   return new Map(
     csp.split("; ").map((part) => {
       const [name, ...values] = part.split(" ");
-      return [name, values];
+      return [name!, values];
     })
   );
 }

@@ -21,7 +21,7 @@ describe("stopCronTask", () => {
     stopCronTask({ stop, destroy } as unknown as ScheduledTask);
     expect(stop).toHaveBeenCalledTimes(1);
     expect(destroy).toHaveBeenCalledTimes(1);
-    expect(stop.mock.invocationCallOrder[0]).toBeLessThan(destroy.mock.invocationCallOrder[0]);
+    expect(stop.mock.invocationCallOrder[0]).toBeLessThan(destroy.mock.invocationCallOrder[0]!);
 
     expect(() => stopCronTask(null)).not.toThrow();
     expect(() => stopCronTask(undefined)).not.toThrow();

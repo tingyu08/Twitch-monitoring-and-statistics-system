@@ -271,7 +271,7 @@ class PerformanceMonitor {
         return 0;
       }
       const index = Math.ceil((p / 100) * total) - 1;
-      return durations[Math.max(0, Math.min(index, total - 1))];
+      return durations[Math.max(0, Math.min(index, total - 1))] ?? 0;
     };
 
     const requestsByPath: PerformanceStats["requestsByPath"] = {};
@@ -298,6 +298,7 @@ class PerformanceMonitor {
         };
       }
       const stats = requestsByPath[key];
+      if (!stats) continue;
       stats.count++;
       stats.avgDuration = (stats.avgDuration * (stats.count - 1) + metric.duration) / stats.count;
       stats.maxDuration = Math.max(stats.maxDuration, metric.duration);
@@ -321,6 +322,7 @@ class PerformanceMonitor {
 
     for (const key of Object.keys(requestsByPath)) {
       const stats = requestsByPath[key];
+      if (!stats) continue;
       if (stats.minDuration === Infinity) {
         stats.minDuration = 0;
       }
@@ -466,7 +468,7 @@ export function startPerformanceSummaryLogging(
 
 // export 給 app.ts 全域錯誤處理器，log 只記正規化後的路徑。
 export function normalizeRoutePath(path: string): string {
-  const pathWithoutQuery = path.split("?")[0];
+  const pathWithoutQuery = path.split("?")[0] ?? path;
 
   return pathWithoutQuery
     .replace(/\/[0-9]+(?=\/|$)/g, "/:id")

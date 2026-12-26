@@ -363,8 +363,8 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     // 模擬斷線期間重試 3 輪（每輪 close + error）
     for (let i = 0; i < 3; i += 1) {
       nowSpy.mockReturnValue(1_000_000 + i * 2_000);
-      handlers.close();
-      handlers.error(new Error("ECONNREFUSED"));
+      handlers.close!();
+      handlers.error!(new Error("ECONNREFUSED"));
     }
     const warnCalls = (logger.warn as jest.Mock).mock.calls;
     expect(warnCalls.filter((c) => c[1] === "Redis 發送端連線中斷，等待自動重連")).toHaveLength(1);
@@ -372,19 +372,19 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
 
     // 超過節流間隔才再 log 一次 error
     nowSpy.mockReturnValue(1_000_000 + 61_000);
-    handlers.error(new Error("ECONNREFUSED"));
+    handlers.error!(new Error("ECONNREFUSED"));
     expect(
       (logger.warn as jest.Mock).mock.calls.filter((c) => c[1] === "Redis 發送端錯誤")
     ).toHaveLength(2);
 
     // 恢復時 info 一次；未斷線時的 ready 不 log
-    handlers.ready();
-    handlers.ready();
+    handlers.ready!();
+    handlers.ready!();
     expect(logger.info).toHaveBeenCalledTimes(1);
     expect(logger.info).toHaveBeenCalledWith("WebSocket", "Redis 發送端已重新連線");
 
     // 再次斷線要重新 warn
-    handlers.close();
+    handlers.close!();
     expect(
       (logger.warn as jest.Mock).mock.calls.filter(
         (c) => c[1] === "Redis 發送端連線中斷，等待自動重連"

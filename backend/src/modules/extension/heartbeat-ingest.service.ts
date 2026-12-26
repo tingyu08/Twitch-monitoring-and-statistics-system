@@ -17,6 +17,7 @@
 
 import { MAX_HEARTBEAT_DURATION_SECONDS } from "../../types/db-values";
 import { logger } from "../../utils/logger";
+import { getRecordField, getStringField } from "../../utils/request-values";
 import {
   enqueueHeartbeat,
   isAcceptingHeartbeats,
@@ -30,11 +31,7 @@ import {
   HEARTBEAT_SKEW_MAX_MS,
 } from "./heartbeat-ingest-config";
 import { resetHeartbeatDedup } from "./heartbeat-ingest-dedup";
-import type {
-  HeartbeatBody,
-  HeartbeatIngestResult,
-  HeartbeatSegment,
-} from "./heartbeat-ingest.types";
+import type { HeartbeatIngestResult, HeartbeatSegment } from "./heartbeat-ingest.types";
 
 export {
   aggregateCountableHeartbeats,
@@ -65,18 +62,24 @@ export function _resetHeartbeatStateForTesting(): void {
 
 /**
  * 純驗證/校正段（不碰 buffer 與 DB）：欄位、時間戳、duration、
- * sentAt 時鐘校正、未來/過舊裁剪。payload 在 paused 檢查後才解構
- * （body 為 undefined 時維持原本 throw → controller 回 500）。
+ * sentAt 時鐘校正、未來/過舊裁剪。
+ * payload 以 unknown 收下逐欄窄化（req.body 是 any，不再
+ * as HeartbeatBody 蒙混）；缺欄位/型別錯回 invalid 400，body 為
+ * undefined 亦同（舊寫法解構 throw 回 500，改 400 是刻意修正）。
  */
 function resolveHeartbeatSegment(
-  payload: HeartbeatBody,
+  payload: unknown,
   nowMs: number
 ):
   | HeartbeatSegment
   | { kind: "invalid"; message: string }
   | { kind: "stale" }
   | { kind: "deduped" } {
-  const { channelName, duration, timestamp, sentAt } = payload;
+  const channelName = getStringField(payload, "channelName");
+  const timestamp = getStringField(payload, "timestamp");
+  const sentAt = getStringField(payload, "sentAt");
+  const rawDuration: unknown = getRecordField(payload, "duration");
+  const duration = typeof rawDuration === "number" ? rawDuration : undefined;
 
   if (!channelName || !duration || !timestamp) {
     return { kind: "invalid", message: "Missing channelName, timestamp or duration" };
@@ -149,7 +152,7 @@ function resolveHeartbeatSegment(
 export async function ingestHeartbeat(
   viewerId: string,
   collectionPaused: boolean | undefined,
-  payload: HeartbeatBody
+  payload: unknown
 ): Promise<HeartbeatIngestResult> {
   // 關機後回 503 讓 extension pending 重試，不要回 200
   // 把資料放進即將消失的記憶體 buffer。

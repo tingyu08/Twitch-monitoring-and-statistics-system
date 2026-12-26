@@ -166,12 +166,18 @@ describePg("update-lifetime-stats job（PostgreSQL）", () => {
     const OLD = "CURRENT_TIMESTAMP - INTERVAL '10 days'";
 
     // fresh：daily 今日更新；freshagg：只有 message-agg 今日更新
-    await insertDaily(pairs.fresh.viewerId, pairs.fresh.channelId, 0, 3600, "CURRENT_TIMESTAMP");
-    await insertAgg(pairs.freshagg.viewerId, pairs.freshagg.channelId, 0, 12, "CURRENT_TIMESTAMP");
+    await insertDaily(pairs.fresh!.viewerId, pairs.fresh!.channelId, 0, 3600, "CURRENT_TIMESTAMP");
+    await insertAgg(
+      pairs.freshagg!.viewerId,
+      pairs.freshagg!.channelId,
+      0,
+      12,
+      "CURRENT_TIMESTAMP"
+    );
     // backfill：2 天前更新（fresh 26h 窗外、檢查點缺失回看 4 天內）
     await insertDaily(
-      pairs.backfill.viewerId,
-      pairs.backfill.channelId,
+      pairs.backfill!.viewerId,
+      pairs.backfill!.channelId,
       2,
       7200,
       "CURRENT_TIMESTAMP - INTERVAL '2 days'"
@@ -179,42 +185,54 @@ describePg("update-lifetime-stats job（PostgreSQL）", () => {
     // stale-active：活動日 -29/-30/-89/-90 + agg 同 -29（UNION 去重）；
     // 正確 cnt30=1（-29）、cnt90=3（-29/-30/-89，-90 在窗外）；現值 99/99
     for (const daysAgo of [29, 30, 89, 90]) {
-      await insertDaily(pairs.staleactive.viewerId, pairs.staleactive.channelId, daysAgo, 600, OLD);
+      await insertDaily(
+        pairs.staleactive!.viewerId,
+        pairs.staleactive!.channelId,
+        daysAgo,
+        600,
+        OLD
+      );
     }
-    await insertAgg(pairs.staleactive.viewerId, pairs.staleactive.channelId, 29, 3, OLD);
-    await insertLifetime(pairs.staleactive.viewerId, pairs.staleactive.channelId, {
+    await insertAgg(pairs.staleactive!.viewerId, pairs.staleactive!.channelId, 29, 3, OLD);
+    await insertLifetime(pairs.staleactive!.viewerId, pairs.staleactive!.channelId, {
       active30: 99,
       active90: 99,
       currentStreak: 0,
     });
     // stale-streak：活動 -5/-6/-7，activeDays 已正確（3/3），但 streak 將斷
     for (const daysAgo of [5, 6, 7]) {
-      await insertDaily(pairs.stalestreak.viewerId, pairs.stalestreak.channelId, daysAgo, 600, OLD);
+      await insertDaily(
+        pairs.stalestreak!.viewerId,
+        pairs.stalestreak!.channelId,
+        daysAgo,
+        600,
+        OLD
+      );
     }
-    await insertLifetime(pairs.stalestreak.viewerId, pairs.stalestreak.channelId, {
+    await insertLifetime(pairs.stalestreak!.viewerId, pairs.stalestreak!.channelId, {
       active30: 3,
       active90: 3,
       currentStreak: 3,
     });
     // stale-agg-old：只有 -100 天的聊天聚合列（90 天窗外 counts 為 NULL，
     // LEFT JOIN 改 JOIN 會漏選，activeDays 永遠降不到 0）；存 0/1 → 0/0
-    await insertAgg(pairs.staleaggold.viewerId, pairs.staleaggold.channelId, 100, 4, OLD);
-    await insertLifetime(pairs.staleaggold.viewerId, pairs.staleaggold.channelId, {
+    await insertAgg(pairs.staleaggold!.viewerId, pairs.staleaggold!.channelId, 100, 4, OLD);
+    await insertLifetime(pairs.staleaggold!.viewerId, pairs.staleaggold!.channelId, {
       active30: 0,
       active90: 1,
       currentStreak: 0,
     });
     // stale-agg-30：只有 -30 天聚合列（UNION 的 agg 支單獨決定），
     // 存 1/1 → 0/1（只 30 天條件不一致，90 天條件單獨刪掉也抓得到）
-    await insertAgg(pairs.staleagg30.viewerId, pairs.staleagg30.channelId, 30, 4, OLD);
-    await insertLifetime(pairs.staleagg30.viewerId, pairs.staleagg30.channelId, {
+    await insertAgg(pairs.staleagg30!.viewerId, pairs.staleagg30!.channelId, 30, 4, OLD);
+    await insertLifetime(pairs.staleagg30!.viewerId, pairs.staleagg30!.channelId, {
       active30: 1,
       active90: 1,
       currentStreak: 0,
     });
     // correct：昨日活動、值全正確、updatedAt 標記 2020，不可被任何階段碰
-    await insertDaily(pairs.correct.viewerId, pairs.correct.channelId, 1, 3600, OLD);
-    await insertLifetime(pairs.correct.viewerId, pairs.correct.channelId, {
+    await insertDaily(pairs.correct!.viewerId, pairs.correct!.channelId, 1, 3600, OLD);
+    await insertLifetime(pairs.correct!.viewerId, pairs.correct!.channelId, {
       active30: 1,
       active90: 1,
       currentStreak: 1,
@@ -231,45 +249,47 @@ describePg("update-lifetime-stats job（PostgreSQL）", () => {
     const result = await runLifetimeStatsUpdate(false);
     expect(result).toEqual({ outcome: "completed", processed: 7, pairFailed: 0 });
 
-    expect(await lifetimeOf(pairs.fresh.viewerId, pairs.fresh.channelId)).toMatchObject({
+    expect(await lifetimeOf(pairs.fresh!.viewerId, pairs.fresh!.channelId)).toMatchObject({
       totalWatchTimeMinutes: 60,
       activeDaysLast30: 1,
       activeDaysLast90: 1,
       currentStreakDays: 1,
     });
-    expect(await lifetimeOf(pairs.freshagg.viewerId, pairs.freshagg.channelId)).toMatchObject({
+    expect(await lifetimeOf(pairs.freshagg!.viewerId, pairs.freshagg!.channelId)).toMatchObject({
       totalMessages: 12,
       activeDaysLast30: 1,
     });
-    expect(await lifetimeOf(pairs.backfill.viewerId, pairs.backfill.channelId)).toMatchObject({
+    expect(await lifetimeOf(pairs.backfill!.viewerId, pairs.backfill!.channelId)).toMatchObject({
       totalWatchTimeMinutes: 120,
       activeDaysLast30: 1,
       currentStreakDays: 0,
     });
-    expect(await lifetimeOf(pairs.staleactive.viewerId, pairs.staleactive.channelId)).toMatchObject(
-      {
-        activeDaysLast30: 1,
-        activeDaysLast90: 3,
-        currentStreakDays: 0,
-      }
-    );
-    expect(await lifetimeOf(pairs.stalestreak.viewerId, pairs.stalestreak.channelId)).toMatchObject(
-      {
-        activeDaysLast30: 3,
-        activeDaysLast90: 3,
-        currentStreakDays: 0,
-        longestStreakDays: 3,
-      }
-    );
-    expect(await lifetimeOf(pairs.staleaggold.viewerId, pairs.staleaggold.channelId)).toMatchObject(
-      { activeDaysLast30: 0, activeDaysLast90: 0, totalMessages: 4 }
-    );
-    expect(await lifetimeOf(pairs.staleagg30.viewerId, pairs.staleagg30.channelId)).toMatchObject({
-      activeDaysLast30: 0,
-      activeDaysLast90: 1,
-      totalMessages: 4,
+    expect(
+      await lifetimeOf(pairs.staleactive!.viewerId, pairs.staleactive!.channelId)
+    ).toMatchObject({
+      activeDaysLast30: 1,
+      activeDaysLast90: 3,
+      currentStreakDays: 0,
     });
-    const correct = await lifetimeOf(pairs.correct.viewerId, pairs.correct.channelId);
+    expect(
+      await lifetimeOf(pairs.stalestreak!.viewerId, pairs.stalestreak!.channelId)
+    ).toMatchObject({
+      activeDaysLast30: 3,
+      activeDaysLast90: 3,
+      currentStreakDays: 0,
+      longestStreakDays: 3,
+    });
+    expect(
+      await lifetimeOf(pairs.staleaggold!.viewerId, pairs.staleaggold!.channelId)
+    ).toMatchObject({ activeDaysLast30: 0, activeDaysLast90: 0, totalMessages: 4 });
+    expect(await lifetimeOf(pairs.staleagg30!.viewerId, pairs.staleagg30!.channelId)).toMatchObject(
+      {
+        activeDaysLast30: 0,
+        activeDaysLast90: 1,
+        totalMessages: 4,
+      }
+    );
+    const correct = await lifetimeOf(pairs.correct!.viewerId, pairs.correct!.channelId);
     expect(correct).toMatchObject({
       activeDaysLast30: 1,
       currentStreakDays: 1,
@@ -282,7 +302,7 @@ describePg("update-lifetime-stats job（PostgreSQL）", () => {
     );
     expect(summaries.map((row) => row.viewerId)).toEqual(
       ["backfill", "fresh", "freshagg", "staleactive", "stalestreak", "staleaggold", "staleagg30"]
-        .map((key) => pairs[key].viewerId)
+        .map((key) => pairs[key]!.viewerId)
         .sort()
     );
 
@@ -298,7 +318,7 @@ describePg("update-lifetime-stats job（PostgreSQL）", () => {
     expect(result).toEqual({ outcome: "completed", processed: 2, pairFailed: 0 });
     const secondCp = await checkpoint();
     expect(new Date(secondCp!).getTime()).toBeGreaterThanOrEqual(new Date(firstCp!).getTime());
-    const correct = await lifetimeOf(pairs.correct.viewerId, pairs.correct.channelId);
+    const correct = await lifetimeOf(pairs.correct!.viewerId, pairs.correct!.channelId);
     expect(correct?.updatedAt).toBe("2020-01-01 00:00:00");
   });
 });

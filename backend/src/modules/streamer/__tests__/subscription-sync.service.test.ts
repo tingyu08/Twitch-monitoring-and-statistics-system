@@ -121,7 +121,7 @@ describe("SubscriptionSyncService", () => {
 
       const res = await getSubscriptionTrend("s1", "30d");
       expect(res.data).toHaveLength(1);
-      expect(res.data[0].subsTotal).toBe(100);
+      expect(res.data[0]!.subsTotal).toBe(100);
     });
   });
 });

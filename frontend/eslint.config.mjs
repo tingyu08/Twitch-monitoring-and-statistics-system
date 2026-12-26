@@ -261,6 +261,17 @@ const eslintConfig = [
         "error",
         { checksVoidReturn: { attributes: false } },
       ],
+      // noUncheckedIndexedAccess 開啟後，正式碼
+      // 不可用 ! 繞過 undefined 檢查（守衛或 ?? 預設）；測試檔以 !
+      // 斷言已驗證的 fixture 形狀，下方區塊豁免。
+      "@typescript-eslint/no-non-null-assertion": "error",
+    },
+  },
+  {
+    // 測試 fixture 已以 expect 驗證形狀，索引 ! 可接受（同 extension）。
+    files: ["src/**/__tests__/**/*.{ts,tsx}", "src/**/*.test.{ts,tsx}"],
+    rules: {
+      "@typescript-eslint/no-non-null-assertion": "off",
     },
   },
   {

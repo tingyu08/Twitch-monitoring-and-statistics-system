@@ -394,7 +394,7 @@ describe("TemplateService", () => {
     const sqlText = (executeRaw.mock.calls[0][0] as string[]).join("?");
     expect(sqlText).toContain("pg_advisory_xact_lock");
     expect(executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
-      (prisma.streamerSettingTemplate.count as jest.Mock).mock.invocationCallOrder[0]
+      (prisma.streamerSettingTemplate.count as jest.Mock).mock.invocationCallOrder[0]!
     );
   });
 

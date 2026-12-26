@@ -548,7 +548,7 @@ describe("useExtensionSync", () => {
     await act(async () => {
       await result.current.syncToExtension();
     });
-    const options = mockedHttpClient.mock.calls[0][1] as {
+    const options = mockedHttpClient.mock.calls[0]![1] as {
       validate: (data: unknown) => boolean;
     };
     expect(options.validate({ token: "x" })).toBe(true);
@@ -658,14 +658,14 @@ describe("useExtensionSync", () => {
     expect(mockedHttpClient).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+      resolvers[0]!({ token: "a-jwt", expiresIn: 3600 });
     });
     // 舊 token 不送、立即補抓 B（不受 10 秒最小間隔限制）
     expect(mockedHttpClient).toHaveBeenCalledTimes(2);
     expect(postedTokens(postMessageSpy)).toEqual([]);
 
     await act(async () => {
-      resolvers[1]({ token: "b-jwt", expiresIn: 3600 });
+      resolvers[1]!({ token: "b-jwt", expiresIn: 3600 });
     });
     expect(postedTokens(postMessageSpy)).toEqual(["b-jwt"]);
     expect(mockedHttpClient).toHaveBeenCalledTimes(2);
@@ -683,18 +683,18 @@ describe("useExtensionSync", () => {
     expect(mockedHttpClient).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+      resolvers[0]!({ token: "a-jwt", expiresIn: 3600 });
     });
     expect(mockedHttpClient).toHaveBeenCalledTimes(2);
 
     // 補抓 C 的 fetch 進行中再換人，補抓也要再補一次
     rerender({ userId: "viewer-d" });
     await act(async () => {
-      resolvers[1]({ token: "c-jwt", expiresIn: 3600 });
+      resolvers[1]!({ token: "c-jwt", expiresIn: 3600 });
     });
     expect(mockedHttpClient).toHaveBeenCalledTimes(3);
     await act(async () => {
-      resolvers[2]({ token: "d-jwt", expiresIn: 3600 });
+      resolvers[2]!({ token: "d-jwt", expiresIn: 3600 });
     });
     expect(postedTokens(postMessageSpy)).toEqual(["d-jwt"]);
   });
@@ -710,11 +710,11 @@ describe("useExtensionSync", () => {
     rerender({ userId: "viewer-b" });
     expect(mockedHttpClient).toHaveBeenCalledTimes(1);
     await act(async () => {
-      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+      resolvers[0]!({ token: "a-jwt", expiresIn: 3600 });
     });
     expect(mockedHttpClient).toHaveBeenCalledTimes(2);
     await act(async () => {
-      resolvers[1]({ token: "b-jwt", expiresIn: 3600 });
+      resolvers[1]!({ token: "b-jwt", expiresIn: 3600 });
     });
     expect(postedTokens(postMessageSpy)).toEqual(["b-jwt"]);
 
@@ -726,7 +726,7 @@ describe("useExtensionSync", () => {
     expect(mockedHttpClient).toHaveBeenCalledTimes(3);
     loggedOut.rerender({ userId: null });
     await act(async () => {
-      second.resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+      second.resolvers[0]!({ token: "a-jwt", expiresIn: 3600 });
     });
     expect(mockedHttpClient).toHaveBeenCalledTimes(3);
     expect(postedTokens(postMessageSpy)).toEqual(["b-jwt"]);
@@ -743,7 +743,7 @@ describe("useExtensionSync", () => {
     rerender({ userId: "viewer-b" });
     rerender({ userId: "viewer-a" });
     await act(async () => {
-      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+      resolvers[0]!({ token: "a-jwt", expiresIn: 3600 });
     });
     expect(mockedHttpClient).toHaveBeenCalledTimes(1);
     expect(postedTokens(postMessageSpy)).toEqual(["a-jwt"]);
@@ -765,20 +765,20 @@ describe("useExtensionSync", () => {
 
     // A 的 429（限流 key 按 viewer 分）不該讓 B 等 retryAfterMs
     await act(async () => {
-      rejecters[0](Object.assign(new Error("rate limited"), { retryAfterMs: 200_000 }));
+      rejecters[0]!(Object.assign(new Error("rate limited"), { retryAfterMs: 200_000 }));
     });
     expect(mockedHttpClient).toHaveBeenCalledTimes(2);
 
     // B 自己失敗才退避，且從 15 秒起算（不繼承 A 的計數）
     await act(async () => {
-      rejecters[1](new Error("token error"));
+      rejecters[1]!(new Error("token error"));
     });
     await advance(14_999);
     expect(mockedHttpClient).toHaveBeenCalledTimes(2);
     await advance(1);
     expect(mockedHttpClient).toHaveBeenCalledTimes(3);
     await act(async () => {
-      resolvers[2]({ token: "b-jwt", expiresIn: 3600 });
+      resolvers[2]!({ token: "b-jwt", expiresIn: 3600 });
     });
     expect(postedTokens(postMessageSpy)).toEqual(["b-jwt"]);
   });
@@ -793,7 +793,7 @@ describe("useExtensionSync", () => {
     rerender({ userId: "viewer-b" });
     unmount();
     await act(async () => {
-      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+      resolvers[0]!({ token: "a-jwt", expiresIn: 3600 });
     });
     expect(mockedHttpClient).toHaveBeenCalledTimes(1);
     expect(postedTokens(postMessageSpy)).toEqual([]);
@@ -808,7 +808,7 @@ describe("useExtensionSync", () => {
     const syncPromise = result.current.syncToExtension();
     rerender({ userId: "viewer-b" });
     await act(async () => {
-      resolvers[0]({ token: "a-jwt", expiresIn: 3600 });
+      resolvers[0]!({ token: "a-jwt", expiresIn: 3600 });
       await syncPromise;
     });
     expect(mockedHttpClient).toHaveBeenCalledTimes(1);
@@ -818,7 +818,7 @@ describe("useExtensionSync", () => {
     await act(async () => {});
     expect(mockedHttpClient).toHaveBeenCalledTimes(2);
     await act(async () => {
-      resolvers[1]({ token: "b-jwt", expiresIn: 3600 });
+      resolvers[1]!({ token: "b-jwt", expiresIn: 3600 });
     });
     expect(postedTokens(postMessageSpy)).toEqual(["b-jwt"]);
   });

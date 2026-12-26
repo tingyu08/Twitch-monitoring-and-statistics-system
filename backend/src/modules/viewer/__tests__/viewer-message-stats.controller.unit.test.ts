@@ -308,7 +308,7 @@ describe("ViewerMessageStatsController unit", () => {
       select: { id: true },
     });
     expect((prisma.channel.findUnique as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
-      (getViewerMessageStats as jest.Mock).mock.invocationCallOrder[0]
+      (getViewerMessageStats as jest.Mock).mock.invocationCallOrder[0]!
     );
     expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });
   });

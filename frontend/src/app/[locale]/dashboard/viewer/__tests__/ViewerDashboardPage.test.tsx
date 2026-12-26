@@ -629,13 +629,13 @@ describe("ViewerDashboardPage", () => {
     rerender(<ViewerDashboardPage />);
     expect(mockSetListenChannels).toHaveBeenCalledTimes(2);
     await act(async () => {
-      resolvers[1]({ success: true, message: "ok", listening: [] });
+      resolvers[1]!({ success: true, message: "ok", listening: [] });
       await Promise.resolve();
     });
 
     // 舊通知晚到失敗：key 已是較新值，不得還原
     await act(async () => {
-      resolvers[0](null);
+      resolvers[0]!(null);
       await Promise.resolve();
     });
 

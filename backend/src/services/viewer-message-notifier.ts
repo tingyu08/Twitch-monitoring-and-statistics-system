@@ -34,8 +34,9 @@ export async function notifyViewerStatsAfterFlush(result: FlushBatchResult): Pro
       messageCountDelta,
     }));
 
-    if (updates.length === 1) {
-      webSocketGateway.emitViewerStats(viewerId, updates[0]);
+    const onlyUpdate = updates.length === 1 ? updates[0] : undefined;
+    if (onlyUpdate) {
+      webSocketGateway.emitViewerStats(viewerId, onlyUpdate);
     } else {
       webSocketGateway.emitViewerStatsBatch(viewerId, updates);
     }
@@ -55,7 +56,7 @@ export async function notifyViewerStatsAfterFlush(result: FlushBatchResult): Pro
     logger.warn(
       "ViewerMessage",
       `批次寫入後快取失效失敗 ${failures.length}/${invalidations.length} 位觀眾（資料已落地，靠 TTL 兜底）`,
-      failures[0].reason
+      failures[0]?.reason
     );
   }
 }

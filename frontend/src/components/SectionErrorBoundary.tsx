@@ -61,13 +61,13 @@ export class SectionErrorBoundary extends Component<
   SectionErrorBoundaryProps,
   SectionErrorBoundaryState
 > {
-  state: SectionErrorBoundaryState = { hasError: false, error: null };
+  override state: SectionErrorBoundaryState = { hasError: false, error: null };
 
   static getDerivedStateFromError(error: unknown): SectionErrorBoundaryState {
     return { hasError: true, error };
   }
 
-  componentDidCatch(error: Error & { digest?: string }): void {
+  override componentDidCatch(error: Error & { digest?: string }): void {
     // React 本身已 console.error 記錄 boundary 接住的錯誤，不重複印；
     // production 回報走既有第一方端點（函式內含 prod-only、去重與上限，
     // chunk 類錯誤跨區段合併去重，見 report-client-error）。
@@ -75,7 +75,7 @@ export class SectionErrorBoundary extends Component<
     this.props.onError?.();
   }
 
-  componentDidUpdate(
+  override componentDidUpdate(
     prevProps: SectionErrorBoundaryProps,
     prevState: SectionErrorBoundaryState
   ): void {
@@ -104,7 +104,7 @@ export class SectionErrorBoundary extends Component<
     }
   }
 
-  render(): ReactNode {
+  override render(): ReactNode {
     if (this.state.hasError) {
       return this.props.fallback;
     }

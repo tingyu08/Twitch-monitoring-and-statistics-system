@@ -94,7 +94,8 @@ export class ChatHeatTracker {
     // Clean messageTimestamps - remove channels with no recent activity
     for (const [channelName, timestamps] of this.messageTimestamps.entries()) {
       // If no timestamps or all timestamps are old, remove the entry
-      if (timestamps.length === 0 || timestamps[timestamps.length - 1] < staleThreshold) {
+      const lastTimestamp = timestamps[timestamps.length - 1];
+      if (lastTimestamp === undefined || lastTimestamp < staleThreshold) {
         this.messageTimestamps.delete(channelName);
         this.heatWindowStartIndex.delete(channelName);
         this.lastHeatAlert.delete(channelName); // Also clean alert tracking
@@ -232,7 +233,7 @@ export class ChatHeatTracker {
     const validStart = now - HEAT_WINDOW_MS;
     let startIndex = this.heatWindowStartIndex.get(channelName) || 0;
 
-    while (startIndex < timestamps.length && timestamps[startIndex] < validStart) {
+    while (startIndex < timestamps.length && (timestamps[startIndex] ?? Infinity) < validStart) {
       startIndex += 1;
     }
 

@@ -48,8 +48,9 @@ function follow(broadcasterId: string, followedAt: string): FollowedChannel {
   };
 }
 
-const getUsersByIdsMock = twurpleHelixService.getUsersByIds as jest.MockedFunction<
-  typeof twurpleHelixService.getUsersByIds
+// mock 只回測試用到的欄位，型別以實際回傳形狀宣告（不假裝完整 TwitchUser）。
+const getUsersByIdsMock = twurpleHelixService.getUsersByIds as unknown as jest.MockedFunction<
+  (ids: string[]) => Promise<Array<{ id: string; displayName: string; profileImageUrl: string }>>
 >;
 
 async function sync(
@@ -183,8 +184,8 @@ describePg("syncFollowsForOwner 追蹤同步寫入（PostgreSQL）", () => {
 
     const rows = await followRows();
     expect(rows.map((row) => row.twitchChannelId)).toEqual(["bc-new-a", "bc-new-b"]);
-    expect(rows[0].followedAt.toISOString()).toBe("2026-01-02T03:04:05.000Z");
-    expect(rows[1].followedAt.toISOString()).toBe("2026-02-03T04:05:06.000Z");
+    expect(rows[0]!.followedAt.toISOString()).toBe("2026-01-02T03:04:05.000Z");
+    expect(rows[1]!.followedAt.toISOString()).toBe("2026-02-03T04:05:06.000Z");
 
     const channels = (
       await prisma.channel.findMany({
@@ -506,7 +507,7 @@ describePg("syncFollowsForOwner 追蹤同步寫入（PostgreSQL）", () => {
     expect(result.ownerIneligible).toBe(true);
     const rows = await followRows();
     expect(rows).toHaveLength(1);
-    expect(rows[0].followedAt.toISOString()).toBe("2026-01-01T00:00:00.000Z");
+    expect(rows[0]!.followedAt.toISOString()).toBe("2026-01-01T00:00:00.000Z");
   });
 
   it("匿名化+既有追蹤+空清單：刪除前複查擋下，不刪追蹤", async () => {

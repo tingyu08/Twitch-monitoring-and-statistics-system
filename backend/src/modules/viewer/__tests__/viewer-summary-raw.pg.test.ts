@@ -145,7 +145,7 @@ async function summaryCount(viewerId: string): Promise<number> {
     `SELECT COUNT(*)::text AS count FROM viewer_channel_summary WHERE "viewerId" = $1`,
     [viewerId]
   );
-  return Number(rows[0].count);
+  return Number(rows[0]!.count);
 }
 
 async function summaryUpdatedAt(viewerId: string, channelId: string): Promise<string> {
@@ -154,7 +154,7 @@ async function summaryUpdatedAt(viewerId: string, channelId: string): Promise<st
        FROM viewer_channel_summary WHERE "viewerId" = $1 AND "channelId" = $2`,
     [viewerId, channelId]
   );
-  return rows[0].updatedAt;
+  return rows[0]!.updatedAt;
 }
 
 describePg("viewer 摘要 raw SQL 剩餘分支（PostgreSQL）", () => {
@@ -289,7 +289,7 @@ describePg("viewer 摘要 raw SQL 剩餘分支（PostgreSQL）", () => {
         WHERE "viewerId" = $1 AND "displayName" LIKE 'Renamed-%'`,
       [viewer]
     );
-    expect(Number(renamed[0].count)).toBe(55);
+    expect(Number(renamed[0]!.count)).toBe(55);
     // update 全欄位對應（只 displayName 變，其餘互異值須原樣寫回）
     const fullUpdated = await pg.query<Record<string, unknown>>(
       `SELECT "displayName", "avatarUrl", category, "isLive", "viewerCount",

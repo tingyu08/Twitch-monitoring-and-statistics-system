@@ -10,6 +10,7 @@ import { env } from "../../config/env";
 import { checkLogoutTokenVersion } from "./logout-token-version.service";
 import { getViewerTokenVersion } from "../../services/viewer-auth-snapshot.service";
 import { logger } from "../../utils/logger";
+import { getStringField } from "../../utils/request-values";
 
 // 擴展 Express Request 類型以包含 user 資訊
 export interface AuthRequest extends Request {
@@ -23,7 +24,7 @@ async function requireAuthHandler(
   allowedRoles: UserRole[] = []
 ) {
   try {
-    const token = req.cookies.auth_token;
+    const token = getStringField(req.cookies, "auth_token");
 
     if (!token) {
       return sendError(res, 401, "UNAUTHORIZED", "Unauthorized");
@@ -133,7 +134,7 @@ export async function resolveLogoutUser(
   next: NextFunction
 ): Promise<Response | void> {
   try {
-    const accessToken = req.cookies?.auth_token;
+    const accessToken = getStringField(req.cookies, "auth_token");
     if (typeof accessToken === "string" && accessToken) {
       const decoded = verifyAccessToken(accessToken);
       if (decoded) {
@@ -147,7 +148,7 @@ export async function resolveLogoutUser(
       }
     }
 
-    const refreshToken = req.cookies?.refresh_token;
+    const refreshToken = getStringField(req.cookies, "refresh_token");
     if (typeof refreshToken === "string" && refreshToken) {
       const decoded = verifyRefreshToken(refreshToken);
       if (decoded) {

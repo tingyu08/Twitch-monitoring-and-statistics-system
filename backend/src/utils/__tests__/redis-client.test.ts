@@ -917,7 +917,7 @@ describe("redis-client – init total timeout (ZE)", () => {
     // 後續呼叫直接回現值，不再 await 卡死的 connect
     await expect(rc.initRedis()).resolves.toBe(false);
 
-    handlers.ready();
+    handlers.ready!();
     expect(rc.isRedisReady()).toBe(true);
     resolveConnect();
     await jest.advanceTimersByTimeAsync(0);
@@ -929,9 +929,9 @@ describe("redis-client – init total timeout (ZE)", () => {
     let resolveConnect!: () => void;
     await setup(jest.fn(() => new Promise<void>((resolve) => (resolveConnect = resolve))));
     const init = rc.initRedis();
-    handlers.ready();
+    handlers.ready!();
     expect(rc.isRedisReady()).toBe(true);
-    handlers.close();
+    handlers.close!();
     expect(rc.isRedisReady()).toBe(false);
 
     await jest.advanceTimersByTimeAsync(30_000);

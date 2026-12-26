@@ -147,9 +147,11 @@ describe("TwitchOAuthClient", () => {
     // deadline 剩餘小於設定 timeout 時，每 attempt 的
     // axios timeout 以剩餘為準（設定 0 不限時也不例外，見實作註解）
     it("caps attempt timeout by login deadline remaining (AEY #69)", async () => {
-      mockedAxios.get.mockResolvedValueOnce({ data: { data: [{ id: "1" }] } });
+      mockedAxios.get.mockResolvedValueOnce({
+        data: { data: [{ id: "1", login: "u", display_name: "U" }] },
+      });
       await client.getUserInfo("t", { deadlineAt: Date.now() + 5_000 });
-      const config = mockedAxios.get.mock.calls[0][1] as { timeout: number };
+      const config = mockedAxios.get.mock.calls[0]![1] as { timeout: number };
       expect(config.timeout).toBeGreaterThan(0);
       expect(config.timeout).toBeLessThanOrEqual(5_000);
     });
@@ -161,114 +163,11 @@ describe("TwitchOAuthClient", () => {
       expect(mockedAxios.get).not.toHaveBeenCalled();
     });
 
-    it("should return undefined if no user data", async () => {
+    // 空 data 改明確 throw（舊寫法回 undefined 卻宣告
+    // TwitchUser，呼叫端下一行 TypeError）。
+    it("should throw if no user data", async () => {
       mockedAxios.get.mockResolvedValueOnce({ data: { data: [] } });
-      const user = await client.getUserInfo("t");
-      expect(user).toBeUndefined();
-    });
-  });
-
-  describe("getBroadcasterSubscriptions", () => {
-    it("should aggregate subscription tiers", async () => {
-      mockedAxios.get.mockResolvedValueOnce({
-        data: {
-          total: 3,
-          data: [{ tier: "1000" }, { tier: "2000" }, { tier: "3000" }],
-          pagination: {},
-        },
-      });
-
-      const res = await client.getBroadcasterSubscriptions("at", "bid");
-      expect(res.total).toBe(3);
-      expect(res.byTier.tier1).toBe(1);
-      expect(res.byTier.tier2).toBe(1);
-      expect(res.byTier.tier3).toBe(1);
-    });
-
-    it("should handle 401 Unauthorized", async () => {
-      (axios.get as jest.Mock).mockRejectedValue({
-        isAxiosError: true,
-        response: { status: 401 },
-      });
-      await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toThrow(/Unauthorized/);
-    });
-
-    it("should handle 403 Forbidden", async () => {
-      (axios.get as jest.Mock).mockRejectedValue({
-        isAxiosError: true,
-        response: { status: 403 },
-      });
-      await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toThrow(/Forbidden/);
-    });
-
-    it("should handle 429 Rate Limit", async () => {
-      (axios.get as jest.Mock).mockRejectedValue({
-        isAxiosError: true,
-        response: { status: 429 },
-      });
-      await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toThrow(/Rate limit/);
-    });
-
-    // axios 逾時丟 TimeoutError，不被通用訊息吞掉
-    it("throws TimeoutError on axios timeout (PE)", async () => {
-      const { TimeoutError } = await import("../timeout.utils");
-      mockedAxios.get.mockRejectedValueOnce({
-        isAxiosError: true,
-        code: "ECONNABORTED",
-        message: "timeout of 20000ms exceeded",
-      });
-      await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toBeInstanceOf(
-        TimeoutError
-      );
-    });
-
-    // 整體逾時第二頁開始前丟 TimeoutError
-    it("throws TimeoutError when overall budget exceeded (PJ/PK)", async () => {
-      const { TimeoutError } = await import("../timeout.utils");
-      mockedAxios.get.mockResolvedValueOnce({
-        data: { data: [{ tier: "1000" }], pagination: { cursor: "c1" } },
-      });
-      const nowSpy = jest.spyOn(Date, "now");
-      let nowCalls = 0;
-      nowSpy.mockImplementation(() => (++nowCalls <= 2 ? 0 : 61000));
-      await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toBeInstanceOf(
-        TimeoutError
-      );
-      expect(mockedAxios.get).toHaveBeenCalledTimes(1);
-      nowSpy.mockRestore();
-    });
-
-    it("should handle generic errors", async () => {
-      mockedAxios.get.mockRejectedValueOnce(new Error("Network Error"));
-      await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toThrow(/Failed to get/);
-    });
-
-    it("should use empty array when response.data.data is missing", async () => {
-      mockedAxios.get.mockResolvedValueOnce({ data: { pagination: {} } });
-
-      const res = await client.getBroadcasterSubscriptions("at", "bid");
-      expect(res.total).toBe(0);
-      expect(res.byTier).toEqual({ tier1: 0, tier2: 0, tier3: 0 });
-    });
-
-    it("should throw when pagination exceeds max pages", async () => {
-      for (let i = 0; i < 100; i += 1) {
-        mockedAxios.get.mockResolvedValueOnce({
-          data: { data: [], pagination: { cursor: `cursor-${i}` } },
-        });
-      }
-
-      await expect(client.getBroadcasterSubscriptions("at", "bid")).rejects.toThrow(
-        /Failed to get broadcaster subscriptions/
-      );
-    });
-
-    it("should map axios 500 to generic subscription failure", async () => {
-      mockedAxios.get.mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } });
-
-      await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toThrow(
-        "Failed to get broadcaster subscriptions from Twitch"
-      );
+      await expect(client.getUserInfo("t")).rejects.toThrow(/no user/);
     });
   });
 

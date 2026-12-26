@@ -105,6 +105,9 @@ export class RevenueSubscriptionSync {
     }
 
     const tokenData = streamer.twitchTokens[0];
+    if (!tokenData) {
+      throw new TwitchReauthRequiredError("Streamer not found or no valid token", false);
+    }
     const broadcasterId = streamer.twitchUserId;
 
     // 呼叫 Twitch API 獲取訂閱資料 (使用 Twurple 自動刷新)

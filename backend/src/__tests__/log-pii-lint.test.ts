@@ -32,7 +32,7 @@ describe("log PII lint rule (DP)", () => {
       userDisplayName: string;\n${call}\n`;
     const messages = lintProbe("src/__dp_probe__.ts", source);
     expect(messages.length).toBeGreaterThan(0);
-    expect(messages[0].message).toContain("DP");
+    expect(messages[0]!.message).toContain("DP");
   });
 
   it.each([

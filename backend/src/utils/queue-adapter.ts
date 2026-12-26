@@ -1,4 +1,4 @@
-import { Queue, UnrecoverableError, Worker, type JobsOptions } from "bullmq";
+import { Queue, UnrecoverableError, Worker, type Job, type JobsOptions } from "bullmq";
 import type { RedisOptions } from "ioredis";
 import { createThrottledBullMQErrorHandler } from "./bullmq-error-logger";
 import { hashLogId } from "./log-hash";
@@ -109,7 +109,7 @@ export function percentile(values: number[], ratio: number): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const index = Math.max(0, Math.min(sorted.length - 1, Math.ceil(sorted.length * ratio) - 1));
-  return sorted[index];
+  return sorted[index] ?? 0;
 }
 
 export class MemoryQueueAdapter<T> implements QueueAdapter<T> {
@@ -383,7 +383,7 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
   async getDiagnostics(limit: number = 20): Promise<QueueDiagnostics> {
     const status = await this.getStatus();
     const jobs = await this.queue.getJobs(["failed"], 0, Math.max(0, limit - 1), true);
-    const failedJobs: QueueFailedJob[] = jobs.map((job) => ({
+    const failedJobs: QueueFailedJob[] = jobs.map((job: Job<T, unknown, string>) => ({
       id: String(job.id),
       name: job.name,
       failedReason: job.failedReason || "unknown",

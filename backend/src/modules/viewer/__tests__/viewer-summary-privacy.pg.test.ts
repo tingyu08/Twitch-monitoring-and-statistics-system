@@ -139,7 +139,7 @@ async function countWhere(table: string, column: string, value: string): Promise
     `SELECT COUNT(*)::text AS count FROM ${table} WHERE "${column}" = $1`,
     [value]
   );
-  return Number(rows[0].count);
+  return Number(rows[0]!.count);
 }
 
 describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
@@ -469,7 +469,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       const exportJob = await pg.query<{ status: string }>(
         `SELECT status FROM export_jobs WHERE id = 'export-clear'`
       );
-      expect(exportJob[0].status).toBe("expired");
+      expect(exportJob[0]!.status).toBe("expired");
     });
 
     it("清全部：剩餘訊息刪、純聊天 lifetime 列刪除、全域標記寫入", async () => {
@@ -675,7 +675,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
            FROM viewers WHERE id = $1`,
         [VIEWER]
       );
-      expect(String(viewer[0].twitchUserId)).toMatch(/^DELETED_USER_/);
+      expect(String(viewer[0]!.twitchUserId)).toMatch(/^DELETED_USER_/);
       expect(viewer[0]).toMatchObject({
         displayName: "已刪除用戶",
         isAnonymized: true,
@@ -687,7 +687,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
         `SELECT "twitchUserId", "displayName", email FROM streamers WHERE id = $1`,
         [STREAMER]
       );
-      expect(String(streamer[0].twitchUserId)).toMatch(/^DELETED_USER_/);
+      expect(String(streamer[0]!.twitchUserId)).toMatch(/^DELETED_USER_/);
       expect(streamer[0]).toMatchObject({ displayName: "已刪除用戶", email: null });
 
       const channel = await pg.query<Record<string, unknown>>(
@@ -699,7 +699,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
         `SELECT "subsTotal" FROM channel_daily_stats WHERE "channelId" = $1`,
         [OWN_CHANNEL]
       );
-      expect(subs[0].subsTotal).toBeNull();
+      expect(subs[0]!.subsTotal).toBeNull();
       const bystander = await summaryRows("viewer-delete-bystander");
       expect(bystander[0]).toMatchObject({ displayName: "ownchannel" });
       const bystanderAvatar = await pg.query<{ avatarUrl: string }>(
@@ -707,7 +707,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
           WHERE "viewerId" = 'viewer-delete-bystander' AND "channelId" = $1`,
         [OWN_CHANNEL]
       );
-      expect(bystanderAvatar[0].avatarUrl).toBe("");
+      expect(bystanderAvatar[0]!.avatarUrl).toBe("");
 
       for (const table of [
         "viewer_channel_messages",
@@ -757,7 +757,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
         `SELECT status FROM deletion_requests WHERE "viewerId" = $1`,
         [VIEWER]
       );
-      expect(request[0].status).toBe("executed");
+      expect(request[0]!.status).toBe("executed");
       const audits = await pg.query<{ action: string; ipAddress: string | null }>(
         `SELECT action, "ipAddress" FROM privacy_audit_logs WHERE "viewerId" = $1 ORDER BY action`,
         [VIEWER]
@@ -785,7 +785,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
         `SELECT "isAnonymized" FROM viewers WHERE id = $1`,
         [notDue]
       );
-      expect(viewer[0].isAnonymized).toBe(false);
+      expect(viewer[0]!.isAnonymized).toBe(false);
     });
   });
 
@@ -895,7 +895,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
           `SELECT "isAnonymized" FROM viewers WHERE id = $1`,
           [viewer]
         );
-        expect(row[0].isAnonymized).toBe(true);
+        expect(row[0]!.isAnonymized).toBe(true);
       } finally {
         await conn1.query("ROLLBACK").catch(() => undefined);
         await conn1.end();

@@ -176,7 +176,7 @@ describe("validateToken", () => {
 
     await tokenValidationService.validateToken("someToken");
 
-    const config = mockedAxios.get.mock.calls[0][1] as {
+    const config = mockedAxios.get.mock.calls[0]![1] as {
       validateStatus: (status: number) => boolean;
       timeout: number;
     };
@@ -1239,7 +1239,7 @@ describe("getTokensNeedingRefresh", () => {
       })
     );
     expect(result).toHaveLength(2);
-    expect(result[0].id).toBe("exp-1");
+    expect(result[0]!.id).toBe("exp-1");
   });
 
   it("passes failureCount lt MAX_FAILURE_COUNT (3) as filter", async () => {

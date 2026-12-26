@@ -140,7 +140,7 @@ function percentile(values: number[], p: number): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const index = Math.max(0, Math.ceil(sorted.length * p) - 1);
-  return Math.round(sorted[index] * 100) / 100;
+  return Math.round((sorted[index] ?? 0) * 100) / 100;
 }
 
 function average(values: number[]): number {

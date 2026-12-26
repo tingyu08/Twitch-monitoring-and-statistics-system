@@ -1,15 +1,12 @@
 import axios from "axios";
+import { z } from "zod";
 import { env } from "../config/env";
 import { readEnv } from "../config/env-schema";
-import { TimeoutError } from "./timeout.utils";
 import { RefreshTokenInvalidError } from "./errors";
+import { TimeoutError } from "./timeout.utils";
 import { logger } from "./logger";
 
 const OAUTH_REQUEST_TIMEOUT_MS = readEnv("TWITCH_OAUTH_TIMEOUT_MS");
-const OAUTH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS = Math.max(
-  1000,
-  readEnv("TWITCH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS") ?? OAUTH_REQUEST_TIMEOUT_MS
-);
 const OAUTH_MAX_ATTEMPTS = Math.max(readEnv("TWITCH_OAUTH_MAX_ATTEMPTS"), 1);
 const OAUTH_RETRY_BASE_DELAY_MS = readEnv("TWITCH_OAUTH_RETRY_BASE_DELAY_MS");
 
@@ -130,6 +127,55 @@ export interface TwitchUser {
   profile_image_url?: string;
 }
 
+// Twitch 回應以 zod 驗證邊界，不以 axios 的 any 直接
+// 流入呼叫端。改以 zod 驗證邊界，但刻意寬鬆：token 回應只強制
+// access_token（缺它回應根本不可用）；refresh_token/expires_in/scope
+// 缺失或型別異常一律降為 undefined，不 throw——交換路徑在撤銷 try 之外，
+// parse throw 會讓剛核發的 token 無人撤銷；refresh 路徑 throw 會被當
+// 暫時失敗，Twitch 若已輪替新 pair 就遺失。下游 token-persistence 本就
+// 容忍缺 refresh（不覆寫）與缺 expires（寫 null）。
+const twitchTokenResponseSchema = z.object({
+  access_token: z.string().min(1),
+  refresh_token: z
+    .string()
+    .nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined),
+  expires_in: z
+    .number()
+    .nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined),
+  // Twitch 回應實際有 scope 欄位（授權成功的 scope 清單）；舊型別沒宣告，
+  // auth.service 只能手寫清單存 DB，容易漂移。
+  scope: z
+    .array(z.string())
+    .nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined),
+});
+
+export type TwitchTokenResponse = z.infer<typeof twitchTokenResponseSchema>;
+
+const twitchUserResponseSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string().min(1),
+      display_name: z.string(),
+      login: z
+        .string()
+        .nullish()
+        .catch(undefined)
+        .transform((value) => value ?? undefined),
+      profile_image_url: z
+        .string()
+        .nullish()
+        .catch(undefined)
+        .transform((value) => value ?? undefined),
+    })
+  ),
+});
+
 // 次要項目：登入時請求的 scope 清單（單一來源，auth.controller
 // 與 auth.service 共用，避免手寫清單漂移）。
 // 只列實際有用的 scope：channel:read:subscriptions
@@ -200,14 +246,7 @@ export class TwitchOAuthClient {
   public async getAccessToken(
     code: string,
     options?: { redirectUri?: string; deadlineAt?: number }
-  ): Promise<{
-    access_token: string;
-    refresh_token: string;
-    expires_in: number;
-    // Twitch 回應實際有 scope 欄位（授權成功的 scope 清單）；舊型別沒宣告，
-    // auth.service 只能手寫清單存 DB，容易漂移。
-    scope?: string[];
-  }> {
+  ): Promise<TwitchTokenResponse> {
     const response = await withOAuthRetry(
       (timeoutMs) =>
         // secret 改放 form body，不進 URL query（URL 會被
@@ -230,7 +269,7 @@ export class TwitchOAuthClient {
       isPreSendOAuthError,
       options?.deadlineAt
     );
-    return response.data;
+    return twitchTokenResponseSchema.parse(response.data);
   }
 
   public async getUserInfo(
@@ -249,22 +288,22 @@ export class TwitchOAuthClient {
       isRetryableOAuthError,
       options?.deadlineAt
     );
-    return response.data.data?.[0] as TwitchUser;
+    const parsed = twitchUserResponseSchema.parse(response.data);
+    const user = parsed.data[0];
+    if (!user) {
+      // 空 data 明確 throw：回 undefined 會讓呼叫端下一行 TypeError；
+      // throw 走呼叫端 catch（撤 access、回 500）。
+      throw new Error("Twitch user info response contained no user");
+    }
+    return user;
   }
 
-  /**
-   * 讀取實況主訂閱資料並計算總數與分層統計
-   */
   /**
    * 使用 Refresh Token 刷新 Access Token
    * @param refreshToken 有效的 refresh token
    * @returns 新的 access token 和 refresh token
    */
-  public async refreshAccessToken(refreshToken: string): Promise<{
-    access_token: string;
-    refresh_token: string;
-    expires_in: number;
-  }> {
+  public async refreshAccessToken(refreshToken: string): Promise<TwitchTokenResponse> {
     // 記首次歧義嘗試（見 isAmbiguousOAuthError）。用物件而非
     // let，closure 內賦值才不會被 TS 窄化成 null。
     const state: { ambiguous: string | null } = { ambiguous: null };
@@ -292,7 +331,7 @@ export class TwitchOAuthClient {
           throw error;
         }
       });
-      return response.data;
+      return twitchTokenResponseSchema.parse(response.data);
     } catch (error: unknown) {
       if (axios.isAxiosError(error)) {
         const status = error.response?.status;
@@ -313,99 +352,6 @@ export class TwitchOAuthClient {
       throw new Error("Failed to refresh access token");
     }
   }
-
-  public async getBroadcasterSubscriptions(
-    broadcasterId: string,
-    accessToken: string
-  ): Promise<{
-    total: number;
-    byTier: { tier1: number; tier2: number; tier3: number };
-  }> {
-    const subscriptionsUrl = "https://api.twitch.tv/helix/subscriptions";
-    const MAX_PAGES = 100;
-    let total = 0;
-    const byTier = { tier1: 0, tier2: 0, tier3: 0 };
-    let cursor: string | undefined;
-    let page = 0;
-    // 整體時間上限，每頁逾時 × 100 頁最壞掛約 33 分鐘
-    const startedAt = Date.now();
-    const OVERALL_TIMEOUT_MS = 60000;
-
-    try {
-      do {
-        if (Date.now() - startedAt > OVERALL_TIMEOUT_MS) {
-          throw new TimeoutError("Twitch subscriptions overall timed out", OVERALL_TIMEOUT_MS);
-        }
-        const params: Record<string, string | number | undefined> = {
-          broadcaster_id: broadcasterId,
-          first: 100,
-          after: cursor,
-        };
-
-        const response = await axios.get(subscriptionsUrl, {
-          headers: {
-            "Client-Id": this.clientId,
-            Authorization: `Bearer ${accessToken}`,
-          },
-          params,
-          timeout: OAUTH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS,
-        });
-
-        const subscriptions: Array<{ tier: string; user_id?: string }> = (
-          response.data.data ?? []
-        ).filter(
-          (sub: { user_id?: string }) => sub.user_id !== broadcasterId // 排除本人
-        );
-        total += subscriptions.length;
-
-        subscriptions.forEach((sub) => {
-          switch (sub.tier) {
-            case "1000":
-              byTier.tier1++;
-              break;
-            case "2000":
-              byTier.tier2++;
-              break;
-            case "3000":
-              byTier.tier3++;
-              break;
-          }
-        });
-
-        cursor = response.data.pagination?.cursor;
-        page += 1;
-      } while (cursor && page < MAX_PAGES);
-
-      if (cursor) {
-        throw new Error(`Subscription pagination exceeded ${MAX_PAGES} pages`);
-      }
-    } catch (error: unknown) {
-      if (error instanceof TimeoutError) throw error;
-      if (axios.isAxiosError(error)) {
-        const status = error.response?.status;
-        if (status === 401) {
-          throw new Error("Unauthorized: Token may be expired or invalid");
-        }
-        if (status === 403) {
-          throw new Error("Forbidden: Broadcaster ID does not match token user or missing scope");
-        }
-        if (status === 429) {
-          throw new Error("Rate limit exceeded: Please try again later");
-        }
-        // 逾時保留型別，controller 才能回 504（PD 字串比對被
-        // 下面的通用訊息改寫掉，正式路徑永遠比不到）
-        if (!error.response && (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT")) {
-          throw new TimeoutError(
-            "Twitch subscriptions request timed out",
-            OAUTH_SUBSCRIPTIONS_PAGE_TIMEOUT_MS
-          );
-        }
-      }
-      throw new Error("Failed to get broadcaster subscriptions from Twitch");
-    }
-
-    return { total, byTier };
-  }
 }
 
 // 單例供方法形式使用
@@ -414,12 +360,7 @@ const clientInstance = new TwitchOAuthClient();
 export async function exchangeCodeForToken(
   code: string,
   options?: { redirectUri?: string; deadlineAt?: number }
-): Promise<{
-  access_token: string;
-  refresh_token: string;
-  expires_in: number;
-  scope?: string[];
-}> {
+): Promise<TwitchTokenResponse> {
   return clientInstance.getAccessToken(code, options);
 }
 

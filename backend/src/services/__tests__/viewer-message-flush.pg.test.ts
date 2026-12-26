@@ -108,7 +108,7 @@ async function aggRow(): Promise<AggRow> {
     [VIEWER_ID, CHANNEL_ID, `${dayKey} 00:00:00`]
   );
   expect(rows).toHaveLength(1);
-  return rows[0];
+  return rows[0]!;
 }
 
 async function dailyRow(): Promise<{ messageCount: number; emoteCount: number }> {
@@ -118,7 +118,7 @@ async function dailyRow(): Promise<{ messageCount: number; emoteCount: number }>
     [VIEWER_ID, CHANNEL_ID, `${dayKey} 00:00:00`]
   );
   expect(rows).toHaveLength(1);
-  return rows[0];
+  return rows[0]!;
 }
 
 async function lifetimeRow(): Promise<Record<string, unknown>> {
@@ -130,7 +130,7 @@ async function lifetimeRow(): Promise<Record<string, unknown>> {
     [VIEWER_ID, CHANNEL_ID]
   );
   expect(rows).toHaveLength(1);
-  return rows[0];
+  return rows[0]!;
 }
 
 async function messageCount(): Promise<number> {
@@ -138,7 +138,7 @@ async function messageCount(): Promise<number> {
     `SELECT COUNT(*)::text AS count FROM viewer_channel_messages WHERE "viewerId" = $1`,
     [VIEWER_ID]
   );
-  return Number(rows[0].count);
+  return Number(rows[0]!.count);
 }
 
 async function flushBatch(repo: ViewerMessageRepository, batch: ParsedMessage[]): Promise<void> {

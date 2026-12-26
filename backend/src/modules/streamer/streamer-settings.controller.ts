@@ -10,6 +10,11 @@ import {
   TwitchUpstreamError,
 } from "../../utils/errors";
 import { getSingleStringValue } from "../../utils/request-values";
+import {
+  createTemplateSchema,
+  updateSettingsSchema,
+  updateTemplateSchema,
+} from "./streamer-settings.schema";
 
 // Twitch 授權失效統一回 403 + TWITCH_REAUTH_REQUIRED，
 // 與 app session 401 及一般 403 區分，前端據此提示重新登入。
@@ -78,7 +83,12 @@ export class StreamerSettingsController {
       // service 失敗一律丟錯、成功才回 true，原本
       // `success === false` 的 400 分支不可達，移除；Twitch 拒絕內容時改由
       // BadRequestError 走下方 catch 回 400。
-      await streamerSettingsService.updateChannelInfo(streamerId, req.body);
+      // req.body 是 any；路由 validateRequest 已驗證，這裡以同一
+      // schema 再 parse 取得型別化 DTO（直呼 controller 也擋得住）。
+      await streamerSettingsService.updateChannelInfo(
+        streamerId,
+        updateSettingsSchema.body.parse(req.body)
+      );
       return res.json({ success: true });
     } catch (error) {
       if (error instanceof TwitchReauthRequiredError) {
@@ -137,7 +147,10 @@ export class StreamerSettingsController {
       if (!streamerId) {
         return sendError(res, 403, "FORBIDDEN", "Not a streamer or not authenticated");
       }
-      const template = await streamerSettingsService.createTemplate(streamerId, req.body);
+      const template = await streamerSettingsService.createTemplate(
+        streamerId,
+        createTemplateSchema.body.parse(req.body)
+      );
       return res.status(201).json(template);
     } catch (error) {
       // 模板數量達上限回 400 + 穩定 code（TEMPLATE_LIMIT_REACHED）。
@@ -165,7 +178,7 @@ export class StreamerSettingsController {
       const updatedTemplate = await streamerSettingsService.updateTemplate(
         streamerId,
         templateId,
-        req.body
+        updateTemplateSchema.body.parse(req.body)
       );
       return res.json(updatedTemplate);
     } catch (error) {

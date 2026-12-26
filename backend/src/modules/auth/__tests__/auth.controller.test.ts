@@ -10,6 +10,7 @@ import crypto from "crypto";
 import axios from "axios";
 import { env } from "../../../config/env";
 import { authLogger } from "../../../utils/logger";
+import { TimeoutError } from "../../../utils/timeout.utils";
 
 // Must mock prisma before auth modules are loaded (auth.controller -> auth.service -> prisma)
 jest.mock("../../../db/prisma", () => ({
@@ -86,7 +87,6 @@ describe("AuthController", () => {
       getOAuthUrl: jest.fn(),
       getAccessToken: jest.fn(),
       getUserInfo: jest.fn(),
-      getBroadcasterSubscriptions: jest.fn(),
     } as unknown as jest.Mocked<TwitchOAuthClient>;
 
     controller = new AuthController(mockTwitchClient);
@@ -628,6 +628,41 @@ describe("AuthController", () => {
       await controller.exchange(mockReq as Request, mockRes as Response);
 
       expect(statusMock).toHaveBeenCalledWith(504);
+    });
+
+    it("should return 504 on ETIMEDOUT axios error", async () => {
+      mockReq.body = { code: "auth_code" };
+      mockReq.cookies = {};
+
+      (AuthService.handleStreamerTwitchCallback as jest.Mock).mockRejectedValue({
+        message: "connect ETIMEDOUT 203.0.113.1:443",
+        code: "ETIMEDOUT",
+        isAxiosError: true,
+        response: undefined,
+      });
+      (axios.isAxiosError as unknown as jest.Mock).mockReturnValue(true);
+
+      await controller.exchange(mockReq as Request, mockRes as Response);
+
+      expect(statusMock).toHaveBeenCalledWith(504);
+    });
+
+    it("should return 504 on deadline TimeoutError (not an axios error)", async () => {
+      mockReq.body = { code: "auth_code" };
+      mockReq.cookies = {};
+
+      (AuthService.handleStreamerTwitchCallback as jest.Mock).mockRejectedValue(
+        new TimeoutError("Twitch OAuth login deadline exceeded", 0)
+      );
+      (axios.isAxiosError as unknown as jest.Mock).mockReturnValue(false);
+
+      await controller.exchange(mockReq as Request, mockRes as Response);
+
+      expect(statusMock).toHaveBeenCalledWith(504);
+      expect(jsonMock).toHaveBeenCalledWith({
+        error: "Token exchange timeout, please retry",
+        code: "AUTH_EXCHANGE_TIMEOUT",
+      });
     });
 
     it("should return 504 when axios error message contains timeout", async () => {

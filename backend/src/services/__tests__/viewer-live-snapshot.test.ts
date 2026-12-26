@@ -61,18 +61,18 @@ describe("overlayLiveSnapshot (AEK)", () => {
         },
       ]
     );
-    expect(result.isLive).toBe(true);
-    expect(result.viewerCount).toBe(999);
-    expect(result.streamStartedAt).toBe("2026-12-26T10:00:00.000Z");
-    expect(result.category).toBe("New Game");
+    expect(result!.isLive).toBe(true);
+    expect(result!.viewerCount).toBe(999);
+    expect(result!.streamStartedAt).toBe("2026-12-26T10:00:00.000Z");
+    expect(result!.category).toBe("New Game");
   });
 
   it("marks channels absent from the snapshot offline, keeping cached category", () => {
     const [result] = overlayLiveSnapshot([channel()], []);
-    expect(result.isLive).toBe(false);
-    expect(result.viewerCount).toBe(0);
-    expect(result.streamStartedAt).toBeNull();
-    expect(result.category).toBe("Old Game");
+    expect(result!.isLive).toBe(false);
+    expect(result!.viewerCount).toBe(0);
+    expect(result!.streamStartedAt).toBeNull();
+    expect(result!.category).toBe("Old Game");
   });
 
   it("keeps cached values for external channels absent from the snapshot", () => {

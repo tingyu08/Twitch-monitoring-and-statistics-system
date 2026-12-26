@@ -1,3 +1,4 @@
+import { toUtcDateKey } from "../../utils/iso-date";
 import { prisma } from "../../db/prisma";
 
 export interface SubscriptionDataPoint {
@@ -86,7 +87,7 @@ export async function getSubscriptionTrend(
   `;
 
   const dataPoints: SubscriptionDataPoint[] = snapshotRows.map((row) => ({
-    date: new Date(row.snapshotDate).toISOString().split("T")[0],
+    date: toUtcDateKey(new Date(row.snapshotDate)),
     subsTotal: Number(row.subsTotal),
     subsDelta: row.subsDelta == null ? null : Number(row.subsDelta),
   }));

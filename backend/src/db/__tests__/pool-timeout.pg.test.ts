@@ -50,8 +50,8 @@ describePg("pool-config timeouts (YU, real PostgreSQL)", () => {
       Array<{ lock_timeout: string; idle_timeout: string }>
     >`SELECT current_setting('lock_timeout') AS lock_timeout,
              current_setting('idle_in_transaction_session_timeout') AS idle_timeout`;
-    expect(rows[0].lock_timeout).toBe("1s");
-    expect(rows[0].idle_timeout).toBe("30s");
+    expect(rows[0]!.lock_timeout).toBe("1s");
+    expect(rows[0]!.idle_timeout).toBe("30s");
   });
 
   it("lock wait beyond lock_timeout fails with 55P03 classified transient+infrastructure", async () => {

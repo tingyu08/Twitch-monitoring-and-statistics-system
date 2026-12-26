@@ -270,7 +270,7 @@ describe("postHeartbeatHandler – interval validation (#6)", () => {
     makeTxMock({ dedupKeys: [`viewer-clamp:ch-clampchannel:${ts}:120`] });
     const written = await flushHeartbeatBuffer();
     expect(written).toHaveLength(1);
-    expect(written[0].watchSeconds).toBe(65);
+    expect(written[0]!.watchSeconds).toBe(65);
   });
 
   it("returns 503 when the buffer is full, without poisoning the dedup cache", async () => {
@@ -319,8 +319,8 @@ describe("postHeartbeatHandler – clock skew correction (review-r6-EW)", () => 
     makeTxMock({ dedupKeys: [`viewer-fast:ch-fastchannel:${rawTs}:60`] });
     const written = await flushHeartbeatBuffer();
     expect(written).toHaveLength(1);
-    expect(written[0].watchSeconds).toBe(60);
-    expect(Math.abs(written[0].heartbeatTimestamp.getTime() - (base - 60_000))).toBeLessThan(2000);
+    expect(written[0]!.watchSeconds).toBe(60);
+    expect(Math.abs(written[0]!.heartbeatTimestamp.getTime() - (base - 60_000))).toBeLessThan(2000);
   });
 
   it("corrects a clock 8h slow so the UTC date is right", async () => {
@@ -335,7 +335,7 @@ describe("postHeartbeatHandler – clock skew correction (review-r6-EW)", () => 
     expect(written).toHaveLength(1);
     const expectedDate = new Date(base - 60_000);
     expectedDate.setUTCHours(0, 0, 0, 0);
-    expect(written[0].date.getTime()).toBe(expectedDate.getTime());
+    expect(written[0]!.date.getTime()).toBe(expectedDate.getTime());
   });
 
   it("does not correct skew beyond 24h", async () => {
@@ -355,7 +355,7 @@ describe("postHeartbeatHandler – clock skew correction (review-r6-EW)", () => 
 
     makeTxMock({ dedupKeys: [`viewer-small:ch-smallchannel:${rawTs}:60`] });
     const written = await flushHeartbeatBuffer();
-    expect(written[0].heartbeatTimestamp.getTime()).toBe(base - 60_000);
+    expect(written[0]!.heartbeatTimestamp.getTime()).toBe(base - 60_000);
   });
 
   it("dedups a resend with a different sentAt (key uses raw timestamp)", async () => {
@@ -406,8 +406,8 @@ describe("flushHeartbeatBuffer – viewer eligibility filter (#8)", () => {
 
     const written = await flushHeartbeatBuffer();
     expect(written).toHaveLength(1);
-    expect(written[0].viewerId).toBe("viewer-ok");
-    expect(written[0].watchSeconds).toBe(60);
+    expect(written[0]!.viewerId).toBe("viewer-ok");
+    expect(written[0]!.watchSeconds).toBe(60);
   });
 
   it("filters out viewers who opted out of collectDailyWatchTime (H1)", async () => {
@@ -467,7 +467,7 @@ describe("flushHeartbeatBuffer – interval union clipping (#6)", () => {
 
     const written = await flushHeartbeatBuffer();
     expect(written).toHaveLength(1);
-    expect(written[0].watchSeconds).toBe(90);
+    expect(written[0]!.watchSeconds).toBe(90);
   });
 
   it("clips overlapping segments within the same batch", async () => {
@@ -485,7 +485,7 @@ describe("flushHeartbeatBuffer – interval union clipping (#6)", () => {
 
     const written = await flushHeartbeatBuffer();
     expect(written).toHaveLength(1);
-    expect(written[0].watchSeconds).toBe(90);
+    expect(written[0]!.watchSeconds).toBe(90);
   });
 });
 
@@ -565,7 +565,7 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
 
     const written = await flushHeartbeatBuffer();
     expect(written).toHaveLength(1);
-    expect(written[0].watchSeconds).toBe(20);
+    expect(written[0]!.watchSeconds).toBe(20);
   });
 
   it("does not let a message-source row compress the extension quota", async () => {
@@ -632,7 +632,7 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
 
     const written = await flushHeartbeatBuffer();
     expect(written).toHaveLength(1);
-    expect(written[0].watchSeconds).toBe(60);
+    expect(written[0]!.watchSeconds).toBe(60);
 
     // daily upsert 的取代規則涵蓋 'chat' 與 'message'
     const dailyCteCall = txMock.$queryRaw.mock.calls.find(([sql]) =>
@@ -745,8 +745,8 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
     }
 
     expect(written).toHaveLength(1);
-    expect(written[0].viewerId).toBe("viewer-good");
-    expect(written[0].watchSeconds).toBe(30);
+    expect(written[0]!.viewerId).toBe("viewer-good");
+    expect(written[0]!.watchSeconds).toBe(30);
     expect(mockLogger.error).toHaveBeenCalledWith("EXTENSION", expect.stringContaining("毒丸資料"));
     // DJ G1：只記筆數 + errorCode + 截短 hash，不能出現 viewer/channel 原文。
     const poisonLog = (mockLogger.error as jest.Mock).mock.calls.find(
@@ -804,7 +804,7 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
     }
 
     expect(written).toHaveLength(1);
-    expect(written[0].viewerId).toBe("viewer-good");
+    expect(written[0]!.viewerId).toBe("viewer-good");
     expect(mockLogger.error).not.toHaveBeenCalledWith(
       "EXTENSION",
       expect.stringContaining("毒丸資料")
@@ -911,7 +911,7 @@ describe("heartbeat lastWatchedAt uses the actual watch end (BM N6)", () => {
 
     const written = await flushHeartbeatBuffer();
     expect(written).toHaveLength(1);
-    expect(written[0].lastWatchedAt.getTime()).toBe(start + 1800 * 1000);
+    expect(written[0]!.lastWatchedAt.getTime()).toBe(start + 1800 * 1000);
 
     // lifetime upsert 帶的也是觀看結束時間
     const lifetimeCall = (txMock.$executeRaw as jest.Mock).mock.calls.find(([sql]) =>
@@ -932,9 +932,9 @@ describe("heartbeat lastWatchedAt uses the actual watch end (BM N6)", () => {
 
     const written = await flushHeartbeatBuffer();
     expect(written).toHaveLength(1);
-    const end = written[0].lastWatchedAt.getTime();
+    const end = written[0]!.lastWatchedAt.getTime();
     expect(end).toBeLessThan(start + 600 * 1000);
-    expect(end).toBe(start + written[0].watchSeconds * 1000);
+    expect(end).toBe(start + written[0]!.watchSeconds * 1000);
   });
 
   it("keeps the 24h requeue backstop on receive time, not on lastWatchedAt", async () => {

@@ -195,7 +195,7 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
     const diffAfterFirst = await prisma.$queryRaw<Array<{ mismatch: boolean }>>(
       buildDailyAggDiffSql(DAY)
     );
-    expect(diffAfterFirst[0].mismatch).toBe(false);
+    expect(diffAfterFirst[0]!.mismatch).toBe(false);
 
     const rows = await aggRows();
     const byId = new Map(rows.map((r) => [r.id, r]));
@@ -260,7 +260,7 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
       raids: 0,
       totalBits: 50,
     });
-    expect(rows[0].updatedDay).not.toBe("2026-01-01");
+    expect(rows[0]!.updatedDay).not.toBe("2026-01-01");
   });
 
   it("全一致日只剩匿名殘列：diff 判 mismatch、只刪殘列、一致列不動，修後 diff 一致", async () => {
@@ -281,7 +281,7 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
     const diffBefore = await prisma.$queryRaw<Array<{ mismatch: boolean }>>(
       buildDailyAggDiffSql(DAY)
     );
-    expect(diffBefore[0].mismatch).toBe(true);
+    expect(diffBefore[0]!.mismatch).toBe(true);
 
     const result = await rebuildDailyMessageAggs(DAY, DAY);
     expect(result.insertedRows).toBe(1);
@@ -293,7 +293,7 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
     const diffAfter = await prisma.$queryRaw<Array<{ mismatch: boolean }>>(
       buildDailyAggDiffSql(DAY)
     );
-    expect(diffAfter[0].mismatch).toBe(false);
+    expect(diffAfter[0]!.mismatch).toBe(false);
   });
 
   // 七欄逐欄單獨錯一欄（OR 改 AND 或刪任一欄的 mutant 靠全錯案抓不到）；
@@ -342,6 +342,6 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
     const result = await rebuildDailyMessageAggs(DAY, DAY);
     expect(result.insertedRows).toBe(1);
     const rows = await aggRows();
-    expect(rows[0].totalBits).toBe(50);
+    expect(rows[0]!.totalBits).toBe(50);
   });
 });

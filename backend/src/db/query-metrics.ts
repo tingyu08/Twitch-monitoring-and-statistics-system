@@ -17,7 +17,7 @@ function getDurationSnapshot(): number[] {
   const oldestIndex = (writeIndex - sampleCount + MAX_SAMPLES) % MAX_SAMPLES;
 
   for (let i = 0; i < sampleCount; i += 1) {
-    snapshot[i] = durationRing[(oldestIndex + i) % MAX_SAMPLES];
+    snapshot[i] = durationRing[(oldestIndex + i) % MAX_SAMPLES] ?? 0;
   }
 
   return snapshot;
@@ -40,7 +40,7 @@ export function getQueryStats(): {
   return {
     count,
     averageMs: avg,
-    p95Ms: sorted[p95Index],
-    maxMs: sorted[count - 1],
+    p95Ms: sorted[p95Index] ?? 0,
+    maxMs: sorted[count - 1] ?? 0,
   };
 }

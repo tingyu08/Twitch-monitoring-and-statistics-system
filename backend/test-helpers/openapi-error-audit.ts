@@ -124,7 +124,7 @@ function refComponent(response: RecordValue | undefined): string | null {
   const ref = response?.$ref;
   if (typeof ref !== "string") return null;
   const match = ref.match(/^#\/components\/responses\/(\w+)$/);
-  return match ? match[1] : null;
+  return match?.[1] ?? null;
 }
 
 /** 列出全部已文件化 4xx/5xx（供真文件測試斷言數量下限）。 */

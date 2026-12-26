@@ -6,6 +6,10 @@
  * 2. 聚合 Heartbeat 並發送到後端 API
  */
 
+import { CONTENT_PING_MESSAGE, reinjectContentScripts } from "./reinject";
+
+export { CONTENT_PING_MESSAGE, reinjectContentScripts };
+
 // ============ 常數定義 ============
 // 後端位址由建置期注入的 __API_ORIGIN__ 決定（見 vite.config.ts），
 // 與 manifest 的 host_permissions 同一個正規化過的 origin，不再寫死也不 fallback。
@@ -65,7 +69,7 @@ interface PendingSession extends WatchSession {
    * 存入時以 crypto.randomUUID 產生；舊版存入的項目沒有 id，認的時候
    * fallback 用 viewerId + channel + startTime 組合鍵。
    */
-  id?: string;
+  id?: string | undefined;
   /**
    * pending 期間的 5xx / 網路錯誤次數（2）：遙測用，不再是
    * 淘汰規則——淘汰改以 24h 年齡為準（見 PENDING_SESSION_MAX_AGE_MS）。
@@ -116,6 +120,42 @@ function isPendingSessionExpired(session: PendingSession): boolean {
   return Date.now() - startMs > PENDING_SESSION_MAX_AGE_MS;
 }
 
+// chrome.storage / runtime message 回傳含 any，以 unknown 收下逐欄窄化。
+function recordField(value: unknown, key: string): unknown {
+  return value !== null && typeof value === "object"
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+function stringField(value: unknown, key: string): string | undefined {
+  const field = recordField(value, key);
+  return typeof field === "string" ? field : undefined;
+}
+// pending 逐筆正規化：只要求 channel/startTime/heartbeatCount，其餘缺失給
+// 預設（舊版無 id、缺 pendingAttempts 照常保留）；rawCount 供 kept 比對清壞項目。
+async function readPendingSessions(): Promise<{ sessions: PendingSession[]; rawCount: number }> {
+  const result: unknown = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
+  const stored: unknown = recordField(result, PENDING_SESSIONS_KEY);
+  const raw: unknown[] = Array.isArray(stored) ? stored : [];
+  const sessions: PendingSession[] = [];
+  for (const item of raw) {
+    const channel = stringField(item, "channel");
+    const startTime = stringField(item, "startTime");
+    const heartbeatCount = recordField(item, "heartbeatCount");
+    if (!channel || !startTime || typeof heartbeatCount !== "number") continue;
+    const viewerId = recordField(item, "viewerId");
+    const pendingAttempts = recordField(item, "pendingAttempts");
+    sessions.push({
+      channel,
+      startTime,
+      heartbeatCount,
+      viewerId: typeof viewerId === "string" ? viewerId : null,
+      id: stringField(item, "id"),
+      pendingAttempts: typeof pendingAttempts === "number" ? pendingAttempts : 0,
+    });
+  }
+  return { sessions, rawCount: raw.length };
+}
+
 // ============ 狀態管理 ============
 let currentSession: WatchSession | null = null;
 let authToken: string | null = null;
@@ -145,10 +185,11 @@ export function decodeTokenViewerId(token: string): string | null {
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
-    const payloadB64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payloadB64 = (parts[1] ?? "").replace(/-/g, "+").replace(/_/g, "/");
     const padded = payloadB64.padEnd(Math.ceil(payloadB64.length / 4) * 4, "=");
-    const payload = JSON.parse(atob(padded)) as { viewerId?: unknown };
-    return typeof payload.viewerId === "string" ? payload.viewerId : null;
+    const payload: unknown = JSON.parse(atob(padded));
+    const viewerId = recordField(payload, "viewerId");
+    return typeof viewerId === "string" ? viewerId : null;
   } catch {
     return null;
   }
@@ -187,20 +228,15 @@ if (typeof chrome.storage.local.setAccessLevel === "function") {
 // LOGOUT / HEARTBEAT 不能等它。
 async function loadState(): Promise<void> {
   // 載入 Token 和 Session 狀態
-  const result = (await chrome.storage.local.get([
+  const result: unknown = await chrome.storage.local.get([
     "bmadToken",
     "bmadCurrentSession",
     VIEWER_ID_KEY,
     LOGOUT_PENDING_KEY,
-  ])) as {
-    bmadToken?: string;
-    bmadCurrentSession?: WatchSession;
-    bmadViewerId?: string;
-    bmadLogoutPending?: boolean;
-  };
+  ]);
 
   // 上次登出 storage 刪除失敗留下的旗標——不讀回舊 token，重試清除
-  if (result.bmadLogoutPending) {
+  if (recordField(result, LOGOUT_PENDING_KEY)) {
     await chrome.storage.local
       .remove([
         "bmadToken",
@@ -213,23 +249,32 @@ async function loadState(): Promise<void> {
     return;
   }
 
-  if (result.bmadToken && typeof result.bmadToken === "string") {
-    authToken = result.bmadToken;
+  const storedToken = stringField(result, "bmadToken");
+  if (storedToken) {
+    authToken = storedToken;
     console.log("[Bmad BG] Token loaded from storage");
   }
 
-  if (result.bmadViewerId && typeof result.bmadViewerId === "string") {
-    bmadViewerId = result.bmadViewerId;
+  const storedViewerId = stringField(result, VIEWER_ID_KEY);
+  if (storedViewerId) {
+    bmadViewerId = storedViewerId;
   }
 
   // P0 Fix: 恢復之前的 session 狀態（Service Worker 可能被暫停）
-  if (result.bmadCurrentSession && typeof result.bmadCurrentSession === "object") {
+  const storedSession: unknown = recordField(result, "bmadCurrentSession");
+  const sessionChannel = stringField(storedSession, "channel");
+  const sessionStartTime = stringField(storedSession, "startTime");
+  const sessionHeartbeatCount = recordField(storedSession, "heartbeatCount");
+  if (sessionChannel && sessionStartTime && typeof sessionHeartbeatCount === "number") {
     // 舊版 storage 的 session 沒有 viewerId，一律視為 null（送出時丟棄），
     // 不要用現有 token 去補章：舊 session 不一定屬於目前這個 token 的主人，
     // 因為 SYNC_TOKEN 以前是靜默換 token 的。
+    const sessionViewerId = recordField(storedSession, "viewerId");
     currentSession = {
-      ...result.bmadCurrentSession,
-      viewerId: result.bmadCurrentSession.viewerId ?? null,
+      channel: sessionChannel,
+      startTime: sessionStartTime,
+      heartbeatCount: sessionHeartbeatCount,
+      viewerId: typeof sessionViewerId === "string" ? sessionViewerId : null,
     };
     console.log("[Bmad BG] Session restored:", currentSession?.channel);
   }
@@ -257,6 +302,10 @@ function initialize(): Promise<void> {
     await setupSubmitAlarm();
     await retryPendingSessions();
   })();
+  // 失敗清快取，否則 onStartup 永遠拿到同一個 rejected promise。
+  initializePromise.catch(() => {
+    initializePromise = null;
+  });
   return initializePromise;
 }
 
@@ -270,8 +319,9 @@ async function setupSubmitAlarm() {
     return;
   }
 
-  // 建立週期性 alarm
-  chrome.alarms.create(SUBMIT_ALARM_NAME, {
+  // 建立週期性 alarm（await 而非 .catch：minimum_chrome_version 103，
+  // alarms.create 到 111 才回 Promise，舊版 .catch 會直接 throw）
+  await chrome.alarms.create(SUBMIT_ALARM_NAME, {
     delayInMinutes: SUBMIT_INTERVAL_MINUTES,
     periodInMinutes: SUBMIT_INTERVAL_MINUTES,
   });
@@ -280,11 +330,15 @@ async function setupSubmitAlarm() {
 }
 
 // 處理 alarm 觸發
-chrome.alarms.onAlarm.addListener(async (alarm) => {
+chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === SUBMIT_ALARM_NAME) {
-    // 等 loadState 完成再處理，冷啟動時不拿空狀態送。
-    await ready;
-    await handlePeriodicSubmit();
+    void (async () => {
+      // 等 loadState 完成再處理，冷啟動時不拿空狀態送。
+      await ready;
+      await handlePeriodicSubmit();
+    })().catch((error) => {
+      console.error("[Bmad BG] Periodic submit failed", error);
+    });
   }
 });
 
@@ -349,14 +403,10 @@ async function dropSessionsForOtherViewer(nextViewerId: string): Promise<void> {
   // pending 的讀-改-寫走共用鎖，避免與 retry 的合併寫回
   // 或 savePendingSession 互相覆寫。
   await withPendingLock(async () => {
-    const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
-    const stored = result[PENDING_SESSIONS_KEY];
-    const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
+    const { sessions: pendingSessions, rawCount } = await readPendingSessions();
     const kept = pendingSessions.filter((s) => s.viewerId === nextViewerId);
-    if (kept.length !== pendingSessions.length) {
-      console.log(
-        `[Bmad BG] Dropped ${pendingSessions.length - kept.length} pending sessions of another viewer`
-      );
+    if (kept.length !== rawCount) {
+      console.log(`[Bmad BG] Dropped ${rawCount - kept.length} pending sessions of another viewer`);
       await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: kept });
     }
   });
@@ -399,22 +449,36 @@ async function handleLogout(): Promise<void> {
 // async IIFE 裡先 await ready。HEARTBEAT 只回 ack，可以立刻回應，處理
 // 本身仍等 ready。await ready 是 handleHeartbeat 之前唯一的 await，所以
 // dedup 的 check-and-set 順序不受影響（見 handleHeartbeat 的註解）。
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === "HEARTBEAT") {
+chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) => {
+  const messageType = stringField(message, "type");
+  if (messageType === "HEARTBEAT") {
     sendResponse({ success: true });
-    void ready.then(() => handleHeartbeat(message.channel, message.timestamp));
+    const channel = stringField(message, "channel");
+    const timestamp = stringField(message, "timestamp");
+    if (channel && timestamp) {
+      // void promise 補 catch，不留 unhandled rejection。
+      void ready
+        .then(() => handleHeartbeat(channel, timestamp))
+        .catch((error) => {
+          console.error("[Bmad BG] Heartbeat handling failed", error);
+        });
+    }
     return true;
   }
 
   void (async () => {
     await ready;
-    if (message.type === "SYNC_TOKEN" || message.type === "LOGOUT") {
+    if (messageType === "SYNC_TOKEN" || messageType === "LOGOUT") {
       await withAuthMutationLock(async () => {
-        await handleAuthMessage(message, sender, sendResponse);
+        await handleAuthMessage(
+          { type: messageType, token: recordField(message, "token") },
+          sender,
+          sendResponse
+        );
       });
       return;
     }
-    if (message.type === "GET_STATUS") {
+    if (messageType === "GET_STATUS") {
       sendResponse({
         isAuthenticated: !!authToken,
         currentChannel: currentSession?.channel || null,
@@ -425,7 +489,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     console.error("[Bmad BG] Message handling failed", error);
     // SYNC_TOKEN 處理拋錯（如 storage 配額滿）也要回 success:false，
     // 前端走 FAILED 退避重試，而非誤判 STALE 提示重新整理
-    if (message.type === "SYNC_TOKEN" || message.type === "LOGOUT") {
+    if (messageType === "SYNC_TOKEN" || messageType === "LOGOUT") {
       try {
         sendResponse({ success: false, error: "Sync failed" });
       } catch {
@@ -747,9 +811,7 @@ async function savePendingSession(session: WatchSession): Promise<string | null>
       return;
     }
 
-    const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
-    const stored = result[PENDING_SESSIONS_KEY];
-    const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
+    const { sessions: pendingSessions } = await readPendingSessions();
 
     // 限制 pending sessions 數量，避免無限堆積
     if (pendingSessions.length >= MAX_PENDING_SESSIONS) {
@@ -771,11 +833,9 @@ async function savePendingSession(session: WatchSession): Promise<string | null>
 
 async function removePendingSession(id: string): Promise<void> {
   await withPendingLock(async () => {
-    const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
-    const stored = result[PENDING_SESSIONS_KEY];
-    const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
+    const { sessions: pendingSessions, rawCount } = await readPendingSessions();
     const kept = pendingSessions.filter((s) => pendingSessionId(s) !== id);
-    if (kept.length !== pendingSessions.length) {
+    if (kept.length !== rawCount) {
       await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: kept });
     }
   });
@@ -787,14 +847,10 @@ async function removePendingSession(id: string): Promise<void> {
  */
 async function pruneExpiredPendingSessions(): Promise<void> {
   await withPendingLock(async () => {
-    const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
-    const stored = result[PENDING_SESSIONS_KEY];
-    const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
+    const { sessions: pendingSessions, rawCount } = await readPendingSessions();
     const kept = pendingSessions.filter((s) => !isPendingSessionExpired(s));
-    if (kept.length !== pendingSessions.length) {
-      console.log(
-        `[Bmad BG] Pruned ${pendingSessions.length - kept.length} expired pending sessions`
-      );
+    if (kept.length !== rawCount) {
+      console.log(`[Bmad BG] Pruned ${rawCount - kept.length} expired pending sessions`);
       await chrome.storage.local.set({ [PENDING_SESSIONS_KEY]: kept });
     }
   });
@@ -816,9 +872,7 @@ async function retryPendingSessions() {
       return; // 沒有 token 就不嘗試
     }
 
-    const result = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
-    const stored = result[PENDING_SESSIONS_KEY];
-    const pendingSessions: PendingSession[] = Array.isArray(stored) ? stored : [];
+    const { sessions: pendingSessions } = await readPendingSessions();
 
     if (pendingSessions.length === 0) {
       return;
@@ -840,6 +894,7 @@ async function retryPendingSessions() {
 
     for (let i = 0; i < batch.length; i++) {
       const session = batch[i];
+      if (!session) continue;
       if (isPendingSessionExpired(session)) {
         continue; // 迴圈期間才過期的，直接丟棄
       }
@@ -855,21 +910,18 @@ async function retryPendingSessions() {
         // 限流時立即停止，剩下的原樣保留（不消耗重試次數）。
         // 401 過期比照 429：token 失效對後面的 session 也一樣，停在這裡等
         // 本人重新同步。
-        stillPending.push(session);
-        for (let j = i + 1; j < batch.length; j++) {
-          stillPending.push(batch[j]);
-        }
+        stillPending.push(session, ...batch.slice(i + 1));
         break;
       }
       // transient（5xx / 網路錯誤）：次數 +1 後停下來，剩下的原樣保留；
       // 後端掛了，繼續打只是浪費。
-      stillPending.push({
-        ...session,
-        pendingAttempts: (session.pendingAttempts ?? 0) + 1,
-      });
-      for (let j = i + 1; j < batch.length; j++) {
-        stillPending.push(batch[j]);
-      }
+      stillPending.push(
+        {
+          ...session,
+          pendingAttempts: (session.pendingAttempts ?? 0) + 1,
+        },
+        ...batch.slice(i + 1)
+      );
       break;
     }
 
@@ -883,9 +935,7 @@ async function retryPendingSessions() {
         console.log("[Bmad BG] Pending sessions changed during retry, skipping write-back");
         return;
       }
-      const freshResult = await chrome.storage.local.get([PENDING_SESSIONS_KEY]);
-      const freshStored = freshResult[PENDING_SESSIONS_KEY];
-      const fresh: PendingSession[] = Array.isArray(freshStored) ? freshStored : [];
+      const { sessions: fresh } = await readPendingSessions();
       // 換人後留下來的只可能是新使用者的；登出後（bmadViewerId 為 null）
       // 全部丟棄，不要合併回去。
       const survivors = bmadViewerId ? stillPending.filter((s) => s.viewerId === bmadViewerId) : [];
@@ -902,85 +952,16 @@ async function retryPendingSessions() {
 }
 
 // ============ 啟動 ============
-initialize().then(() => {
-  console.log("[Bmad BG] Background Service Worker initialized");
-});
+initialize()
+  .then(() => console.log("[Bmad BG] Background Service Worker initialized"))
+  .catch((error) => console.error("[Bmad BG] Background initialization failed", error));
 
 // Service Worker 喚醒時也要初始化
 chrome.runtime.onStartup.addListener(() => {
-  initialize();
+  initialize().catch((error) => {
+    console.error("[Bmad BG] Background initialization failed", error);
+  });
 });
-
-/**
- * Chrome 安裝/更新/重載 extension 時不會自動把 content script
- * 注入「已開啟」的分頁，舊的 content script 失去 runtime 後無聲停止送 heartbeat。
- * 依 manifest content_scripts 的 matches 找出既有分頁並用 scripting API 重新注入
- * （js 路徑取 build 後 manifest 內的實際檔名，不寫死）。只處理 install/update：
- * chrome_update（瀏覽器更新）重啟後分頁會正常注入，再注入會重複執行。
- * 單一分頁失敗（chrome:// 頁、分頁已關、無權限）只記 log，不影響其他分頁。
- */
-/**
- * 以 chrome.tabs.sendMessage ping 探測分頁內是否有「本 runtime」的
- * 存活 content script，取代 EP 的 globalThis 標記。舊 orphan（extension 更新/停用
- * 再啟用前注入的）收不到新 runtime 的訊息，ping 必然失敗，所以不會誤擋重新注入；
- * 不再依賴 isolated world 是否隨 extension 重新配發。名稱須與 content script 一致。
- */
-export const CONTENT_PING_MESSAGE = "BMAD_CONTENT_PING";
-
-/**
- * 本 service worker 已成功注入的分頁。注入前先佔位（同步檢查並加入，
- * 擋住 module 載入與 onInstalled 兩次掃描並行時的重複注入），注入失敗就清掉，
- * 下次掃描仍可重試。service worker 重啟後清空，屆時改由 ping 判斷。
- */
-const injectedTabs = new Set<number>();
-
-async function hasLiveContentScript(tabId: number): Promise<boolean> {
-  try {
-    const response: unknown = await chrome.tabs.sendMessage(
-      tabId,
-      { type: CONTENT_PING_MESSAGE },
-      { frameId: 0 }
-    );
-    return (response as { alive?: unknown } | undefined)?.alive === true;
-  } catch {
-    // 無接收端（沒有 content script 或只剩 orphan）
-    return false;
-  }
-}
-
-export async function reinjectContentScripts(
-  options: { skipLoadingTabs?: boolean } = {}
-): Promise<void> {
-  const entries = chrome.runtime.getManifest().content_scripts ?? [];
-  for (const entry of entries) {
-    const files = entry.js ?? [];
-    if (files.length === 0 || !entry.matches?.length) continue;
-    let tabs: chrome.tabs.Tab[];
-    try {
-      tabs = await chrome.tabs.query({ url: entry.matches });
-    } catch (error) {
-      console.warn("[Bmad BG] Failed to query tabs for re-injection", error);
-      continue;
-    }
-    for (const tab of tabs) {
-      if (tab.id === undefined || tab.discarded) continue;
-      // 載入中的分頁交給 manifest 自動注入，避免瀏覽器啟動時重複注入。
-      if (options.skipLoadingTabs && tab.status === "loading") continue;
-      const tabId = tab.id;
-      // ping 有回應代表本 runtime 的實例存活，略過；沒回應才注入。
-      if (injectedTabs.has(tabId)) continue;
-      if (await hasLiveContentScript(tabId)) continue;
-      if (injectedTabs.has(tabId)) continue; // ping 期間另一輪已佔位
-      injectedTabs.add(tabId);
-      try {
-        await chrome.scripting.executeScript({ target: { tabId }, files });
-      } catch (error) {
-        injectedTabs.delete(tabId);
-        console.warn(`[Bmad BG] Failed to re-inject content script into tab ${tabId}`, error);
-      }
-    }
-  }
-}
 
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason !== "install" && details.reason !== "update") return;

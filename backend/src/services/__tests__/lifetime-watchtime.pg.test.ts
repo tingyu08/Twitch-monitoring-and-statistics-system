@@ -121,7 +121,7 @@ function expectedMostActiveMonth(): { month: string; count: number } {
   }
   const [month, count] = [...counts.entries()].sort(
     (a, b) => b[1] - a[1] || b[0].localeCompare(a[0])
-  )[0];
+  )[0]!;
   return { month, count };
 }
 
@@ -359,7 +359,7 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
         WHERE "viewerId" = 'viewer-pct-high' AND "channelId" = $1`,
         [CHANNEL_ID]
       );
-      expect(afterDelete[0].watchTimePercentile).toBeCloseTo(50);
+      expect(afterDelete[0]!.watchTimePercentile).toBeCloseTo(50);
     });
   });
 
@@ -385,7 +385,7 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
         [WATCH_VIEWER, WATCH_CHANNEL, `${dayKey(1)} 00:00:00`]
       );
       expect(rows).toHaveLength(1);
-      return rows[0];
+      return rows[0]!;
     }
 
     async function lifetimeAndSummaryMinutes(): Promise<{ lifetime: number; summary: number }> {
@@ -398,7 +398,7 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
         [WATCH_VIEWER, WATCH_CHANNEL]
       );
       expect(rows).toHaveLength(1);
-      return rows[0];
+      return rows[0]!;
     }
 
     beforeAll(async () => {

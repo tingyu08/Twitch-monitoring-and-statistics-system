@@ -95,9 +95,9 @@ describe("mergeFollowedChannels", () => {
 
     const merged = mergeFollowedChannels(fresh, previous);
 
-    expect(merged[0].viewerCount).toBe(160);
-    expect(merged[0].totalWatchMinutes).toBe(100);
-    expect(merged[0].messageCount).toBe(0);
+    expect(merged[0]!.viewerCount).toBe(160);
+    expect(merged[0]!.totalWatchMinutes).toBe(100);
+    expect(merged[0]!.messageCount).toBe(0);
   });
 
   it("keeps fresh socket viewerCount over older poll cache (TP)", () => {
@@ -111,7 +111,7 @@ describe("mergeFollowedChannels", () => {
       }),
     ];
     const fresh = [createChannel({ isLive: true, viewerCount: 100, streamStartedAt: started })];
-    expect(mergeFollowedChannels(fresh, previous)[0].viewerCount).toBe(130);
+    expect(mergeFollowedChannels(fresh, previous)[0]!.viewerCount).toBe(130);
     const stale = [
       createChannel({
         isLive: true,
@@ -120,7 +120,7 @@ describe("mergeFollowedChannels", () => {
         viewerCountAt: Date.now() - 200_000,
       }),
     ];
-    expect(mergeFollowedChannels(fresh, stale)[0].viewerCount).toBe(100);
+    expect(mergeFollowedChannels(fresh, stale)[0]!.viewerCount).toBe(100);
   });
 
   // 請求開始後到的開台/關台推播不被慢輪詢舊回應蓋回；請求在推播後開始則 fresh 為準
@@ -131,8 +131,8 @@ describe("mergeFollowedChannels", () => {
     ];
     const staleOffline = [createChannel({ isLive: false, streamStartedAt: null, viewerCount: 0 })];
     const mergedOnline = mergeFollowedChannels(staleOffline, onlinePush, fetchStartedAt);
-    expect(mergedOnline[0].isLive).toBe(true);
-    expect(mergedOnline[0].viewerCount).toBe(5);
+    expect(mergedOnline[0]!.isLive).toBe(true);
+    expect(mergedOnline[0]!.viewerCount).toBe(5);
 
     const offlinePush = [
       createChannel({
@@ -143,9 +143,9 @@ describe("mergeFollowedChannels", () => {
       }),
     ];
     const staleOnline = [createChannel({ isLive: true, viewerCount: 99 })];
-    expect(mergeFollowedChannels(staleOnline, offlinePush, fetchStartedAt)[0].isLive).toBe(false);
+    expect(mergeFollowedChannels(staleOnline, offlinePush, fetchStartedAt)[0]!.isLive).toBe(false);
     // fetch 在推播之後開始：fresh 為準
-    expect(mergeFollowedChannels(staleOnline, offlinePush, fetchStartedAt + 2000)[0].isLive).toBe(
+    expect(mergeFollowedChannels(staleOnline, offlinePush, fetchStartedAt + 2000)[0]!.isLive).toBe(
       true
     );
   });
@@ -157,15 +157,15 @@ describe("mergeFollowedChannels", () => {
     const previous = [createChannel({ messageCount: 28, messageCountAt: fetchStartedAt + 1000 })];
     const stale = [createChannel({ messageCount: 25 })];
     const merged = mergeFollowedChannels(stale, previous, fetchStartedAt);
-    expect(merged[0].messageCount).toBe(28);
-    expect(merged[0].messageCountAt).toBe(fetchStartedAt + 1000);
+    expect(merged[0]!.messageCount).toBe(28);
+    expect(merged[0]!.messageCountAt).toBe(fetchStartedAt + 1000);
     // fetch 在增量之後開始：fresh 為準
-    expect(mergeFollowedChannels(stale, previous, fetchStartedAt + 2000)[0].messageCount).toBe(25);
+    expect(mergeFollowedChannels(stale, previous, fetchStartedAt + 2000)[0]!.messageCount).toBe(25);
     // fresh 已含增量（>= 推播值）：用 fresh 且不保留時間戳
     const caughtUp = [createChannel({ messageCount: 30 })];
     const mergedCaughtUp = mergeFollowedChannels(caughtUp, previous, fetchStartedAt);
-    expect(mergedCaughtUp[0].messageCount).toBe(30);
-    expect(mergedCaughtUp[0].messageCountAt).toBeUndefined();
+    expect(mergedCaughtUp[0]!.messageCount).toBe(30);
+    expect(mergedCaughtUp[0]!.messageCountAt).toBeUndefined();
   });
 
   it("falls back to previous title/game/start data when fresh fields are missing", () => {
@@ -186,9 +186,9 @@ describe("mergeFollowedChannels", () => {
 
     const merged = mergeFollowedChannels(fresh, previous);
 
-    expect(merged[0].currentTitle).toBe("Previous title");
-    expect(merged[0].currentGameName).toBe("Previous game");
-    expect(merged[0].currentStreamStartedAt).toBe("2026-02-24T09:00:00.000Z");
+    expect(merged[0]!.currentTitle).toBe("Previous title");
+    expect(merged[0]!.currentGameName).toBe("Previous game");
+    expect(merged[0]!.currentStreamStartedAt).toBe("2026-02-24T09:00:00.000Z");
   });
 
   it("keeps fresh title/game/start data when present", () => {
@@ -225,9 +225,9 @@ describe("mergeFollowedChannels", () => {
       }),
     ];
     const merged = mergeFollowedChannels(fresh, previous);
-    expect(merged[0].currentTitle).toBe("Fresh title");
-    expect(merged[0].currentGameName).toBe("Previous game");
-    expect(merged[0].currentStreamStartedAt).toBe("2026-02-24T09:00:00.000Z");
+    expect(merged[0]!.currentTitle).toBe("Fresh title");
+    expect(merged[0]!.currentGameName).toBe("Previous game");
+    expect(merged[0]!.currentStreamStartedAt).toBe("2026-02-24T09:00:00.000Z");
   });
 
   it("does not keep push viewerCount for a different stream or offline side (AAX)", () => {
@@ -242,14 +242,14 @@ describe("mergeFollowedChannels", () => {
         viewerCountAt: now,
       }),
     ];
-    expect(mergeFollowedChannels(fresh, differentStream)[0].viewerCount).toBe(100);
+    expect(mergeFollowedChannels(fresh, differentStream)[0]!.viewerCount).toBe(100);
     const previousOffline = [
       createChannel({ isLive: false, viewerCount: 130, viewerCountAt: now }),
     ];
-    expect(mergeFollowedChannels(fresh, previousOffline)[0].viewerCount).toBe(100);
+    expect(mergeFollowedChannels(fresh, previousOffline)[0]!.viewerCount).toBe(100);
     const freshOffline = [createChannel({ isLive: false, viewerCount: 0 })];
     const previousLive = [createChannel({ viewerCount: 130, viewerCountAt: now })];
-    expect(mergeFollowedChannels(freshOffline, previousLive)[0].viewerCount).toBe(0);
+    expect(mergeFollowedChannels(freshOffline, previousLive)[0]!.viewerCount).toBe(0);
   });
 
   it("does not keep push viewerCount at exactly the 180s freshness boundary (AAX)", () => {
@@ -258,9 +258,9 @@ describe("mergeFollowedChannels", () => {
     try {
       const fresh = [createChannel({ viewerCount: 100 })];
       const atBoundary = [createChannel({ viewerCount: 130, viewerCountAt: now - 180_000 })];
-      expect(mergeFollowedChannels(fresh, atBoundary)[0].viewerCount).toBe(100);
+      expect(mergeFollowedChannels(fresh, atBoundary)[0]!.viewerCount).toBe(100);
       const justInside = [createChannel({ viewerCount: 130, viewerCountAt: now - 179_999 })];
-      expect(mergeFollowedChannels(fresh, justInside)[0].viewerCount).toBe(130);
+      expect(mergeFollowedChannels(fresh, justInside)[0]!.viewerCount).toBe(130);
     } finally {
       nowSpy.mockRestore();
     }
@@ -279,7 +279,7 @@ describe("mergeFollowedChannels", () => {
     const fresh = [
       createChannel({ streamStartedAt: null, currentStreamStartedAt: undefined, viewerCount: 100 }),
     ];
-    expect(mergeFollowedChannels(fresh, previous)[0].viewerCount).toBe(100);
+    expect(mergeFollowedChannels(fresh, previous)[0]!.viewerCount).toBe(100);
 
     const fetchStartedAt = 1_000_000;
     const previousPush = [
@@ -290,14 +290,14 @@ describe("mergeFollowedChannels", () => {
         liveStatusAt: fetchStartedAt + 1000,
       }),
     ];
-    expect(mergeFollowedChannels(fresh, previousPush, fetchStartedAt)[0].viewerCount).toBe(5);
+    expect(mergeFollowedChannels(fresh, previousPush, fetchStartedAt)[0]!.viewerCount).toBe(5);
   });
 
   it("keeps previous liveStatusAt even when fetch started later, adds no key otherwise (AAX)", () => {
     const fetchStartedAt = 1_000_000;
     const previous = [createChannel({ liveStatusAt: fetchStartedAt - 1000 })];
     const fresh = [createChannel()];
-    expect(mergeFollowedChannels(fresh, previous, fetchStartedAt)[0].liveStatusAt).toBe(
+    expect(mergeFollowedChannels(fresh, previous, fetchStartedAt)[0]!.liveStatusAt).toBe(
       fetchStartedAt - 1000
     );
     const noPush = mergeFollowedChannels(fresh, [createChannel()], fetchStartedAt);
@@ -327,12 +327,12 @@ describe("mergeFollowedChannels", () => {
       }),
     ];
     const merged = mergeFollowedChannels(fresh, previous, fetchStartedAt);
-    expect(merged[0].streamStartedAt).toBe("2026-02-24T11:00:00.000Z");
-    expect(merged[0].viewerCount).toBe(7);
-    expect(merged[0].currentViewerCount).toBe(7);
-    expect(merged[0].viewerCountAt).toBe(fetchStartedAt + 500);
-    expect(merged[0].currentTitle).toBe("Fresh title");
-    expect(merged[0].currentGameName).toBe("Fresh game");
+    expect(merged[0]!.streamStartedAt).toBe("2026-02-24T11:00:00.000Z");
+    expect(merged[0]!.viewerCount).toBe(7);
+    expect(merged[0]!.currentViewerCount).toBe(7);
+    expect(merged[0]!.viewerCountAt).toBe(fetchStartedAt + 500);
+    expect(merged[0]!.currentTitle).toBe("Fresh title");
+    expect(merged[0]!.currentGameName).toBe("Fresh game");
   });
 
   it("offline push clears fresh currentStreamStartedAt (AAX)", () => {
@@ -348,8 +348,8 @@ describe("mergeFollowedChannels", () => {
     ];
     const fresh = [createChannel({ currentStreamStartedAt: "2026-02-24T10:00:00.000Z" })];
     const merged = mergeFollowedChannels(fresh, previous, fetchStartedAt);
-    expect(merged[0].isLive).toBe(false);
-    expect(merged[0].currentStreamStartedAt).toBeUndefined();
+    expect(merged[0]!.isLive).toBe(false);
+    expect(merged[0]!.currentStreamStartedAt).toBeUndefined();
   });
 
   it("does not overwrite live state at the fetch-start boundary or when state is unchanged (AAX)", () => {
@@ -358,7 +358,7 @@ describe("mergeFollowedChannels", () => {
       createChannel({ isLive: false, viewerCount: 0, liveStatusAt: fetchStartedAt }),
     ];
     const fresh = [createChannel({ viewerCount: 100 })];
-    expect(mergeFollowedChannels(fresh, atBoundary, fetchStartedAt)[0].isLive).toBe(true);
+    expect(mergeFollowedChannels(fresh, atBoundary, fetchStartedAt)[0]!.isLive).toBe(true);
 
     const sameState = [
       createChannel({
@@ -376,25 +376,25 @@ describe("mergeFollowedChannels", () => {
       }),
     ];
     const merged = mergeFollowedChannels(freshTitled, sameState, fetchStartedAt);
-    expect(merged[0].viewerCount).toBe(100);
-    expect(merged[0].currentTitle).toBe("Fresh title");
+    expect(merged[0]!.viewerCount).toBe(100);
+    expect(merged[0]!.currentTitle).toBe("Fresh title");
   });
 
   it("message delta boundaries: equal timestamps/counts and missing fetch start keep fresh (AAX)", () => {
     const fetchStartedAt = 1_000_000;
     const fresh = [createChannel({ messageCount: 25 })];
     const atBoundary = [createChannel({ messageCount: 28, messageCountAt: fetchStartedAt })];
-    expect(mergeFollowedChannels(fresh, atBoundary, fetchStartedAt)[0].messageCount).toBe(25);
+    expect(mergeFollowedChannels(fresh, atBoundary, fetchStartedAt)[0]!.messageCount).toBe(25);
     const equalCount = [createChannel({ messageCount: 25, messageCountAt: fetchStartedAt + 1000 })];
     const mergedEqual = mergeFollowedChannels(fresh, equalCount, fetchStartedAt);
-    expect(mergedEqual[0].messageCount).toBe(25);
+    expect(mergedEqual[0]!.messageCount).toBe(25);
     expect(mergedEqual[0]).not.toHaveProperty("messageCountAt");
     const newer = [createChannel({ messageCount: 28, messageCountAt: fetchStartedAt + 1000 })];
-    expect(mergeFollowedChannels(fresh, newer)[0].messageCount).toBe(25);
+    expect(mergeFollowedChannels(fresh, newer)[0]!.messageCount).toBe(25);
     const livePush = [
       createChannel({ isLive: false, viewerCount: 0, liveStatusAt: fetchStartedAt + 1000 }),
     ];
-    expect(mergeFollowedChannels(fresh, livePush)[0].isLive).toBe(true);
+    expect(mergeFollowedChannels(fresh, livePush)[0]!.isLive).toBe(true);
   });
 
   it("push overwrite copies all viewer fields without mutating frozen inputs (AAX)", () => {
@@ -441,7 +441,7 @@ describe("viewer hooks", () => {
 
     // 快取先以舊值 success，fetch 完成後才換成 fresh 數值
     await waitFor(() => {
-      expect(result.current.data?.[0].viewerCount).toBe(160);
+      expect(result.current.data?.[0]!.viewerCount).toBe(160);
     });
     expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(1);
   });
@@ -476,7 +476,7 @@ describe("viewer hooks", () => {
     });
 
     expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(2);
-    expect(result.current.data?.[0].id).toBe("channel-retry");
+    expect(result.current.data?.[0]!.id).toBe("channel-retry");
   });
 
   // 429 暫停輪詢、依 Retry-After 退避，退避期間手動 refetch 不打網路
@@ -488,7 +488,7 @@ describe("viewer hooks", () => {
     function getRefetchInterval(queryClient: QueryClient): number {
       const query = queryClient.getQueryCache().find({ queryKey: ["viewer", "channels"] });
       if (!query) throw new Error("query not found");
-      const option = query.observers[0].options.refetchInterval;
+      const option = query.observers[0]!.options.refetchInterval;
       if (typeof option !== "function") throw new Error("refetchInterval should be a function");
       return option(query as never) as number;
     }
@@ -539,7 +539,7 @@ describe("viewer hooks", () => {
       await waitFor(() => expect(result.current.error).toBeInstanceOf(HttpClientError));
       expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(2);
       // 舊資料保留
-      expect(result.current.data?.[0].id).toBe("kept");
+      expect(result.current.data?.[0]!.id).toBe("kept");
 
       const interval = getRefetchInterval(queryClient);
       expect(interval).toBeGreaterThan(CHANNELS_POLL_INTERVAL_MS);
@@ -557,7 +557,7 @@ describe("viewer hooks", () => {
       // errorUpdatedAt 在退避期間 refetch 可能有毫秒級漂移，
       // 斷言重點是截止時間不被延長一個 Retry-After，容許 1 秒誤差
       expect(state.errorUpdatedAt + (error.retryAfterMs ?? 0)).toBeLessThanOrEqual(until + 1000);
-      expect(result.current.data?.[0].id).toBe("kept");
+      expect(result.current.data?.[0]!.id).toBe("kept");
 
       // 退避期滿後恢復打網路與 20 秒輪詢
       const realNow = Date.now();
@@ -566,7 +566,7 @@ describe("viewer hooks", () => {
         await result.current.refetch();
       });
       expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(3);
-      expect(result.current.data?.[0].id).toBe("fresh");
+      expect(result.current.data?.[0]!.id).toBe("fresh");
       expect(getRefetchInterval(queryClient)).toBe(CHANNELS_POLL_INTERVAL_MS);
     });
 

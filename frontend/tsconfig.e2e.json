@@ -1,8 +1,8 @@
 {
-  // 第 6 輪審查 WY：e2e 與 playwright.config.ts 以前不在任何 tsconfig 內，
-  // CI 的 tsc 從未檢查。獨立一份而非併入主 tsconfig：主 tsconfig 帶 jest
-  // 型別，spec 漏 import expect/test 時照樣通過；這裡 types 只留 node，
-  // Playwright 型別由 @playwright/test 的 import 帶入。
+  // e2e 與 playwright.config.ts 用獨立一份而非併入主 tsconfig：主
+  // tsconfig 帶 jest 型別，spec 漏 import expect/test 時照樣通過；
+  // 這裡 types 只留 node，Playwright 型別由 @playwright/test 的
+  // import 帶入。
   // CI：npx tsc --noEmit -p tsconfig.e2e.json（frontend job）
   "extends": "./tsconfig.json",
   "compilerOptions": {

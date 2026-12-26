@@ -127,7 +127,7 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
     expect(merged).toBe(2);
     const sessionA = await rowsOf("session-a");
     expect(sessionA.map((r) => r.viewerCount)).toEqual([15, 99]);
-    expect(sessionA[1].id).toBe("a-single");
+    expect(sessionA[1]!.id).toBe("a-single");
     expect((await rowsOf("session-b")).map((r) => r.viewerCount)).toEqual([200]);
   });
 
@@ -198,6 +198,6 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
 
     await runDownsample();
 
-    expect((await rowsOf("session-a"))[0].chatCount).toBe(0);
+    expect((await rowsOf("session-a"))[0]!.chatCount).toBe(0);
   });
 });

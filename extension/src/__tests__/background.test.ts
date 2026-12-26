@@ -53,6 +53,7 @@ let liveTabs: Set<number>;
 let alarms: Map<string, { name: string }>;
 let deferredGets: Array<{ snapshot: Record<string, unknown>; resolve: () => void }>;
 let deferNextGet: boolean;
+let failNextAlarmGet: boolean;
 let fetchImpl: ((url: string) => Promise<FetchResponse>) | null;
 // 記錄 fetch init 以斷言逾時 signal
 let fetchInits: Array<RequestInit | undefined>;
@@ -80,6 +81,7 @@ function installChromeMock(): void {
   alarms = new Map();
   deferredGets = [];
   deferNextGet = false;
+  failNextAlarmGet = false;
   fetchImpl = null;
   fetchInits = [];
 
@@ -154,7 +156,13 @@ function installChromeMock(): void {
       }),
     },
     alarms: {
-      get: vi.fn((name: string) => Promise.resolve(alarms.get(name))),
+      get: vi.fn((name: string) => {
+        if (failNextAlarmGet) {
+          failNextAlarmGet = false;
+          return Promise.reject(new Error("alarms.get failed"));
+        }
+        return Promise.resolve(alarms.get(name));
+      }),
       create: vi.fn((name: string) => {
         alarms.set(name, { name });
       }),
@@ -205,7 +213,10 @@ function sendMessage(
 
 async function fireAlarm(): Promise<void> {
   if (!alarmListener) throw new Error("no alarm listener registered");
-  await alarmListener({ name: "bmad-submit-session", scheduledTime: Date.now() });
+  // alarm listener 已改同步 + void IIFE（misused-promise），
+  // 測試改以 flush 等 microtask 鏈跑完，不再 await listener 回傳值。
+  alarmListener({ name: "bmad-submit-session", scheduledTime: Date.now() });
+  await flush();
 }
 
 function resolveDeferredGets(): void {
@@ -252,6 +263,21 @@ describe("background service worker (stage Q)", () => {
     expect(chrome.storage.local.setAccessLevel).toHaveBeenCalledWith({
       accessLevel: "TRUSTED_CONTEXTS",
     });
+  });
+
+  // initialize 失敗須清掉快取的 promise，onStartup 才能重試；
+  // 否則 alarm 永遠建不起來、週期送出停擺。
+  it("retries initialize on startup after the first attempt fails", async () => {
+    failNextAlarmGet = true;
+    await importBackground();
+    await flush();
+    expect(alarms.size).toBe(0);
+
+    if (!startupListener) throw new Error("no startup listener registered");
+    startupListener();
+    await flush();
+
+    expect(alarms.size).toBe(1);
   });
 
   describe("H3: cold start must not overwrite logout / account switch", () => {
@@ -351,14 +377,14 @@ describe("background service worker (stage Q)", () => {
 
       await sendMessage({ type: "HEARTBEAT", channel: "ch1", timestamp: new Date().toISOString() });
       // Switch channels: the old session is submitted with backoff (1s/2s/4s).
-      sendMessage({ type: "HEARTBEAT", channel: "ch2", timestamp: new Date().toISOString() });
+      void sendMessage({ type: "HEARTBEAT", channel: "ch2", timestamp: new Date().toISOString() });
       await vi.advanceTimersByTimeAsync(8000);
       await flush();
 
       let pending = getPending();
       expect(pending).toHaveLength(1);
-      expect(pending[0].channel).toBe("ch1");
-      expect(pending[0].pendingAttempts).toBe(0);
+      expect(pending[0]!.channel).toBe("ch1");
+      expect(pending[0]!.pendingAttempts).toBe(0);
 
       // Same tick: alarm submits ch2 (live, backoff) then retries pending.
       const alarm = fireAlarm();
@@ -403,8 +429,8 @@ describe("background service worker (stage Q)", () => {
 
       const pending = getPending();
       expect(pending).toHaveLength(1);
-      expect(pending[0].channel).toBe("timeout-ch");
-      expect(pending[0].pendingAttempts).toBe(1);
+      expect(pending[0]!.channel).toBe("timeout-ch");
+      expect(pending[0]!.pendingAttempts).toBe(1);
       expect(fetchInits.every((init) => init?.signal instanceof AbortSignal)).toBe(true);
     });
 
@@ -445,7 +471,11 @@ describe("background service worker (stage Q)", () => {
         channel: "live1",
         timestamp: new Date().toISOString(),
       });
-      sendMessage({ type: "HEARTBEAT", channel: "live2", timestamp: new Date().toISOString() });
+      void sendMessage({
+        type: "HEARTBEAT",
+        channel: "live2",
+        timestamp: new Date().toISOString(),
+      });
       await vi.advanceTimersByTimeAsync(8000);
       await flush();
       expect(getPending().some((s) => s.channel === "live1")).toBe(true);
@@ -467,7 +497,7 @@ describe("background service worker (stage Q)", () => {
 
       await sendMessage({ type: "HEARTBEAT", channel: "ch1", timestamp: new Date().toISOString() });
       deferNextGet = true;
-      sendMessage({ type: "HEARTBEAT", channel: "ch2", timestamp: new Date().toISOString() });
+      void sendMessage({ type: "HEARTBEAT", channel: "ch2", timestamp: new Date().toISOString() });
       // Run the backoff; the save's storage read stays deferred.
       await vi.advanceTimersByTimeAsync(8000);
       await flush();
@@ -599,7 +629,7 @@ describe("background service worker (stage Q)", () => {
       await vi.waitFor(() => {
         const pending = getPending();
         expect(pending).toHaveLength(1);
-        expect(pending[0].pendingAttempts).toBe(1);
+        expect(pending[0]!.pendingAttempts).toBe(1);
       });
 
       // Instance 1's loop finally finishes; its merge must not duplicate.
@@ -608,7 +638,7 @@ describe("background service worker (stage Q)", () => {
       await flush();
       const pending = getPending();
       expect(pending).toHaveLength(1);
-      expect(pending[0].channel).toBe("old");
+      expect(pending[0]!.channel).toBe("old");
     });
   });
   describe("AY: SYNC_TOKEN / LOGOUT serialization", () => {
@@ -680,16 +710,16 @@ describe("background service worker (stage Q)", () => {
 
     function submittedBodies(): Array<{
       auth: string;
-      body: { duration: number; sentAt?: string; timestamp?: string };
+      body: { duration: number; sentAt?: string | undefined; timestamp?: string };
     }> {
       const calls = vi.mocked(fetch).mock.calls as unknown as Array<[string, RequestInit]>;
       return calls
         .filter(([url]) => url.endsWith("/api/extension/heartbeat"))
         .map(([, init]) => ({
-          auth: (init.headers as Record<string, string>).Authorization,
+          auth: (init.headers as Record<string, string>).Authorization ?? "",
           body: JSON.parse(init.body as string) as {
             duration: number;
-            sentAt?: string;
+            sentAt?: string | undefined;
             timestamp?: string;
           },
         }));
@@ -728,11 +758,11 @@ describe("background service worker (stage Q)", () => {
       await flush();
       const submitted = submittedBodies();
       expect(submitted).toHaveLength(1);
-      expect(submitted[0].auth).toBe(`Bearer ${tokenA}`);
-      expect(submitted[0].body.duration).toBe(60);
+      expect(submitted[0]!.auth).toBe(`Bearer ${tokenA}`);
+      expect(submitted[0]!.body.duration).toBe(60);
       // body 帶 sentAt（送出當下時間，後端校正時鐘誤差）
-      expect(submitted[0].body.sentAt).toBeDefined();
-      expect(Number.isNaN(new Date(submitted[0].body.sentAt as string).getTime())).toBe(false);
+      expect(submitted[0]!.body.sentAt).toBeDefined();
+      expect(Number.isNaN(new Date(submitted[0]!.body.sentAt as string).getTime())).toBe(false);
       expect(getPending()).toHaveLength(0);
     });
 
@@ -764,8 +794,8 @@ describe("background service worker (stage Q)", () => {
       await flush();
       const submitted = submittedBodies();
       expect(submitted).toHaveLength(1);
-      expect(submitted[0].auth).toBe(`Bearer ${tokenA}`);
-      expect(submitted[0].body.duration).toBe(30);
+      expect(submitted[0]!.auth).toBe(`Bearer ${tokenA}`);
+      expect(submitted[0]!.body.duration).toBe(30);
     });
   });
 
@@ -925,8 +955,23 @@ describe("background service worker (stage Q)", () => {
       });
     }
 
-    function fetchBodies(): Array<{ channelName: string; timestamp: string; duration: number }> {
-      return fetchInits.map((init) => JSON.parse(String(init?.body)));
+    function fetchBodies(): Array<{
+      channelName: string;
+      timestamp: string;
+      duration: number;
+      sentAt?: string | undefined;
+    }> {
+      return fetchInits.map((init) => {
+        const parsed: unknown = JSON.parse(String(init?.body));
+        const record =
+          parsed !== null && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+        return {
+          channelName: typeof record.channelName === "string" ? record.channelName : "",
+          timestamp: typeof record.timestamp === "string" ? record.timestamp : "",
+          duration: typeof record.duration === "number" ? record.duration : 0,
+          sentAt: typeof record.sentAt === "string" ? record.sentAt : undefined,
+        };
+      });
     }
 
     function seedPending(items: PendingItem[]): void {
@@ -1046,7 +1091,7 @@ describe("background service worker (stage Q)", () => {
       await flush();
       expect(fetchInits).toHaveLength(1);
       expect(getPending()).toHaveLength(1);
-      expect(getPending()[0].pendingAttempts).toBe(0);
+      expect(getPending()[0]!.pendingAttempts).toBe(0);
       expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_A));
 
       // 下一個 tick 才再試一次，attempts 仍不消耗
@@ -1054,7 +1099,7 @@ describe("background service worker (stage Q)", () => {
       await flush();
       expect(fetchInits).toHaveLength(2);
       expect(getPending()).toHaveLength(1);
-      expect(getPending()[0].pendingAttempts).toBe(0);
+      expect(getPending()[0]!.pendingAttempts).toBe(0);
     });
 
     it("alarm submit 400 removes the pre-saved pending (rejected)", async () => {
@@ -1118,20 +1163,42 @@ describe("background service worker (stage Q)", () => {
 
       expect(getPending()).toHaveLength(0);
       expect(fetchInits).toHaveLength(3);
-      expect(fetchBodies().slice(1)).toEqual([
-        {
-          channelName: "old1",
-          timestamp: seeded[0].startTime,
-          duration: 60,
-          sentAt: expect.any(String),
-        },
-        {
-          channelName: "old2",
-          timestamp: seeded[1].startTime,
-          duration: 120,
-          sentAt: expect.any(String),
-        },
+      const retryBodies = fetchBodies().slice(1);
+      expect(
+        retryBodies.map((body) => ({
+          channelName: body.channelName,
+          timestamp: body.timestamp,
+          duration: body.duration,
+        }))
+      ).toEqual([
+        { channelName: "old1", timestamp: seeded[0]?.startTime, duration: 60 },
+        { channelName: "old2", timestamp: seeded[1]?.startTime, duration: 120 },
       ]);
+      expect(retryBodies.every((body) => typeof body.sentAt === "string")).toBe(true);
+    });
+
+    // storage 守衛不可丟舊資料——無 id、缺 pendingAttempts 的
+    // 舊版項目照常上傳；形狀壞掉的項目被清掉、不卡住佇列。
+    it("legacy pending item without id/pendingAttempts still uploads, invalid item is cleaned", async () => {
+      seedViewerA();
+      store.set(PENDING_SESSIONS_KEY, [
+        {
+          channel: "legacy",
+          startTime: new Date(BASE_TIME - 60_000).toISOString(),
+          heartbeatCount: 2,
+          viewerId: VIEWER_A,
+        },
+        { bogus: true },
+      ]);
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await importBackground();
+      await flush();
+
+      await fireAlarm();
+      await flush();
+
+      expect(getPending()).toHaveLength(0);
+      expect(fetchBodies().some((body) => body.channelName === "legacy")).toBe(true);
     });
 
     it("pending retry other 4xx drops that item and continues with the next", async () => {

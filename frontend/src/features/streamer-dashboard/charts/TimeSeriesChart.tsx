@@ -26,7 +26,7 @@ export function TimeSeriesChart({ data, granularity }: TimeSeriesChartProps) {
 
   // 為螢幕閱讀器生成資料摘要
   const generateDataSummary = () => {
-    if (!data || data.length === 0) return t("summary").split(",")[0]; // Fallback or dedicated noData string
+    if (!data || data.length === 0) return t("summary").split(",")[0] ?? ""; // Fallback or dedicated noData string
     const totalHours = data.reduce((sum, d) => sum + d.totalHours, 0);
     const totalSessions = data.reduce((sum, d) => sum + d.sessionCount, 0);
     return t("summary", {

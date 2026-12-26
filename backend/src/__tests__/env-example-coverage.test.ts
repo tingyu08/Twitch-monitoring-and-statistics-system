@@ -34,14 +34,14 @@ function envVarsReadBy(files: string[]): Set<string> {
   for (const file of files) {
     if (path.basename(file) === "setupTests.ts") continue;
     const src = fs.readFileSync(file, "utf8");
-    for (const m of src.matchAll(/process\.env\.([A-Z_][A-Z0-9_]*)/g)) vars.add(m[1]);
-    for (const m of src.matchAll(/process\.env\[["']([A-Z_][A-Z0-9_]*)["']\]/g)) vars.add(m[1]);
+    for (const m of src.matchAll(/process\.env\.([A-Z_][A-Z0-9_]*)/g)) vars.add(m[1]!);
+    for (const m of src.matchAll(/process\.env\[["']([A-Z_][A-Z0-9_]*)["']\]/g)) vars.add(m[1]!);
     // config/env.ts 的 getRequiredEnv("KEY") 與 pool-config 的 env.KEY 參數讀法
-    for (const m of src.matchAll(/getRequiredEnv\("([A-Z_][A-Z0-9_]*)"/g)) vars.add(m[1]);
+    for (const m of src.matchAll(/getRequiredEnv\("([A-Z_][A-Z0-9_]*)"/g)) vars.add(m[1]!);
     // 集中宣告於 config/env-schema.ts 的變數以 readEnv("KEY") 讀取。
     // 掃呼叫端而非 schema 宣告，「有宣告、沒人讀」的變數仍會被判過期。
-    for (const m of src.matchAll(/\breadEnv\(\s*"([A-Z_][A-Z0-9_]*)"/g)) vars.add(m[1]);
-    for (const m of src.matchAll(/\benv\.([A-Z_][A-Z0-9_]{2,})\b/g)) vars.add(m[1]);
+    for (const m of src.matchAll(/\breadEnv\(\s*"([A-Z_][A-Z0-9_]*)"/g)) vars.add(m[1]!);
+    for (const m of src.matchAll(/\benv\.([A-Z_][A-Z0-9_]{2,})\b/g)) vars.add(m[1]!);
   }
   return vars;
 }
@@ -49,7 +49,7 @@ function envVarsReadBy(files: string[]): Set<string> {
 function varsInExample(examplePath: string): Set<string> {
   const text = fs.readFileSync(examplePath, "utf8");
   const vars = new Set<string>();
-  for (const m of text.matchAll(/^\s*#?\s*([A-Z_][A-Z0-9_]*)=/gm)) vars.add(m[1]);
+  for (const m of text.matchAll(/^\s*#?\s*([A-Z_][A-Z0-9_]*)=/gm)) vars.add(m[1]!);
   return vars;
 }
 
@@ -97,11 +97,11 @@ describe("env schema migration guard (WA/WM/XX/YF)", () => {
   /** 掃 process.env.KEY、process.env["KEY"] 與解構 const { KEY } = process.env。 */
   function directReadKeys(src: string): Set<string> {
     const keys = new Set<string>();
-    for (const m of src.matchAll(/process\.env\.([A-Z_][A-Z0-9_]*)/g)) keys.add(m[1]);
-    for (const m of src.matchAll(/process\.env\[["']([A-Z_][A-Z0-9_]*)["']\]/g)) keys.add(m[1]);
+    for (const m of src.matchAll(/process\.env\.([A-Z_][A-Z0-9_]*)/g)) keys.add(m[1]!);
+    for (const m of src.matchAll(/process\.env\[["']([A-Z_][A-Z0-9_]*)["']\]/g)) keys.add(m[1]!);
     for (const m of src.matchAll(/\{([^}]*)\}\s*=\s*process\.env\b/g)) {
-      for (const part of m[1].split(",")) {
-        const name = part.split(":")[0].trim();
+      for (const part of m[1]!.split(",")) {
+        const name = part.split(":")[0]!.trim();
         if (/^[A-Z_][A-Z0-9_]*$/.test(name)) keys.add(name);
       }
     }
@@ -132,7 +132,7 @@ describe("env schema migration guard (WA/WM/XX/YF)", () => {
     for (const file of backendSourceFiles()) {
       if (path.basename(file) === "env-schema.ts") continue;
       const src = fs.readFileSync(file, "utf8");
-      for (const m of src.matchAll(/\breadEnv\(\s*"([A-Z_][A-Z0-9_]*)"/g)) read.add(m[1]);
+      for (const m of src.matchAll(/\breadEnv\(\s*"([A-Z_][A-Z0-9_]*)"/g)) read.add(m[1]!);
     }
     expect(ENV_SCHEMA_KEYS.filter((key: string) => !read.has(key))).toEqual([]);
   });
@@ -200,13 +200,13 @@ describe("env schema migration guard (WA/WM/XX/YF)", () => {
       if (path.basename(file) === "index.ts") continue;
       const src = fs.readFileSync(file, "utf8");
       for (const m of src.matchAll(/\breadEnv\(\s*"([A-Z_]+_CRON(?:_EXPRESSION)?)"/g)) {
-        readByJobs.add(m[1]);
+        readByJobs.add(m[1]!);
       }
     }
     const indexSrc = fs.readFileSync(path.join(jobsDir, "index.ts"), "utf8");
     const prechecked = new Set<string>();
     for (const m of indexSrc.matchAll(/\["([A-Z_]+_CRON(?:_EXPRESSION)?)",\s*readEnv\("\1"\)\]/g)) {
-      prechecked.add(m[1]);
+      prechecked.add(m[1]!);
     }
     expect(readByJobs.size).toBe(10);
     expect(prechecked.size).toBe(10);
