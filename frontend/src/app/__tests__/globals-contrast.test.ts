@@ -165,6 +165,41 @@ describe("ACR 對比與 reduced-motion 掃描鎖", () => {
     expect(offenders).toEqual([]);
   });
 
+  // ACX：設定對話框寫死 gray-900/gray-800，gray-500 小字僅
+  // 3.67/3.04；匯出綠鈕白字 green-600/hover green-500 僅
+  // 3.22/2.22；privacy-policy 漸層最差站 purple-900 上 gray-400
+  // 小字 3.33–4.21、purple-400 徽章/連結 2.92/3.50。鎖三處不回潮
+  // （regex 只比 class 形狀，註解寫色名不觸發；privacy 的 h1
+  // from-purple-400 與圓點 bg-purple-400 非文字色不誤傷）。
+  it("ACX 設定子元件無 gray-500 文字/placeholder", () => {
+    const dir = path.join(srcRoot, "features/streamer-dashboard/components");
+    for (const name of [
+      "StreamTitleField.tsx",
+      "TagsField.tsx",
+      "GameCategoryField.tsx",
+      "ManageTemplatesDialog.tsx",
+      "SaveTemplateDialog.tsx",
+      "StreamSettingsEditor.tsx",
+    ]) {
+      const text = readFileSync(path.join(dir, name), "utf8");
+      expect(text).not.toMatch(/(?<![\w-])(?:text|placeholder)-gray-500(?![\w-])/);
+    }
+  });
+
+  it("ACX RevenueExportMenu 綠鈕 700/800 階（白字達 AA）", () => {
+    const menu = readFileSync(
+      path.join(srcRoot, "app/[locale]/dashboard/streamer/revenue/RevenueExportMenu.tsx"),
+      "utf8"
+    );
+    expect(menu).not.toMatch(/(?<![\w-])bg-green-[56]00(?![\w/-])/);
+    expect(menu).toContain("bg-green-700 hover:bg-green-800");
+  });
+
+  it("ACX privacy-policy 無不過 AA 的小字色", () => {
+    const page = readFileSync(path.join(srcRoot, "app/[locale]/privacy-policy/page.tsx"), "utf8");
+    expect(page).not.toMatch(/(?<![\w-])text-(?:gray-[45]00|purple-400)(?![\w-])/);
+  });
+
   it("HeatmapChart 無 inline animation（改 heatmap-cell class）", () => {
     const heatmap = readFileSync(
       path.join(srcRoot, "features/streamer-dashboard/charts/HeatmapChart.tsx"),

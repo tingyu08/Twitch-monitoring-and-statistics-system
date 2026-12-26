@@ -78,7 +78,7 @@ export function ManageTemplatesDialog({
                   </button>
                 </div>
               ) : templates.length === 0 ? (
-                <p className="text-center text-gray-500 py-8">{t("noTemplates")}</p>
+                <p className="text-center text-gray-400 py-8">{t("noTemplates")}</p>
               ) : (
                 templates.map((tpl) => (
                   <div

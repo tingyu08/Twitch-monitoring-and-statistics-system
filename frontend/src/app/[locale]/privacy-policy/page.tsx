@@ -6,6 +6,11 @@ export const metadata = {
 };
 
 // 第 6 輪審查 ZV：純靜態文案 JSX，非邏輯債；只豁免行數，complexity 照管。
+// ACX 對比：寫死深色漸層（slate-900→purple-900→slate-900）不分主題；
+// to-br 的 50% 色線必經每條水平線一點，內文必壓到純 purple-900，
+// 故以最差站實算：gray-400 小字疊卡 white/5 僅 3.33–3.75、編號徽章
+// purple-400 疊 purple-500/20/卡僅 2.92，提亮至 gray-300（≥5.88）/
+// purple-300（4.58）；副標 4.66、h1 大字 3.92、漸層鈕粉端 4.54 已過保留。
 // eslint-disable-next-line max-lines-per-function -- 純靜態文案
 export default function PrivacyPolicyPage() {
   return (
@@ -25,7 +30,7 @@ export default function PrivacyPolicyPage() {
           {/* 1. 收集的資料 */}
           <section>
             <h2 className="text-2xl font-bold text-white mb-6 flex items-center gap-3">
-              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-500/20 text-purple-400 text-sm border border-purple-500/30">
+              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-500/20 text-purple-300 text-sm border border-purple-500/30">
                 1
               </span>
               我們收集哪些資料
@@ -37,30 +42,30 @@ export default function PrivacyPolicyPage() {
               <div className="grid md:grid-cols-2 gap-4 mt-4">
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">帳號資訊</h3>
-                  <p className="text-sm text-gray-400">
+                  <p className="text-sm text-gray-300">
                     Twitch 使用者名稱、顯示名稱、頭像與唯一識別碼 (ID)。
                   </p>
                 </div>
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">觀看統計</h3>
-                  <p className="text-sm text-gray-400">
+                  <p className="text-sm text-gray-300">
                     觀看時間、時段分佈習慣、以及長期的月度聚合數據。
                   </p>
                 </div>
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">互動記錄</h3>
-                  <p className="text-sm text-gray-400">
+                  <p className="text-sm text-gray-300">
                     聊天訊息數量、訂閱狀態、Cheer 與 Raid 等互動行為統計。
                   </p>
                 </div>
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">成就進度</h3>
-                  <p className="text-sm text-gray-400">平台專屬的成就徽章解鎖狀態與進度追蹤。</p>
+                  <p className="text-sm text-gray-300">平台專屬的成就徽章解鎖狀態與進度追蹤。</p>
                 </div>
                 {/* 第 6 輪審查 FZ：揭露審計記錄的 IP/User-Agent 收集 */}
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">隱私操作審計記錄</h3>
-                  <p className="text-sm text-gray-400">
+                  <p className="text-sm text-gray-300">
                     當您變更隱私設定、匯出資料或申請刪除帳號時，我們會記錄操作類型、時間、IP
                     位址與瀏覽器 User-Agent，用於稽核與帳號安全。這些記錄會包含在資料匯出中。
                   </p>
@@ -68,7 +73,7 @@ export default function PrivacyPolicyPage() {
                 {/* 第 6 輪審查 FE：揭露瀏覽器擴充功能的收集（先前政策未提及） */}
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">瀏覽器擴充功能</h3>
-                  <p className="text-sm text-gray-400">
+                  <p className="text-sm text-gray-300">
                     若您安裝本服務的瀏覽器擴充功能，它僅在 twitch.tv
                     與本服務網站運作，會回報您在前台分頁觀看的頻道、播放狀態、觀看時間點與時長，用於計算觀看統計。逐段的去重紀錄保留
                     14
@@ -82,7 +87,7 @@ export default function PrivacyPolicyPage() {
           {/* 2. 資料用途 */}
           <section>
             <h2 className="text-2xl font-bold text-white mb-6 flex items-center gap-3">
-              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-500/20 text-purple-400 text-sm border border-purple-500/30">
+              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-500/20 text-purple-300 text-sm border border-purple-500/30">
                 2
               </span>
               資料用途
@@ -107,7 +112,7 @@ export default function PrivacyPolicyPage() {
           {/* 3. 資料儲存 */}
           <section>
             <h2 className="text-2xl font-bold text-white mb-6 flex items-center gap-3">
-              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-500/20 text-purple-400 text-sm border border-purple-500/30">
+              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-500/20 text-purple-300 text-sm border border-purple-500/30">
                 3
               </span>
               資料安全
@@ -122,7 +127,7 @@ export default function PrivacyPolicyPage() {
           {/* 4. 第三方分享 */}
           <section>
             <h2 className="text-2xl font-bold text-white mb-6 flex items-center gap-3">
-              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-500/20 text-purple-400 text-sm border border-purple-500/30">
+              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-500/20 text-purple-300 text-sm border border-purple-500/30">
                 4
               </span>
               第三方分享
@@ -137,7 +142,7 @@ export default function PrivacyPolicyPage() {
                   </p>
                 </div>
               </div>
-              <p className="text-sm text-gray-400 mt-2">
+              <p className="text-sm text-gray-300 mt-2">
                 我們僅在以下情況分享資料：獲得您明確同意、遵守法律要求、或為了保護我們的合法權利與使用者安全。
               </p>
             </div>
@@ -146,7 +151,7 @@ export default function PrivacyPolicyPage() {
           {/* 5. 權利 */}
           <section>
             <h2 className="text-2xl font-bold text-white mb-6 flex items-center gap-3">
-              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-500/20 text-purple-400 text-sm border border-purple-500/30">
+              <span className="flex items-center justify-center w-8 h-8 rounded-full bg-purple-500/20 text-purple-300 text-sm border border-purple-500/30">
                 5
               </span>
               您的權利對照表
@@ -185,7 +190,7 @@ export default function PrivacyPolicyPage() {
                   ].map((row, i) => (
                     <tr key={i} className="hover:bg-white/5 transition-colors group">
                       <td className="py-4 px-4 font-semibold text-white">{row.name}</td>
-                      <td className="py-4 px-4 text-gray-400">{row.desc}</td>
+                      <td className="py-4 px-4 text-gray-300">{row.desc}</td>
                       <td className="py-4 px-4 text-right">
                         <span className="inline-block px-3 py-1 rounded-full bg-white/5 text-xs text-gray-300 border border-white/10 group-hover:border-purple-500/30 transition-colors">
                           {row.action}
@@ -196,11 +201,11 @@ export default function PrivacyPolicyPage() {
                 </tbody>
               </table>
             </div>
-            <p className="mt-6 text-center text-gray-400">
+            <p className="mt-6 text-center text-gray-300">
               前往{" "}
               <a
                 href="/dashboard/viewer/settings"
-                className="text-purple-400 hover:text-purple-300 underline underline-offset-4 decoration-purple-500/50 hover:decoration-purple-400"
+                className="text-purple-300 hover:text-purple-200 underline underline-offset-4 decoration-purple-400 hover:decoration-purple-200"
               >
                 隱私設定頁面
               </a>{" "}
@@ -212,7 +217,7 @@ export default function PrivacyPolicyPage() {
           <div className="grid md:grid-cols-2 gap-8 pt-8 border-t border-white/10">
             <section>
               <h3 className="text-xl font-bold text-white mb-4">Cookie 與追蹤</h3>
-              <p className="text-sm text-gray-400 leading-relaxed">
+              <p className="text-sm text-gray-300 leading-relaxed">
                 我們僅使用必要的 Cookie 來維持您的登入狀態與偏好設定。我們不使用第三方追蹤
                 Cookie。除您主動安裝的瀏覽器擴充功能會依上文回報 twitch.tv
                 的觀看行為外，我們不會進行跨網站追蹤。
@@ -220,7 +225,7 @@ export default function PrivacyPolicyPage() {
             </section>
             <section>
               <h3 className="text-xl font-bold text-white mb-4">未成年人保護</h3>
-              <p className="text-sm text-gray-400 leading-relaxed">
+              <p className="text-sm text-gray-300 leading-relaxed">
                 本服務不面向 13 歲以下的兒童。若發現無意間收集了 13
                 歲以下兒童的資料，系統將立即執行刪除程序。
               </p>
@@ -230,7 +235,7 @@ export default function PrivacyPolicyPage() {
 
         {/* Footer Action */}
         <div className="mt-16 text-center space-y-4">
-          <p className="text-gray-400 mb-6">對隱私政策有疑問？</p>
+          <p className="text-gray-300 mb-6">對隱私政策有疑問？</p>
           <div className="flex justify-center gap-4">
             <a
               href="/dashboard/viewer/settings"
@@ -245,7 +250,7 @@ export default function PrivacyPolicyPage() {
               回首頁
             </a>
           </div>
-          <p className="text-xs text-gray-500 mt-8">
+          <p className="text-xs text-gray-300 mt-8">
             聯絡我們: privacy@twitch-analytics.example.com
           </p>
         </div>

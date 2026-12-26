@@ -23,13 +23,15 @@ export function RevenueExportMenu({
     onExport(format);
   };
 
+  // ACX 對比：白字小字疊 green-600 僅 3.22、hover green-500 僅 2.22，
+  // 改 700/800 階（4.94/7.09），與同頁作用中分頁 green-700 一致。
   return (
     <div className="relative">
       <button
         onClick={() => setShowExportMenu(!showExportMenu)}
         aria-expanded={showExportMenu}
         disabled={exporting}
-        className="flex items-center gap-2 px-4 py-2 bg-green-600 hover:bg-green-500
+        className="flex items-center gap-2 px-4 py-2 bg-green-700 hover:bg-green-800
                    text-white rounded-lg text-sm font-medium transition-colors
                    disabled:opacity-50 disabled:cursor-not-allowed"
       >

@@ -61,10 +61,10 @@ export function TagsField({
         placeholder={t("tagsPlaceholder")}
         disabled={tags.length >= 10}
         className="w-full px-4 py-3 bg-gray-800 border border-gray-600 rounded-lg
-                   text-white placeholder-gray-500 focus:border-purple-500 focus:ring-1
+                   text-white placeholder-gray-400 focus:border-purple-500 focus:ring-1
                    focus:ring-purple-500 transition-colors disabled:opacity-50"
       />
-      <p className="mt-1 text-xs text-gray-500">
+      <p className="mt-1 text-xs text-gray-400">
         {tags.length}/10 {t("tagsHint")}
       </p>
       {isTagPending && (
