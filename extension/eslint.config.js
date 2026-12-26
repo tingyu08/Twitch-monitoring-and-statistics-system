@@ -26,6 +26,11 @@ export default defineConfig([
       // 只為加旗標會觸發後端重新部署）。
       complexity: ["error", 20],
       "max-lines-per-function": ["error", { max: 150, skipBlankLines: true, skipComments: true }],
+      // AEM（rescore-2 #1 收尾）：檔案行數門檻 1000，比照 backend
+      // 不 skip 空行/註解（實體行數；量測時最大 background/index.ts
+      // 946 行）。lint 無 --max-warnings=0，故比照 complexity 用 error。
+      // 測試檔豁免（下方區塊）；超標請拆檔。
+      "max-lines": ["error", { max: 1000 }],
     },
   },
   {
@@ -34,6 +39,8 @@ export default defineConfig([
     rules: {
       complexity: "off",
       "max-lines-per-function": "off",
+      // AEM：測試檔豁免檔案行數門檻（background.test.ts 1310 行）
+      "max-lines": "off",
     },
   },
 ]);

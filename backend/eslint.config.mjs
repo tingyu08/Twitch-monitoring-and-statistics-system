@@ -111,6 +111,13 @@ export default [
       // 且 lint 以 --max-warnings=0 鎖住（WT 起），新 warning 直接紅燈。
       complexity: ["warn", 20],
       "max-lines-per-function": ["warn", { max: 150, skipBlankLines: true, skipComments: true }],
+      // AEM（rescore-2 #1 收尾）：檔案行數門檻 1000。與函式門檻相反
+      // 不 skip 空行/註解——門檻對應實體行數（量測時非測試最大 978 行
+      // account-deletion.service.ts），註解也占維護成本，不讓靠註解
+      // 灌水繞過。測試檔豁免（下方另開區塊；seed/test-helpers/scripts
+      // 非測試、照管）。超標請拆檔；緊急豁免須用區塊 disable 並寫理由
+      // （報錯在第 1001 行，檔頭 disable-next-line 擋不到）。
+      "max-lines": ["warn", { max: 1000 }],
       "no-restricted-syntax": ["error", ...logPiiSelectors, ...errorCodeSelectors],
     },
   },
@@ -124,10 +131,19 @@ export default [
       "max-lines-per-function": "off",
     },
   },
+  {
+    // AEM（rescore-2 #1）：測試檔豁免 max-lines（多支 >1000 行，拆測
+    // 試檔收益低）；只含 __tests__，seed 不在此列、仍受 1000 行門檻。
+    files: ["**/__tests__/**/*.ts"],
+    rules: {
+      "max-lines": "off",
+    },
+  },
   // 第 6 輪審查 VJ（QUA-6）豁免清單已清空（2026-12-25 XR 拆分最後一檔
-  // revenue.service.ts 後全數合規，豁免區塊整段移除）：complexity>20 或
-  // 函式>150 行一律受門檻約束，不得新增豁免；緊急情況可用單行 disable
-  // 註解（指定規則並寫理由）。
+  // revenue.service.ts 後全數合規，豁免區塊整段移除）：complexity>20、
+  // 函式>150 行或檔案>1000 行（AEM）一律受門檻約束，不得新增豁免；
+  // 緊急情況可用 disable 註解（指定規則並寫理由；max-lines 報錯在
+  // 第 1001 行，須區塊 disable、檔頭 disable-next-line 無效）。
   // 第 6 輪審查 VQ（ARC-2）：鎖依賴方向。下層（utils/config/db/types/
   // constants）不准 import 上層；services 不准 import modules/jobs；
   // modules 不准 import jobs；jobs 不准 import modules。modules→services、

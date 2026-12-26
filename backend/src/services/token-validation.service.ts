@@ -625,9 +625,11 @@ class TokenValidationService {
     // 不同：那支卡住擋 initializing 且固定寫 INVALID、晚到無害；
     // 與 checkLogout LONG 也不同：那是寫入前的讀取，放棄保證無
     // 副作用。等鎖由 lock_timeout 20 秒封頂回 55P03；語句執行
-    // 本身無上限是 pool-config 不設 statement_timeout 的取捨，
-    // 日後要設上限應在交易內 SET LOCAL statement_timeout 讓 DB
-    // 真的取消。validateAndUpdateToken 內三處寫入同理不動，
+    // 由主池 statement_timeout 預設 60 秒封頂（AEM/ADP，見
+    // pool-config；env 設 0 且 role 無預設或網路停滯時未生效），
+    // 晚到窗口有界但仍存在，故仍不包 app 逾時；若要更短上限
+    // 應在交易內 SET LOCAL statement_timeout 讓 DB 真的取消。
+    // validateAndUpdateToken 內三處寫入同理不動，
     // validate 路徑不宣稱完全有界（AAO 後 refresh owner 純讀已
     // 包 LONG 且失敗在旋轉前拋出）。
     await prisma.twitchToken.update({

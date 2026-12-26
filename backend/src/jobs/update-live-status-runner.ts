@@ -7,6 +7,7 @@ import {
   recordJobSuccess,
   shouldSkipForCircuitBreaker,
 } from "../utils/job-circuit-breaker";
+import { awaitCronJitter } from "../utils/cron-task";
 import { recordJobRun } from "../utils/job-status";
 import { logger } from "../utils/logger";
 import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
@@ -53,12 +54,8 @@ let slowPollIndex = 0;
  */
 export function startUpdateLiveStatusJob(): ScheduledTask {
   return cron.schedule(UPDATE_LIVE_STATUS_CRON, async () => {
-    if (CRON_JITTER_MAX_MS > 0) {
-      const jitterMs = Math.floor(Math.random() * CRON_JITTER_MAX_MS);
-      if (jitterMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, jitterMs));
-      }
-    }
+    // AEM（rescore-2 #5）：最後一份 inline 抖動改共用 awaitCronJitter
+    await awaitCronJitter(CRON_JITTER_MAX_MS);
     await updateLiveStatusFn();
   });
 }

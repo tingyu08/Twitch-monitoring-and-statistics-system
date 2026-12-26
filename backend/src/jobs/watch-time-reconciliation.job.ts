@@ -12,8 +12,9 @@ const JOB_STATUS_NAME = "watch-time-reconciliation";
 
 // YY：純唯讀 job，三查詢整包 withTimeout 讓卡住的輪次自己結束、
 // 記 failure，不需看門狗。全表 join 合法可能慢，每日 job 不急，
-// 門檻取 10 分鐘避免天天誤報；被放棄的查詢仍占連線池，
-// 根治在 DB 層 timeout。
+// 門檻取 10 分鐘避免天天誤報；被放棄的查詢仍占連線池至 job 池
+// statement_timeout 預設 9 分鐘封頂（AEM/ADP，刻意短於 10 分鐘
+// app 逾時讓 DB 先回 57014；逾時未生效或網路停滯時不受限）。
 const QUERY_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**

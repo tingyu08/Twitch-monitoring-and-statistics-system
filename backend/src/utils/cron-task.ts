@@ -17,10 +17,11 @@ export function stopCronTask(task: ScheduledTask | null | undefined): void {
 }
 
 /**
- * AED（rescore-2 #5）：cron 錯峰抖動共用（原 7 份逐字重複，本批改 6 處；
- * update-live-status 拆分中未改）。分布 [0, maxMs)、maxMs<=0 關閉、
- * 抽到 0 不睡。呼叫端 await 本函式，maxMs=0 時比原 inline 版多讓出
- * 一次 microtask（已逐點核對重入判斷不跨越此點）。
+ * AED/AEM（rescore-2 #5）：cron 錯峰抖動共用（原 7 份逐字重複，
+ * AED 改 6 處、AEM 補 update-live-status 最後一份，7 處全改）。
+ * 分布 [0, maxMs)、maxMs<=0 關閉、抽到 0 不睡。呼叫端 await 本函式，
+ * 不睡時比原 inline 版多讓出一次 microtask（已逐點核對重入判斷
+ * 不跨越此點；update-live-status 的 isRunning 判斷在抖動之後）。
  */
 export async function awaitCronJitter(maxMs: number): Promise<void> {
   if (maxMs > 0) {

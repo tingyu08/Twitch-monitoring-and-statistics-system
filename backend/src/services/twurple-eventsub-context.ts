@@ -105,15 +105,20 @@ export async function withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 // YZ：啟動 subscribeToMonitoredChannels 與 runReconcile 共用的
-// 監控頻道查詢原本無逾時——語句執行中卡死（無 statement_timeout）
-// 時啟動永遠到不了 isInitialized／reconcile timer，reconcile 的
-// reconcilePromise 也永不清除、之後每輪全被防重入擋下。唯讀查詢
-// 在 retry 內層包 30 秒逾時（比照 YL/YR）：TimeoutError 非
-// transient，逾時不重試、直接拋給兩呼叫端既有 catch（啟動照常
-// 完成、60 秒後補訂；reconcile 本輪放棄、下輪再來）。等鎖者由
-// lock_timeout 20 秒先回 55P03 並經 retry（共 5 次嘗試，約
-// 106 秒）——那是等鎖的既有上限，不在此另截。被放棄查詢仍占
-// 一條池連線直到 DB／網路自行結束。逾時訊息用 "timed out"
+// 監控頻道查詢原本無逾時——語句執行中卡死時啟動永遠到不了
+// isInitialized／reconcile timer，reconcile 的 reconcilePromise
+// 也永不清除、之後每輪全被防重入擋下。AEM（ADP 後）：DB 封頂
+// 依呼叫路徑而異——啟動/EventSub 路徑走主池 statement_timeout
+// 預設 60 秒，sync-user-follows 在 runWithBackgroundDb 內觸發
+// reconcile 的路徑走 job 池預設 9 分鐘（ALS context 一路傳下
+// 去）；30 秒 app 逾時在兩者都先到，env 設 0 且 role 無預設或
+// 網路停滯時無 DB 封頂。唯讀查詢在 retry 內層包 30 秒逾時
+// （比照 YL/YR）：TimeoutError 非 transient，逾時不重試、直接
+// 拋給兩呼叫端既有 catch（啟動照常完成、60 秒後補訂；
+// reconcile 本輪放棄、下輪再來）。等鎖者由 lock_timeout 20 秒
+// 先回 55P03 並經 retry（共 5 次嘗試，約 106 秒）——那是等鎖
+// 的既有上限，不在此另截。被放棄查詢仍占一條池連線直到
+// statement_timeout 封頂或網路自行結束。逾時訊息用 "timed out"
 // 不含 "timeout"：測試的 db-retry mock 以 /timeout/i 判重試。
 export async function fetchMonitoredChannels() {
   return withDbRetry(() =>

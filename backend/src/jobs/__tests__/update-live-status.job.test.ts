@@ -180,6 +180,25 @@ describe("updateLiveStatusJob", () => {
     expect(typeof mockSchedule.mock.calls[0][0]).toBe("string");
     expect(typeof mockSchedule.mock.calls[0][1]).toBe("function");
   });
+
+  it("cron callback 先 await 抖動再執行本輪（AEM rescore-2 #5）", async () => {
+    jest.useFakeTimers();
+    try {
+      // CRON_JITTER_MAX_MS 預設 3000，random 0.999 → 睡 2997ms
+      jest.spyOn(Math, "random").mockReturnValue(0.999);
+      startUpdateLiveStatusJob();
+      const callback = (cron.schedule as jest.Mock).mock.calls[0][1] as () => Promise<void>;
+      const done = callback();
+      await Promise.resolve();
+      expect(prisma.channel.groupBy).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(2997);
+      await done;
+      expect(prisma.channel.groupBy).toHaveBeenCalled();
+    } finally {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe("updateLiveStatusFn", () => {

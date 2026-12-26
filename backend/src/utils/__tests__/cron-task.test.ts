@@ -48,7 +48,7 @@ describe("stopCronTask", () => {
   });
 });
 
-// AED（rescore-2 #5）：鎖定抖動分布與關閉語意（原 6 處 inline 版相同）。
+// AED/AEM（rescore-2 #5）：鎖定抖動分布與關閉語意（原 7 處 inline 版相同）。
 describe("awaitCronJitter", () => {
   afterEach(() => {
     jest.restoreAllMocks();

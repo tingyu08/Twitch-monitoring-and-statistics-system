@@ -26,14 +26,18 @@ export const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 // 並續跑下一批；整表被鎖時一個 API 批（≤100 頻道、子批 15）
 // 約 11 分鐘，看門狗仍會觸發，但鎖不釋放也會自行結束、不需重啟。
 // 唯讀等鎖同理：55P03 先於 30 秒 withTimeout 回來並重試，約 84 秒。
-// 需人工處理的範圍縮小為：語句執行中卡死（刻意未設
-// statement_timeout，見 pool-config）、非 DB await 永不返回、
-// lock_timeout 未生效（env 設 0 且 role 無預設，或 PgBouncer
-// 忽略 startup 參數）。
+// AEM（ADP 後）：語句執行中卡死由主池 statement_timeout 預設
+// 60 秒封頂以 57014 回錯（本 job 即時 job 走主池，見 pool-config；
+// 57014 不立即重試，每寫入子批至多約 60 秒，但一個 API 批多次
+// 寫入累加仍可超過 150 秒看門狗）。需人工處理的範圍縮小為：
+// 非 DB await 永不返回、DB 逾時未生效（env 設 0 且 role 無預設，
+// 或 PgBouncer 忽略 startup 參數）、網路停滯（server 端逾時救
+// 不了半開連線）。
 // 殘餘：withTimeout 不取消底層查詢；等鎖者被 DB 回錯後釋放連線，
-// 執行中卡死者仍占連線池連線（本 job 每分鐘至多多占一條，
-// /api/health、keep-alive 等其他放棄查詢者也會占），池滿後取得
-// 連線逾時（4 秒）同樣會被重試放大。
+// 執行中卡死者占連線至 statement_timeout 封頂（本 job 每分鐘
+// 至多多占一條，/api/health、keep-alive 等其他放棄查詢者也會
+// 占；網路停滯不受封頂），池滿後取得連線逾時（4 秒）同樣會
+// 被重試放大。
 export const JOB_STUCK_MS = 150 * 1000;
 
 // 活躍頻道判斷窗口（超過此時間未開台則進入低頻輪詢）

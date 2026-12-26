@@ -201,6 +201,12 @@ const eslintConfig = [
       // 時只能往下調或移除，不得往上放寬。
       complexity: ["warn", 20],
       "max-lines-per-function": ["warn", { max: 150, skipBlankLines: true, skipComments: true }],
+      // AEM（rescore-2 #1 收尾）：檔案行數門檻 1000，比照 backend。
+      // 不 skip 空行/註解（實體行數；量測時非測試非產生物最大 712 行
+      // lib/api/viewer.ts）。測試檔與產生物豁免（下方區塊）；e2e spec
+      // 與 scripts/config 非產生物、照管。超標請拆檔；緊急豁免須區塊
+      // disable 並寫理由（報錯在第 1001 行）。
+      "max-lines": ["warn", { max: 1000 }],
     },
   },
   {
@@ -219,6 +225,18 @@ const eslintConfig = [
       // ZV：測試檔比照 backend 豁免複雜度/行數門檻
       complexity: "off",
       "max-lines-per-function": "off",
+      // AEM：測試檔豁免檔案行數門檻（多支 >1000 行）
+      "max-lines": "off",
+    },
+  },
+  {
+    // AEM（rescore-2 #1）：產生物豁免檔案行數門檻。openapi-types.ts
+    // 由 openapi-typescript 自 docs/technical/api/openapi.yaml 產生
+    // （4765 行，npm run generate:api-types），改規格不改檔案；
+    // 只關 max-lines，其餘規則照管。
+    files: ["src/lib/api/openapi-types.ts"],
+    rules: {
+      "max-lines": "off",
     },
   },
   {

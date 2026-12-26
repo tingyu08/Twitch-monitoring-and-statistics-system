@@ -67,7 +67,9 @@ export class AutoJoinLiveChannelsJob {
       // 直接從 DB 讀取已知的直播狀態（reconciliation 用途）
       // update-live-status.job 每分鐘已維護此狀態，無需重複呼叫 Twitch API
       // YY：唯讀查詢加逾時讓該輪自己結束（寫入/IRC 操作不可 race 不包，
-      // 卡住交看門狗）。被放棄的查詢仍占連線池，根治在 DB 層 timeout。
+      // 卡住交看門狗）。被放棄的查詢仍占連線池至主池
+      // statement_timeout 預設 60 秒封頂（AEM/ADP；逾時未生效或
+      // 網路停滯時不受限，見 pool-config）。
       const monitoredChannels = await withTimeout(
         prisma.channel.findMany({
           where: { isMonitored: true },

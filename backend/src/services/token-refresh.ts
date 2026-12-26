@@ -65,8 +65,12 @@ export function isRefreshTokenInvalidError(error: unknown): boolean {
  *
  * flight 包 120 秒上限（Claude 辯論補強）：查列 LONG 30 秒＋OAuth
  * 重試約 61.2 秒（TWITCH_OAUTH_* 調高須同步此值）後留約 29 秒給
- * persist/撤銷（該段 DB 無 statement_timeout）；無上限時卡死的
- * flight 會吸住所有後來同 key 呼叫直到重啟。到期全員收
+ * persist/撤銷。AEM（ADP 後）：該段 DB 語句由主池
+ * statement_timeout 預設 60 秒封頂，但單句 60 秒已大於 29 秒
+ * 餘裕、persist 又可能多句（CAS 多圈加重試），卡死時仍是
+ * 120 秒 flight 上限先到；env 設 0 且 role 無預設或網路停滯時
+ * 無 DB 封頂，無此上限卡死的 flight 會吸住所有後來同 key
+ * 呼叫直到重啟。到期全員收
  * TimeoutError（四呼叫端皆不標 INVALID：settings 暫時失敗、
  * validate/recover 中止整批、chat 保留排重試），entry 清除；
  * 被放棄的 run 晚到 commit 仍寫回 ACTIVE 新 pair、無害。ACG

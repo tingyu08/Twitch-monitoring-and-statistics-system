@@ -438,8 +438,9 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRefreshAccessToken).not.toHaveBeenCalled();
   });
 
-  // ACC：flight 120 秒上限——底層卡死（persist/撤銷 DB 無
-  // statement_timeout）不可吸住所有後來同 key 呼叫；到期全員
+  // ACC：flight 120 秒上限——底層卡死（persist/撤銷 DB 單句
+  // statement_timeout 預設 60 秒仍大於 flight 餘裕，見
+  // token-refresh 檔頭）不可吸住所有後來同 key 呼叫；到期全員
   // TimeoutError、entry 清除，下一次呼叫可成功。
   it("caps a stuck flight at 120s and clears it for the next caller (ACC)", async () => {
     jest.useFakeTimers();

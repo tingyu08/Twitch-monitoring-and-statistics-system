@@ -285,11 +285,13 @@ export class DistributedListenerCoordinator {
   private async ensureTablesExist(): Promise<void> {
     // Prisma 會自動創建表，這裡只是確認連接正常
     try {
-      // ZE：唯讀查詢包 30 秒逾時——語句執行中卡死（無
-      // statement_timeout）時 start 永不返回、CLM 退避重試
-      // 永不觸發、unified initialize 全擋住；逾時 throw 走
-      // CLM 既有重試。等鎖由 lock_timeout 20 秒先切，30 秒
-      // 只抓執行/網路停滯。被放棄查詢仍占一條池連線。
+      // ZE：唯讀查詢包 30 秒逾時——語句執行中卡死時 start 永不
+      // 返回、CLM 退避重試永不觸發、unified initialize 全擋住；
+      // 逾時 throw 走 CLM 既有重試。AEM（ADP 後）：主池
+      // statement_timeout 預設 60 秒封頂，30 秒 app 逾時先釋放
+      // start；env 設 0 且 role 無預設或網路停滯時無 DB 封頂。
+      // 等鎖由 lock_timeout 20 秒先切，30 秒只抓執行/網路停滯。
+      // 被放棄查詢占一條池連線至封頂（網路停滯不受限）。
       await withTimeout(
         prisma.$queryRaw`SELECT 1`,
         API_TIMEOUT_MS.LONG,

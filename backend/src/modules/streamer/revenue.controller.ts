@@ -179,7 +179,9 @@ export class RevenueController {
       // 結果不寫快取且重試疊加查詢；只包外層時底層繼續跑、完成後
       // 寫快取（期間 tag 失效則丟棄），重試可命中。查詢若真卡死，
       // 同 key 請求併入同一 pending、各等 25 秒回 504，直到查詢
-      // 結束或 tag 失效才解除（不比無上限現況差）。
+      // 結束或 tag 失效才解除（AEM：ADP 後主池 statement_timeout
+      // 預設 60 秒封頂，57014 使 factory reject、pending 清除；
+      // env 設 0 且 role 無預設或網路停滯時仍可能久占）。
       const supporters = await withTimeout(
         revenueService.getTopSupporters(streamerId, limit),
         QUERY_TIMEOUT_MS,

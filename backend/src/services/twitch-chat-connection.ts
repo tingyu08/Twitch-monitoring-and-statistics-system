@@ -74,9 +74,11 @@ export class ChatConnectionManager {
   ) {}
 
   // XS：initialize 抽出。查詢失敗照原樣往外拋（不加 catch）。
-  // YZ：唯讀查詢包 30 秒逾時——語句執行中卡死（無
-  // statement_timeout）時 initializing 永遠 true、重登入與背景
-  // 重試全空轉。逾時比照既有 DB 錯誤往外拋（此路徑不排重試、
+  // YZ：唯讀查詢包 30 秒逾時——語句執行中卡死時 initializing
+  // 永遠 true、重登入與背景重試全空轉。AEM（ADP 後）：主池
+  // statement_timeout 預設 60 秒封頂，但 30 秒 app 逾時先釋放
+  // initializing；env 設 0 且 role 無預設或網路停滯時無 DB 封頂。
+  // 逾時比照既有 DB 錯誤往外拋（此路徑不排重試、
   // 沿用舊連線不 quit；initializing 由 initialize 的 finally 清）。
   async isTokenActive(tokenId: string): Promise<boolean> {
     const current = await withTimeout(
@@ -167,7 +169,9 @@ export class ChatConnectionManager {
         try {
           // YZ：唯讀查詢包 30 秒逾時——語句執行中卡死時
           // initializing 永遠 true、unified initialize 與 auto-join
-          // 排程全擋住。逾時走下方既有 catch：記 log、排 5 分鐘
+          // 排程全擋住（AEM：主池 statement_timeout 預設 60 秒
+          // 封頂，30 秒 app 逾時先行；逾時未生效/網路停滯例外
+          // 見 isTokenActive）。逾時走下方既有 catch：記 log、排 5 分鐘
           // 背景重試，initializing 由 finally 清。
           tokenRecord = await withTimeout(
             pickActiveStreamerToken({
