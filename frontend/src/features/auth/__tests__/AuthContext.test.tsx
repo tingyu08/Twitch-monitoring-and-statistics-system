@@ -46,7 +46,8 @@ afterAll(() => {
 });
 
 function Consumer() {
-  const { user, loading, error, authUnknown, authRateLimited, logout, refresh } = useAuthSession();
+  const { user, loading, error, authUnknown, authRateLimited, loggingOut, logout, refresh } =
+    useAuthSession();
   return (
     <div>
       <span data-testid="loading">{loading ? "true" : "false"}</span>
@@ -54,6 +55,7 @@ function Consumer() {
       <span data-testid="authUnknown">{authUnknown ? "true" : "false"}</span>
       <span data-testid="authRateLimited">{authRateLimited ? "true" : "false"}</span>
       <span data-testid="user">{user ? user.displayName : ""}</span>
+      <span data-testid="loggingOut">{loggingOut ? "true" : "false"}</span>
       <button onClick={logout} data-testid="logout-btn">
         Logout
       </button>
@@ -1469,6 +1471,104 @@ describe("AuthContext / AuthProvider", () => {
         await jest.advanceTimersByTimeAsync(120000);
       });
       expect(mockGetMe).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // ADD：logout() 原只清 user/error，authUnknown/authRateLimited 殘留
+  // 到整頁跳轉為止（apiLogout 最長等 6 秒 timeout race），期間各頁
+  // 顯示「重試中」文案、背景重抓計時器也可能在登出途中觸發再打
+  // getMe（logout_pending 補登出）。登出開始即清兩旗標+停計時器，
+  // 並以 loggingOut 標示登出進行中供首頁/按鈕呈現。
+  it("logout 開始即清 authUnknown/authRateLimited、停重抓計時器並標 loggingOut (ADD)", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetMe.mockRejectedValueOnce(new HttpClientError("rate limited", 429, 900_000));
+      let resolveLogout: (v: { message: string }) => void = () => {};
+      mockLogout.mockImplementationOnce(
+        () =>
+          new Promise<{ message: string }>((resolve) => {
+            resolveLogout = resolve;
+          })
+      );
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+      expect(screen.getByTestId("authRateLimited").textContent).toBe("true");
+      expect(screen.getByTestId("loggingOut").textContent).toBe("false");
+
+      await act(async () => {
+        screen.getByTestId("logout-btn").click();
+      });
+      // apiLogout 尚未回來，旗標已清、loggingOut 已標
+      expect(screen.getByTestId("authUnknown").textContent).toBe("false");
+      expect(screen.getByTestId("authRateLimited").textContent).toBe("false");
+      expect(screen.getByTestId("error").textContent).toBe("");
+      expect(screen.getByTestId("loggingOut").textContent).toBe("true");
+      expect(mockLogout).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        resolveLogout({ message: "Logged out" });
+        await jest.advanceTimersByTimeAsync(120000);
+      });
+      // 重抓計時器已停，登出後不再打 getMe
+      expect(mockGetMe).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // ADD：登出按鈕在多數頁面隨 user 清空即卸載，重複點擊多半打不到
+  // （React 在下一個點擊事件前 commit）；守衛屬防禦性，擋 consent/
+  // settings/DashboardHeader 等入口在 commit 前重入 logout() 重複
+  // 送 logout POST 與整頁跳轉。放 AuthContext 單一入口，進行中
+  // 重入直接忽略；跳轉被中止時約 10 秒後復位可再登出。
+  it("logout 進行中重複呼叫只送一次 apiLogout (ADD)", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetMe.mockResolvedValueOnce(makeViewer());
+      let resolveLogout: (v: { message: string }) => void = () => {};
+      mockLogout.mockImplementationOnce(
+        () =>
+          new Promise<{ message: string }>((resolve) => {
+            resolveLogout = resolve;
+          })
+      );
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId("user").textContent).not.toBe("");
+
+      await act(async () => {
+        screen.getByTestId("logout-btn").click();
+        screen.getByTestId("logout-btn").click();
+        screen.getByTestId("logout-btn").click();
+      });
+      expect(mockLogout).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("loggingOut").textContent).toBe("true");
+
+      await act(async () => {
+        resolveLogout({ message: "Logged out" });
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      // 跳轉未發生（jsdom 不導頁）約 10 秒後復位，loggingOut 回 false
+      expect(screen.getByTestId("loggingOut").textContent).toBe("true");
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(10000);
+      });
+      expect(screen.getByTestId("loggingOut").textContent).toBe("false");
     } finally {
       jest.useRealTimers();
     }

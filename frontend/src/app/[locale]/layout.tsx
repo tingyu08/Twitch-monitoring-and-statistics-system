@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { locales, type Locale } from "@/i18n";
 
 import { ExtensionStaleNotice } from "@/features/auth/ExtensionStaleNotice";
+import { LoggingOutGate } from "@/features/auth/LoggingOutGate";
 import { SocketProvider } from "@/features/socket/SocketProvider";
 
 interface LocaleLayoutProps {
@@ -28,7 +29,10 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
 
   return (
     <NextIntlClientProvider messages={messages}>
-      <SocketProvider>{children}</SocketProvider>
+      <SocketProvider>
+        {/* ADD：登出期間整頁顯示登出中文案，擋各頁空白/錯誤/登入鈕競態 */}
+        <LoggingOutGate>{children}</LoggingOutGate>
+      </SocketProvider>
       {/* 第 6 輪審查 DH：extension 失效時提示重新整理 */}
       <ExtensionStaleNotice />
     </NextIntlClientProvider>

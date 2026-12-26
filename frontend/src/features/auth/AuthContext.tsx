@@ -32,6 +32,11 @@ interface AuthContextType {
   authUnknown: boolean;
   // SK：429 限流時登入流程仍可用，首頁不藏登入鈕
   authRateLimited: boolean;
+  // ADD：登出進行中（logout 開始至整頁跳轉；跳轉被中止時約 10 秒後
+  // 復位）。LoggingOutGate 以此取代整頁內容顯示登出中文案，避免各頁
+  // 在等待 apiLogout（最長約 6 秒）期間顯示重試中/錯誤/空白或先
+  // push 首頁露出登入鈕。
+  loggingOut: boolean;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   isStreamer: boolean;
@@ -100,6 +105,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [authUnknown, setAuthUnknown] = useState(false);
   const [authRateLimited, setAuthRateLimited] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  // ADD：logout 重入守衛（防禦性：登出鈕多隨 user 清空卸載，但
+  // consent/settings/DashboardHeader 等入口在 commit 前仍可能重入，
+  // 重複送 logout POST 與整頁跳轉）；state 供呈現、ref 供同步判斷。
+  const loggingOutRef = useRef(false);
+  const loggingOutResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // P0 Fix: 防止重複初始化
   const isInitializedRef = useRef(false);
@@ -120,6 +131,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       mountedRef.current = false;
       if (retryTimerRef.current) clearTimeout(retryTimerRef.current);
       retryTimerRef.current = null;
+      if (loggingOutResetTimerRef.current) clearTimeout(loggingOutResetTimerRef.current);
+      loggingOutResetTimerRef.current = null;
     };
   }, []);
 
@@ -218,9 +231,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchUser]);
 
   const logout = async () => {
-    // 先執行本地清理，確保 UI 立即響應
+    if (loggingOutRef.current) {
+      return;
+    }
+    loggingOutRef.current = true;
+    setLoggingOut(true);
+    // 先執行本地清理，確保 UI 立即響應。ADD：authUnknown/
+    // authRateLimited 一併清（原殘留到整頁跳轉為止，期間顯示「重試
+    // 中」文案；目前 authUnknown 時無登出鈕可點，屬防禦性對齊 ACZ
+    // 不變量），背景重抓計時器一併停（登出途中觸發會打 getMe 見
+    // logout_pending 再補送一次登出；已在退避中的 getMeWithRetry
+    // 停不掉，該補送無害）。清旗標不影響 ACL 快取清理：apiLogout
+    // 同步遞增 epoch，進行中 fetch 在讀 authUnknownRef 前即失效返回。
     setUser(null);
     setError(null);
+    setAuthUnknown(false);
+    setAuthRateLimited(false);
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
 
     // 清除所有 localStorage 和 sessionStorage，但保留 logout_pending
     try {
@@ -246,6 +276,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // XD：整頁跳首頁清記憶體/React Query 快取（router.push 會留下舊身分
     // 快取）；用 replace 不把登出前的 dashboard 留在上一頁，同跨分頁登出路徑。
     window.location.replace("/");
+    // ADD：跳轉被中止（使用者按停止/bfcache 還原）時文件存活，
+    // loggingOut 不復位會讓 LoggingOutGate 永久擋住整頁（含首頁
+    // 登入鈕的補撤銷路徑）成死路；約 10 秒後復位 ref+state 讓
+    // 頁面重新掛載。正常跳轉後文件已換，計時器不會觸發；不立刻
+    // 復位以免登入鈕在跳轉前閃現。
+    loggingOutResetTimerRef.current = setTimeout(() => {
+      loggingOutRef.current = false;
+      setLoggingOut(false);
+      loggingOutResetTimerRef.current = null;
+    }, 10000);
   };
 
   // P0 Fix: 只在首次掛載時執行一次
@@ -274,6 +314,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         error,
         authUnknown,
         authRateLimited,
+        loggingOut,
         logout,
         refresh: fetchUser,
         isStreamer,

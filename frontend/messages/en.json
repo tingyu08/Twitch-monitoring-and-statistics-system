@@ -36,6 +36,7 @@
     "next": "Next",
     "settings": "Settings",
     "logout": "Logout",
+    "loggingOut": "Signing out…",
     "login": "Login"
   },
   "error": {
