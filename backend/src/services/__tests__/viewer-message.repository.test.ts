@@ -1406,7 +1406,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect(logger.error).toHaveBeenCalledWith(
       "ViewerMessage",
-      expect.stringContaining("Watch-time 重算放棄 1 筆（attempts 超限 1、transient 超限 0）")
+      expect.stringContaining("Watch-time 重算放棄 1 筆（attempts 超限）")
     );
     (updateViewerWatchTime as jest.Mock).mockReset();
     (updateViewerWatchTime as jest.Mock).mockResolvedValue(true);
@@ -1633,6 +1633,36 @@ describe("ViewerMessageRepository flush batch emits", () => {
       .find((text: string) => text.includes("DELETE FROM watch_time_recalc_queue"));
     expect(deleteSql).toBeDefined();
     expect((repo as any).pendingWatchTimeTargets.size).toBe(0);
+  });
+
+  // AEZ：transient 超限不刪 DB 待辦（會少算時數），改 UPDATE 延後補撈
+  it("defers persisted target after transient attempts exhausted (AEZ)", async () => {
+    const repo = new ViewerMessageRepository();
+    const transient = Object.assign(new Error("can't reach database server"), { code: "P1001" });
+    (updateViewerWatchTime as jest.Mock).mockRejectedValueOnce(transient);
+    (repo as any).enqueueWatchTimeTargets([
+      {
+        viewerId: "v1",
+        channelId: "c",
+        date: new Date("2026-02-26T00:00:00.000Z"),
+        transientAttempts: 5,
+      },
+    ]);
+
+    await (repo as any).flushPendingWatchTimeTargets();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const sqlTexts = (prisma.$executeRaw as jest.Mock).mock.calls.map((args: unknown[]) =>
+      JSON.stringify(args)
+    );
+    expect(sqlTexts.some((t: string) => t.includes("UPDATE watch_time_recalc_queue"))).toBe(true);
+    expect(sqlTexts.some((t: string) => t.includes("DELETE FROM watch_time_recalc_queue"))).toBe(
+      false
+    );
+    expect((repo as any).pendingWatchTimeTargets.size).toBe(0);
+    (updateViewerWatchTime as jest.Mock).mockReset();
+    (updateViewerWatchTime as jest.Mock).mockResolvedValue(true);
   });
 
   it("invalidates the viewer cache tag only after a successful recalc (BU)", async () => {

@@ -8,7 +8,7 @@
  * - 記憶體上限保護（拒絕過大項目、自動淘汰）
  * - deletePattern
  * - tag 索引與 invalidateTag
- * - getOrSet 防擊穿 (Cache Stampede)
+ * - getOrSetWithTags 防擊穿 (Cache Stampede)
  * - getStats / resetStats
  * - getAdaptiveTTL 動態 TTL
  * - CacheKeys 產生器
@@ -345,14 +345,14 @@ describe("CacheManager", () => {
     });
   });
 
-  // ========== getOrSet 防擊穿 ==========
+  // ========== getOrSetWithTags 防擊穿 ==========
 
-  describe("getOrSet (cache stampede prevention)", () => {
+  describe("getOrSetWithTags (cache stampede prevention)", () => {
     it("should return cached value without calling factory", async () => {
       cache.set("existing", "cached-value");
       const factory = jest.fn().mockResolvedValue("new-value");
 
-      const result = await cache.getOrSet("existing", factory);
+      const result = await cache.getOrSetWithTags("existing", factory);
       expect(result).toBe("cached-value");
       expect(factory).not.toHaveBeenCalled();
     });
@@ -360,7 +360,7 @@ describe("CacheManager", () => {
     it("should call factory and cache result on miss", async () => {
       const factory = jest.fn().mockResolvedValue("fresh-data");
 
-      const result = await cache.getOrSet("new-key", factory, 60);
+      const result = await cache.getOrSetWithTags("new-key", factory, 60);
       expect(result).toBe("fresh-data");
       expect(factory).toHaveBeenCalledTimes(1);
 
@@ -378,8 +378,8 @@ describe("CacheManager", () => {
 
       // Fire two concurrent requests for the same key
       const [r1, r2] = await Promise.all([
-        cache.getOrSet("shared", factory, 60),
-        cache.getOrSet("shared", factory, 60),
+        cache.getOrSetWithTags("shared", factory, 60),
+        cache.getOrSetWithTags("shared", factory, 60),
       ]);
 
       // Factory should only be called once
@@ -390,17 +390,17 @@ describe("CacheManager", () => {
     it("should propagate factory errors", async () => {
       const factory = jest.fn().mockRejectedValue(new Error("DB down"));
 
-      await expect(cache.getOrSet("fail-key", factory)).rejects.toThrow("DB down");
+      await expect(cache.getOrSetWithTags("fail-key", factory)).rejects.toThrow("DB down");
     });
 
     it("should clean up pending promise after factory error", async () => {
       const factory = jest.fn().mockRejectedValue(new Error("temporary"));
 
-      await expect(cache.getOrSet("retry-key", factory)).rejects.toThrow();
+      await expect(cache.getOrSetWithTags("retry-key", factory)).rejects.toThrow();
 
       // Second call should invoke factory again (not reuse failed promise)
       factory.mockResolvedValue("recovered");
-      const result = await cache.getOrSet("retry-key", factory);
+      const result = await cache.getOrSetWithTags("retry-key", factory);
       expect(result).toBe("recovered");
     });
   });
@@ -797,9 +797,9 @@ describe("CacheManager", () => {
     });
   });
 
-  // ========== getOrSet with Redis enabled paths ==========
+  // ========== getOrSetWithTags with Redis enabled paths ==========
 
-  describe("getOrSet with Redis enabled", () => {
+  describe("getOrSetWithTags with Redis enabled", () => {
     let redisCache: CacheManager;
     const redisMock = jest.requireMock("../redis-client");
 
@@ -975,7 +975,7 @@ describe("CacheManager", () => {
       });
 
       const factory = jest.fn().mockResolvedValue("fresh");
-      const result = await redisCache.getOrSet("redis-hit", factory, 60);
+      const result = await redisCache.getOrSetWithTags("redis-hit", factory, 60);
 
       expect(result).toEqual({ cached: "from-redis" });
       expect(factory).not.toHaveBeenCalled();
@@ -986,7 +986,7 @@ describe("CacheManager", () => {
       redisMock.redisAcquireLock.mockResolvedValue({ state: "acquired", lockKey: "lock:test" });
 
       const factory = jest.fn().mockResolvedValue("lock-result");
-      const result = await redisCache.getOrSet("redis-miss-lock", factory, 60);
+      const result = await redisCache.getOrSetWithTags("redis-miss-lock", factory, 60);
 
       expect(result).toBe("lock-result");
       expect(factory).toHaveBeenCalledTimes(1);
@@ -999,7 +999,7 @@ describe("CacheManager", () => {
 
       const factory = jest.fn().mockRejectedValue(new Error("factory failed"));
 
-      await expect(redisCache.getOrSet("fail-redis", factory, 60)).rejects.toThrow(
+      await expect(redisCache.getOrSetWithTags("fail-redis", factory, 60)).rejects.toThrow(
         "factory failed"
       );
       expect(redisMock.redisReleaseLock).toHaveBeenCalled();
@@ -1014,7 +1014,7 @@ describe("CacheManager", () => {
         redisMock.redisAcquireLock.mockResolvedValue({ state: "held", lockKey: null });
 
         const factory = jest.fn().mockResolvedValue("value");
-        const promise = redisCache.getOrSet("lock-wait", factory, 60);
+        const promise = redisCache.getOrSetWithTags("lock-wait", factory, 60);
 
         // Advance fake timers to trigger retries
         await jest.runAllTimersAsync();
@@ -1227,7 +1227,7 @@ describe("CacheManager", () => {
 
     it("should set value in Redis on setInternal", async () => {
       const factory = jest.fn().mockResolvedValue("synced");
-      await redisCache.getOrSet("sync-key", factory, 60);
+      await redisCache.getOrSetWithTags("sync-key", factory, 60);
       await Promise.resolve(); // flush microtasks
       expect(redisMock.redisSetJson).toHaveBeenCalledWith("sync-key", "synced", 60);
     });
@@ -1347,7 +1347,7 @@ describe("CacheManager", () => {
       expect(redisMock.redisReleaseLock).toHaveBeenCalled();
     });
 
-    it("should coalesce concurrent getOrSetWithTags requests when Redis lock blocks", async () => {
+    it("should coalesce concurrent getOrSetWithTagsWithTags requests when Redis lock blocks", async () => {
       // When Redis is enabled and lock is acquired, the second concurrent call
       // after the first populates local memory cache should hit the local cache.
       // Test the local-cache (non-Redis) pending dedup path by disabling Redis first.
@@ -1456,30 +1456,30 @@ describe("CacheManager", () => {
     });
   });
 
-  // ========== getOrSet without pending: factory error cleans up ==========
+  // ========== getOrSetWithTags without pending: factory error cleans up ==========
 
-  describe("getOrSet pending promise cleanup", () => {
+  describe("getOrSetWithTags pending promise cleanup", () => {
     it("should allow retry after factory error clears pending promise", async () => {
       const factory = jest
         .fn()
         .mockRejectedValueOnce(new Error("first fail"))
         .mockResolvedValueOnce("success");
 
-      await expect(cache.getOrSet("retry-key2", factory)).rejects.toThrow("first fail");
+      await expect(cache.getOrSetWithTags("retry-key2", factory)).rejects.toThrow("first fail");
 
-      const result = await cache.getOrSet("retry-key2", factory);
+      const result = await cache.getOrSetWithTags("retry-key2", factory);
       expect(result).toBe("success");
       expect(factory).toHaveBeenCalledTimes(2);
     });
 
-    it("should report pending requests during concurrent getOrSet", async () => {
+    it("should report pending requests during concurrent getOrSetWithTags", async () => {
       let resolveFactory!: (v: string) => void;
       const factory = () =>
         new Promise<string>((resolve) => {
           resolveFactory = resolve;
         });
 
-      const promise = cache.getOrSet("slow-key", factory, 60);
+      const promise = cache.getOrSetWithTags("slow-key", factory, 60);
       const stats = cache.getStats();
       expect(stats.pendingRequests).toBe(1);
 
@@ -1512,11 +1512,11 @@ describe("CacheManager", () => {
 
     it("delete during fill removes pending so a later caller starts a fresh fill", async () => {
       const stale = deferred<string>();
-      const stalePromise = cache.getOrSet("auth:key", () => stale.promise, 60);
+      const stalePromise = cache.getOrSetWithTags("auth:key", () => stale.promise, 60);
 
       cache.delete("auth:key");
       const freshFactory = jest.fn().mockResolvedValue("v2");
-      await expect(cache.getOrSet("auth:key", freshFactory, 60)).resolves.toBe("v2");
+      await expect(cache.getOrSetWithTags("auth:key", freshFactory, 60)).resolves.toBe("v2");
 
       stale.resolve("v1");
       await expect(stalePromise).resolves.toBe("v2");
@@ -1527,10 +1527,10 @@ describe("CacheManager", () => {
     it("old fill finally does not remove a newer pending fill", async () => {
       const stale = deferred<string>();
       const fresh = deferred<string>();
-      const stalePromise = cache.getOrSet("auth:key", () => stale.promise, 60);
+      const stalePromise = cache.getOrSetWithTags("auth:key", () => stale.promise, 60);
 
       cache.delete("auth:key");
-      const freshPromise = cache.getOrSet("auth:key", () => fresh.promise, 60);
+      const freshPromise = cache.getOrSetWithTags("auth:key", () => fresh.promise, 60);
       stale.resolve("v1");
       await stalePromise;
 
@@ -1545,7 +1545,7 @@ describe("CacheManager", () => {
       ["deletePattern", () => cache.deletePattern("auth:")],
     ])("%s during fill prevents stale write-back", async (_name, invalidate) => {
       const fill = deferred<string>();
-      const promise = cache.getOrSet("auth:viewer:1:token_version", () => fill.promise, 60);
+      const promise = cache.getOrSetWithTags("auth:viewer:1:token_version", () => fill.promise, 60);
 
       invalidate();
       fill.resolve("v1");
@@ -1568,7 +1568,7 @@ describe("CacheManager", () => {
     it("LRU eviction of other keys does not invalidate an in-flight fill", async () => {
       const smallCache = new CacheManager(0.01);
       const fill = deferred<string>();
-      const promise = smallCache.getOrSet("auth:key", () => fill.promise, 60);
+      const promise = smallCache.getOrSetWithTags("auth:key", () => fill.promise, 60);
 
       for (let i = 0; i < 100; i++) {
         smallCache.set(`other:${i}`, "x".repeat(100), 60);
@@ -1609,7 +1609,7 @@ describe("CacheManager", () => {
       redisMock.redisDeleteKey.mockResolvedValue(undefined);
       redisMock.redisSetJson.mockClear();
 
-      const promise = cache.getOrSet("redis:key", async () => "factory", 60);
+      const promise = cache.getOrSetWithTags("redis:key", async () => "factory", 60);
       cache.delete("redis:key");
       redisRead.resolve({ value: "stale-redis", ttlSeconds: 30 } as never);
 
@@ -1776,8 +1776,8 @@ describe("CacheManager", () => {
             resolveFactory = resolve;
           })
       );
-      const pending = cache.getOrSet("ady:sync-fill", factory, 60);
-      const merged = cache.getOrSet("ady:sync-fill", factory, 60);
+      const pending = cache.getOrSetWithTags("ady:sync-fill", factory, 60);
+      const merged = cache.getOrSetWithTags("ady:sync-fill", factory, 60);
       // 登記在第一個 await 前同步完成：同 key 合併、factory 只跑一次，
       // 且同步 explicit set 使進行中的 fill 失效。
       cache.set("ady:sync-fill", "explicit", 60);
@@ -1905,7 +1905,7 @@ describe("CacheManager", () => {
       }
     });
 
-    it("localOnly set/getOrSet do not touch Redis while Redis is enabled", async () => {
+    it("localOnly set/getOrSetWithTags do not touch Redis while Redis is enabled", async () => {
       const redisMock = jest.requireMock("../redis-client");
       redisMock.isRedisReady.mockReturnValue(true);
       redisMock.redisSetJson.mockClear();
@@ -1913,7 +1913,7 @@ describe("CacheManager", () => {
       redisMock.redisAcquireLock.mockClear();
       try {
         cache.set("ady:local-only", "v", 60, { localOnly: true });
-        const value = await cache.getOrSet("ady:local-only-fill", async () => "f", 60, {
+        const value = await cache.getOrSetWithTags("ady:local-only-fill", async () => "f", 60, [], {
           localOnly: true,
         });
         expect(value).toBe("f");
@@ -1927,7 +1927,7 @@ describe("CacheManager", () => {
     });
 
     it("commitFill has no microtask gap: delete queued inside shouldCache wins", async () => {
-      const value = await cache.getOrSet("ady:no-gap", async () => "v", 60, {
+      const value = await cache.getOrSetWithTags("ady:no-gap", async () => "v", 60, [], {
         shouldCache: () => {
           queueMicrotask(() => cache.delete("ady:no-gap"));
           return true;

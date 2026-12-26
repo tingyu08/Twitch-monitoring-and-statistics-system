@@ -145,6 +145,10 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
         backoffMultiplier: 2,
         jitterMs: 0,
         silent: true,
+        // AEZ 辯論定案：外層刻意重試 57014——這是背景補償、退避
+        // 2→16 秒的單列 upsert，不是立即重跑長語句（內層短重試走
+        // 預設已排除 57014）；此處是唯一把 source 寫回 platform 的
+        // 地方，一次逾時就放棄會讓頻道停在 external 直到下次登入。
         shouldRetry: (error) => !isDataError(error),
         onRetry: (error, failedAttempt, delayMs) =>
           logger.warn(

@@ -6,6 +6,7 @@ import { CacheTags } from "../../constants";
 import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 import { TimeoutError } from "../../utils/timeout.utils";
 import { retryDatabaseOperation } from "../../utils/db-retry";
+import { isStatementTimeoutError } from "../../utils/db-errors";
 import { addUtcDays, startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
 import { maxDateKey, REVENUE_QUERY_TIMEOUT } from "./revenue.helpers";
 
@@ -51,22 +52,34 @@ export class RevenueBitsDailyAgg {
     isExpired?: () => boolean
   ): Promise<void> {
     // VW（QUA-7）：手刻重試迴圈收斂到 retryDatabaseOperation；
-    // 語意不變：共 3 次嘗試、所有錯誤都重試、退避 250→500ms、逐次 warn。
-    await retryDatabaseOperation(operation, {
-      maxRetries: BITS_DAILY_AGG_MAX_RETRIES - 1,
-      initialDelayMs: BITS_DAILY_AGG_RETRY_BASE_MS,
-      backoffMultiplier: 2,
-      jitterMs: 0,
-      silent: true,
-      // ZL：lease 逾時後不再 retry 被放棄的 operation
-      shouldRetry: () => !(isExpired?.() ?? false),
-      onRetry: (error, attempt, delayMs) =>
-        logger.warn(
-          "RevenueService",
-          `${operationName} failed (attempt ${attempt}/${BITS_DAILY_AGG_MAX_RETRIES}), retrying in ${delayMs}ms`,
-          error
-        ),
-    });
+    // 共 3 次嘗試、退避 250→500ms、逐次 warn。AEZ：57014
+    // （statement_timeout）排除立即重試——重算語句剛被 DB 砍掉，
+    // 250ms 後重跑只會再占一輪逾時並拖到 lease；改直接丟
+    // TimeoutError，讓 overview stale 回退/504 路徑接手（原始
+    // 57014 會變 500）。殘餘：tx timeout 15 秒先到時是 P2028，
+    // 仍照常重試。
+    try {
+      await retryDatabaseOperation(operation, {
+        maxRetries: BITS_DAILY_AGG_MAX_RETRIES - 1,
+        initialDelayMs: BITS_DAILY_AGG_RETRY_BASE_MS,
+        backoffMultiplier: 2,
+        jitterMs: 0,
+        silent: true,
+        // ZL：lease 逾時後不再 retry 被放棄的 operation
+        shouldRetry: (error) => !(isExpired?.() ?? false) && !isStatementTimeoutError(error),
+        onRetry: (error, attempt, delayMs) =>
+          logger.warn(
+            "RevenueService",
+            `${operationName} failed (attempt ${attempt}/${BITS_DAILY_AGG_MAX_RETRIES}), retrying in ${delayMs}ms`,
+            error
+          ),
+      });
+    } catch (error) {
+      if (isStatementTimeoutError(error)) {
+        throw new TimeoutError(REVENUE_QUERY_TIMEOUT, 0, REVENUE_QUERY_TIMEOUT);
+      }
+      throw error;
+    }
   }
 
   async withBitsDailyAggRefreshLock(

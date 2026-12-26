@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
 
+import type { components } from "../src/lib/api/openapi-types";
+
+// AEZ：API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
+// 重新產生 openapi-types 後編譯期就爆，不靠 e2e 假綠。
+type Schemas = components["schemas"];
+
 const HOME_URL_PATTERN = /\/(?:zh-TW|en)?\/?$/;
 
 test.describe("Dashboard Navigation (with mocked auth)", () => {
@@ -30,7 +36,9 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
           avatarUrl: "https://static-cdn.jtvnw.net/user-default-pictures-uv/placeholder.png",
           channelUrl: "https://twitch.tv/teststreamer",
           role: "streamer",
-        }),
+          consentedAt: null,
+          consentVersion: null,
+        } satisfies Schemas["AuthMeResponse"]),
       });
     });
 
@@ -41,7 +49,10 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
       await route.fulfill({
         status: 500,
         contentType: "application/json",
-        body: JSON.stringify({ error: "Internal server error" }),
+        body: JSON.stringify({
+          error: "Internal server error",
+          code: "INTERNAL_ERROR",
+        } satisfies Schemas["Error"]),
       });
     });
 
@@ -60,7 +71,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
           totalStreamSessions: 45,
           avgStreamDurationMinutes: 161,
           isEstimated: false,
-        }),
+        } satisfies Schemas["StreamerSummary"]),
       });
     });
 
@@ -72,7 +83,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
           range: "30d",
           granularity: "day",
           data: [],
-        }),
+        } satisfies Schemas["TimeSeriesResponse"]),
       });
     });
 
@@ -83,7 +94,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
         body: JSON.stringify({
           range: "30d",
           data: [],
-        }),
+        } satisfies Schemas["HeatmapResponse"]),
       });
     });
 
@@ -93,7 +104,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify([]),
+        body: JSON.stringify([] satisfies Schemas["GameStats"][]),
       });
     });
 
@@ -110,7 +121,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
           minDataDays: 7,
           currentDataDays: 0,
           availableDays: 0,
-        }),
+        } satisfies Schemas["SubscriptionTrendResponse"]),
       });
     });
   });
@@ -165,7 +176,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ success: true }),
+        body: JSON.stringify({ message: "Logged out" } satisfies Schemas["MessageResponse"]),
       });
     });
 

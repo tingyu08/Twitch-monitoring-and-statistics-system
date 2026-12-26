@@ -11,7 +11,7 @@
  * ADY 拆分（rescore-2 #1）：實作依職責分至同目錄模組，本檔為薄 facade，
  * 公開 API 與行為不變、呼叫端零修改；內部模組不得 import 本檔（避免循環）。
  * - cache-manager.context：共享狀態與本機原語（L1/索引/統計/fill 登記）
- * - cache-manager.fill：getOrSet 防擊穿與 tag version 寫回
+ * - cache-manager.fill：getOrSetWithTags 防擊穿與 tag version 寫回
  * - cache-manager.fill-registry：pending/in-flight fill 與失效計數登記表
  * - cache-manager.invalidation：delete/clear/pattern/tag 失效
  * - cache-manager.estimate：entry 大小估算純函式
@@ -108,16 +108,9 @@ export class CacheManager {
     return this.invalidator.deleteRevenueCache(streamerId);
   }
 
-  // 不加 async 包裝：同步登記語意在 fill 內完成，直接回傳其 promise。
-  getOrSet<T>(
-    key: string,
-    factory: () => Promise<T>,
-    ttlSeconds: number = 300,
-    options: CacheSetOptions = {}
-  ): Promise<T> {
-    return this.fill.getOrSet(key, factory, ttlSeconds, options);
-  }
-
+  // AEZ：無 tag 版 getOrSet 正式碼零呼叫端已刪，統一走
+  // getOrSetWithTags（tags 預設 []）。不加 async 包裝：同步登記
+  // 語意在 fill 內完成，直接回傳其 promise。
   getOrSetWithTags<T>(
     key: string,
     factory: () => Promise<T>,

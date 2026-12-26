@@ -1,15 +1,21 @@
 import { test, expect } from "@playwright/test";
 
+import type { components } from "../src/lib/api/openapi-types";
+
+// AEZ：API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
+// 重新產生 openapi-types 後編譯期就爆，不靠 e2e 假綠。
+type Schemas = components["schemas"];
+
 // Mock data for viewer footprint tests
 const mockViewerUser = {
-  id: "viewer-123",
   displayName: "測試觀眾",
   avatarUrl: "https://ui-avatars.com/api/?name=Test",
   role: "viewer",
-  isViewer: true,
   viewerId: "v-123",
+  twitchUserId: "t-123",
   consentedAt: "2025-01-01T00:00:00Z",
-};
+  consentVersion: 1,
+} satisfies Schemas["AuthMeResponse"];
 
 const mockLifetimeStats = {
   channelId: "ch_1",
@@ -50,7 +56,6 @@ const mockLifetimeStats = {
     {
       id: "iron-fan",
       name: "鐵粉",
-      icon: "💎",
       category: "watch-time",
       unlockedAt: "2025-06-01T00:00:00Z",
       progress: 100,
@@ -58,8 +63,7 @@ const mockLifetimeStats = {
     {
       id: "chatterbox",
       name: "話痨",
-      icon: "🗣️",
-      category: "messages",
+      category: "interaction",
       unlockedAt: "2025-03-15T00:00:00Z",
       progress: 100,
     },
@@ -72,7 +76,7 @@ const mockLifetimeStats = {
     contribution: 45,
     community: 67,
   },
-};
+} satisfies Schemas["LifetimeStatsResponse"];
 
 test.describe("Viewer Footprint Dashboard", () => {
   test.beforeEach(async ({ page }) => {
@@ -89,18 +93,20 @@ test.describe("Viewer Footprint Dashboard", () => {
     // Mock Dashboard Layout API (GET)
     await page.route("*/**/api/viewer/dashboard-layout/**", async (route) => {
       if (route.request().method() === "GET") {
-        await route.fulfill({ json: { layout: null } });
+        await route.fulfill({
+          json: { layout: null } satisfies Schemas["DashboardLayoutResponse"],
+        });
       } else if (route.request().method() === "DELETE") {
-        await route.fulfill({ json: { success: true } });
+        await route.fulfill({ json: { success: true } satisfies Schemas["SuccessResponse"] });
       } else {
-        await route.fulfill({ json: { success: true } });
+        await route.fulfill({ json: { success: true } satisfies Schemas["SuccessResponse"] });
       }
     });
 
     // Mock Dashboard Layout API (POST)
     await page.route("*/**/api/viewer/dashboard-layout", async (route) => {
       if (route.request().method() === "POST") {
-        await route.fulfill({ json: { success: true } });
+        await route.fulfill({ json: { success: true } satisfies Schemas["SuccessResponse"] });
       }
     });
   });

@@ -1,5 +1,5 @@
 /**
- * 快取 fill 協調（ADY 自 cache-manager 拆出）：getOrSet 防擊穿、Redis 鎖等待、
+ * 快取 fill 協調（ADY 自 cache-manager 拆出）：getOrSetWithTags 防擊穿、Redis 鎖等待、
  * tag version 比對寫回。同步登記語意與原實作逐字相同：local miss 後、第一個
  * await 前同步 registerFill + 登記 pending；非 tag/無 Redis 路徑 commitFill
  * 同步 setInternal，不多加 await 微任務空窗。
@@ -166,15 +166,6 @@ export class CacheFillCoordinator {
    * 一次；例外：tag 失效進行中開始的 fill 不合併，跨實例等 Redis 鎖
    * 重試用盡後也會自行執行 factory。
    */
-  async getOrSet<T>(
-    key: string,
-    factory: () => Promise<T>,
-    ttlSeconds: number = 300,
-    options: CacheSetOptions = {}
-  ): Promise<T> {
-    return this.getOrSetWithTags(key, factory, ttlSeconds, [], options);
-  }
-
   async getOrSetWithTags<T>(
     key: string,
     factory: () => Promise<T>,

@@ -53,7 +53,7 @@ import { isBackgroundDbContext, runWithBackgroundDb } from "../db/db-context";
 import { withQueryLabel } from "../db/query-label";
 import { logger } from "../utils/logger";
 import { awaitCronJitter } from "../utils/cron-task";
-import { isTransientDbError } from "../utils/db-errors";
+import { isStatementTimeoutError, isTransientDbError } from "../utils/db-errors";
 import { RAW_MESSAGE_RETENTION_DAYS } from "../constants";
 import {
   recordJobFailure,
@@ -390,12 +390,14 @@ async function tryAcquireDayLock(tx: AggregationTx, dayStart: Date): Promise<boo
 }
 
 // QP：單日交易遇死鎖/暫時性錯誤重試一次（QO 排序鎖列降低但不完全消除
-// 與遲到 flush 新鍵插入的互等），不計入熔斷失敗
+// 與遲到 flush 新鍵插入的互等），不計入熔斷失敗。AEZ：57014 排除——
+// 本重試零延遲，剛被 statement_timeout 砍掉的整日交易立刻重跑只會
+// 再占一輪逾時；本 job 每小時重跑，未完成日下輪自然重做。
 async function runDayTransaction<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (error) {
-    if (!isTransientDbError(error)) throw error;
+    if (!isTransientDbError(error) || isStatementTimeoutError(error)) throw error;
     logger.warn("Cron", "每日聚合交易暫時性錯誤，重試一次", error);
     return fn();
   }

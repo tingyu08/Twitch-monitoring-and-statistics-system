@@ -35,7 +35,6 @@ jest.mock("../utils/cache-manager", () => ({
   cacheManager: {
     // 直通 factory：不快取，每次請求都真查（mock 的）DB
     getOrSetWithTags: jest.fn((_key: string, factory: () => Promise<unknown>) => factory()),
-    getOrSet: jest.fn((_key: string, factory: () => Promise<unknown>) => factory()),
     get: jest.fn().mockReturnValue(undefined),
     set: jest.fn(),
     setWithTags: jest.fn(),

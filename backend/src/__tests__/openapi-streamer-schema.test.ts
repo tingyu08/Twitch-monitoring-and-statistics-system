@@ -89,7 +89,6 @@ jest.mock("../db/prisma", () => {
 jest.mock("../utils/cache-manager", () => ({
   cacheManager: {
     getOrSetWithTags: jest.fn((_key: string, factory: () => Promise<unknown>) => factory()),
-    getOrSet: jest.fn((_key: string, factory: () => Promise<unknown>) => factory()),
     get: jest.fn().mockReturnValue(undefined),
     set: jest.fn(),
     setWithTags: jest.fn(),

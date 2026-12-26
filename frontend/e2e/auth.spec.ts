@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
 
+import type { components } from "../src/lib/api/openapi-types";
+
+// AEZ：API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
+// 重新產生 openapi-types 後編譯期就爆，不靠 e2e 假綠。
+type Schemas = components["schemas"];
+
 const HOME_URL_PATTERN = /\/(?:zh-TW|en)?\/?$/;
 const LOGIN_BUTTON_NAME = /前往登入|登入|log\s?in|sign\s?in|twitch/i;
 
@@ -11,7 +17,10 @@ test.describe("Authentication Flow", () => {
       await route.fulfill({
         status: 401,
         contentType: "application/json",
-        body: JSON.stringify({ error: "Unauthorized" }),
+        body: JSON.stringify({
+          error: "Unauthorized",
+          code: "UNAUTHORIZED",
+        } satisfies Schemas["Error"]),
       });
     });
     await page.goto("/");
@@ -46,7 +55,10 @@ test.describe("Authentication Flow", () => {
       await route.fulfill({
         status: 401,
         contentType: "application/json",
-        body: JSON.stringify({ error: "Unauthorized" }),
+        body: JSON.stringify({
+          error: "Unauthorized",
+          code: "UNAUTHORIZED",
+        } satisfies Schemas["Error"]),
       });
     });
 
@@ -65,7 +77,10 @@ test.describe("Protected Routes", () => {
       await route.fulfill({
         status: 401,
         contentType: "application/json",
-        body: JSON.stringify({ error: "Unauthorized" }),
+        body: JSON.stringify({
+          error: "Unauthorized",
+          code: "UNAUTHORIZED",
+        } satisfies Schemas["Error"]),
       });
     });
 

@@ -1,5 +1,11 @@
 import { test, expect, type Page } from "@playwright/test";
 
+import type { components } from "../src/lib/api/openapi-types";
+
+// AEZ：API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
+// 重新產生 openapi-types 後編譯期就爆，不靠 e2e 假綠。
+type Schemas = components["schemas"];
+
 // 增加測試超時時間，應對冷啟動（ZR：本 spec 在 CI 字母序靠前，常是
 // 第一個打到 streamer/viewer 路由觸發 dev 冷編譯的 spec，本機實測
 // 冷編譯可超過 60 秒；拉長的是等待上限，不是放寬斷言）
@@ -18,7 +24,9 @@ const MOCK_STREAMER = {
   displayName: "TestStreamer",
   avatarUrl: "https://static-cdn.jtvnw.net/user-default-pictures-uv/placeholder.png",
   channelUrl: "https://twitch.tv/teststreamer",
-};
+  consentedAt: null,
+  consentVersion: null,
+} satisfies Schemas["AuthMeResponse"];
 
 const MOCK_VIEWER = {
   viewerId: "mock_viewer_id",
@@ -28,7 +36,7 @@ const MOCK_VIEWER = {
   avatarUrl: "https://static-cdn.jtvnw.net/user-default-pictures-uv/placeholder.png",
   consentedAt: "2026-01-01T00:00:00.000Z",
   consentVersion: 1,
-};
+} satisfies Schemas["AuthMeResponse"];
 
 // ZR：所有 mock 都要帶 contentType application/json。缺了會被 httpClient
 // 判為非 JSON 成功回應、合成 502，auth 變成暫時性錯誤重試，儀表板卡在
@@ -45,12 +53,19 @@ async function mockStreamerDashboard(page: Page): Promise<string[]> {
     await route.fulfill({
       status: 500,
       contentType: "application/json",
-      body: JSON.stringify({ error: "Unexpected streamer endpoint in cross-browser mock" }),
+      body: JSON.stringify({
+        error: "Unexpected streamer endpoint in cross-browser mock",
+        code: "INTERNAL_ERROR",
+      } satisfies Schemas["Error"]),
     });
   });
   // GameStatsChart 自行抓 game-stats（不在 bootstrap 內），空陣列是合法空狀態
   await page.route("**/api/streamer/me/game-stats**", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) })
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([] satisfies Schemas["GameStats"][]),
+    })
   );
   // 首次載入的 bootstrap BFF（形狀比照 dashboard-charts.spec.ts，固定值）
   await page.route("**/api/streamer/dashboard**", (route) =>
@@ -64,7 +79,7 @@ async function mockStreamerDashboard(page: Page): Promise<string[]> {
           totalStreamSessions: 45,
           avgStreamDurationMinutes: 161,
           isEstimated: false,
-        },
+        } satisfies Schemas["StreamerSummary"],
         timeSeries: {
           range: "30d",
           granularity: "day",
@@ -73,7 +88,7 @@ async function mockStreamerDashboard(page: Page): Promise<string[]> {
             totalHours: 4 + i,
             sessionCount: 1,
           })),
-        },
+        } satisfies Schemas["TimeSeriesResponse"],
         heatmap: {
           range: "30d",
           data: Array.from({ length: 168 }, (_, i) => ({
@@ -81,7 +96,7 @@ async function mockStreamerDashboard(page: Page): Promise<string[]> {
             hour: i % 24,
             value: (i % 5) * 0.5,
           })),
-        },
+        } satisfies Schemas["HeatmapResponse"],
         subscriptionTrend: {
           range: "30d",
           data: Array.from({ length: 7 }, (_, i) => ({
@@ -95,7 +110,7 @@ async function mockStreamerDashboard(page: Page): Promise<string[]> {
           minDataDays: 7,
           currentDataDays: 7,
           availableDays: 7,
-        },
+        } satisfies Schemas["SubscriptionTrendResponse"],
       }),
     })
   );
@@ -111,7 +126,11 @@ async function mockStreamerDashboard(page: Page): Promise<string[]> {
 
 async function mockViewerDashboard(page: Page): Promise<void> {
   await page.route("**/api/viewer/channels", (route) =>
-    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) })
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify([] satisfies Schemas["FollowedChannel"][]),
+    })
   );
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
@@ -127,7 +146,10 @@ async function mockLoggedOut(page: Page): Promise<void> {
     route.fulfill({
       status: 401,
       contentType: "application/json",
-      body: JSON.stringify({ error: "Unauthorized" }),
+      body: JSON.stringify({
+        error: "Unauthorized",
+        code: "UNAUTHORIZED",
+      } satisfies Schemas["Error"]),
     })
   );
 }
@@ -241,7 +263,11 @@ test.describe("跨瀏覽器兼容性測試", () => {
     test("客戶端路由應該正常運作", async ({ page, browserName }) => {
       await mockStreamerDashboard(page);
       await page.route("**/api/viewer/channels", (route) =>
-        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([]) })
+        route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify([] satisfies Schemas["FollowedChannel"][]),
+        })
       );
       // ZR：原本兩次 goto，且登入後首頁會 router.push 到 viewer 與
       // 第二次 goto 競態；改從 streamer 頁點「觀眾」切換鈕做真客戶端路由。

@@ -359,7 +359,7 @@ describe("viewer.service", () => {
         )
       ).rejects.toThrow(RangeError);
 
-      // 防線在 getOrSet 之前：超大結果不進快取、不查 DB
+      // 防線在 getOrSetWithTags 之前：超大結果不進快取、不查 DB
       expect(cache.getOrSetWithTags).not.toHaveBeenCalled();
       expect(prisma.viewerChannelDailyStat.findMany).not.toHaveBeenCalled();
       expect(prisma.channel.findUnique).not.toHaveBeenCalled();

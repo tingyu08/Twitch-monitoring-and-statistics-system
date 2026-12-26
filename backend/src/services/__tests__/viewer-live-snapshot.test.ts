@@ -6,7 +6,11 @@ jest.mock("../../db/prisma", () => ({
 }));
 
 jest.mock("../../utils/cache-manager", () => ({
-  cacheManager: { invalidateTag: jest.fn().mockResolvedValue(1) },
+  cacheManager: {
+    invalidateTag: jest.fn().mockResolvedValue(1),
+    // AEZ：舊 mock 缺此方法，測試靠 TypeError 假綠、db down 未執行
+    getOrSetWithTags: jest.fn((_key: string, factory: () => Promise<unknown>) => factory()),
+  },
   CacheTTL: { SHORT: 30, MEDIUM: 180 },
   getAdaptiveTTL: (ttl: number) => ttl,
 }));
@@ -92,8 +96,7 @@ describe("applyLiveSnapshot / invalidateLiveChannelsSnapshot (AEK)", () => {
     };
     prisma.channel.findMany.mockRejectedValueOnce(new Error("db down"));
     const cached = [channel()];
-    // getOrSetWithOptionalTags 無 mock 時走 cacheManager.getOrSet；
-    // 本 mock 未提供，applyLiveSnapshot 應吞錯回原清單
+    // factory 真的打 DB 失敗，applyLiveSnapshot 應吞錯回原清單
     const result = await applyLiveSnapshot(cached);
     expect(result).toBe(cached);
     expect(logger.warn).toHaveBeenCalled();

@@ -1,5 +1,11 @@
 import { test, expect } from "@playwright/test";
 
+import type { components } from "../src/lib/api/openapi-types";
+
+// AEZ：API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
+// 重新產生 openapi-types 後編譯期就爆，不靠 e2e 假綠。
+type Schemas = components["schemas"];
+
 // 第 6 輪審查 ABK：比照 cross-browser.spec.ts，dev 冷編譯（圖表 dynamic
 // chunk）可超過預設 60 秒；拉長的是等待上限，不是放寬斷言。
 test.setTimeout(120000);
@@ -31,7 +37,9 @@ test.describe("Dashboard Charts and Data Visualization", () => {
           avatarUrl: "https://static-cdn.jtvnw.net/user-default-pictures-uv/placeholder.png",
           channelUrl: "https://twitch.tv/teststreamer",
           role: "streamer",
-        }),
+          consentedAt: null,
+          consentVersion: null,
+        } satisfies Schemas["AuthMeResponse"]),
       });
     });
 
@@ -46,7 +54,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
           totalStreamSessions: 45,
           avgStreamDurationMinutes: 161,
           isEstimated: false,
-        }),
+        } satisfies Schemas["StreamerSummary"]),
       });
     });
 
@@ -65,7 +73,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
           range: "30d",
           granularity: "day",
           data: mockData,
-        }),
+        } satisfies Schemas["TimeSeriesResponse"]),
       });
     });
 
@@ -89,7 +97,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
         body: JSON.stringify({
           range: "30d",
           data: mockData,
-        }),
+        } satisfies Schemas["HeatmapResponse"]),
       });
     });
 
@@ -108,7 +116,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
         minDataDays: 7,
         currentDataDays: 7,
         availableDays: 7,
-      };
+      } satisfies Schemas["SubscriptionTrendResponse"];
 
       await route.fulfill({
         status: 200,
@@ -142,16 +150,16 @@ test.describe("Dashboard Charts and Data Visualization", () => {
             totalStreamSessions: 45,
             avgStreamDurationMinutes: 161,
             isEstimated: false,
-          },
+          } satisfies Schemas["StreamerSummary"],
           timeSeries: {
             range: "30d",
             granularity: "day",
             data: timeSeriesData,
-          },
+          } satisfies Schemas["TimeSeriesResponse"],
           heatmap: {
             range: "30d",
             data: heatmapData,
-          },
+          } satisfies Schemas["HeatmapResponse"],
           subscriptionTrend: {
             range: "30d",
             data: Array.from({ length: 7 }, (_, i) => ({
@@ -167,7 +175,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
             minDataDays: 7,
             currentDataDays: 7,
             availableDays: 7,
-          },
+          } satisfies Schemas["SubscriptionTrendResponse"],
         }),
       });
     });
@@ -248,14 +256,20 @@ test.describe("Dashboard Charts and Data Visualization", () => {
       await route.fulfill({
         status: 500,
         contentType: "application/json",
-        body: JSON.stringify({ error: "Internal server error" }),
+        body: JSON.stringify({
+          error: "Internal server error",
+          code: "INTERNAL_ERROR",
+        } satisfies Schemas["Error"]),
       });
     });
     await page.route("**/api/streamer/me/summary**", async (route) => {
       await route.fulfill({
         status: 500,
         contentType: "application/json",
-        body: JSON.stringify({ error: "Internal server error" }),
+        body: JSON.stringify({
+          error: "Internal server error",
+          code: "INTERNAL_ERROR",
+        } satisfies Schemas["Error"]),
       });
     });
     // ACJ：summary 錯誤納入 alert 槽位後，GameStats 自抓失敗的
@@ -265,7 +279,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify([]),
+        body: JSON.stringify([] satisfies Schemas["GameStats"][]),
       });
     });
 

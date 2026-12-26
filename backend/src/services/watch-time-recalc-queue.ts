@@ -44,6 +44,15 @@ const WATCH_TIME_QUEUE_REFILL_MIN_AGE_MS = WATCH_TIME_RECALC_DEBOUNCE_MS;
 // data-retention 清掉，更舊的待辦重算時沒有 GREATEST 保護，會把
 // 保留的時數往下覆寫。過期列由 data-retention 一併清理。
 const WATCH_TIME_QUEUE_MAX_AGE_DAYS = 6;
+// AEZ：transient 超限不再刪 DB 待辦（刪了該日該頻道時數不再補算），
+// 改把待辦列 createdAt 延後到未來 30 分鐘——createdAt 語意自此是
+// 「最早可補撈時間」：refill 的 createdAt < cutoff 條件自動跳過、
+// 不占 LIMIT 頁面，重啟/多實例都有效，DB 斷線時 UPDATE 失敗列維持
+// 立即可撈（恢復後約一分鐘補撈）。不刪資料後 transient 上限由 30
+// 降到 5（約 5 分鐘），毒性 57014 target 不必連試半小時才休息。
+// 超過 7 天 date 界線仍由 data-retention 清理，非永不遺失。
+const WATCH_TIME_TRANSIENT_MAX_ATTEMPTS = 5;
+const WATCH_TIME_TRANSIENT_DEFER_MS = 30 * 60 * 1000;
 
 export interface WatchTimeRecalcQueueDeps {
   isShuttingDown: () => boolean;
@@ -180,6 +189,30 @@ export class WatchTimeRecalcQueue {
     }
   }
 
+  // AEZ：transient 超限延後待辦（見 WATCH_TIME_TRANSIENT_DEFER_MS）。
+  // 延後成功後排 unref 喚醒 timer，到期 resume 補撈——否則閒置時
+  // pending 為空、refillNeeded 為 false，沒有任何 timer 會喚醒。
+  // 新訊息不經此路徑：記憶體 enqueue 立即重算，不受延後影響。
+  async deferPersistedWatchTimeTarget(target: WatchTimeRecalculationTarget): Promise<void> {
+    try {
+      await prisma.$executeRaw(Prisma.sql`
+        UPDATE watch_time_recalc_queue
+        SET "createdAt" = ${new Date(Date.now() + WATCH_TIME_TRANSIENT_DEFER_MS)}::timestamptz
+        WHERE "viewerId" = ${target.viewerId}::text
+          AND "channelId" = ${target.channelId}::text
+          AND date = ${target.date.toISOString().slice(0, 10)}::date
+      `);
+      const wakeTimer = setTimeout(() => {
+        if (!this.deps.isShuttingDown()) {
+          this.resumePersistedWatchTimeTargets();
+        }
+      }, WATCH_TIME_TRANSIENT_DEFER_MS);
+      wakeTimer.unref?.();
+    } catch (error) {
+      logger.warn("ViewerMessage", "Watch-time 待辦延後失敗，維持立即可補撈", error);
+    }
+  }
+
   flushPendingWatchTimeTargets(): Promise<number> {
     if (this.watchTimeFlushPromise) {
       return this.watchTimeFlushPromise;
@@ -188,10 +221,11 @@ export class WatchTimeRecalcQueue {
     let promise!: Promise<number>;
     promise = (async (): Promise<number> => {
       let failed = 0;
-      // AET（#75）：超限放棄（刪 DB 待辦、時數不再補算）要可觀測，
-      // 整輪彙總計數；已有較新 pending 取代者不算放棄。
+      // AET（#75）：attempts 超限放棄（刪 DB 待辦）要可觀測，整輪
+      // 彙總計數；已有較新 pending 取代者不算放棄。AEZ：transient
+      // 超限改延後待辦不放棄，另計 deferredTransient。
       let abandonedAttempts = 0;
-      let abandonedTransient = 0;
+      let deferredTransient = 0;
       let nextIndex = 0;
       const thrownErrorCodes: string[] = [];
       let targets: WatchTimeRecalculationTarget[] = [];
@@ -224,26 +258,35 @@ export class WatchTimeRecalcQueue {
           } else {
             failed += 1;
             // 失敗有限次放回 pending（最多 3 次），不永久少算
-            // 暫時性 DB 錯誤不消耗 attempts（DB 中斷久一點就永久少算），
-            // 改用 transientAttempts 上限 30（每輪約 60 秒，約撐 30 分鐘）。
+            // 暫時性 DB 錯誤不消耗 attempts，改用 transientAttempts
+            // 上限（AEZ 降為 5，超限延後 DB 待辦而非刪除，見上）。
             const attempts = transientFailure ? (target.attempts ?? 0) : (target.attempts ?? 0) + 1;
             const transientAttempts = transientFailure
               ? (target.transientAttempts ?? 0) + 1
               : target.transientAttempts;
-            const withinLimit = transientFailure ? (transientAttempts ?? 0) <= 30 : attempts <= 3;
+            const withinLimit = transientFailure
+              ? (transientAttempts ?? 0) <= WATCH_TIME_TRANSIENT_MAX_ATTEMPTS
+              : attempts <= 3;
             const key = `${target.viewerId}:${target.channelId}:${target.date.getTime()}`;
             if (withinLimit && !this.deps.isShuttingDown()) {
               if (!this.pendingWatchTimeTargets.has(key)) {
                 this.pendingWatchTimeTargets.set(key, { ...target, attempts, transientAttempts });
               }
             } else if (!withinLimit && !this.pendingWatchTimeTargets.has(key)) {
-              if (transientFailure) abandonedTransient += 1;
-              else abandonedAttempts += 1;
-              // WN：attempts 只留記憶體（暫時性失敗通常是 DB 不可用，
-              // 持久化計數的 UPDATE 也會失敗；超限刪列後下一則訊息重建
-              // 計數照樣歸零）。超限放棄且沒有更新的 pending 時盡力刪
-              // DB 待辦；關機中 withinLimit 的失敗不刪，留待重啟續跑。
-              void this.deletePersistedWatchTimeTarget(target);
+              if (transientFailure) {
+                deferredTransient += 1;
+                // AEZ：transient 超限延後 DB 待辦、冷卻後補撈重試，
+                // 不刪列少算；關機中不延後，列留待重啟立即補撈。
+                if (!this.deps.isShuttingDown()) {
+                  void this.deferPersistedWatchTimeTarget(target);
+                }
+              } else {
+                abandonedAttempts += 1;
+                // WN：attempts 只留記憶體。超限放棄且沒有更新的
+                // pending 時盡力刪 DB 待辦，否則補撈無限重排毒性
+                // target；關機中 withinLimit 的失敗不刪。
+                void this.deletePersistedWatchTimeTarget(target);
+              }
             }
           }
           this.watchTimeInFlightCount = Math.max(0, this.watchTimeInFlightCount - 1);
@@ -261,12 +304,18 @@ export class WatchTimeRecalcQueue {
         this.watchTimeInFlightCount = targets.length;
         const workerCount = Math.min(WATCH_TIME_RECALC_CONCURRENCY, targets.length);
         await Promise.all(Array.from({ length: workerCount }, () => worker()));
-        if (abandonedAttempts + abandonedTransient > 0) {
+        if (abandonedAttempts > 0) {
           logger.error(
             "ViewerMessage",
-            `Watch-time 重算放棄 ${abandonedAttempts + abandonedTransient} 筆` +
-              `（attempts 超限 ${abandonedAttempts}、transient 超限 ${abandonedTransient}），` +
+            `Watch-time 重算放棄 ${abandonedAttempts} 筆（attempts 超限），` +
               `待辦已刪除、時數不再補算`
+          );
+        }
+        if (deferredTransient > 0) {
+          logger.warn(
+            "ViewerMessage",
+            `Watch-time 重算 transient 超限延後 ${deferredTransient} 筆，` +
+              `待辦保留、${WATCH_TIME_TRANSIENT_DEFER_MS / 60000} 分鐘後補撈重試`
           );
         }
         if (thrownErrorCodes.length > 0) {

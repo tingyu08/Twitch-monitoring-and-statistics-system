@@ -54,7 +54,7 @@ function resolveChannelStatsRange(
   // 呼叫者直接呼叫；範圍過大時逐日填補迴圈會產生數百萬筆物件，
   // 並寫進快取。
   // 用 throw 不用 clamp：靜默 clamp 會讓呼叫者拿到以為是全範圍、實際只有
-  // 365 天的資料。位置在 getOrSet 之前，避免超大結果進快取。
+  // 365 天的資料。位置在 getOrSetWithTags 之前，避免超大結果進快取。
   if ((queryEndDate.getTime() - queryStartDate.getTime()) / 86400000 > MAX_STATS_RANGE_DAYS) {
     throw new RangeError(`Date range must not exceed ${MAX_STATS_RANGE_DAYS} days`);
   }

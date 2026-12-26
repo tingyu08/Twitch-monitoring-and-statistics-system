@@ -31,7 +31,7 @@ export class CacheManagerContext {
   readonly stats: CacheStats;
   readonly maxMemoryBytes: number;
   private currentMemoryUsage: number;
-  // delete 世代。getOrSet 外的「讀 DB 後 set」路徑
+  // delete 世代。getOrSetWithTags 外的「讀 DB 後 set」路徑
   // （viewer lookup sentinel）用它防失效被舊寫入蓋掉
   private keyEpochs: Map<string, { epoch: number; updatedAt: number }>;
   // epoch 用實例層級單調序號，cleanup 刪除後重建也不會重用舊值（防 ABA）

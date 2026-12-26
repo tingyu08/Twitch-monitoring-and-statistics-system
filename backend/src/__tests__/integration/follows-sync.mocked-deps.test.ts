@@ -1,3 +1,4 @@
+// AEZ：mock prisma/Helix/crypto 的跨模組接線測試，非真 DB 整合（真 DB 見 http-db.pg.test.ts）。
 import { SyncUserFollowsJob } from "../../jobs/sync-user-follows.job";
 import { flushPendingFollowSyncMaintenance } from "../../services/summary-refresh-queue.service";
 import { prisma } from "../../db/prisma";

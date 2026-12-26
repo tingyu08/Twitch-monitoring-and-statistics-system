@@ -12,6 +12,10 @@
  * 的 stale 列、followedAt/messageCount fallback、isExternal 優先序、
  * 總量與匯出欄位、清 viewer 快取）與 channels 的 live-status 合併
  * 刷新；刪佇列會讓 stale 頻道靠 summary 聯集永遠留在列表。
+ * AEZ 評估「刪 stale 列改 follow-sync 集合式 DELETE」結論不做：
+ * 刪 stale 只是本佇列職責之一（重建摘要列、清快取、live-status
+ * 合併、lifetime 失敗重試入口、多實例合併與關機持久化都在此），
+ * 多一條刪除路徑也省不掉佇列，只多一份要保持一致的刪除語意。
  *
  * handler 未註冊時：不 throw、不出隊、不清 live 旗標，待辦照常持久化，
  * 只 log 一次 error；註冊時若有待辦自動補排 timer。逐筆 throw 會被

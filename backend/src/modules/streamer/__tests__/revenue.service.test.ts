@@ -356,6 +356,18 @@ describe("RevenueService", () => {
     expect(op).toHaveBeenCalledTimes(3);
   });
 
+  // AEZ：57014 不立即重試，轉 TimeoutError 讓 stale 回退/504 接手
+  it("runBitsDailyAggWithRetry does not retry statement timeout (AEZ)", async () => {
+    const timeout = Object.assign(new Error("canceling statement due to statement timeout"), {
+      code: "57014",
+    });
+    const op = jest.fn().mockRejectedValue(timeout);
+    await expect((service as any).runBitsDailyAggWithRetry("agg", op)).rejects.toMatchObject({
+      code: "QUERY_TIMEOUT",
+    });
+    expect(op).toHaveBeenCalledTimes(1);
+  });
+
   // 第 6 輪審查 DM：重算要能走 (streamerId, cheeredDate) 索引，不可對欄位套 DATE()
   it("refreshBitsDailyAgg filters on the raw cheeredDate column so the index is usable", async () => {
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);

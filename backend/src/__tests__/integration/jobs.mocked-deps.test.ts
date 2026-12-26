@@ -1,3 +1,4 @@
+// AEZ：mock prisma/外部服務的跨模組接線測試，非真 DB 整合（真 DB 見 http-db.pg.test.ts）。
 import { streamStatusJob } from "../../jobs/stream-status.job";
 import { channelStatsSyncJob } from "../../jobs/channel-stats-sync.job";
 import { prisma } from "../../db/prisma";
