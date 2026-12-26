@@ -1,0 +1,361 @@
+import { prisma } from "../../db/prisma";
+import { cacheManager, CacheKeys, CacheTTL } from "../../utils/cache-manager";
+import { logger } from "../../utils/logger";
+import { hashLogId } from "../../utils/log-hash"; // streamerId/broadcasterId 不寫明文 log
+import { CacheTags } from "../../constants";
+import { addUtcDays, startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
+import { BITS_TO_USD_RATE, QUERY_LIMITS } from "../../config/revenue.config";
+import { REVENUE_QUERY_TIMEOUT } from "./revenue.helpers";
+import type { BitsStats, RevenueOverview, SubscriptionStats } from "./revenue.types";
+
+// AEE（rescore-2 #1）：自 revenue.service 拆出，行為與原版完全相同。
+// 收益查詢（訂閱/Bits 趨勢、總覽、Top 贊助者）。對 withQueryTimeout /
+// ensureBitsDailyAggFresh 的呼叫經 callbacks 回 facade this 分派，
+// 既有測試 spy 行為不變；prewarm 留在 facade 編排三個公開 getter。
+
+export interface RevenueStatsCallbacks {
+  withQueryTimeout: <T>(operation: () => Promise<T>, timeoutMs?: number) => Promise<T>;
+  ensureBitsDailyAggFresh: (streamerId: string, startDateKey: string) => Promise<void>;
+}
+
+export class RevenueStats {
+  constructor(private readonly callbacks: RevenueStatsCallbacks) {}
+
+  /**
+   * 獲取訂閱統計趨勢（帶快取）
+   */
+  async getSubscriptionStats(streamerId: string, days: number = 30): Promise<SubscriptionStats[]> {
+    // 參數驗證
+    if (!streamerId?.trim()) {
+      throw new Error("Invalid streamerId");
+    }
+    if (days < QUERY_LIMITS.MIN_DAYS || days > QUERY_LIMITS.MAX_DAYS) {
+      throw new Error(`Days must be between ${QUERY_LIMITS.MIN_DAYS} and ${QUERY_LIMITS.MAX_DAYS}`);
+    }
+
+    const effectiveDays = days;
+
+    // 使用快取（3 分鐘 TTL，CacheTTL.MEDIUM）
+    return cacheManager.getOrSetWithTags(
+      CacheKeys.revenueSubscriptions(streamerId, effectiveDays),
+      async () => {
+        // N 天視窗含今天共 N 個日曆日（往回 N-1 天），
+        // 與其他統計口徑一致；舊寫法往回 N 天變 N+1 天
+        const startDate = startOfUtcDay(addUtcDays(new Date(), -(effectiveDays - 1)));
+
+        try {
+          const snapshots = await this.callbacks.withQueryTimeout(
+            () =>
+              prisma.$queryRaw<
+                Array<{
+                  snapshotDate: Date;
+                  tier1Count: number;
+                  tier2Count: number;
+                  tier3Count: number;
+                  totalSubscribers: number;
+                  estimatedRevenue: number | null;
+                }>
+              >`
+              SELECT
+                "snapshotDate",
+                "tier1Count",
+                "tier2Count",
+                "tier3Count",
+                "totalSubscribers",
+                "estimatedRevenue"
+              FROM subscription_snapshots
+              WHERE "streamerId" = ${streamerId}
+                AND "snapshotDate" >= ${startDate.toISOString()}
+              ORDER BY "snapshotDate" ASC
+              LIMIT ${effectiveDays}
+            `
+          );
+
+          return snapshots.map((snap) => ({
+            date: toUtcDateKey(snap.snapshotDate),
+            tier1Count: snap.tier1Count,
+            tier2Count: snap.tier2Count,
+            tier3Count: snap.tier3Count,
+            totalSubscribers: snap.totalSubscribers,
+            estimatedRevenue: snap.estimatedRevenue || 0,
+          }));
+        } catch (error) {
+          // 逾時不再吞成 []（會被快取且讓前端以為沒有訂閱），往上丟給 504
+          if ((error as Error).message === REVENUE_QUERY_TIMEOUT) {
+            logger.error(
+              "RevenueService",
+              `getSubscriptionStats query timeout for streamer ${hashLogId(streamerId)}`
+            );
+          }
+          throw error;
+        }
+      },
+      CacheTTL.MEDIUM,
+      [`streamer:${streamerId}`, CacheTags.REVENUE_SUBSCRIPTIONS]
+    );
+  }
+
+  /**
+   * 獲取 Bits 統計趨勢（帶快取，優化為資料庫聚合）
+   */
+  async getBitsStats(streamerId: string, days: number = 30): Promise<BitsStats[]> {
+    // 參數驗證
+    if (!streamerId?.trim()) {
+      throw new Error("Invalid streamerId");
+    }
+    if (days < QUERY_LIMITS.MIN_DAYS || days > QUERY_LIMITS.MAX_DAYS) {
+      throw new Error(`Days must be between ${QUERY_LIMITS.MIN_DAYS} and ${QUERY_LIMITS.MAX_DAYS}`);
+    }
+
+    const effectiveDays = days;
+
+    // 使用快取（3 分鐘 TTL，CacheTTL.MEDIUM）
+    return cacheManager.getOrSetWithTags(
+      CacheKeys.revenueBits(streamerId, effectiveDays),
+      async () => {
+        // N 天視窗含今天共 N 個日曆日（往回 N-1 天），
+        // 與其他統計口徑一致；舊寫法往回 N 天變 N+1 天
+        const startDate = startOfUtcDay(addUtcDays(new Date(), -(effectiveDays - 1)));
+        const startDateKey = toUtcDateKey(startDate);
+
+        try {
+          // 先刷新日聚合表，再從聚合表讀取，避免每次掃描 cheer_events
+          // 重算也要在逾時保護內，否則卡住時請求會一直掛著、到不了 504。
+          // 逾時包在鎖外面：鎖等 DB 查詢結束或 lease 120 秒到期才放，
+          // 後續請求不會疊加重算。
+          await this.callbacks.withQueryTimeout(() =>
+            this.callbacks.ensureBitsDailyAggFresh(streamerId, startDateKey)
+          );
+
+          const results = await this.callbacks.withQueryTimeout(
+            () =>
+              prisma.$queryRaw<
+                Array<{
+                  date: string | Date;
+                  totalBits: bigint | number;
+                  eventCount: bigint | number;
+                }>
+              >`
+              SELECT
+                date,
+                "totalBits",
+                "eventCount"
+              FROM cheer_daily_agg
+              WHERE "streamerId" = ${streamerId}
+                AND date >= ${startDateKey}
+              ORDER BY date ASC
+              LIMIT ${effectiveDays}
+            `
+          );
+
+          return results.map((row) => ({
+            date:
+              row.date instanceof Date
+                ? row.date.toISOString().split("T")[0]
+                : String(row.date).split("T")[0],
+            totalBits: Number(row.totalBits),
+            estimatedRevenue: Number(row.totalBits) * BITS_TO_USD_RATE,
+            eventCount: Number(row.eventCount),
+          }));
+        } catch (error) {
+          // 逾時不再吞成 []，往上丟給 504
+          if ((error as Error).message === REVENUE_QUERY_TIMEOUT) {
+            logger.error(
+              "RevenueService",
+              `getBitsStats query timeout for streamer ${hashLogId(streamerId)}`
+            );
+          }
+          throw error;
+        }
+      },
+      CacheTTL.MEDIUM,
+      [`streamer:${streamerId}`, CacheTags.REVENUE_BITS]
+    );
+  }
+
+  /**
+   * 獲取收益總覽（帶快取）
+   * 優化：使用 Promise.all 平行查詢
+   */
+  async getRevenueOverview(streamerId: string): Promise<RevenueOverview> {
+    // 參數驗證
+    if (!streamerId?.trim()) {
+      throw new Error("Invalid streamerId");
+    }
+
+    // 使用快取（30 秒 TTL，CacheTTL.SHORT，因為是總覽資料需要較即時）
+    const cacheKey = CacheKeys.revenueOverview(streamerId);
+    const staleKey = `${cacheKey}:stale`;
+
+    // 逾時時 factory 直接 reject（不寫主快取、不把全 0 寫進 staleKey）。
+    // 只有 staleKey 裡有「上次成功查到的真值」才回它並標 stale: true，且不寫回主快取，
+    // 下一次請求會重新查；完全沒有舊值就讓 QUERY_TIMEOUT 往上丟，controller 回 504。
+    // 保留 stale 回退的理由：overview 是收益頁首屏，短暫 DB 壅塞時顯示「標記過的舊值」
+    // 比整塊錯誤好；staleKey 只在成功時寫（TTL MEDIUM），不會再出現假 0。
+    try {
+      return await this.loadRevenueOverview(streamerId, cacheKey, staleKey);
+    } catch (error) {
+      if ((error as Error).message !== REVENUE_QUERY_TIMEOUT) {
+        throw error;
+      }
+      logger.error(
+        "RevenueService",
+        `getRevenueOverview query timeout for streamer ${hashLogId(streamerId)}`
+      );
+      const stale = cacheManager.get<RevenueOverview>(staleKey);
+      if (stale) {
+        return { ...stale, stale: true };
+      }
+      throw error;
+    }
+  }
+
+  loadRevenueOverview(
+    streamerId: string,
+    cacheKey: string,
+    staleKey: string
+  ): Promise<RevenueOverview> {
+    return cacheManager.getOrSetWithTags(
+      cacheKey,
+      async () => {
+        // 獲取本月 Bits 統計的起始時間
+        const now = new Date();
+        const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+        const startOfMonthKey = toUtcDateKey(startOfMonth);
+
+        // 重算納入逾時保護（同 getBitsStats）
+        await this.callbacks.withQueryTimeout(() =>
+          this.callbacks.ensureBitsDailyAggFresh(streamerId, startOfMonthKey)
+        );
+
+        // 使用 Promise.all 平行查詢（不開 transaction）
+        const [latestSnapshot, bitsRows] = await this.callbacks.withQueryTimeout(() =>
+          Promise.all([
+            prisma.subscriptionSnapshot.findFirst({
+              where: { streamerId },
+              orderBy: { snapshotDate: "desc" },
+            }),
+            prisma.$queryRaw<
+              Array<{ totalBits: bigint | number | null; eventCount: bigint | number }>
+            >`
+              SELECT
+                COALESCE(SUM("totalBits"), 0) as "totalBits",
+                COALESCE(SUM("eventCount"), 0) as "eventCount"
+              FROM cheer_daily_agg
+              WHERE "streamerId" = ${streamerId}
+                AND date >= ${startOfMonthKey}
+            `,
+          ])
+        );
+
+        const totalBits = Number(bitsRows[0]?.totalBits || 0);
+        const bitsEventCount = Number(bitsRows[0]?.eventCount || 0);
+        const bitsRevenue = totalBits * BITS_TO_USD_RATE;
+
+        const subRevenue = latestSnapshot?.estimatedRevenue || 0;
+
+        const payload = {
+          subscriptions: {
+            current: latestSnapshot?.totalSubscribers || 0,
+            estimatedMonthlyRevenue: subRevenue,
+            tier1: latestSnapshot?.tier1Count || 0,
+            tier2: latestSnapshot?.tier2Count || 0,
+            tier3: latestSnapshot?.tier3Count || 0,
+          },
+          bits: {
+            totalBits,
+            estimatedRevenue: bitsRevenue,
+            eventCount: bitsEventCount,
+          },
+          totalEstimatedRevenue: subRevenue + bitsRevenue,
+        };
+
+        return payload;
+      },
+      CacheTTL.SHORT,
+      [`streamer:${streamerId}`, CacheTags.REVENUE_OVERVIEW],
+      {
+        // staleKey 在主鍵確定寫入後才寫（onFillCommitted），
+        // 跨實例失效的 version 比對擋下主鍵時 staleKey 也不寫；
+        // 讀取只讀 L1，寫入加 localOnly 不再死寫 Redis。
+        onFillCommitted: (value) => {
+          cacheManager.setWithTags(staleKey, value, CacheTTL.MEDIUM, [`streamer:${streamerId}`], {
+            localOnly: true,
+          });
+        },
+      }
+    );
+  }
+
+  /**
+   * 獲取 Top 贊助者排行榜
+   */
+  async getTopSupporters(
+    streamerId: string,
+    limit: number = 10
+  ): Promise<Array<{ userName: string; totalBits: number; eventCount: number }>> {
+    // 參數驗證
+    if (!streamerId?.trim()) {
+      throw new Error("Invalid streamerId");
+    }
+    if (limit < QUERY_LIMITS.MIN_LIMIT || limit > QUERY_LIMITS.MAX_LIMIT) {
+      throw new Error(
+        `Limit must be between ${QUERY_LIMITS.MIN_LIMIT} and ${QUERY_LIMITS.MAX_LIMIT}`
+      );
+    }
+
+    // 第 6 輪審查 VR（PERF-9）：原本每次彙總全歷史再逐人查最新名稱
+    // （limit 上限 100 人 = 101 條查詢）且無快取。改一條 SQL：先以
+    // twitchUserId 分組（改名不拆列）取前 limit 名，再 LATERAL 取每人
+    // 最新名稱（語意同舊 findFirst：不濾 isAnonymous）；結果快取
+    // 3 分鐘（CacheTTL.MEDIUM），tag 比照其他 revenue 查詢掛 streamer
+    // tag，deleteRevenueCache / invalidateTag 都清得到。
+    return cacheManager.getOrSetWithTags(
+      CacheKeys.revenueTopSupporters(streamerId, limit),
+      async () => {
+        const rows = await prisma.$queryRaw<
+          Array<{
+            userName: string | null;
+            totalBits: bigint | number;
+            eventCount: bigint | number;
+          }>
+        >`
+          SELECT
+            latest."userName" AS "userName",
+            agg."totalBits" AS "totalBits",
+            agg."eventCount" AS "eventCount"
+          FROM (
+            SELECT
+              "twitchUserId",
+              COALESCE(SUM(bits), 0) AS "totalBits",
+              COUNT(*) AS "eventCount"
+            FROM cheer_events
+            WHERE "streamerId" = ${streamerId}
+              AND "isAnonymous" = false
+              AND "twitchUserId" IS NOT NULL
+            GROUP BY "twitchUserId"
+            ORDER BY "totalBits" DESC, "twitchUserId" ASC
+            LIMIT ${limit}
+          ) agg
+          LEFT JOIN LATERAL (
+            SELECT "userName"
+            FROM cheer_events
+            WHERE "streamerId" = ${streamerId}
+              AND "twitchUserId" = agg."twitchUserId"
+              AND "userName" IS NOT NULL
+            ORDER BY "cheeredAt" DESC
+            LIMIT 1
+          ) latest ON true
+          ORDER BY agg."totalBits" DESC, agg."twitchUserId" ASC
+        `;
+        return rows.map((row) => ({
+          userName: row.userName || "Unknown",
+          totalBits: Number(row.totalBits),
+          eventCount: Number(row.eventCount),
+        }));
+      },
+      CacheTTL.MEDIUM,
+      [`streamer:${streamerId}`, CacheTags.REVENUE_TOP_SUPPORTERS]
+    );
+  }
+}
