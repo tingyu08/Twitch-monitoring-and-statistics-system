@@ -1,6 +1,7 @@
 {
   "name": "twitch-analytics-backend",
   "version": "0.1.0",
+  "license": "MIT",
   "main": "dist/app.js",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"

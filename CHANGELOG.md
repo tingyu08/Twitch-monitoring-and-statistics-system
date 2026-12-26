@@ -34,7 +34,12 @@ commit message（`fix(review-r6-XX): …`，查法見
 - 資料匯出涵蓋範圍補齊，移除「完整副本」宣稱。
 - 登入逾時與代理上限對齊調整。
 - refresh token family 上線後，舊格式 refresh token 一律拒絕，
-  全員需重新登入一次（migration 套用後生效）。
+  全員需重新登入一次（新碼上線後生效）。
+- DB 每日備份腳本與 crontab 範例（`deploy/vps/backup.sh`）：
+  驗證通過才算完成、保留 14 份、異地複本掛勾；VPS 啟用與
+  還原演練待人工執行，見 `deploy/vps/README.md`。
+- 隱私政策聯絡信箱改為已公開的作者信箱（原為佔位地址）。
+- 補上 MIT `LICENSE` 檔（恢復 README 先前宣稱的授權條款）。
 
 ## 維護規則
 
@@ -43,6 +48,6 @@ commit message（`fix(review-r6-XX): …`，查法見
   （文件整理、狀態標示）不記。
 - 發布（推上 main 並確認部署完成）後，把 Unreleased 內容
   移到以日期為標題的段落，標明線上 commit（REVISION）。
-- 待使用者拍板的事項（LICENSE、GDPR 同意流程、觀看時數
+- 待使用者拍板的事項（GDPR 同意流程、觀看時數
   單一來源等）不要寫成本檔的已完成變更；現況見
   `PROJECT-STATUS.md` 待使用者事項。

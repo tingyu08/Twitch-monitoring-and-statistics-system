@@ -19,7 +19,7 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 | `e2e`            | Playwright 阻擋 spec（chromium、正式建置 E2E_PROD=1；跑 e2e/ 全部含 cross-browser。各 spec 只 mock 自己斷言的端點，CI 後端 origin 為 localhost:4000 無後端在聽，未 mock 的請求會失敗；security-headers 不 mock，直接驗回應標頭。firefox/webkit 由 e2e-nightly.yml 每日全跑。詳見 `frontend/e2e/README.md`） |
 | `e2e-fullstack`  | 全端 Playwright（真 backend production 模式 + PostgreSQL/Redis service + seed + frontend 正式建置，完全不 mock；不進 deploy needs） |
 | `extension`      | 型別檢查、lint（含 complexity/行數門檻 error，同 backend 數值）、Vitest + 覆蓋率（門檻在 `extension/vitest.config.ts`，ratchet 只升不降）、build |
-| `deploy-scripts` | 部署守衛 shell 測試（latest-main、deploy_entry、部署決策、release tar） |
+| `deploy-scripts` | 部署守衛 shell 測試（latest-main、deploy_entry、部署決策、release tar、備份腳本） |
 | `docker-build`   | 用與 Deploy 相同的 release tar 建置映像（不推送）並跑映像 smoke test；deploy 的 needs |
 | `deploy-backend` | 僅 `main` 的 push / 手動觸發；needs（backend、deploy-scripts、audit、docker-build）全綠才部署後端到 VPS |
 
@@ -57,9 +57,9 @@ workflow 本身，不要依本文件推測。
 ## 3. 原則（仍有效）
 
 1. 先套 migration、再部署後端、最後前端；後端需相容舊版前端。
-2. Destructive migration 前先備份；repo 內無自動備份排程／腳本，
-   VPS 現行備份機制待確認（見 README 與 `PROJECT-STATUS.md`），
-   不要假設已有備份。
+2. Destructive migration 前先備份；repo 已備每日備份腳本
+   （`deploy/vps/backup.sh`），但 VPS 是否啟用與演練待確認
+   （見 README 與 `PROJECT-STATUS.md`），不要假設已有備份。
 3. 回滾：前端用 Vercel 版控；後端切回上一版映像；資料層不可逆變更
    靠備份還原。注意新版 token 密文格式與舊版不相容，回滾後需重新登入
    （見 `deploy/vps/README.md` 部署前檢查清單）。人工回滾、DB 備份

@@ -11,13 +11,13 @@
 
 | #   | 主題                             | 類型       | 建議（待確認）                       |
 | --- | -------------------------------- | ---------- | ------------------------------------ |
-| 19  | 待套 migration 套用              | VPS 操作   | 離峰依 README 順序先套再部署         |
+| 19  | 待套 migration 套用              | VPS 操作   | 定案：離峰一次依序套完（待親手執行） |
 | 21  | GDPR 同意模式                    | 產品/法遵  | 先決定登入是否算同意                 |
 | 22  | CSP nonce 強制切換               | 安全       | 先看 CSP_REPORT 違規再三選一         |
 | 23  | 容器非 root                      | VPS 操作   | volume 確認通過後切 node             |
 | 24  | OAuth scope 拆分                 | 安全/產品  | bot 專用授權 + 觀眾最小 scope        |
-| 25  | 隱私政策聯絡信箱                 | 法遵       | 換真實可收信信箱或站內表單           |
-| 26  | DB 備份機制                      | VPS 操作   | 每日備份 + 異地 + 還原演練           |
+| 25  | 隱私政策聯絡信箱                 | 法遵       | 定案：用已公開作者信箱（repo 已改）  |
+| 26  | DB 備份機制                      | VPS 操作   | 定案：每日備份腳本已備（待 VPS 啟用）|
 | 27  | 刪帳 channels 殘留               | 產品/隱私  | 先開零參照清除                       |
 | 28  | GA 同意閘門                      | 法遵/產品  | 啟用 GA 前先開閘門並補缺口           |
 | 29  | 隱私開關 10 項語意               | 產品/隱私  | 逐項定語意，前端先加隱藏欄位         |
@@ -26,12 +26,12 @@
 | 33  | session 絕對上限                 | 安全       | 30 天                                |
 | 35  | 部署金鑰綁 GitHub Environment    | 安全/操作  | 依三步驟遷移並刪 repo secret         |
 | 37  | git 歷史中的匯出 zip             | 法遵/操作  | 先確認內容性質再決定是否改寫歷史     |
-| 40  | push 後 CI 與部署確認            | 操作       | 查 CI 結果、REVISION 與 migration    |
+| 40  | push 後 CI 與部署確認            | 操作       | 兩次 push 結果已記錄，下次 push 再查 |
 | 42  | 前端/e2e 紅燈擋部署              | CI 政策    | 維持或只加 frontend（待選）          |
 | 52  | 觀看時數單一來源                 | 資料模型   | 先 C 後 B，§5 六項逐項拍板           |
 | 63  | 主動告警通道                     | 可觀測性   | 選一個 webhook 通道 + 外部 uptime    |
 | 69  | 登入逾時預算                     | 平台確認   | 先確認 Vercel/代理上限再調前端       |
-| 96  | LICENSE 條款                     | 法務       | 依公開意圖選 MIT/Apache/保留權利     |
+| 96  | LICENSE 條款                     | 法務       | 定案：MIT（push 後不可撤回）         |
 | 97  | GDPR/隱私文件宣稱與現況對齊      | 法遵/文件  | 文案先誠實標示，拍板後同步修訂       |
 
 跨項順序提醒：#26 備份是 #19、#31 的前置；#19 套用是 #40 部署確認的
@@ -77,6 +77,16 @@
   拒絕、全員需重新登入一次；先套 CHECK、還沒換新碼的窗口內，舊碼未夾
   負時長的關台寫入可能被 CHECK 擋下，套用與換版間隔要短；回滾只換
   映像、不倒回 schema。
+- 定案（2026-12-27 依使用者「直接修」指示代為定案，使用者未逐項
+  選擇）：選 (a) 離峰一次依序套完 8 支。精確指令、順序、前置盤點、
+  失敗復原與 phase 2 門檻見 `backend/prisma/migrations/README.md`
+  「8 支待套 migration 精確套用順序」——重點：套用目錄用專用目錄
+  （不要用 `~/twitch-release`，其內容停在舊版、照套會假成功）、
+  套前確認目錄含 `20261227010000`、`migrate status` 列出的必須是
+  這 8 支的尾段、備份先行（#26）、不與備份重疊、套後逐名比對
+  70 個 CHECK 且 `convalidated` 為 true。狀態：repo 文件已備；
+  套用本身需使用者在 VPS 親手執行，未執行、未驗證。事後改法：
+  套用前可改選 (b) 分批；套用後 schema 不可倒回（回滾只換映像）。
 
 ## #21 GDPR 同意模式
 
@@ -149,34 +159,50 @@
 
 ## #25 隱私政策聯絡信箱
 
-- 現況：`frontend/src/app/[locale]/privacy-policy/page.tsx` 聯絡段寫
-  `privacy@twitch-analytics.example.com`，是寄不出去的佔位地址
-  （`PROJECT-STATUS.md` 亦標示待處理）。README 雖已公開作者 Email 與
-  Issues/Discussions，但隱私政策指向的專用管道仍是佔位地址。
-- 已備：無工程開關；換地址只需改該頁文案（或改走站內表單需新做）。
+- 現況（定案前）：隱私頁聯絡段原寫佔位地址
+  `privacy@twitch-analytics.example.com`，寄不出去；README 已公開
+  作者 Email 與 Issues/Discussions。定案後見本節末。
+- 已備：換地址只需改該頁常數（或改走站內表單需新做）。
 - 待決選項：(a) 換真實專用信箱；(b) 站內聯絡/請求表單（需新做，含
   防濫用與通知）；(c) 移除聯絡段——不建議，隱私請求（匯出/刪除）需要
   可達管道，且與 #97 宣稱連動。
 - 建議：(a)，且確認該信箱有人定期收信；若不想公開個人信箱，用專用
   別名信箱。
 - 風險：佔位地址留在正式站，隱私請求寄不到、政策宣稱與實際不符。
+- 定案（2026-12-27 依使用者「直接修」指示代為定案）：選 (a)，
+  用 README 已公開的作者信箱 `terryapp0815@gmail.com`，不做站內
+  表單。隱私頁已改 mailto 連結（常數 `PRIVACY_CONTACT_EMAIL`，
+  日後換專用別名只改一處），文案涵蓋無法登入與從未使用本服務者
+  （例如贊助紀錄中的名稱），要求附 Twitch 帳號名核對身分、不寄
+  密碼，不承諾回覆時限。注意曝光受眾由 README 讀者擴大到站上
+  訪客與爬蟲。狀態：repo 已改，push 並部署前端後才上線；需
+  使用者親手寄一封測試信確認收得到。
 
 ## #26 DB 備份機制
 
-- 現況：repo 內無自動備份排程/腳本（`.github/workflows/`、`deploy/`、
-  `backend/scripts/` 皆無）；VPS 現行備份機制待使用者確認，文件不假裝
-  已有備份（`deploy/vps/README.md`「DB 備份與還原」、`PROJECT-STATUS.md`
-  資料安全表均標 ⚠️ 待確認）。歷史上 GitHub Actions 每日備份與 Turso PITR
-  已隨遷移失效，不可再引用。
-- 已備：`deploy/vps/README.md` 有可執行的建議步驟（`pg_dump -Fc`、
-  `pg_restore -l` 驗可讀、還原到 `twitch_restore_check` 演練、還原後
-  對齊 migration），但是否已在 VPS 設定排程無 repo 證據。
+- 現況：定案後 repo 已備備份腳本與 cron 範例（見本節末），但
+  VPS 是否已啟用、演練未確認，文件不假裝已有備份
+  （`PROJECT-STATUS.md` 資料安全表維持 ⚠️）。歷史上 GitHub
+  Actions 每日備份與 Turso PITR 已隨遷移失效，不可再引用。
+- 已備：`deploy/vps/backup.sh`、`backup.cron.example` 與
+  `deploy/vps/README.md` 啟用清單、還原演練步驟。
 - 待決選項：(a) VPS cron 每日 `pg_dump` + 保留份數 + 異地複本；
   (b) 託管/物件儲存備份；(c) 維持手動（只在 migration 前備份）。
 - 建議：(a) 起步並實際還原演練一次——「沒有演練過的備份不要當成可用
   備份」；備份不要只放同一台 VPS。
 - 風險：#19 migration、#31 不可逆清除都以備份為前置；無備份時 DB 損壞
   即資料全失。
+- 定案（2026-12-27 依使用者「直接修」指示代為定案）：選 (a)。
+  repo 已備 `deploy/vps/backup.sh`（每日 `pg_dump -Fc`、目錄檢查
+  加整檔讀取驗證、保留 14 份只修剪 `~/backups/auto/`、異地複本
+  掛勾、DB 名取自 `.env` 的 `DATABASE_URL` 跟隨真還原切換）與
+  `deploy/vps/backup.cron.example`（台北 01:45，data-retention
+  刪除前先備份），shell 測試進 CI `deploy-scripts` job。狀態：
+  腳本已備，**未啟用、未演練**，資料安全表維持 ⚠️；啟用與還原
+  演練需使用者在 VPS 親手做（清單見 `deploy/vps/README.md`
+  「DB 備份與還原」），備份失敗目前無主動通知。啟用後隱私頁應補
+  「刪除後備份最多保留 N 天」；還原後備份時間點之後的刪帳請求
+  會消失，須從舊 DB 補回。
 
 ## #27 刪帳 channels 殘留
 
@@ -338,6 +364,27 @@ cheer_events WHERE "cheeredAt" < now() - interval '365 days' AND
   再進行 #35 的 environment secret 遷移。
 - 風險：migration 未套先部署，新版入口換版前中止（舊入口則健康
   檢查擋下並回滾）；env 非法值會讓新版起不來。
+- 已記錄結果（2026-12-27，來源為當時 CI 監看紀錄；本機 `gh`
+  未登入、未連網複查 run 細節）：
+  - push `74a41270`（243 commit）：CI run `51971205890` failure
+    ——format、backend、frontend 失敗；deploy-scripts、audit、
+    extension、docker-build、e2e、e2e-fullstack 成功；
+    deploy-backend skipped。quality-extras run `51971205831`
+    mutation 成功、visual 失敗（已知未完成：缺 baseline）；
+    e2e-nightly run `51971205957` firefox+webkit 成功。
+  - 修復 `496aae16` push 後：CI run `51978999271` 除 backend
+    8 支 pg 測試外全綠，deploy-backend skipped（needs 未滿足）；
+    quality-extras mutation 綠、visual 紅（同上，缺 baseline）。
+    8 支 pg 修復在本地 commit `9b43ce3a`，未 push。
+  - 兩次 push 後端都未部署，但 Vercel 不等 CI，正式站可能是
+    新前端配舊後端（新前端回應形狀檢查會拒收不符的舊格式）。
+    下次 push 後確認清單第一項：比對 Vercel 部署 commit 與
+    VPS `~/twitch/REVISION`；其後依序查 CI 全綠、deploy-backend
+    是否被待套 migration 中止（#19）、health 與登入抽測。
+  - mutation 兩次綠燈是當時門檻 70、2 個模組；現行門檻已提高
+    （未 push 的本地 commit），不涵蓋現行門檻，待下次 CI 證明。
+  - 狀態：紀錄已文件化；VPS 部署與 migration 套用未驗證，
+    不宣稱已部署。
 
 ## #42 前端/e2e 紅燈擋部署
 
@@ -413,10 +460,9 @@ cheer_events WHERE "cheeredAt" < now() - interval '365 days' AND
 
 ## #96 LICENSE 條款
 
-- 現況：repo 無 `LICENSE` 檔；`README.md`「授權」段已誠實標示「授權
-  條款待使用者確認，在補上之前不宣稱任何授權條款」（不再宣稱 MIT）。
-  `package.json` 等亦無 license 欄位宣稱。
-- 已備：無；補檔只需新增 `LICENSE` 並同步 README。
+- 現況（定案前）：repo 無 `LICENSE` 檔，README 授權段標示待確認、
+  不宣稱條款。定案後見本節末。
+- 已備：`LICENSE` 檔與各 `package.json` license 欄位已補。
 - 待決選項：(a) MIT（寬鬆、允許商用再散布）；(b) Apache-2.0（多專利
   授權條款）；(c) 保留所有權利（公開可看、不可再利用，README 明示）；
   (d) 其他（GPL 等 copyleft）。
@@ -425,6 +471,16 @@ cheer_events WHERE "cheeredAt" < now() - interval '365 days' AND
 - 風險：公開 repo 無 LICENSE 時預設為版權保留，他人使用權利不明；
   選了寬鬆條款後對已散布版本不可撤回。相依套件各自的授權不受本項
   影響。
+- 定案（2026-12-27 依使用者「直接修」指示代為定案）：選 (a) MIT。
+  依據：README 自 2025-12-09 首版即宣稱 MIT License，2026-12-25
+  才因無 LICENSE 檔被審查改為不宣稱；補檔是恢復作者公開約一年
+  的宣稱，保留權利反而是收回既有宣稱。已新增 `LICENSE`（標準
+  英文全文，Copyright (c) 2025-2026 Terry Lin (tingyu08)）、
+  四個 `package.json` 與 `package-lock.json` 同步 `license: MIT`、
+  README 授權段改回 MIT 並註明不涵蓋 Twitch 商標與相依套件。
+  狀態：repo 已改；**push 前可無痕撤掉，push 後對已散布版本
+  不可撤回**——列入 push 前確認清單，使用者若要改選其他條款
+  須在 push 前提出。
 
 ## #97 GDPR/隱私文件宣稱與現況對齊
 

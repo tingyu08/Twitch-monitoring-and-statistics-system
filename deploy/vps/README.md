@@ -5,8 +5,10 @@
   `docker compose build/up`、健康檢查、觀察期，失敗回滾。所有部署邏輯只在這一份。
 - `deploy.sh`：手動重新部署的薄包裝，把 release 目錄打成 tar 餵給已安裝的入口，
   本身不含部署邏輯。
+- `backup.sh` / `backup.cron.example`：DB 每日備份腳本與 crontab
+  範例，人工裝到 VPS 的 `~/bin/twitch-backup`（見「DB 備份與還原」）。
 - `__tests__/*.test.sh`：部署守衛 shell 測試（入口腳本、latest-main、
-  部署決策、release tar；CI 的 `deploy-scripts` job 會跑）。
+  部署決策、release tar、備份腳本；CI 的 `deploy-scripts` job 會跑）。
 - `release_tar.sh`：release tar 清單的唯一來源（tar 輸出到 stdout，含 REVISION、
   排除 `backend/exports`）。ci.yml 的 Deploy step 與 `docker-build` job 共用；
   清單變更要同步 ci.yml「Detect backend changes」的 diff 路徑。
@@ -61,7 +63,7 @@ CI 的 `deploy-backend` timeout 為 60 分鐘，涵蓋最壞路徑（等部署�
 
 **此行為需要人工把新版 `deploy_entry.sh` 安裝到 VPS 才會生效**（步驟同上）。
 
-CI 的 `deploy-scripts` job 會跑 `__tests__/` 下的 shell 測試（deploy_entry、latest-main 守衛、部署決策、release tar），但只驗 repo 內的
+CI 的 `deploy-scripts` job 會跑 `__tests__/` 下的 shell 測試（deploy_entry、latest-main 守衛、部署決策、release tar、backup），但只驗 repo 內的
 版本，不會驗證 VPS 上已安裝的那份。
 
 ## 部署前檢查清單（第 6 輪審查 CN）
@@ -304,25 +306,58 @@ curl -fsS http://127.0.0.1:8080/api/health
 
 ## DB 備份與還原
 
-**現況待確認**：repo 內無自動備份排程／腳本，VPS 現行備份
-機制（是否存在、頻率、保留期、異地副本）待使用者在 VPS
-確認，文件不假裝已有備份。以下為建議的可執行步驟，
-確認現況後請回寫本節。
+**現況**：repo 已備備份腳本 `backup.sh` 與 crontab 範例
+`backup.cron.example`（2026-12-27 定案：每日備份、保留
+14 份、異地複本掛勾），但**VPS 是否已啟用、是否演練過
+未確認**——文件不假裝已有備份，啟用後請回寫本節。
+備份失敗目前沒有主動通知，要靠定期看 `~/backups/backup.log`
+（或日後接告警通道）。
 
-備份（手動或排程皆同；`$DB_URL` 為正式連線字串，不要把
-含密碼的指令貼進公開 log）：
+啟用清單（在 VPS 上親手做，依序）：
 
 ```sh
-mkdir -p ~/backups
-BACKUP=~/backups/twitch_$(date -u +%Y%m%dT%H%M%SZ).dump
-pg_dump -Fc -f "$BACKUP" "$DB_URL"
-pg_restore -l "$BACKUP" | head   # 確認備份可讀（不要用萬用字元，
-                                  # 多份備份時會展開成多個參數）
+# 1. 安裝腳本（deploy/ 不在 release tar 內，人工複製；
+#    cron 不可指向 ~/twitch-release 或 ~/twitch/src，
+#    部署會換掉那些目錄）
+mkdir -p ~/bin ~/backups
+cp <repo>/deploy/vps/backup.sh ~/bin/twitch-backup
+chmod 700 ~/bin/twitch-backup
+
+# 2. 先手動跑一次，確認備份完成且驗證通過
+~/bin/twitch-backup
+ls -l ~/backups/auto/
+
+# 3. 異地複本程式（絕對路徑、離機前加密；備份含個資與
+#    token 密文）。沒有異地複本時腳本印警告但照常備份，
+#    僅本機擋不了整台 VPS 損壞。
+# 4. 設定 cron：先 timedatectl 確認主機時區，照
+#    backup.cron.example 二選一（台北 01:45，data-retention
+#    03:00 刪資料前先備份），crontab -e 貼上。
+# 5. 還原演練一次（下方「演練」），演練通過才算啟用完成。
+# 6. .env、db.env、docker-compose.yml 不在 DB 備份內，
+#    另外保管（加密後異地），否則還原後也起不來。
 ```
 
-PostgreSQL 在 compose 裡時改用
-`docker compose exec -T db pg_dump -Fc -U <user> <db> > 檔案`。
-destructive migration 前、DB 還原前都先做一份當下備份。
+腳本行為：DB 名取自 `~/twitch/.env` 的 `DATABASE_URL`
+（真還原切換後自動跟隨新 DB），host 不是 compose 服務名
+就中止；`pg_dump -Fc` 後驗證目錄含關鍵表資料項並整檔
+讀取，截斷或備到空 DB 都判失敗、不留半成品；自動備份放
+`~/backups/auto/`，修剪只動該目錄。
+
+手動備份（destructive migration 前、DB 還原前）：放
+`~/backups/` 根目錄，自動修剪不會刪它：
+
+```sh
+cd ~/twitch
+BACKUP=~/backups/twitch_$(date -u +%Y%m%dT%H%M%SZ).dump
+docker compose exec -T db sh -c \
+  'exec pg_dump -Fc -U "${POSTGRES_USER:-postgres}" -d <db>' \
+  > "$BACKUP"
+docker compose exec -T db pg_restore -l < "$BACKUP" | head
+```
+
+`<db>` 換成 `.env` 的 `DATABASE_URL` 末段 DB 名；不要把
+含密碼的連線字串貼進公開 log。
 
 還原分兩種，不要混用：
 
@@ -358,7 +393,10 @@ curl -fsS http://127.0.0.1:8080/api/health
 ```
 
 還原會遺失備份時間點之後的資料（訊息、觀看時數、token
-刷新等）；切換前先記錄備份時間點與預估遺失範圍。還原後
+刷新等）；切換前先記錄備份時間點與預估遺失範圍。備份
+時間點之後提出的刪帳請求也會消失：切換前從舊 DB 查出
+該期間的刪除請求並在新 DB 補執行，不要讓已刪除的個資
+因還原復活。還原後
 refresh token 可能已過期或已被輪換撤銷，使用者重新登入
 屬預期。舊 DB 先保留不要刪，確認新 DB 穩定後再清理。
 

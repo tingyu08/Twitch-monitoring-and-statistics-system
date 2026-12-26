@@ -1,0 +1,23 @@
+# DB 每日備份 crontab 範例。啟用步驟見同目錄 README.md
+# 「DB 備份與還原」。先把 backup.sh 人工裝到 ~/bin/twitch-backup
+# （deploy/ 不在 release tar 內；cron 不可指向 ~/twitch-release
+# 或 ~/twitch/src，部署會換掉那些目錄的內容）。
+#
+# 時區：Debian/Ubuntu 的 cron 依主機時區執行，不支援 CRON_TZ。
+# 先在 VPS 跑 timedatectl 確認主機時區，再二選一取消註解：
+# 目標是台北時間 01:45（每日 03:00 的 data-retention 刪資料
+# 之前先備份，當天誤刪才救得回）。
+#   主機 UTC：    45 17 * * *   （UTC 17:45 = 台北次日 01:45）
+#   主機台北：    45 1 * * *
+#
+# crontab 的環境變數行不展開 $HOME，一律寫絕對路徑（下方
+# /home/ubuntu 換成 VPS 實際家目錄）。BACKUP_OFFSITE_CMD 是
+# 異地複本程式的絕對路徑（離機前須加密，見 README）；沒有
+# 異地複本就整行拿掉，腳本會印警告但照常備份。
+
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+BACKUP_KEEP=14
+BACKUP_OFFSITE_CMD=/home/ubuntu/bin/twitch-backup-offsite
+
+# 45 17 * * * /home/ubuntu/bin/twitch-backup >> /home/ubuntu/backups/backup.log 2>&1
+# 45 1 * * * /home/ubuntu/bin/twitch-backup >> /home/ubuntu/backups/backup.log 2>&1

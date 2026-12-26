@@ -220,8 +220,8 @@ Epic 文件本身是歷史規劃紀錄（檔內有現況標頭），
 `NEXT_PUBLIC_GA_REQUIRE_CONSENT=true` 已備但預設未開，未開時同意橫幅不控制；
 是否啟用待使用者決策，若啟用須先修訂隱私政策「僅使用必要的
 Cookie」敘述，見 `PROJECT-STATUS.md` 待使用者事項。自動備份：
-repo 內無自動備份排程／腳本，VPS 現行備份機制待確認
-（見 `deploy/vps/README.md`「DB 備份與還原」）。
+repo 已備每日備份腳本與 crontab 範例，VPS 是否啟用與演練
+待確認（見 `deploy/vps/README.md`「DB 備份與還原」）。
 
 ---
 
@@ -604,7 +604,8 @@ chore: 建置/工具相關
 
 ## 📄 授權
 
-授權條款待使用者確認：repo 目前沒有 `LICENSE` 檔案，在補上之前不宣稱任何授權條款。
+本專案採用 [MIT License](./LICENSE)。授權不涵蓋 Twitch 商標，
+相依套件依各自授權條款。
 
 ---
 

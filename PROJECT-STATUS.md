@@ -21,11 +21,13 @@
   admin 白名單刻意不進 schema）、
   前後端 type-aware lint 與 eslint 豁免清空、監控併入 admin
   （舊 `/api/monitoring` 僅轉址）、CSP nonce Report-Only。
-- 待使用者事項（文件不假裝已解決）：DB 備份機制待查 VPS、LICENSE
-  條款未定（repo 無 LICENSE 檔）、GDPR 同意流程待決策、隱私開關
+- 待使用者事項（文件不假裝已解決）：DB 備份腳本已備但 VPS
+  是否啟用/演練待確認、LICENSE 已定案 MIT（push 後不可撤回，
+  見 pending-decisions #96）、GDPR 同意流程待決策、隱私開關
   10 項中 8 項尚未生效（盤點與其餘待決工程準備見
   `docs/technical/pending-decisions.md`）、容器非 root 待確認 volume 權限、
-  隱私政策聯絡信箱仍為 `example.com` 佔位地址、GA 是否啟用待確認、
+  隱私政策聯絡信箱已改為已公開作者信箱（push 部署後上線）、
+  GA 是否啟用待確認、
   觀看時數單一來源 §5 決策待拍板（見 `docs/technical/watch-time-single-source.md`）、
   CSP nonce 何時由 Report-Only 轉強制待決策（report-uri 收集端點
   已備）、OAuth callback 前端逾時預設 75 秒
@@ -41,11 +43,13 @@
   但不比原 30 秒差；viewer 匯出 zip 下載前端上限 180 秒（client
   兜底）同理，Vercel 路由層與 VPS 反向代理會不會提早切斷
   慢速下載待確認（代理先切走既有下載失敗文案、非靜默損壞）。
-- 審查 commit 已 push 至 origin/main（2026-12-27 查證時與本地
-  HEAD 同步；之後是否又有新 commit 以 `git rev-list --count
-  origin/main..HEAD` 當下結果為準）。已知該次 CI 有 8 支 backend
-  pg 測試失敗（修復在未 push 的本地 commit），`deploy-backend`
-  needs 含 backend、該次應未部署；其餘 CI 結果與 VPS 部署/migration
+- 審查 commit 已 push 至 origin/main 兩次，CI 結果已記錄於
+  `docs/technical/pending-decisions.md` #40（run `51971205890`
+  三 job 失敗、修復後 run `51978999271` 僅 backend 8 支 pg
+  測試失敗、修復在未 push 的本地 commit；兩次 deploy-backend
+  皆 skipped，後端未部署，正式站可能是新前端配舊後端）。
+  本地領先 origin/main 的 commit 數以 `git rev-list --count
+  origin/main..HEAD` 當下結果為準。VPS 部署/migration
   套用狀態待確認：以 GitHub Actions run 結果、部署 log 的
   `pending migrations:` 與 VPS `~/twitch/REVISION` 是否為新版
   為準（health 回 200 只代表執行中映像自洽，部署中止時舊容器
@@ -391,7 +395,7 @@
 | **Database**    | PostgreSQL（VPS 本機）                                  |
 | **Cache/Queue** | Redis, BullMQ（Memory Queue 為備援／回壓保護）           |
 | **Integration** | Twurple (Twitch API), Google Analytics                   |
-| **CI/CD**       | GitHub Actions (測試、部署；repo 內無自動備份排程)        |
+| **CI/CD**       | GitHub Actions (測試、部署；備份腳本已備、VPS 啟用待確認)  |
 | **Monitoring**  | Slow Query Logger、前端 render 錯誤回報後端 log（未接外部追蹤服務；資料庫備份機制待確認，見下） |
 
 ---
@@ -400,10 +404,10 @@
 
 | 措施            | 實施狀態 | 說明                                      |
 | :-------------- | :------- | :---------------------------------------- |
-| **自動備份**    | ⚠️ 待確認 | repo 內無自動備份排程／腳本，VPS 現行備份機制待確認 |
-| **備份保留**    | ⚠️ 待確認 | 無 repo 內證據，待查 VPS 實際設定            |
-| **手動備份**    | ⚠️ 待確認 | repo 內無手動備份腳本                       |
-| **Branch 恢復** | ⚠️ 待確認 | Turso PITR 已隨資料庫遷移至 VPS 本機 PostgreSQL 失效，現行備份／恢復機制待確認 |
+| **自動備份**    | ⚠️ 待確認 | repo 已備每日備份腳本與 cron 範例，VPS 是否啟用未確認 |
+| **備份保留**    | ⚠️ 待確認 | 腳本預設保留 14 份，待查 VPS 實際設定與異地複本 |
+| **手動備份**    | ⚠️ 待確認 | 步驟見 deploy/vps/README，待 VPS 實際演練   |
+| **Branch 恢復** | ⚠️ 待確認 | Turso PITR 已隨遷移失效；還原靠每日備份，演練待確認 |
 | **Migration 審查** | ✅ 已強化 | 禁止使用 DROP TABLE 等危險操作          |
 | **寫入護欄**    | ✅ 已實施 | job-write-guard 防止異常批次寫入           |
 | **Auth 強化**   | ✅ 已實施 | OAuth timeout/重試退避、CSRF 保護          |

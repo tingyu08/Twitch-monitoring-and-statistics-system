@@ -463,6 +463,9 @@ jobs:
       # release tar 清單（Deploy 與 docker-build 共用）
       - name: Test release tar
         run: sh deploy/vps/__tests__/release_tar.test.sh
+      # DB 備份腳本（stub docker；真 DB 還原演練在 VPS 人工做）
+      - name: Test backup.sh
+        run: sh deploy/vps/__tests__/backup.test.sh
 
   # 建置 Docker 映像驗 Dockerfile 與 base image。用與 Deploy 相同的 release tar 解開建置
   # （直接 docker build . 會假綠：VPS 只收到 tar 清單內的檔案），不推送、不用 cache

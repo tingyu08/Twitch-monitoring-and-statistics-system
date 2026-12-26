@@ -405,3 +405,115 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 `conrelid` 限定本表；能冪等直寫的就不要 guard。防回歸測試：
 `backend/src/types/__tests__/migration-schema-replay.pg.test.ts`
 （第一個 schema 還在時重放第二個）。
+
+## 8 支待套 migration 精確套用順序（2026-12-27 定案）
+
+待套清單（依序，`prisma migrate deploy` 會照時間戳順序套用，
+不要逐支手動跑 SQL）：
+
+1. `20261225010000_drop_redundant_indexes`
+2. `20261225110000_drop_unused_indexes_add_clips_composite`
+3. `20261225120000_add_refresh_token_families`
+4. `20261225180000_add_watch_time_recalc_queue`
+5. `20261226020000_add_db_value_check_constraints`（9 個 CHECK）
+6. `20261226030000_add_numeric_range_check_constraints`（61 個 CHECK）
+7. `20261226120000_aeq_dead_fields_phase1`
+8. `20261227010000_fix_message_text_default_and_fk_guards`
+
+定案：離峰一次依序套完。以下指令在 VPS 上執行；`<sha>` 是
+含這 8 支的 commit（本地最新 main，以 push 前確認為準）。
+
+### 前置（缺一不可）
+
+1. **備份先行**：依 `deploy/vps/README.md`「DB 備份與還原」
+   跑一次備份並確認可讀；手動備份放 `~/backups/` 根目錄
+   （自動備份的修剪只動 `auto/` 子目錄，不會刪它）。
+2. **CHECK 兩支唯讀盤點**：照上方兩節的盤點查詢跑完，有非法
+   既有值先由人決定清理，不要自動 UPDATE。
+3. **不要與備份重疊**：前 2 支沒有 lock_timeout，會排在
+   pg_dump 後面並擋住後續查詢；CHECK 兩支與第 8 支等鎖
+   5 秒就失敗。確認備份 cron 不在套用窗口內執行。
+4. **入口腳本版本**：比對 VPS `~/bin/twitch-deploy-entry`
+   的 sha256 與 repo `deploy/vps/deploy_entry.sh`，舊入口
+   沒有換版前中止檢查，先依 deploy README 人工重裝。
+5. **公告**：第 3 支套用後、**新碼上線時**舊格式 refresh
+   token 一律拒絕，全員需重新登入一次（不是套用當下）。
+
+### 套用
+
+不要用 `~/twitch-release`：它停在舊版（只含前 2 支），照套
+最多套 2 支還會顯示 up to date，是假成功。改用專用目錄，
+從本機把該 commit 的 prisma 目錄送過去：
+
+```sh
+# 本機：送出含 8 支 migration 的 prisma 目錄
+git archive <sha> backend/prisma | ssh ubuntu@<VPS> \
+  'mkdir -p ~/twitch-migrate-<sha12> && tar -x -C ~/twitch-migrate-<sha12>'
+
+# VPS：先確認目錄含第 8 支，沒有就停（送錯版本）
+ls ~/twitch-migrate-<sha12>/backend/prisma/migrations/20261227010000_fix_message_text_default_and_fk_guards
+
+# VPS：看待套清單——必須是上面 8 支的尾段（已套幾支就少幾支），
+# 出現清單外的名字或順序不符就停下調查，不要 deploy
+cd ~/twitch && docker compose run --rm --no-deps \
+  -v "$HOME/twitch-migrate-<sha12>/backend/prisma:/src/backend/prisma:ro" \
+  -w /src/backend twitch-backend npx prisma migrate status
+
+# VPS：套用（一次性容器掛新版目錄；禁止用舊映像的目錄，
+# 會誤報無待套用且 exit 0）
+cd ~/twitch && docker compose run --rm --no-deps \
+  -v "$HOME/twitch-migrate-<sha12>/backend/prisma:/src/backend/prisma:ro" \
+  -w /src/backend twitch-backend npx prisma migrate deploy
+
+# VPS：確認 up to date
+cd ~/twitch && docker compose run --rm --no-deps \
+  -v "$HOME/twitch-migrate-<sha12>/backend/prisma:/src/backend/prisma:ro" \
+  -w /src/backend twitch-backend npx prisma migrate status
+```
+
+順序總則：先讓含這 8 支的 commit 通過 CI（PR 或 push 後看
+CI 全綠），再備份、套 migration，最後才合併／部署新碼；
+不要「先 push 讓部署中止」——Vercel 不等 CI，新前端會先
+上線配舊後端。
+
+### 套後驗證
+
+1. CHECK 約束逐名比對（不能只數 70：有非法值時只留
+   WARNING、migration 仍算成功）：跑上方「CHECK 約束
+   migration」第 3 步的查詢，確認 70 個都在且
+   `convalidated` 全為 true；缺哪個照該節補建。
+2. 部署新碼後：`~/twitch/REVISION` 為新版、
+   `curl -fsS http://127.0.0.1:8080/api/health` 正常、
+   登入抽測（全員重登屬預期）、比對 Vercel 部署 commit
+   與 REVISION 一致。
+3. 套用與換版間隔要短：CHECK 已套、舊碼還在跑的窗口內，
+   舊碼未夾負時長的關台寫入可能被 CHECK 擋下。
+
+### 失敗復原
+
+`migrate deploy` 停在第一支失敗：先看 PostgreSQL log 找
+真正原因（等鎖逾時 55P03、掃描逾時 57014 常被 25P02 蓋掉），
+只對失敗的那一支執行（同樣掛新版目錄）：
+
+```sh
+cd ~/twitch && docker compose run --rm --no-deps \
+  -v "$HOME/twitch-migrate-<sha12>/backend/prisma:/src/backend/prisma:ro" \
+  -w /src/backend twitch-backend \
+  npx prisma migrate resolve --rolled-back <失敗的 migration 名>
+```
+
+修好原因後重跑 `migrate deploy`（區塊冪等）。回滾只換
+映像、不倒回 schema；已套用的支數不會因部署回滾消失。
+
+### phase 2 門檻（死欄/死表刪除與日期轉型）
+
+phase 2 是另一個 commit、另一次部署，不可與本批合併。
+開工前全數滿足才做：
+
+1. phase 1（第 7、8 支）已套用且新碼上線穩定運行一段
+   觀察期（舊碼不再寫死欄位，flush INSERT 等路徑已驗證）。
+2. 上方「phase 2 前唯讀盤點」SQL 全跑完，結果由人確認
+   （歷史訂閱數遷移或捨棄、死欄非空盤點、日期型別盤點）。
+3. 套用前備份完成並驗可讀（刪欄/刪表不可逆，靠備份還原）。
+4. 離峰執行；日期轉型整表重寫可能超過 statement timeout，
+   先以盤點耗時估算。

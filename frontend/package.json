@@ -1,6 +1,7 @@
 {
   "name": "twitch-analytics-frontend",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "scripts": {
     "dev": "node scripts/dev-with-chrome.js",

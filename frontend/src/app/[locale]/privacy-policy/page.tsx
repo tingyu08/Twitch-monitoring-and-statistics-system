@@ -5,6 +5,10 @@ export const metadata = {
   description: "了解我們如何收集、使用和保護您的個人資料",
 };
 
+// 隱私請求聯絡信箱（與 README 公開的作者信箱相同）；日後換
+// 專用別名只改這一處。
+const PRIVACY_CONTACT_EMAIL = "terryapp0815@gmail.com";
+
 // 純靜態文案 JSX，非邏輯債；只豁免行數，complexity 照管。
 // 對比：寫死深色漸層（slate-900→purple-900→slate-900）不分主題；
 // to-br 的 50% 色線必經每條水平線一點，內文必壓到純 purple-900，
@@ -250,8 +254,16 @@ export default function PrivacyPolicyPage() {
               回首頁
             </a>
           </div>
-          <p className="text-xs text-gray-300 mt-8">
-            聯絡我們: privacy@twitch-analytics.example.com
+          <p className="text-sm text-gray-300 mt-8">
+            資料匯出與刪除請優先使用站內隱私設定；無法登入或從未
+            使用本服務（例如贊助紀錄中的名稱）而需提出隱私請求 時，請寄信至{" "}
+            <a
+              href={`mailto:${PRIVACY_CONTACT_EMAIL}?subject=${encodeURIComponent("隱私請求")}`}
+              className="text-purple-300 underline"
+            >
+              {PRIVACY_CONTACT_EMAIL}
+            </a>
+            ，並附上您的 Twitch 帳號名稱以便核對身分；請勿在信中 附上密碼。
           </p>
         </div>
       </div>
