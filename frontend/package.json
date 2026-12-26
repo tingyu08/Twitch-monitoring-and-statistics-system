@@ -18,7 +18,8 @@
     "test:e2e:safari": "playwright test --project=webkit",
     "test:e2e:all": "playwright test --project=chromium --project=firefox --project=webkit",
     "test:e2e:cross-browser": "playwright test cross-browser.spec.ts",
-    "generate:api-types": "openapi-typescript ../docs/technical/api/openapi.yaml -o src/lib/api/openapi-types.ts"
+    "generate:api-types": "openapi-typescript ../docs/technical/api/openapi.yaml -o src/lib/api/openapi-types.ts",
+    "test:visual": "playwright test --config=playwright.visual.config.ts --project=chromium"
   },
   "dependencies": {
     "@next/third-parties": "^16.5.3",
@@ -53,6 +54,7 @@
     "@types/node": "^25.4.0",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
+    "axe-core": "^4.14.1",
     "eslint": "^9.39.4",
     "eslint-config-next": "^16.5.3",
     "jest": "^30.3.0",

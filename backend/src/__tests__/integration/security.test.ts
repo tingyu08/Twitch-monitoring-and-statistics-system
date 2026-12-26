@@ -1,153 +1,158 @@
 /**
- * Story 3.4: Security & Access Control - Integration Tests
- * Tests for auth middleware, JWT validation, and security headers
+ * 安全標頭、CORS 與 RBAC 整合測試（第 6 輪審查 AEN，rescore-2 #46）。
+ *
+ * 舊版在測試內自組 express app、自己掛 helmet/cors，測的是測試的設定
+ * 而非正式 app.ts：正式 app 的 CSP/CORS 改壞（或拿掉）測試仍綠。
+ * 本版直接載入正式 app（default export），所有斷言打真路由：
+ * - 標頭/CORS 打公開根路由 GET /；
+ * - auth/RBAC 打 /api/admin/performance/slow（requireAuth(["streamer"])
+ *   + requireAdmin 兩層），以白名單 env 區分兩層各自的拒絕。
+ * Redis 三變數清空避免本機 .env 建 BullMQ 連線（同 openapi 真 app 測試）。
  */
 import request from "supertest";
-import express from "express";
-import cookieParser from "cookie-parser";
-import helmet from "helmet";
-import cors from "cors";
-import { requireAuth } from "../../modules/auth/auth.middleware";
-import { signAccessToken } from "../../utils/jwt.utils";
 
-// Create test app with security middleware
-const app = express();
-app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
-app.use(cors({ origin: "http://localhost:3000", credentials: true }));
-app.use(express.json());
-app.use(cookieParser());
+// AEN 辯論修正：FRONTEND_URL 設獨特值，否則預設值與 app.ts 寫死的
+// localhost 相同，把 frontendOrigin 從 CORS 拿掉測試仍綠。env 模組在
+// import 時讀值，jwt.utils 與 app 都須在設好 env 後才 require。
+process.env.FRONTEND_URL = "https://app.example.test/";
+process.env.REDIS_URL = "";
+process.env.REDIS_URI = "";
+process.env.REDIS_CONNECTION_STRING = "";
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const app = (require("../../app") as typeof import("../../app")).default;
+const { signAccessToken } =
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require("../../utils/jwt.utils") as typeof import("../../utils/jwt.utils");
 
-// Test routes
-app.get("/public", (req, res) => res.json({ message: "public" }));
+const ADMIN_ID = "admin-streamer-1";
+const ADMIN_ROUTE = "/api/admin/performance/slow";
 
-app.get(
-  "/protected",
-  (req, res, next) => requireAuth(req, res, next, []),
-  (req, res) => res.json({ message: "protected", user: (req as any).user })
-);
+function cookieFor(role: "streamer" | "viewer", twitchUserId: string): string {
+  return `auth_token=${signAccessToken({
+    twitchUserId,
+    displayName: "TestUser",
+    role,
+    ...(role === "streamer" ? { streamerId: "1" } : { viewerId: "2" }),
+  })}`;
+}
 
-app.get(
-  "/streamer-only",
-  (req, res, next) => requireAuth(req, res, next, ["streamer"]),
-  (req, res) => res.json({ message: "streamer area" })
-);
-
-app.get(
-  "/viewer-only",
-  (req, res, next) => requireAuth(req, res, next, ["viewer"]),
-  (req, res) => res.json({ message: "viewer area" })
-);
-
-describe("Story 3.4: Security & Access Control", () => {
-  describe("Security Headers (Helmet)", () => {
-    it("should include X-Content-Type-Options header", async () => {
-      const res = await request(app).get("/public");
-      expect(res.headers["x-content-type-options"]).toBe("nosniff");
-    });
-
-    it("should include X-Frame-Options header", async () => {
-      const res = await request(app).get("/public");
-      expect(res.headers["x-frame-options"]).toBe("SAMEORIGIN");
-    });
-
-    it("should include Content-Security-Policy header", async () => {
-      const res = await request(app).get("/public");
-      expect(res.headers["content-security-policy"]).toBeDefined();
-    });
+describe("正式 app 安全標頭（Helmet）", () => {
+  it("回 X-Content-Type-Options: nosniff", async () => {
+    const res = await request(app).get("/");
+    expect(res.status).toBe(200);
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
   });
 
-  describe("CORS Configuration", () => {
-    it("should allow requests from configured origin", async () => {
-      const res = await request(app).get("/public").set("Origin", "http://localhost:3000");
-      expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:3000");
-    });
-
-    it("should allow credentials", async () => {
-      const res = await request(app).get("/public").set("Origin", "http://localhost:3000");
-      expect(res.headers["access-control-allow-credentials"]).toBe("true");
-    });
+  it("回 X-Frame-Options: SAMEORIGIN", async () => {
+    const res = await request(app).get("/");
+    expect(res.headers["x-frame-options"]).toBe("SAMEORIGIN");
   });
 
-  describe("JWT Authentication Middleware", () => {
-    it("should return 401 when no token provided", async () => {
-      const res = await request(app).get("/protected");
-      expect(res.status).toBe(401);
-      expect(res.body.error).toBe("Unauthorized");
-    });
-
-    it("should return 401 when invalid token provided", async () => {
-      const res = await request(app).get("/protected").set("Cookie", "auth_token=invalid_token");
-      expect(res.status).toBe(401);
-    });
-
-    it("should return 200 when valid streamer token provided", async () => {
-      const token = signAccessToken({
-        twitchUserId: "test123",
-        displayName: "TestUser",
-        role: "streamer",
-        streamerId: "1",
-      });
-      const res = await request(app).get("/protected").set("Cookie", `auth_token=${token}`);
-      expect(res.status).toBe(200);
-      expect(res.body.user.twitchUserId).toBe("test123");
-    });
-
-    it("should return 200 when valid viewer token provided", async () => {
-      const token = signAccessToken({
-        twitchUserId: "viewer456",
-        displayName: "ViewerUser",
-        role: "viewer",
-        viewerId: "2",
-      });
-      const res = await request(app).get("/protected").set("Cookie", `auth_token=${token}`);
-      expect(res.status).toBe(200);
-      expect(res.body.user.role).toBe("viewer");
-    });
+  it("CSP 整串鎖定（含 helmet 預設併入的指令，漂移即紅）", async () => {
+    const res = await request(app).get("/");
+    expect(res.headers["content-security-policy"]).toBe(
+      "default-src 'none';frame-ancestors 'none';base-uri 'self';" +
+        "font-src 'self' https: data:;form-action 'self';img-src 'self' data:;" +
+        "object-src 'none';script-src 'self';script-src-attr 'none';" +
+        "style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests"
+    );
   });
 
-  describe("Role-Based Access Control (RBAC)", () => {
-    it("should allow streamer to access streamer-only route", async () => {
-      const token = signAccessToken({
-        twitchUserId: "streamer1",
-        displayName: "Streamer",
-        role: "streamer",
-        streamerId: "1",
-      });
-      const res = await request(app).get("/streamer-only").set("Cookie", `auth_token=${token}`);
-      expect(res.status).toBe(200);
-    });
+  it("Cross-Origin-Resource-Policy 為 cross-origin（正式設定）", async () => {
+    const res = await request(app).get("/");
+    expect(res.headers["cross-origin-resource-policy"]).toBe("cross-origin");
+  });
 
-    it("should deny viewer from streamer-only route", async () => {
-      const token = signAccessToken({
-        twitchUserId: "viewer1",
-        displayName: "Viewer",
-        role: "viewer",
-        viewerId: "1",
-      });
-      const res = await request(app).get("/streamer-only").set("Cookie", `auth_token=${token}`);
-      expect(res.status).toBe(403);
-    });
+  it("未知路徑的 JSON 404 也帶安全標頭", async () => {
+    const res = await request(app).get("/definitely-not-a-route");
+    expect(res.status).toBe(404);
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    expect(res.headers["content-security-policy"]).toContain("default-src 'none'");
+  });
+});
 
-    it("should allow streamer to access viewer-only route (super role)", async () => {
-      const token = signAccessToken({
-        twitchUserId: "streamer1",
-        displayName: "Streamer",
-        role: "streamer",
-        streamerId: "1",
-      });
-      const res = await request(app).get("/viewer-only").set("Cookie", `auth_token=${token}`);
-      expect(res.status).toBe(200);
-    });
+describe("正式 app CORS", () => {
+  it("允許 FRONTEND_URL 設定來源（正規化去尾斜線）並帶 credentials", async () => {
+    const res = await request(app).get("/").set("Origin", "https://app.example.test");
+    expect(res.headers["access-control-allow-origin"]).toBe("https://app.example.test");
+    expect(res.headers["access-control-allow-credentials"]).toBe("true");
+  });
 
-    it("should allow viewer to access viewer-only route", async () => {
-      const token = signAccessToken({
-        twitchUserId: "viewer1",
-        displayName: "Viewer",
-        role: "viewer",
-        viewerId: "1",
-      });
-      const res = await request(app).get("/viewer-only").set("Cookie", `auth_token=${token}`);
-      expect(res.status).toBe(200);
-    });
+  it("非 production 另允許 localhost:3000", async () => {
+    const res = await request(app).get("/").set("Origin", "http://localhost:3000");
+    expect(res.headers["access-control-allow-origin"]).toBe("http://localhost:3000");
+  });
+
+  it("不允許未設定來源：不回 ACAO 標頭", async () => {
+    const res = await request(app).get("/").set("Origin", "https://evil.example.com");
+    expect(res.headers["access-control-allow-origin"]).toBeUndefined();
+  });
+
+  it("預檢請求回允許的方法與標頭", async () => {
+    const res = await request(app)
+      .options("/api/health")
+      .set("Origin", "https://app.example.test")
+      .set("Access-Control-Request-Method", "GET");
+    expect(res.headers["access-control-allow-origin"]).toBe("https://app.example.test");
+    expect(res.headers["access-control-allow-methods"]).toContain("GET");
+  });
+});
+
+describe("正式 app JWT 驗證與 RBAC（/api/admin/performance/slow）", () => {
+  const originalAdminIds = process.env.ADMIN_TWITCH_USER_IDS;
+
+  beforeAll(() => {
+    process.env.ADMIN_TWITCH_USER_IDS = ADMIN_ID;
+  });
+
+  afterAll(() => {
+    if (originalAdminIds === undefined) {
+      delete process.env.ADMIN_TWITCH_USER_IDS;
+    } else {
+      process.env.ADMIN_TWITCH_USER_IDS = originalAdminIds;
+    }
+  });
+
+  it("無 token 回 401 UNAUTHORIZED", async () => {
+    const res = await request(app).get(ADMIN_ROUTE);
+    expect(res.status).toBe(401);
+    expect(res.body.code).toBe("UNAUTHORIZED");
+    expect(res.body.error).toBe("Unauthorized");
+  });
+
+  it("無效 token 回 401 AUTH_TOKEN_INVALID", async () => {
+    const res = await request(app).get(ADMIN_ROUTE).set("Cookie", "auth_token=invalid-token");
+    expect(res.status).toBe(401);
+    expect(res.body.code).toBe("AUTH_TOKEN_INVALID");
+  });
+
+  it("viewer token 即使 ID 在 admin 白名單也回 403（RBAC 層先擋）", async () => {
+    const res = await request(app).get(ADMIN_ROUTE).set("Cookie", cookieFor("viewer", ADMIN_ID));
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("FORBIDDEN");
+  });
+
+  it("streamer 非 admin 白名單回 403（requireAdmin 層擋）", async () => {
+    const res = await request(app)
+      .get(ADMIN_ROUTE)
+      .set("Cookie", cookieFor("streamer", "streamer-not-admin"));
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("FORBIDDEN");
+  });
+
+  it("streamer 且在 admin 白名單回 200（兩層皆放行）", async () => {
+    const res = await request(app).get(ADMIN_ROUTE).set("Cookie", cookieFor("streamer", ADMIN_ID));
+    expect(res.status).toBe(200);
+  });
+
+  it("streamer 打 viewer 路由不被 RBAC 擋（super role，驗證層回 400）", async () => {
+    // PATCH /api/viewer/pref/status 帶未知欄位在 validateRequest 被擋，
+    // 不碰 DB；回 400 而非 403 證明 streamer 通過 viewer RBAC。
+    const res = await request(app)
+      .patch("/api/viewer/pref/status")
+      .set("Cookie", cookieFor("streamer", "streamer-super"))
+      .send({ unknownField: true });
+    expect(res.status).toBe(400);
+    expect(res.body.code).toBe("VALIDATION_ERROR");
   });
 });

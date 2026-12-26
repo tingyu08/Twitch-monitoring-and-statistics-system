@@ -14,8 +14,13 @@ jest.mock("../../../db/prisma", () =>
 );
 
 import { prisma } from "../../../db/prisma";
+import { logger } from "../../../utils/logger";
 import { createPgTestDb, describePg } from "../../../../test-helpers/pg-test-db";
-import { getStreamerHeatmap } from "../streamer.service";
+import {
+  getHeatmapSqlFallbackCountForTests,
+  getStreamerHeatmap,
+  resetHeatmapWarnThrottleForTests,
+} from "../streamer.service";
 
 const pg = createPgTestDb("heatmap_pg");
 
@@ -61,6 +66,11 @@ function cellValue(
 
 describePg("熱力圖 getStreamerHeatmap（PostgreSQL）", () => {
   beforeAll(async () => {
+    // AEN（#45）：歸零 fallback 計數，之後每條主路徑斷言計數仍為 0，
+    // 主 SQL 壞掉改走 JS fallback（數值相同）時本檔會紅而非假綠。
+    resetHeatmapWarnThrottleForTests();
+    // 雙保險：fallback/聚合失敗都會 warn，spy 斷言全程無 StreamerHeatmap 警告
+    jest.spyOn(logger, "warn");
     await pg.init();
     await pg.exec(
       `INSERT INTO streamers (id, "twitchUserId", "displayName", "updatedAt")
@@ -93,6 +103,11 @@ describePg("熱力圖 getStreamerHeatmap（PostgreSQL）", () => {
   });
 
   afterAll(async () => {
+    const heatmapWarns = (logger.warn as jest.Mock).mock.calls.filter(
+      (call) => call[0] === "StreamerHeatmap"
+    );
+    expect(heatmapWarns).toEqual([]);
+    jest.restoreAllMocks();
     await pg.teardown(prisma);
   });
 
@@ -123,6 +138,7 @@ describePg("熱力圖 getStreamerHeatmap（PostgreSQL）", () => {
       [CHANNEL_ID]
     );
     expect(Number(persisted[0].count)).toBe(7 * 24);
+    expect(getHeatmapSqlFallbackCountForTests()).toBe(0);
   });
 
   it("聚合表命中直接回傳；新結束場次使聚合失效並重算", async () => {
@@ -153,6 +169,7 @@ describePg("熱力圖 getStreamerHeatmap（PostgreSQL）", () => {
     const recomputed = await getStreamerHeatmap(STREAMER_ID, "7d");
     expect(cellValue(recomputed.data, 1, 10)).toBe(0.5);
     expect(cellValue(recomputed.data, 1, 14)).toBe(1);
+    expect(getHeatmapSqlFallbackCountForTests()).toBe(0);
   });
 
   it("30d 含 10 天前場次；未知 streamer 回空資料", async () => {
@@ -168,5 +185,6 @@ describePg("熱力圖 getStreamerHeatmap（PostgreSQL）", () => {
       range: "30d",
       data: [],
     });
+    expect(getHeatmapSqlFallbackCountForTests()).toBe(0);
   });
 });

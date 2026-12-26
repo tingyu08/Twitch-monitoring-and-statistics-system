@@ -1,0 +1,102 @@
+# 視覺回歸與 mutation testing（第 6 輪審查 AEN，rescore-2 #43）。
+# 獨立 workflow 不動 ci.yml 的 e2e 段（AEB 正在改該段）；不擋 deploy，
+# 但 push main 與相關檔變更都會跑，紅燈即代表基準/分數漂移需處理。
+# baseline 更新：手動觸發勾 update_snapshots → 下載 visual-baselines
+# artifact 人工確認後提交，禁止 CI 自動洗基準（updateSnapshots: none）。
+name: Quality extras (visual + mutation)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/src/**"
+      - "frontend/visual/**"
+      - "frontend/playwright.visual.config.ts"
+      - "backend/src/utils/crypto.utils.ts"
+      - "backend/src/utils/iso-date.ts"
+      - "backend/stryker.config.mjs"
+      - "tools/mutation/**"
+      - ".github/workflows/quality-extras.yml"
+  schedule:
+    # 每週一 03:17 台北時間（UTC 19:17 前一日）跑 mutation 全量確認
+    - cron: "17 19 * * 0"
+  workflow_dispatch:
+    inputs:
+      update_snapshots:
+        description: "產生新的視覺 baseline artifact（不直接提交）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  visual:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    # 與 ci.yml e2e 相同 Playwright image（版本須與 @playwright/test 一致，
+    # 升級時三處一起改：frontend/package.json、ci.yml、本檔）
+    container:
+      image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+      - name: Install frontend dependencies
+        run: npm ci --workspace frontend --include-workspace-root
+      - name: Visual regression
+        working-directory: frontend
+        env:
+          UPDATE_SNAPSHOTS: ${{ inputs.update_snapshots && '1' || '0' }}
+        run: npx playwright test --config=playwright.visual.config.ts --project=chromium
+      - name: Upload visual baselines for review
+        if: inputs.update_snapshots
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-baselines
+          path: frontend/visual/**/*-snapshots/**
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload Playwright traces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-traces-visual
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  mutation:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+      - name: Install backend dependencies
+        run: npm ci --workspace backend --include-workspace-root
+      - name: Generate Prisma client
+        working-directory: backend
+        run: npx prisma generate
+      - name: Install mutation tools
+        working-directory: tools/mutation
+        run: npm ci
+      - name: Mutation testing (Stryker)
+        working-directory: backend
+        run: ../tools/mutation/node_modules/.bin/stryker run
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report
+          path: backend/reports/mutation/
+          if-no-files-found: ignore
+          retention-days: 7

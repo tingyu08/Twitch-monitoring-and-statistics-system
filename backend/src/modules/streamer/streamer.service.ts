@@ -4,7 +4,8 @@
  * import 本檔（避免循環），streamer-stats.service 等呼叫端繼續 import
  * 本檔（測試 mock 的也是本檔，改走子模組會繞過 mock）。
  * - streamer-summary.service：getStreamerSummary、getStreamerTimeSeries
- * - streamer-heatmap.service：getStreamerHeatmap、resetHeatmapWarnThrottleForTests
+ * - streamer-heatmap.service：getStreamerHeatmap、resetHeatmapWarnThrottleForTests、
+ *   getHeatmapSqlFallbackCountForTests
  * - streamer-game-stats.service：遊戲統計與觀看趨勢（與公開頻道統計的
  *   streamer-stats.service 不同檔）
  * - streamer-content.service：getStreamerVideos、getStreamerClips
@@ -12,7 +13,11 @@
  * 注意：re-export 的 getter 不可重設，勿對本檔匯出用 jest.spyOn。
  */
 export { getStreamerSummary, getStreamerTimeSeries } from "./streamer-summary.service";
-export { getStreamerHeatmap, resetHeatmapWarnThrottleForTests } from "./streamer-heatmap.service";
+export {
+  getHeatmapSqlFallbackCountForTests,
+  getStreamerHeatmap,
+  resetHeatmapWarnThrottleForTests,
+} from "./streamer-heatmap.service";
 export {
   getChannelGameStats,
   getChannelGameStatsAndViewerTrendsForRange,

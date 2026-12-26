@@ -6,6 +6,7 @@ import {
   getChannelGameStats,
   getStreamerVideos,
   getStreamerClips,
+  getHeatmapSqlFallbackCountForTests,
   resetHeatmapWarnThrottleForTests,
 } from "../streamer.service";
 import { prisma } from "../../../db/prisma";
@@ -522,6 +523,8 @@ describe("StreamerService", () => {
   // ============================================================
   describe("getStreamerHeatmap", () => {
     beforeEach(() => {
+      // AEN（#45）：fallback 計數每案例歸零，斷言精確次數不靠執行順序
+      resetHeatmapWarnThrottleForTests();
       // loadHeatmapAggregate uses $queryRaw: return empty array to force recalculation
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
       (prisma.$executeRaw as jest.Mock).mockResolvedValue(0);
@@ -564,6 +567,8 @@ describe("StreamerService", () => {
       // ABN：fallback 唯一數值斷言改驗 cells 本身（週日 10 時 1 小時）
       const nonzero = res.data.filter((cell) => cell.value !== 0);
       expect(nonzero).toEqual([{ dayOfWeek: 0, hour: 10, value: 1 }]);
+      // AEN（#45）：fallback 觸發必須可觀測，pg 測試靠此計數分辨主路徑
+      expect(getHeatmapSqlFallbackCountForTests()).toBe(1);
     });
 
     it("should ignore non-numeric SQL heatmap rows and keep valid cells", async () => {
@@ -578,6 +583,8 @@ describe("StreamerService", () => {
       const validCell = res.data.find((cell) => cell.dayOfWeek === 1 && cell.hour === 10);
 
       expect(validCell?.value).toBe(2.6);
+      // AEN（#45）：主 SQL 成功不得觸發 fallback
+      expect(getHeatmapSqlFallbackCountForTests()).toBe(0);
       expect(res.data).toHaveLength(7 * 24);
     });
 

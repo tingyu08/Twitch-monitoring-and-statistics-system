@@ -211,3 +211,55 @@ describe("金鑰輪換（SEC-6）", () => {
     expect(isEncryptedWithCurrentKey(relabeled)).toBe(false);
   });
 });
+
+// AEN（#43 mutation）：殺 parseKey/getPreviousKey 存活突變——錯誤訊息、
+// PREVIOUS 格式錯誤不影響現行金鑰、舊金鑰密文靠 PREVIOUS 解密。
+describe("金鑰解析與輪換（AEN mutation 補強）", () => {
+  const originalKey = process.env.VIEWER_TOKEN_ENCRYPTION_KEY;
+  const originalPrevious = process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS;
+
+  afterEach(() => {
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = originalKey;
+    if (originalPrevious === undefined) {
+      delete process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS;
+    } else {
+      process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS = originalPrevious;
+    }
+  });
+
+  it("未設定現行金鑰時 getCurrentKeyFingerprint 拋含 env 名的錯誤", () => {
+    delete process.env.VIEWER_TOKEN_ENCRYPTION_KEY;
+    expect(() => getCurrentKeyFingerprint()).toThrow("VIEWER_TOKEN_ENCRYPTION_KEY is not set");
+  });
+
+  it("現行金鑰非 32 bytes 時拋含 env 名與長度要求的錯誤", () => {
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = Buffer.from("short").toString("base64");
+    expect(() => getCurrentKeyFingerprint()).toThrow(
+      "VIEWER_TOKEN_ENCRYPTION_KEY must be 32 bytes (base64-encoded)"
+    );
+  });
+
+  it("PREVIOUS 格式錯誤不影響現行金鑰加解密", () => {
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS = Buffer.from("bad").toString("base64");
+    const encrypted = encryptToken("roundtrip-token");
+    expect(decryptToken(encrypted)).toBe("roundtrip-token");
+  });
+
+  it("舊金鑰密文在輪換後靠 PREVIOUS 解密，且指紋判定為非現行", () => {
+    const oldKey = Buffer.alloc(32, 7).toString("base64");
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = oldKey;
+    const oldCiphertext = encryptToken("legacy-token");
+    // 輪換：新金鑰上線、舊金鑰退到 PREVIOUS
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = originalKey;
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS = oldKey;
+    expect(isEncryptedWithCurrentKey(oldCiphertext)).toBe(false);
+    expect(decryptToken(oldCiphertext)).toBe("legacy-token");
+  });
+
+  it("無前綴舊格式密文仍可解密、指紋解析回 null", () => {
+    const encrypted = encryptToken("plain-body-token");
+    const body = encrypted.split(":").slice(2).join(":");
+    expect(parseCiphertextFingerprint(body)).toBeNull();
+    expect(decryptToken(body)).toBe("plain-body-token");
+  });
+});

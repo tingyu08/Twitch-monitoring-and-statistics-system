@@ -1,0 +1,10 @@
+{
+  "description": "Stryker mutation testing 工具（第 6 輪審查 AEN #43）。獨立於 workspaces，避免 VPS 映像建置下載 Stryker；CI quality-extras workflow 在此目錄 npm ci 後以 backend 為 cwd 執行。",
+  "devDependencies": {
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/jest-runner": "10.2.0"
+  },
+  "name": "twitch-mutation-tools",
+  "private": true,
+  "version": "0.0.0"
+}

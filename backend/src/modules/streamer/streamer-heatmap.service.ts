@@ -29,9 +29,20 @@ function warnHeatmapThrottled(kind: string, message: string, error: unknown): vo
   logger.warn("StreamerHeatmap", message, error);
 }
 
-/** 僅供測試重設節流狀態。 */
+// AEN（rescore-2 #45）：主 SQL 失敗改走 JS fallback 時結果數值相同，
+// 測試只斷言數值的話 SQL 壞掉仍全綠。計數器讓 fallback 觸發可觀測：
+// pg 整合測試斷言主路徑期間計數不增，單元測試斷言強制失敗時遞增。
+let heatmapSqlFallbackCount = 0;
+
+/** 僅供測試讀取主 SQL fallback 觸發次數。 */
+export function getHeatmapSqlFallbackCountForTests(): number {
+  return heatmapSqlFallbackCount;
+}
+
+/** 僅供測試重設節流狀態與 fallback 計數。 */
 export function resetHeatmapWarnThrottleForTests(): void {
   heatmapWarnLastLoggedAt.clear();
+  heatmapSqlFallbackCount = 0;
 }
 
 // ABN：maxValue/minValue 前端無消費者（ABJ 移除最後的 prop/回傳），
@@ -319,6 +330,7 @@ export async function getStreamerHeatmap(
   try {
     response = await buildHeatmapFromSessionsSql(channel.id, cutoffDate, range);
   } catch (error) {
+    heatmapSqlFallbackCount += 1;
     warnHeatmapThrottled("sql", "heatmap SQL 聚合失敗，改用 fallback 計算", error);
     response = await buildHeatmapFromSessionsFallback(channel.id, cutoffDate, range);
   }

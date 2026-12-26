@@ -199,6 +199,15 @@ jobs:
           --coverageThreshold='{"global":{"statements":91,"branches":83,"functions":90,"lines":91}}'
           --reporters=default --reporters=github-actions
           --reporters=../scripts/no-skipped-tests-reporter.cjs
+      # 第 6 輪審查 AEN（rescore-2 #44）：逐檔覆蓋下限。全域門檻擋不住
+      # 新增零覆蓋檔被平均稀釋；逐檔 lines >= 80%，既有低覆蓋檔以
+      # scripts/coverage-baseline.json 逐檔基準為下限（只升不降）。
+      # jest 預設 coverage reporters 含 json，coverage-final.json 已產出。
+      - name: Per-file coverage gate
+        run: >-
+          node scripts/check-per-file-coverage.mjs
+          --coverage backend/coverage/coverage-final.json
+          --prefix backend/src
 
   frontend:
     runs-on: ubuntu-26.04
@@ -253,6 +262,12 @@ jobs:
           npm test -- --coverage
           --reporters=default --reporters=github-actions
           --reporters=../scripts/no-skipped-tests-reporter.cjs
+      # 第 6 輪審查 AEN（rescore-2 #44）：逐檔覆蓋下限，同 backend 說明。
+      - name: Per-file coverage gate
+        run: >-
+          node scripts/check-per-file-coverage.mjs
+          --coverage frontend/coverage/coverage-final.json
+          --prefix frontend/src
       # 第 6 輪審查 CM：tsc/jest 抓不到 build 期錯誤（server/client 邊界、prerender、
       # next.config），CI 也要實際 next build。只驗證能建置，後端 origin 用假值；
       # build 放最後，避免它改寫 next-env.d.ts 影響上面的 typecheck。

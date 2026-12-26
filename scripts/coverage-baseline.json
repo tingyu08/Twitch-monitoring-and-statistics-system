@@ -1,0 +1,32 @@
+{
+  "comment": "逐檔覆蓋基準（AEN rescore-2 #44）：lines 覆蓋率低於 80% 的既有檔案逐檔下限，2026-12-26 本機實測（backend pg/redis 測試本機 skip、CI 覆蓋只會更高；基準=實測無條件捨去減 1 吸收抖動）。只能往上調：補測試後同步調高或移除該筆，不要調低求綠。新檔案不在此清單，一律套 80% 下限。",
+  "files": {
+    "backend/src/db/prisma.ts": 67,
+    "backend/src/jobs/auto-join-live-channels.job.ts": 72,
+    "backend/src/jobs/cleanup-extension-heartbeat-dedup.job.ts": 0,
+    "backend/src/jobs/summary-refresh-wiring.ts": 32,
+    "backend/src/services/data-export.streamer.ts": 56,
+    "backend/src/services/twitch-chat.service.ts": 78,
+    "backend/src/utils/jwt.utils.ts": 76,
+    "backend/src/utils/stream-transition-tracker.ts": 74,
+    "frontend/src/app/[locale]/[...rest]/page.tsx": 0,
+    "frontend/src/app/[locale]/layout.tsx": 0,
+    "frontend/src/app/[locale]/privacy-policy/page.tsx": 0,
+    "frontend/src/app/auth/error/navigation.ts": 0,
+    "frontend/src/app/layout.tsx": 0,
+    "frontend/src/app/page.tsx": 0,
+    "frontend/src/components/ui/sonner.tsx": 0,
+    "frontend/src/features/viewer-dashboard/components/cards/AvgSessionCard.tsx": 0,
+    "frontend/src/features/viewer-dashboard/components/cards/BadgesCard.tsx": 0,
+    "frontend/src/features/viewer-dashboard/components/cards/MostActiveMonthCard.tsx": 0,
+    "frontend/src/features/viewer-dashboard/components/cards/RadarChartCard.tsx": 0,
+    "frontend/src/features/viewer-dashboard/components/cards/RankingCard.tsx": 0,
+    "frontend/src/features/viewer-dashboard/components/cards/StreakCard.tsx": 0,
+    "frontend/src/features/viewer-dashboard/components/cards/TotalMessagesCard.tsx": 0,
+    "frontend/src/features/viewer-dashboard/components/cards/TotalWatchTimeCard.tsx": 0,
+    "frontend/src/features/viewer-dashboard/components/InteractionBreakdownChart.tsx": 69,
+    "frontend/src/features/viewer-dashboard/components/InteractionDetailModal.tsx": 65,
+    "frontend/src/features/viewer-dashboard/components/ViewerTrendsChart.tsx": 65,
+    "frontend/src/lib/reload-page.ts": 49
+  }
+}

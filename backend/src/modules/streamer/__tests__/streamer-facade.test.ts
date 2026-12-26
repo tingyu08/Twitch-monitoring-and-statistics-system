@@ -39,10 +39,11 @@ import * as gameStats from "../streamer-game-stats.service";
 import * as content from "../streamer-content.service";
 
 describe("streamer.service facade wiring (ADZ)", () => {
-  it("exports exactly the 9 public functions", () => {
+  it("exports exactly the 10 public functions", () => {
     expect(Object.keys(facade).sort()).toEqual(
       [
         "getChannelGameStats",
+        "getHeatmapSqlFallbackCountForTests",
         "getChannelGameStatsAndViewerTrendsForRange",
         "getStreamerClips",
         "getStreamerGameStats",
@@ -63,6 +64,9 @@ describe("streamer.service facade wiring (ADZ)", () => {
   it("re-exports heatmap implementations", () => {
     expect(facade.getStreamerHeatmap).toBe(heatmap.getStreamerHeatmap);
     expect(facade.resetHeatmapWarnThrottleForTests).toBe(heatmap.resetHeatmapWarnThrottleForTests);
+    expect(facade.getHeatmapSqlFallbackCountForTests).toBe(
+      heatmap.getHeatmapSqlFallbackCountForTests
+    );
   });
 
   it("re-exports game-stats implementations", () => {
