@@ -13,6 +13,7 @@ import {
 } from "@/lib/api/revenue";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { revenueBreakdown } from "./revenueAggregates";
+import { RevenueErrorState } from "./RevenueErrorState";
 
 const COLORS = ["#8B5CF6", "#F97316"]; // Purple for subs, Orange for bits
 
@@ -124,11 +125,22 @@ export function RevenueOverview() {
     );
   }
 
-  if (error || !data) {
+  // ACJ：錯誤走 RevenueErrorState 播報；!data 無 error 是 noData
+  // 空狀態、不播報，兩分支拆開（原共用同一 div）。
+  if (error) {
+    return (
+      <RevenueErrorState
+        icon={<AlertCircle className="w-12 h-12 mx-auto mb-4 opacity-50" />}
+        message={error}
+      />
+    );
+  }
+
+  if (!data) {
     return (
       <div className="text-center py-12 text-gray-400">
         <AlertCircle className="w-12 h-12 mx-auto mb-4 opacity-50" />
-        <p>{error || t("noData")}</p>
+        <p>{t("noData")}</p>
       </div>
     );
   }

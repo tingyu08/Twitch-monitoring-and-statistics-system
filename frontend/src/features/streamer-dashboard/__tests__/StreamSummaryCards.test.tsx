@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactElement, type ReactNode } from "react";
 import { StreamSummaryCards } from "../components/StreamSummaryCards";
+import { ChartError } from "../charts/ChartStates";
 import { streamerDashboardKeys } from "../hooks/useChartData";
 import * as streamerApi from "@/lib/api/streamer";
 
@@ -369,9 +370,37 @@ describe("StreamSummaryCards", () => {
     renderCards(<StreamSummaryCards />);
 
     const retryButton = await screen.findByRole("button", { name: "charts.states.retry" });
+    const errorNode = screen.getByRole("alert");
     await user.click(retryButton);
     await waitFor(() => {
       expect(screen.getByText("10.5")).toBeInTheDocument();
     });
+    // ACJ：恢復後 role 不殘留在 StatCards grid 上，且錯誤節點
+    // 真的離開 document（key 重掛，非沿用同一節點改內容）
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(errorNode).not.toBeInTheDocument();
+  });
+
+  it("與 ChartError 同波失敗只播一張、且是 summary（ACJ 優先 claim）", async () => {
+    (streamerApi.getStreamerSummary as jest.Mock).mockRejectedValue(new Error("載入統計資料失敗"));
+
+    // ChartError 先掛載佔槽（GameStats 自抓不重試的同波情境），
+    // summary 失敗後優先 claim 搶槽，同一時間只有一張 alert。
+    renderCards(
+      <>
+        <ChartError error="chart boom" />
+        <StreamSummaryCards />
+      </>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/generic/)).toBeInTheDocument();
+    });
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent(/generic/);
+    // ACJ：硬編 aria-live 已移除，否則非持有者仍是 live region
+    expect(alerts[0]).not.toHaveAttribute("aria-live");
+    expect(screen.getByText("chart boom").closest("[role]")).toBeNull();
   });
 });

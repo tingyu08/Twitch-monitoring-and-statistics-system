@@ -196,5 +196,16 @@ describe("RevenueOverview", () => {
     render(<RevenueOverview />);
 
     expect(await screen.findByText("尚無收益數據")).toBeInTheDocument();
+    // ACJ：noData 空狀態不播報
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("API 錯誤走 alert 槽位播報（ACJ）", async () => {
+    mockHttpClient.mockRejectedValue(Object.assign(new Error("Failed"), { status: 500 }));
+
+    render(<RevenueOverview />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("伺服器發生錯誤，請稍後再試。");
   });
 });

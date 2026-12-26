@@ -258,6 +258,16 @@ test.describe("Dashboard Charts and Data Visualization", () => {
         body: JSON.stringify({ error: "Internal server error" }),
       });
     });
+    // ACJ：summary 錯誤納入 alert 槽位後，GameStats 自抓失敗的
+    // ChartError 逾時間窗接手會移除 summary 的 role 讓下方斷言
+    // flaky；mock 成空資料讓本案只驗 summary 單區失敗。
+    await page.route("**/api/streamer/me/game-stats**", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify([]),
+      });
+    });
 
     // ABK：不先等 auth/me（冷編譯吃掉 waitForResponse 額度），
     // 下方 alert 斷言已涵蓋登入與載入完成。

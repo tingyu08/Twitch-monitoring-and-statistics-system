@@ -99,7 +99,8 @@ describe("BitsStats", () => {
   it("clears a previous error when refetching succeeds", async () => {
     mockHttpClient.mockRejectedValue(httpError());
     const { rerender } = render(<BitsStats days={30} />);
-    expect(await screen.findByText(SERVER_ERROR)).toBeInTheDocument();
+    // ACJ：錯誤走 alert 槽位播報
+    expect(await screen.findByRole("alert")).toHaveTextContent(SERVER_ERROR);
 
     mockHttpClient.mockReset();
     mockHttpClient.mockImplementation(async (url: string) =>
@@ -112,6 +113,8 @@ describe("BitsStats", () => {
     // loading 期間錯誤也會被隱藏，所以要等到真正渲染出資料畫面再檢查
     expect(await screen.findByText("Bits 總數")).toBeInTheDocument();
     expect(screen.queryByText(SERVER_ERROR)).not.toBeInTheDocument();
+    // ACJ：恢復後 role 不殘留在面板上
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(mockHttpClient).toHaveBeenCalledWith(
       "/api/streamer/revenue/bits?days=7",
       expect.objectContaining({ timeout: 30_000, signal: expect.any(AbortSignal) })

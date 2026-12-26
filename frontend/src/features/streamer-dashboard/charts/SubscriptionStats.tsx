@@ -8,6 +8,7 @@ import { Loader2, TrendingUp, Users, DollarSign, AlertCircle } from "lucide-reac
 import { getRevenueSubscriptions, revenueKeys, revenueQueryOptions } from "@/lib/api/revenue";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { subscriptionGrowthRate } from "./revenueAggregates";
+import { RevenueErrorState } from "./RevenueErrorState";
 
 interface SubscriptionStatsProps {
   days?: number;
@@ -42,10 +43,10 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
   // 共用同一個空狀態，否則使用者會以為真的沒有訂閱收入。
   if (error) {
     return (
-      <div className="text-center py-12 text-gray-400">
-        <AlertCircle className="w-12 h-12 mx-auto mb-4 opacity-50" />
-        <p>{error}</p>
-      </div>
+      <RevenueErrorState
+        icon={<AlertCircle className="w-12 h-12 mx-auto mb-4 opacity-50" />}
+        message={error}
+      />
     );
   }
 

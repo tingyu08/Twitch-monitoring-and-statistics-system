@@ -6,6 +6,7 @@ import { useStreamerSummary, type ChartRange } from "../hooks/useChartData";
 import { StatCard } from "./StatCard";
 import { DateRangePicker } from "./DateRangePicker";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { claimPriorityAlertSlot } from "../charts/alertSlot";
 
 type DateRange = ChartRange;
 
@@ -58,10 +59,13 @@ export function StreamSummaryCards({
           </h2>
           <DateRangePicker selectedRange={range} onRangeChange={handleRangeChange} />
         </div>
+        {/* ACJ：納入 alert 槽位（優先 claim，見 alertSlot），不再
+            硬編 role/aria-live 與圖表錯誤卡同波雙播；key 讓錯誤區
+            與 StatCards grid 不沿用同一 DOM 節點、role 不殘留。 */}
         <div
+          key="summary-error"
+          ref={claimPriorityAlertSlot}
           className="bg-red-50 dark:bg-red-900/20 border border-red-300 dark:border-red-700 rounded-lg p-6"
-          role="alert"
-          aria-live="assertive"
         >
           <p className="text-red-800 dark:text-red-400">⚠️ {error}</p>
           <button

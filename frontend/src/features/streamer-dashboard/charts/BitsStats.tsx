@@ -14,6 +14,7 @@ import {
 } from "@/lib/api/revenue";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { summarizeBits, type BitsSummary } from "./revenueAggregates";
+import { RevenueErrorState } from "./RevenueErrorState";
 
 // 第 6 輪審查 AAW：摘要卡與贊助者排行抽同檔子元件（JSX 逐字搬移、
 // 自呼 useTranslations 同 namespace），主函式降至 150 行基準以下。
@@ -154,10 +155,10 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
 
   if (error) {
     return (
-      <div className="text-center py-12 text-gray-400">
-        <Zap className="w-12 h-12 mx-auto mb-4 opacity-50" />
-        <p>{error}</p>
-      </div>
+      <RevenueErrorState
+        icon={<Zap className="w-12 h-12 mx-auto mb-4 opacity-50" />}
+        message={error}
+      />
     );
   }
 
