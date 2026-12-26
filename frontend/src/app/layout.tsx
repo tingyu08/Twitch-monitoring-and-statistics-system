@@ -17,9 +17,15 @@ const inter = Inter({
   display: "swap",
 });
 
+// ADW（rescore-2 #17）：不指定 weight 改用 variable font（100–900）。
+// 舊寫法 weight 400/700 讓 Google 回傳兩組 unicode-range 切片宣告、
+// 指向同一批 woff2，font CSS 206KB raw / gzip 74KB 每頁必載；
+// variable 只剩一組宣告，實測 103KB raw / gzip 35KB（約減半），
+// 下載的 woff2 切片不變。副作用：font-medium/semibold/extrabold 的
+// 中文由就近字重（500→400、600/800→700）改為真字重，與 Inter
+// （本就是 variable）混排時字重一致。
 const notoSansTC = Noto_Sans_TC({
   subsets: ["latin"],
-  weight: ["400", "700"],
   variable: "--font-noto-sans-tc",
   display: "swap",
   preload: false,
@@ -35,8 +41,12 @@ import { Toaster } from "@/components/ui/sonner";
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // WR（SEC-1）：proxy 每請求產生的 CSP nonce，傳給 next-themes/GA 的
-  // inline script（Report-Only 先行，見 frontend/csp.js）。讀 headers()
-  // 使 root layout 動態化；[locale] 本已全動態，代價已付。
+  // inline script（Report-Only 先行，見 frontend/csp.js）。
+  // ADW（rescore-2 #18）：讀 headers() 使全站動態、無法靜態快取；
+  // [locale] 已補 setRequestLocale 移除第二個動態來源，實測拿掉本行
+  // 後 [locale] 幾乎全數可 SSG，但靜態 HTML 無法帶 per-request nonce，
+  // 與強制 CSP nonce 路線根本衝突。取捨併入待使用者決策 #22（見
+  // csp.js 檔頭），本批不預判、不自行切換。
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html

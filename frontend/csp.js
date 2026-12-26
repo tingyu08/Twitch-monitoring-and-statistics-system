@@ -36,6 +36,16 @@
 //    不可移除；切換前先決定是否加報告收集端點。
 // 分路由 nonce 不做：CSP 於文件載入時固定，軟導航進 dashboard 會沿用
 // 首頁政策而不生效。
+// ADW（rescore-2 #18）：nonce 與靜態 HTML 根本衝突——root layout 讀
+// headers() 取 nonce 使全站動態；實測移除後 [locale] 幾乎全數可 SSG，
+// 但靜態頁 inline script（next-themes/GA/RSC 資料）與外部 chunk 全無
+// nonce，strict-dynamic 下連 'self' 都被忽略，上方切換條件 1、2 會
+// 直接失敗，CI 的 security-headers e2e 也會紅。故靜態化等於放棄
+// nonce 路線，與強制切換同屬使用者決策（#22 三選一：強制 nonce 維持
+// 動態／放棄 nonce 改靜態／等下述機制穩定後兼得）。重評條件：
+// Next experimental.externalBrowserRuntime（16.5.3 已內建，目標為免
+// nonce 的嚴格 CSP + 靜態頁，但型別註解自承 RSC 資料與 Turbopack
+// 啟動碼尚未完成、且強制 react@experimental）穩定後再評估。
 // 外部來源盤點：GA（有 NEXT_PUBLIC_GA_ID 才載入）、Socket.IO 直連後端 origin
 // （NEXT_PUBLIC_BACKEND_URL，https+wss）；圖片走 next/image 同源代理、字型 next/font
 // 自託管、無 iframe/worker，故不放行 Twitch CDN 等網域。

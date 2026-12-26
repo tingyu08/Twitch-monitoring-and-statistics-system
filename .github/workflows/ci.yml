@@ -267,13 +267,12 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: https://api.ci.example.invalid
           NEXT_TELEMETRY_DISABLED: "1"
         run: npx next build || npx next build
-      # 第 6 輪審查 WO（VY PERF-4 接線）：bundle 預算防線。預算以本機
-      # webpack build 實測訂定，CI 的 next build 是 Turbopack，chunk 切分
-      # 與命名不同，量測值可能系統性偏移、逐路由推導甚至可能零路由
-      # （腳本會印 ::warning::，此時只有總量與 rootMain 生效）。
-      # 首次紅燈先看量測值校準一次預算並註明，不要直接調高數字求綠；
-      # 校準後維持只降不升。frontend 不在 deploy needs，本 step 是警報
-      # 而非部署閘門。
+      # 第 6 輪審查 WO（VY PERF-4 接線）、ADW 修假綠：bundle 預算防線。
+      # 逐路由改讀 Turbopack 的 diagnostics/route-bundle-stats.json；
+      # stats 缺失、零路由、覆蓋不足或 chunk 對不上時腳本直接失敗，
+      # 不再 warning 跳過。預算已以 Turbopack 實測校準（見腳本檔頭），
+      # 之後只降不升；紅燈先看量測值，不要直接調高數字求綠。
+      # frontend 不在 deploy needs，本 step 是警報而非部署閘門。
       - name: Bundle budget
         working-directory: frontend
         run: node scripts/check-bundle-budget.js
