@@ -56,9 +56,17 @@ export function DeleteAccountModal({
               <button
                 ref={cancelButtonRef}
                 onClick={() => setShowDeleteModal(false)}
+                // ADG：擋 Enter repeat——刪除入口長按 Enter 開對話框、
+                // 焦點移到本鈕，下一個 repeat 會立刻把它關掉。
+                onKeyDown={(e) => {
+                  if (e.repeat && e.key === "Enter") e.preventDefault();
+                }}
                 className="flex-1 px-4 py-2 bg-gray-600 hover:bg-gray-700 rounded-lg transition-colors text-white"
               >
-                {t("common.cancel")}
+                {/* ADG：送出中本鈕只關對話框、不取消已送出的刪除請求，
+                    文案改「關閉」免誤解為可取消刪除（真正撤銷在頁面
+                    橫幅）；同一顆 button 只換文字，不掉焦點。 */}
+                {t(deletionActionInFlight ? "common.close" : "common.cancel")}
               </button>
               <button
                 // ADB：送出中 aria-disabled+guard 保焦點（原生 disabled

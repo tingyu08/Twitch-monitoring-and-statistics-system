@@ -618,7 +618,7 @@ describe("ViewerSettingsPage", () => {
       within(dialog).getByRole("button", { name: "settings.deleteModal.confirmButton" })
     );
     // 送出中關閉對話框，失敗晚回時訊息走頁面橫幅而非消失
-    await user.click(within(dialog).getByRole("button", { name: "common.cancel" }));
+    await user.click(within(dialog).getByRole("button", { name: "common.close" }));
     await waitFor(() => {
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     });
@@ -632,6 +632,56 @@ describe("ViewerSettingsPage", () => {
       );
     });
     expect(screen.getAllByText("settings.dataManagement.deleteRequestFailed")).toHaveLength(1);
+  });
+
+  // ADG：撤銷成功 DOM 順序（非 SR 播報證明）——成功訊息先進常駐
+  // status region、橫幅仍在、焦點仍在撤銷鈕；refresh 完成後橫幅卸載
+  // 移焦 h1，region 與訊息節點不變。真機 SR 是否打斷播報未驗證。
+  it("keeps success message in status region before banner unmount moves focus (ADG DOM order)", async () => {
+    const user = userEvent.setup();
+    let resolveRefresh: ((value: { hasPendingDeletion: boolean }) => void) | undefined;
+    let statusCalls = 0;
+    (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
+      if (url === "/api/viewer/pref/status" && !options?.method)
+        return Promise.resolve({ settings: {} });
+      if (url === "/api/viewer/privacy/deletion-status") {
+        statusCalls += 1;
+        if (statusCalls === 1)
+          return Promise.resolve({ hasPendingDeletion: true, remainingDays: 3 });
+        return new Promise((resolve) => {
+          resolveRefresh = resolve;
+        });
+      }
+      if (url === "/api/viewer/privacy/cancel-deletion" && options?.method === "POST")
+        return Promise.resolve({ success: true });
+      return Promise.resolve({});
+    });
+
+    render(<ViewerSettingsPage />);
+    const cancelButton = await screen.findByRole("button", {
+      name: "settings.pendingDeletion.cancelButton",
+    });
+    const statusRegion = screen.getByRole("status");
+    await user.click(cancelButton);
+
+    // refresh 未完成：訊息已進 region、橫幅仍在、焦點未移
+    await waitFor(() => {
+      expect(statusRegion).toHaveTextContent("settings.dataManagement.deletionCancelled");
+    });
+    const messageNode = screen.getByText("settings.dataManagement.deletionCancelled");
+    expect(screen.getByText("⚠️ settings.pendingDeletion.title")).toBeInTheDocument();
+    expect(cancelButton).toHaveFocus();
+
+    await act(async () => {
+      resolveRefresh?.({ hasPendingDeletion: false });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("⚠️ settings.pendingDeletion.title")).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+    expect(screen.getByRole("status")).toBe(statusRegion);
+    expect(screen.getByText("settings.dataManagement.deletionCancelled")).toBe(messageNode);
   });
 
   it("re-announces the same saved text on consecutive toggles (ACU)", async () => {

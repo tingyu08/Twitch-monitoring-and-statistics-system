@@ -58,6 +58,29 @@ describe("DataManagementSection download button (ABM)", () => {
     fireEvent.click(button);
     expect(props.onDownload).toHaveBeenCalledTimes(1);
   });
+  // ADG：長按 Enter repeat 擋 keydown——guard 只擋 busy 期間，完成後
+  // repeat 會自動觸發下一步（匯出→下載、下載→重複下載）。jsdom 的
+  // fireEvent.keyDown 不產生 click，故斷言 preventDefault 回傳值。
+  it("blocks Enter key repeat on the export/download button", () => {
+    renderSection();
+    const download = screen.getByRole("button", {
+      name: "📥 settings.dataManagement.download",
+    });
+    expect(fireEvent.keyDown(download, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(download, { key: "Enter", repeat: false })).toBe(true);
+    expect(fireEvent.keyDown(download, { key: " ", repeat: true })).toBe(true);
+  });
+
+  it("blocks Enter key repeat before export starts", () => {
+    renderSection({
+      exportStatus: { isExporting: false, downloadReady: false },
+    });
+    const button = screen.getByRole("button", {
+      name: "📤 settings.dataManagement.exportButton",
+    });
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false);
+  });
+
   // ADB：pending/送出中刪除鈕 aria-disabled+guard（成功後焦點還給本鈕
   // 不再被 refresh 的 pending 原生 disabled 掉焦點；送出中擋重開對話框）；
   // 狀態未載入維持原生 disabled。pending 時 describedby 指向橫幅說明。

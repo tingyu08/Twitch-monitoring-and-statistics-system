@@ -58,6 +58,12 @@ export function DataManagementSection({
               if (exportStatus.downloadReady) handleDownload();
               else handleExport();
             }}
+            // ADG：擋 Enter repeat——guard/hook ref 只擋 busy 期間，
+            // 長按 Enter 完成後 repeat 會自動觸發下一步（匯出完成
+            // 直接下載、下載完成重複下載、失敗/410 清狀態後重送匯出）。
+            onKeyDown={(e) => {
+              if (e.repeat && e.key === "Enter") e.preventDefault();
+            }}
             className={`flex-shrink-0 px-6 py-2 rounded-lg font-medium transition-colors ${
               exportStatus.isExporting || isDownloading
                 ? "bg-gray-400 dark:bg-gray-600 cursor-not-allowed"

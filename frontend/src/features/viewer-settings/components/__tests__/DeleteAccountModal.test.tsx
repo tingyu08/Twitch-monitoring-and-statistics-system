@@ -122,7 +122,8 @@ describe("DeleteAccountModal (AAN)", () => {
     render(<Harness deletionActionInFlight />);
 
     await user.click(screen.getByRole("button", { name: "opener" }));
-    const cancel = screen.getByRole("button", { name: "common.cancel" });
+    // ADG：送出中取消鈕只關對話框，文案改 common.close
+    const cancel = screen.getByRole("button", { name: "common.close" });
     const confirm = screen.getByRole("button", {
       name: "settings.deleteModal.confirmButton",
     });
@@ -188,5 +189,38 @@ describe("DeleteAccountModal (AAN)", () => {
     expect(fireEvent.keyDown(confirm, { key: "Enter", repeat: true })).toBe(false);
     expect(screen.getByTestId("confirm-count")).toHaveTextContent("1");
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+  });
+
+  // ADG：取消鈕擋 Enter repeat（入口長按 Enter 開框、焦點移來本鈕，
+  // repeat 會立刻關掉）；送出中文案改「關閉」且同一節點不掉焦點，
+  // 失敗 refresh 完（inFlight 落下）變回「取消」。
+  it("blocks Enter repeat on cancel and relabels it close while in flight", () => {
+    function RelabelHarness() {
+      const [inFlight, setInFlight] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setInFlight((v) => !v)}>
+            toggle-flight
+          </button>
+          <DeleteAccountModal
+            showDeleteModal
+            deletionActionInFlight={inFlight}
+            onClose={jest.fn()}
+            onConfirmDelete={jest.fn()}
+          />
+        </>
+      );
+    }
+    render(<RelabelHarness />);
+    const cancel = screen.getByRole("button", { name: "common.cancel" });
+    expect(fireEvent.keyDown(cancel, { key: "Enter", repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(cancel, { key: "Enter", repeat: false })).toBe(true);
+    cancel.focus();
+    fireEvent.click(screen.getByRole("button", { name: "toggle-flight" }));
+    const close = screen.getByRole("button", { name: "common.close" });
+    expect(close).toBe(cancel);
+    expect(close).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "toggle-flight" }));
+    expect(screen.getByRole("button", { name: "common.cancel" })).toBe(cancel);
   });
 });
