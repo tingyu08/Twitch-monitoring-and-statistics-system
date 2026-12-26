@@ -15,7 +15,9 @@ import {
   CHANNELS_CONNECTED_POLL_INTERVAL_MS,
   CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS,
   CHANNELS_POLL_INTERVAL_MS,
+  CHANNELS_FULL_FETCH_INTERVAL_MS,
   mergeFollowedChannels,
+  mergeLiveChannels,
   resetChannelsRateLimitForTests,
   useChannelDetail,
   useChannels,
@@ -445,6 +447,62 @@ describe("viewer hooks", () => {
     expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(1);
   });
 
+  it("mergeLiveChannels 不在回應內的頻道設離線、保留統計欄位", () => {
+    const prev = [
+      createChannel({ id: "a", isLive: true, viewerCount: 10, totalWatchMinutes: 100 }),
+      createChannel({ id: "b", isLive: true, viewerCount: 20, totalWatchMinutes: 200 }),
+    ];
+    const merged = mergeLiveChannels([createChannel({ id: "a", viewerCount: 99 })], prev);
+    expect(merged?.[0]!.viewerCount).toBe(99);
+    expect(merged?.[1]).toMatchObject({
+      id: "b",
+      isLive: false,
+      viewerCount: 0,
+      totalWatchMinutes: 200,
+    });
+    // 回應含本地沒有的 id 回 null，呼叫端改抓整份
+    expect(mergeLiveChannels([createChannel({ id: "unknown" })], prev)).toBeNull();
+  });
+
+  it("useChannels 整份抓取後輪詢只抓 live，5 分鐘後再抓整份", async () => {
+    const queryClient = createQueryClient(false);
+    mockedViewerApi.getFollowedChannels
+      .mockResolvedValueOnce([
+        createChannel({ id: "a", isLive: true }),
+        createChannel({ id: "b", isLive: true, viewerCount: 5 }),
+      ])
+      .mockResolvedValueOnce([createChannel({ id: "a", viewerCount: 42 })])
+      .mockResolvedValueOnce([
+        createChannel({ id: "a", viewerCount: 43 }),
+        createChannel({ id: "b", isLive: false, viewerCount: 0 }),
+      ]);
+    const { result } = renderHook(() => useChannels(), { wrapper: createWrapper(queryClient) });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(mockedViewerApi.getFollowedChannels.mock.calls[0]).toHaveLength(0);
+
+    await act(async () => {
+      await result.current.refetch();
+    });
+    expect(mockedViewerApi.getFollowedChannels).toHaveBeenNthCalledWith(2, { liveOnly: true });
+    // b 不在 live 回應內設離線，a 用 fresh 觀眾數
+    const cached = queryClient.getQueryData<FollowedChannel[]>(["viewer", "channels"]);
+    expect(cached?.find((ch) => ch.id === "a")!.viewerCount).toBe(42);
+    expect(cached?.find((ch) => ch.id === "b")!.isLive).toBe(false);
+
+    const realNow = Date.now();
+    const nowSpy = jest
+      .spyOn(Date, "now")
+      .mockReturnValue(realNow + CHANNELS_FULL_FETCH_INTERVAL_MS + 1000);
+    try {
+      await act(async () => {
+        await result.current.refetch();
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+    expect(mockedViewerApi.getFollowedChannels.mock.calls[2]).toHaveLength(0);
+  });
+
   it("useChannels exposes query error state", async () => {
     const queryClient = createQueryClient(false);
     mockedViewerApi.getFollowedChannels.mockRejectedValue(new Error("channels failed"));
@@ -564,7 +622,9 @@ describe("viewer hooks", () => {
       await act(async () => {
         await result.current.refetch();
       });
-      expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(3);
+      // 退避期滿先抓 live-only，回應含本地沒有的 id 再抓整份
+      expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(4);
+      expect(mockedViewerApi.getFollowedChannels).toHaveBeenNthCalledWith(3, { liveOnly: true });
       expect(result.current.data?.[0]!.id).toBe("fresh");
       expect(getRefetchInterval(queryClient)).toBe(CHANNELS_POLL_INTERVAL_MS);
     });

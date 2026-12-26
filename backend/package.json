@@ -31,7 +31,8 @@
     "db:sync:clips:streamer": "ts-node src/scripts/trigger-clip-sync.ts",
     "db:seed": "ts-node prisma/seed.ts",
     "db:recompute:lifetime-stats": "ts-node src/scripts/recompute-lifetime-stats.ts",
-    "test:mutation": "../tools/mutation/node_modules/.bin/stryker run"
+    "test:mutation": "../tools/mutation/node_modules/.bin/stryker run",
+    "perf:baseline": "ts-node scripts/load-baseline.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

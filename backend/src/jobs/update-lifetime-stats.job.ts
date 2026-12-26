@@ -9,6 +9,7 @@ import { logger } from "../utils/logger";
 import { importPLimit, type LimitRunner } from "../utils/esm-import";
 import {
   getActiveDaysWindowStarts,
+  LIFETIME_BATCH_CHUNK_SIZE,
   lifetimeStatsAggregator,
 } from "../services/lifetime-stats-aggregator.service";
 import { refreshViewerChannelSummaryForViewer } from "../services/viewer-summary-refresh.service";
@@ -349,12 +350,12 @@ async function processTargets(
     return { failedCount, truncated };
   }
 
-  // 原每批 50 配對 allSettled 屏障 + 批間
-  // sleep 200ms，慢配對讓其餘並行槽空等；且 stale 目標依
-  // updatedAt 排序、相鄰常為同一觀眾，5 條並行互等同一把
-  // per-viewer advisory lock。改同觀眾循序、跨觀眾經 limit 並行
-  // 串流（無屏障、無 sleep）；每配對交易與失敗計數語意不變，
-  // processed 含失敗、不含逾時跳過者。
+  // 同觀眾配對合併為批次交易（aggregator 每 50 配對一交易、
+  // 分組查詢、多列 upsert），跨觀眾經 limit 並行串流；同觀眾
+  // 不再逐配對互等同一把 per-viewer advisory lock。失敗計數
+  // 維持逐配對語意（batch 回傳逐配對結果，毒丸由 aggregator
+  // 逐配對 fallback 隔離），processed 含失敗、不含逾時跳過者。
+  // 時限在每批（50 配對）開始前檢查，逾時跳過其餘配對。
   const targetsByViewer = new Map<string, string[]>();
   for (const target of targetSet) {
     const viewerId = target.split("|")[0] ?? target;
@@ -367,34 +368,55 @@ async function processTargets(
   }
 
   const processViewerGroup = async (targets: string[]): Promise<void> => {
+    const viewerId = targets[0]?.split("|")[0] ?? "";
+    const channelIds: string[] = [];
     for (const target of targets) {
+      const channelId = target.split("|")[1];
+      if (!viewerId || !channelId) {
+        failedCount += 1;
+        state.pairFailed += 1;
+        state.lastError = new Error(`Invalid lifetime stats target: ${target}`);
+        state.processed += 1;
+      } else {
+        channelIds.push(channelId);
+      }
+    }
+
+    for (let i = 0; i < channelIds.length; i += LIFETIME_BATCH_CHUNK_SIZE) {
       if (stopCheck()) {
         state.timedOut = true;
         truncated = true;
         return;
       }
-      const [viewerId, channelId] = target.split("|");
+      const chunk = channelIds.slice(i, i + LIFETIME_BATCH_CHUNK_SIZE);
       try {
-        if (!viewerId || !channelId) {
-          throw new Error(`Invalid lifetime stats target: ${target}`);
+        // 全量模式的整塊重試與毒丸 fallback 在 aggregator 內處理
+        const { succeeded, failed } = await lifetimeStatsAggregator.aggregateStatsBatch(
+          viewerId,
+          chunk,
+          { preventDecreases: !state.fullUpdate }
+        );
+        for (const channelId of succeeded) {
+          state.affectedChannels.add(channelId);
         }
-        const aggregate = () =>
-          lifetimeStatsAggregator.aggregateStats(viewerId, channelId, {
-            preventDecreases: !state.fullUpdate,
-          });
-        // 全量長跑中一次暫時性交易逾時不該讓整輪重來（重算
-        // 冪等，可安全重試）；增量隔天會再選中，不加重試負擔。
-        await (state.fullUpdate ? retryDatabaseOperation(aggregate) : aggregate());
-        state.affectedChannels.add(channelId);
-        state.affectedViewers.add(viewerId);
+        if (succeeded.length > 0) {
+          state.affectedViewers.add(viewerId);
+        }
+        for (const { error } of failed) {
+          failedCount += 1;
+          state.pairFailed += 1;
+          state.lastError = error;
+        }
       } catch (error) {
-        // 一個配對失敗不要中止整個 job，記錄即可。
-        failedCount += 1;
-        state.pairFailed += 1;
+        // batch 本身拋錯（非逐配對結果）整批計失敗，不中止 job
+        failedCount += chunk.length;
+        state.pairFailed += chunk.length;
         state.lastError = error;
       }
-      state.processed += 1;
-      if (state.processed % 100 === 0) {
+      const processedBefore = state.processed;
+      state.processed += chunk.length;
+      // 跨 100 門檻就 log（批次 processed 一次跳多筆，% 100 會跳過）
+      if (Math.floor(state.processed / 100) > Math.floor(processedBefore / 100)) {
         logger.info(
           "CronJob",
           `已處理 ${state.processed}${totalHint ? `/${totalHint}` : ""} 組配對...`

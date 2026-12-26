@@ -23,11 +23,11 @@ jest.mock("../../db/prisma", () => ({
     },
     viewerChannelDailyStat: {
       findMany: jest.fn(),
-      aggregate: jest.fn(),
+      groupBy: jest.fn(),
     },
     viewerChannelMessageDailyAgg: {
       findMany: jest.fn(),
-      aggregate: jest.fn(),
+      groupBy: jest.fn(),
     },
   },
 }));
@@ -62,23 +62,30 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("should aggregate empty stats when no records found", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: null },
-      _count: 0,
-      _min: { date: null },
-      _max: { date: null },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: null,
-        chatMessages: null,
-        subscriptions: null,
-        cheers: null,
-        totalBits: null,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: null },
+        _count: 0,
+        _min: { date: null },
+        _max: { date: null },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: null,
+          chatMessages: null,
+          subscriptions: null,
+          cheers: null,
+          totalBits: null,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([]).mockResolvedValueOnce([
       {
+        channelId,
         activeDaysLast30: 0,
         activeDaysLast90: 0,
         mostActiveMonth: null,
@@ -92,24 +99,31 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("should calculate watch time and messages correctly", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 5400 },
-      _count: 2,
-      _min: { date: new Date("2025-12-01") },
-      _max: { date: new Date("2025-12-02") },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 30,
-        chatMessages: 20,
-        subscriptions: 1,
-        cheers: 0,
-        totalBits: 100,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 5400 },
+        _count: 2,
+        _min: { date: new Date("2025-12-01") },
+        _max: { date: new Date("2025-12-02") },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 30,
+          chatMessages: 20,
+          subscriptions: 1,
+          cheers: 0,
+          totalBits: 100,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: "2025-12-01",
           trackingDays: 2,
           activeDaysLast30: 2,
@@ -118,7 +132,7 @@ describe("LifetimeStatsAggregatorService", () => {
           mostActiveMonthCount: 2,
         },
       ])
-      .mockResolvedValueOnce([{ longestStreakDays: 2, currentStreakDays: 0 }]);
+      .mockResolvedValueOnce([{ channelId, longestStreakDays: 2, currentStreakDays: 0 }]);
 
     await service.aggregateStats(viewerId, channelId);
 
@@ -130,24 +144,31 @@ describe("LifetimeStatsAggregatorService", () => {
 
   // 觀看類欄位只算 watchSeconds > 0 的日子，活動日欄位維持任何活動日
   it("counts sessions/first/last watch only from days with watchSeconds > 0", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 3600 },
-      _count: 1,
-      _min: { date: new Date("2025-12-05T00:00:00Z") },
-      _max: { date: new Date("2025-12-05T00:00:00Z") },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 10,
-        chatMessages: 10,
-        subscriptions: 0,
-        cheers: 0,
-        totalBits: 0,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 3600 },
+        _count: 1,
+        _min: { date: new Date("2025-12-05T00:00:00Z") },
+        _max: { date: new Date("2025-12-05T00:00:00Z") },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 10,
+          chatMessages: 10,
+          subscriptions: 0,
+          cheers: 0,
+          totalBits: 0,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: "2025-12-01",
           trackingDays: 3,
           activeDaysLast30: 3,
@@ -156,13 +177,14 @@ describe("LifetimeStatsAggregatorService", () => {
           mostActiveMonthCount: 3,
         },
       ])
-      .mockResolvedValueOnce([{ longestStreakDays: 1, currentStreakDays: 0 }]);
+      .mockResolvedValueOnce([{ channelId, longestStreakDays: 1, currentStreakDays: 0 }]);
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    expect(prisma.viewerChannelDailyStat.aggregate).toHaveBeenCalledWith(
+    expect(prisma.viewerChannelDailyStat.groupBy).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { viewerId, channelId, watchSeconds: { gt: 0 } },
+        by: ["channelId"],
+        where: { viewerId, channelId: { in: [channelId] }, watchSeconds: { gt: 0 } },
       })
     );
     // 完整重算先拿 advisory lock，upsert 是第二個 $executeRaw
@@ -184,25 +206,32 @@ describe("LifetimeStatsAggregatorService", () => {
   it("should calculate streak correctly", async () => {
     const dates = ["2025-12-01", "2025-12-02", "2025-12-03", "2025-12-05", "2025-12-06"];
 
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 1500 },
-      _count: 5,
-      _min: { date: new Date("2025-12-01") },
-      _max: { date: new Date("2025-12-06") },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: null,
-        chatMessages: null,
-        subscriptions: null,
-        cheers: null,
-        totalBits: null,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 1500 },
+        _count: 5,
+        _min: { date: new Date("2025-12-01") },
+        _max: { date: new Date("2025-12-06") },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: null,
+          chatMessages: null,
+          subscriptions: null,
+          cheers: null,
+          totalBits: null,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce(dates.map((d) => ({ d: new Date(d) })))
       .mockResolvedValueOnce([
         {
+          channelId,
           activeDaysLast30: 5,
           activeDaysLast90: 5,
           mostActiveMonth: "2025-12",
@@ -218,25 +247,32 @@ describe("LifetimeStatsAggregatorService", () => {
   it("should calculate current streak correctly if active recently", async () => {
     const dates = ["2025-12-15", "2025-12-16"];
 
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 600 },
-      _count: 2,
-      _min: { date: new Date("2025-12-15") },
-      _max: { date: new Date("2025-12-16") },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: null,
-        chatMessages: null,
-        subscriptions: null,
-        cheers: null,
-        totalBits: null,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 600 },
+        _count: 2,
+        _min: { date: new Date("2025-12-15") },
+        _max: { date: new Date("2025-12-16") },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: null,
+          chatMessages: null,
+          subscriptions: null,
+          cheers: null,
+          totalBits: null,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce(dates.map((d) => ({ d: new Date(d) })))
       .mockResolvedValueOnce([
         {
+          channelId,
           activeDaysLast30: 2,
           activeDaysLast90: 2,
           mostActiveMonth: "2025-12",
@@ -250,25 +286,32 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("prevents key lifetime totals from decreasing by default", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 1800 },
-      _count: 1,
-      _min: { date: new Date("2025-12-16") },
-      _max: { date: new Date("2025-12-16") },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 10,
-        chatMessages: 8,
-        subscriptions: 0,
-        cheers: 0,
-        totalBits: 0,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 1800 },
+        _count: 1,
+        _min: { date: new Date("2025-12-16") },
+        _max: { date: new Date("2025-12-16") },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 10,
+          chatMessages: 8,
+          subscriptions: 0,
+          cheers: 0,
+          totalBits: 0,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([{ d: new Date("2025-12-16") }])
       .mockResolvedValueOnce([
         {
+          channelId,
           activeDaysLast30: 1,
           activeDaysLast90: 1,
           mostActiveMonth: "2025-12",
@@ -282,24 +325,31 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("allows decreases when preventDecreases is false", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 1800 },
-      _count: 1,
-      _min: { date: new Date("2025-12-16") },
-      _max: { date: new Date("2025-12-16") },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 10,
-        chatMessages: 8,
-        subscriptions: 0,
-        cheers: 0,
-        totalBits: 0,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 1800 },
+        _count: 1,
+        _min: { date: new Date("2025-12-16") },
+        _max: { date: new Date("2025-12-16") },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 10,
+          chatMessages: 8,
+          subscriptions: 0,
+          cheers: 0,
+          totalBits: 0,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: "2025-12-16",
           trackingDays: 1,
           activeDaysLast30: 1,
@@ -308,7 +358,7 @@ describe("LifetimeStatsAggregatorService", () => {
           mostActiveMonthCount: 1,
         },
       ])
-      .mockResolvedValueOnce([{ longestStreakDays: 1, currentStreakDays: 1 }]);
+      .mockResolvedValueOnce([{ channelId, longestStreakDays: 1, currentStreakDays: 1 }]);
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
@@ -324,24 +374,31 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("aggregateStatsWithChannel returns row with channel when preventDecreases is true", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 1200 },
-      _count: 1,
-      _min: { date: new Date("2025-12-16") },
-      _max: { date: new Date("2025-12-16") },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 5,
-        chatMessages: 4,
-        subscriptions: 0,
-        cheers: 0,
-        totalBits: 0,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 1200 },
+        _count: 1,
+        _min: { date: new Date("2025-12-16") },
+        _max: { date: new Date("2025-12-16") },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 5,
+          chatMessages: 4,
+          subscriptions: 0,
+          cheers: 0,
+          totalBits: 0,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: "2025-12-16",
           trackingDays: 1,
           activeDaysLast30: 1,
@@ -352,6 +409,7 @@ describe("LifetimeStatsAggregatorService", () => {
       ])
       .mockResolvedValueOnce([
         {
+          channelId,
           longestStreakDays: 1,
           currentStreakDays: 1,
         },
@@ -379,24 +437,31 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("aggregateStatsWithChannel defaults preventDecreases to true when options omitted", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 1200 },
-      _count: 1,
-      _min: { date: new Date("2025-12-16") },
-      _max: { date: new Date("2025-12-16") },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 5,
-        chatMessages: 4,
-        subscriptions: 0,
-        cheers: 0,
-        totalBits: 0,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 1200 },
+        _count: 1,
+        _min: { date: new Date("2025-12-16") },
+        _max: { date: new Date("2025-12-16") },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 5,
+          chatMessages: 4,
+          subscriptions: 0,
+          cheers: 0,
+          totalBits: 0,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: "2025-12-16",
           trackingDays: 1,
           activeDaysLast30: 1,
@@ -407,6 +472,7 @@ describe("LifetimeStatsAggregatorService", () => {
       ])
       .mockResolvedValueOnce([
         {
+          channelId,
           longestStreakDays: 1,
           currentStreakDays: 1,
         },
@@ -424,24 +490,31 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("aggregateStatsWithChannel raw-upserts then reads channel when preventDecreases is false", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 600 },
-      _count: 1,
-      _min: { date: new Date("2025-12-16") },
-      _max: { date: new Date("2025-12-16") },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 3,
-        chatMessages: 2,
-        subscriptions: 0,
-        cheers: 0,
-        totalBits: 0,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 600 },
+        _count: 1,
+        _min: { date: new Date("2025-12-16") },
+        _max: { date: new Date("2025-12-16") },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 3,
+          chatMessages: 2,
+          subscriptions: 0,
+          cheers: 0,
+          totalBits: 0,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: "2025-12-16",
           trackingDays: 1,
           activeDaysLast30: 1,
@@ -452,6 +525,7 @@ describe("LifetimeStatsAggregatorService", () => {
       ])
       .mockResolvedValueOnce([
         {
+          channelId,
           longestStreakDays: 1,
           currentStreakDays: 1,
         },
@@ -483,24 +557,31 @@ describe("LifetimeStatsAggregatorService", () => {
 
   // 完全沒有資料時不 upsert 全 0 列，回 null 讓上層走空結構
   it("aggregateStatsWithChannel skips upsert and returns null when stats are all zero", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: null },
-      _count: 0,
-      _min: { date: null },
-      _max: { date: null },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: null,
-        chatMessages: null,
-        subscriptions: null,
-        cheers: null,
-        totalBits: null,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: null },
+        _count: 0,
+        _min: { date: null },
+        _max: { date: null },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: null,
+          chatMessages: null,
+          subscriptions: null,
+          cheers: null,
+          totalBits: null,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: null,
           trackingDays: 0,
           activeDaysLast30: 0,
@@ -509,7 +590,7 @@ describe("LifetimeStatsAggregatorService", () => {
           mostActiveMonthCount: 0,
         },
       ])
-      .mockResolvedValueOnce([{ longestStreakDays: 0, currentStreakDays: 0 }]);
+      .mockResolvedValueOnce([{ channelId, longestStreakDays: 0, currentStreakDays: 0 }]);
     (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue(null);
 
     const result = await service.aggregateStatsWithChannel(viewerId, channelId);
@@ -578,7 +659,7 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("aggregateStats logs and rethrows when calculateStats fails", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockRejectedValueOnce(
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockRejectedValueOnce(
       new Error("agg failed")
     );
 
@@ -593,24 +674,31 @@ describe("LifetimeStatsAggregatorService", () => {
 
   it("normalizes numeric trackingStartedAt in activity summary", async () => {
     const ts = Date.parse("2025-11-20T15:30:00Z");
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 120 },
-      _count: 1,
-      _min: { date: null },
-      _max: { date: null },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 1,
-        chatMessages: 1,
-        subscriptions: 0,
-        cheers: 0,
-        totalBits: 0,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 120 },
+        _count: 1,
+        _min: { date: null },
+        _max: { date: null },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 1,
+          chatMessages: 1,
+          subscriptions: 0,
+          cheers: 0,
+          totalBits: 0,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: ts,
           trackingDays: 1,
           activeDaysLast30: 1,
@@ -621,6 +709,7 @@ describe("LifetimeStatsAggregatorService", () => {
       ])
       .mockResolvedValueOnce([
         {
+          channelId,
           longestStreakDays: 1,
           currentStreakDays: 1,
         },
@@ -633,24 +722,31 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("normalizes Date trackingStartedAt in activity summary", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 120 },
-      _count: 1,
-      _min: { date: null },
-      _max: { date: null },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 1,
-        chatMessages: 1,
-        subscriptions: 0,
-        cheers: 0,
-        totalBits: 0,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 120 },
+        _count: 1,
+        _min: { date: null },
+        _max: { date: null },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 1,
+          chatMessages: 1,
+          subscriptions: 0,
+          cheers: 0,
+          totalBits: 0,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: new Date("2025-11-21T15:30:00.000Z"),
           trackingDays: 1,
           activeDaysLast30: 1,
@@ -661,6 +757,7 @@ describe("LifetimeStatsAggregatorService", () => {
       ])
       .mockResolvedValueOnce([
         {
+          channelId,
           longestStreakDays: 1,
           currentStreakDays: 1,
         },
@@ -673,24 +770,31 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("normalizes non-iso string trackingStartedAt in activity summary", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 120 },
-      _count: 1,
-      _min: { date: null },
-      _max: { date: null },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 1,
-        chatMessages: 1,
-        subscriptions: 0,
-        cheers: 0,
-        totalBits: 0,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 120 },
+        _count: 1,
+        _min: { date: null },
+        _max: { date: null },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 1,
+          chatMessages: 1,
+          subscriptions: 0,
+          cheers: 0,
+          totalBits: 0,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: "Nov 22 2025 15:30:00 UTC",
           trackingDays: 1,
           activeDaysLast30: 1,
@@ -701,6 +805,7 @@ describe("LifetimeStatsAggregatorService", () => {
       ])
       .mockResolvedValueOnce([
         {
+          channelId,
           longestStreakDays: 1,
           currentStreakDays: 1,
         },
@@ -713,24 +818,31 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("falls back to current time when numeric trackingStartedAt is invalid", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 120 },
-      _count: 1,
-      _min: { date: null },
-      _max: { date: null },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 1,
-        chatMessages: 1,
-        subscriptions: 0,
-        cheers: 0,
-        totalBits: 0,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 120 },
+        _count: 1,
+        _min: { date: null },
+        _max: { date: null },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 1,
+          chatMessages: 1,
+          subscriptions: 0,
+          cheers: 0,
+          totalBits: 0,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: Number.NaN,
           trackingDays: 1,
           activeDaysLast30: 1,
@@ -741,6 +853,7 @@ describe("LifetimeStatsAggregatorService", () => {
       ])
       .mockResolvedValueOnce([
         {
+          channelId,
           longestStreakDays: 1,
           currentStreakDays: 1,
         },
@@ -753,24 +866,31 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 
   it("falls back to current time when non-iso string trackingStartedAt is invalid", async () => {
-    (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
-      _sum: { watchSeconds: 120 },
-      _count: 1,
-      _min: { date: null },
-      _max: { date: null },
-    });
-    (prisma.viewerChannelMessageDailyAgg.aggregate as jest.Mock).mockResolvedValue({
-      _sum: {
-        totalMessages: 1,
-        chatMessages: 1,
-        subscriptions: 0,
-        cheers: 0,
-        totalBits: 0,
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: { watchSeconds: 120 },
+        _count: 1,
+        _min: { date: null },
+        _max: { date: null },
       },
-    });
+    ]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([
+      {
+        channelId,
+        _sum: {
+          totalMessages: 1,
+          chatMessages: 1,
+          subscriptions: 0,
+          cheers: 0,
+          totalBits: 0,
+        },
+      },
+    ]);
     (prisma.$queryRaw as jest.Mock)
       .mockResolvedValueOnce([
         {
+          channelId,
           trackingStartedAt: "not-a-date-value",
           trackingDays: 1,
           activeDaysLast30: 1,
@@ -781,6 +901,7 @@ describe("LifetimeStatsAggregatorService", () => {
       ])
       .mockResolvedValueOnce([
         {
+          channelId,
           longestStreakDays: 1,
           currentStreakDays: 1,
         },
@@ -790,6 +911,102 @@ describe("LifetimeStatsAggregatorService", () => {
 
     const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0];
     expect(sqlArg.values).toContainEqual(mockDate);
+  });
+});
+
+describe("aggregateStatsBatch", () => {
+  let service: LifetimeStatsAggregatorService;
+
+  beforeEach(() => {
+    service = new LifetimeStatsAggregatorService();
+    jest.clearAllMocks();
+    jest.useFakeTimers().setSystemTime(new Date("2025-12-16T12:00:00Z"));
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([]);
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+    (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("每 50 配對一個交易，查詢次數與配對數無關", async () => {
+    const channelIds = Array.from({ length: 120 }, (_, i) => `ch-${i}`);
+    const result = await service.aggregateStatsBatch("v1", channelIds);
+
+    expect(result.succeeded).toHaveLength(120);
+    expect(result.failed).toEqual([]);
+    // 120 配對 = 3 個交易（50/50/20），每交易 4 組分組查詢
+    expect(prisma.$transaction).toHaveBeenCalledTimes(3);
+    expect(prisma.viewerChannelDailyStat.groupBy).toHaveBeenCalledTimes(3);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(6);
+    // 每交易 advisory lock + 一句多列 upsert
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(6);
+  });
+
+  it("去重並排序輸入，重複 channelId 不進 upsert", async () => {
+    const result = await service.aggregateStatsBatch("v1", ["ch-b", "ch-a", "ch-b"]);
+    expect(result.succeeded).toEqual(["ch-a", "ch-b"]);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("毒丸列整塊失敗時逐配對 fallback，只計失敗配對", async () => {
+    let executeCalls = 0;
+    (prisma.$executeRaw as jest.Mock).mockImplementation(async () => {
+      executeCalls += 1;
+      // 第 1 次 advisory lock、第 2 次整塊 upsert 拋毒丸錯誤；
+      // fallback 逐配對（lock+upsert）中 ch-b 的 upsert 再拋
+      if (executeCalls === 2 || executeCalls === 6) {
+        throw Object.assign(new Error("poison row"), { code: "P2002" });
+      }
+      return 1;
+    });
+
+    const result = await service.aggregateStatsBatch("v1", ["ch-a", "ch-b", "ch-c"]);
+
+    expect(result.succeeded).toEqual(["ch-a", "ch-c"]);
+    expect(result.failed.map((f) => f.channelId)).toEqual(["ch-b"]);
+  });
+
+  it("基礎設施錯誤整塊計失敗、不拆逐配對", async () => {
+    let executeCalls = 0;
+    (prisma.$executeRaw as jest.Mock).mockImplementation(async () => {
+      executeCalls += 1;
+      if (executeCalls === 2) {
+        throw Object.assign(new Error("lock timeout"), { code: "55P03" });
+      }
+      return 1;
+    });
+
+    const result = await service.aggregateStatsBatch("v1", ["ch-a", "ch-b", "ch-c"]);
+
+    expect(result.succeeded).toEqual([]);
+    expect(result.failed.map((f) => f.channelId)).toEqual(["ch-a", "ch-b", "ch-c"]);
+    // 只跑整塊一次（lock + upsert），沒有逐配對 fallback
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("full 模式暫時性錯誤先整塊重試", async () => {
+    let executeCalls = 0;
+    (prisma.$executeRaw as jest.Mock).mockImplementation(async () => {
+      executeCalls += 1;
+      if (executeCalls === 2) {
+        throw Object.assign(new Error("tx timeout"), { code: "P2028" });
+      }
+      return 1;
+    });
+
+    const promise = service.aggregateStatsBatch("v1", ["ch-a", "ch-b"], {
+      preventDecreases: false,
+    });
+    await jest.advanceTimersByTimeAsync(2000);
+    const result = await promise;
+
+    expect(result.succeeded).toEqual(["ch-a", "ch-b"]);
+    expect(result.failed).toEqual([]);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(2);
   });
 });
 

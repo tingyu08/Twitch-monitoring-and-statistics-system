@@ -125,7 +125,39 @@ export function mergeFollowedChannels(
   });
 }
 
+/**
+ * 把 live-only 回應合併回整份清單：回應內的頻道以 fresh 為準，
+ * 不在回應內的視為離線（清直播欄位，保留觀看時數/留言數等
+ * 統計欄位到下次整份抓取）。之後仍交給 mergeFollowedChannels，
+ * 請求開始後到的 socket 推播不被舊回應蓋掉。回應含本地沒有的
+ * id（新追蹤/新頻道）回 null，呼叫端改抓整份。
+ */
+export function mergeLiveChannels(
+  live: FollowedChannel[],
+  prev: FollowedChannel[]
+): FollowedChannel[] | null {
+  const prevIds = new Set(prev.map((ch) => ch.id));
+  if (live.some((ch) => !prevIds.has(ch.id))) return null;
+  const liveMap = new Map(live.map((ch) => [ch.id, ch]));
+  return prev.map((ch) => {
+    const fresh = liveMap.get(ch.id);
+    if (fresh) return fresh;
+    return {
+      ...ch,
+      isLive: false,
+      viewerCount: 0,
+      currentViewerCount: undefined,
+      streamStartedAt: null,
+      currentStreamStartedAt: undefined,
+      currentTitle: undefined,
+      currentGameName: undefined,
+    };
+  });
+}
+
 const CHANNELS_QUERY_KEY = ["viewer", "channels"] as const;
+/** 整份清單抓取間隔：其間輪詢只抓直播中頻道（live=true） */
+export const CHANNELS_FULL_FETCH_INTERVAL_MS = 5 * 60 * 1000;
 export const CHANNELS_POLL_INTERVAL_MS = 20 * 1000;
 /**
  * socket 連線時開台/關台/觀眾數/留言增量已有推播，
@@ -149,9 +181,12 @@ let channelsRateLimitedUntil = 0;
 // setQueryData）都會重設 refetchInterval 計時器，推播間隔小於 20 秒時輪詢
 // 會被無限延後；interval 改以此時間為錨計算剩餘毫秒。
 let lastChannelsFetchStartedAt = 0;
+// 上次整份清單抓取時間；0 表示尚無整份基準，下次必抓整份
+let lastFullChannelsFetchAt = 0;
 export function resetChannelsRateLimitForTests(): void {
   channelsRateLimitedUntil = 0;
   lastChannelsFetchStartedAt = 0;
+  lastFullChannelsFetchAt = 0;
 }
 function getRateLimitedUntil(error: unknown, errorUpdatedAt: number): number | null {
   if (error instanceof HttpClientError && error.status === 429) {
@@ -191,9 +226,29 @@ export function useChannels({ socketConnected = false }: { socketConnected?: boo
           state?.error instanceof HttpClientError ? state.error.message : "Rate limited";
         throw new HttpClientError(message, 429, remaining);
       }
-      const fetchStartedAt = Date.now(); // UP
-      lastChannelsFetchStartedAt = fetchStartedAt; // VA
+      const fetchStartedAt = Date.now();
+      lastChannelsFetchStartedAt = fetchStartedAt;
+      const prevBeforeFetch = queryClient.getQueryData(CHANNELS_QUERY_KEY) as
+        FollowedChannel[] | undefined;
+      // 整份清單每 5 分鐘抓一次（更新觀看時數/留言數/離線頻道
+      // 與搜尋母體），其間輪詢只抓直播中頻道，傳輸量隨直播數
+      // 而非追蹤總數成長。尚無整份基準或本地清單為空時抓整份。
+      const canLiveOnly =
+        prevBeforeFetch !== undefined &&
+        prevBeforeFetch.length > 0 &&
+        lastFullChannelsFetchAt > 0 &&
+        fetchStartedAt - lastFullChannelsFetchAt < CHANNELS_FULL_FETCH_INTERVAL_MS;
+      if (canLiveOnly) {
+        const live = await viewerApi.getFollowedChannels({ liveOnly: true });
+        const prev = queryClient.getQueryData(CHANNELS_QUERY_KEY) as FollowedChannel[] | undefined;
+        const mergedLive = prev ? mergeLiveChannels(live, prev) : null;
+        if (mergedLive) {
+          return mergeFollowedChannels(mergedLive, prev, fetchStartedAt);
+        }
+        // 回應含本地沒有的頻道，落到下方抓整份
+      }
       const fresh = await viewerApi.getFollowedChannels();
+      lastFullChannelsFetchAt = fetchStartedAt;
       // 合併移入 queryFn（await 後取 prev，含 fetch 期間
       // socket 寫入的即時欄位），不再用 inline select 每次 render 重跑。
       const prev = queryClient.getQueryData(CHANNELS_QUERY_KEY) as FollowedChannel[] | undefined;

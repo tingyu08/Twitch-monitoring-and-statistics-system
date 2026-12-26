@@ -12,6 +12,13 @@
   --color-border: var(--border);
 }
 
+/* 中文字型延後載入前的預設值：變數未定義時 .font-sans 整條
+   font-family 宣告會失效。用 html 元素選擇器（特異性低於
+   next/font variable class），字型載入後 class 覆蓋此值。 */
+html {
+  --font-noto-sans-tc: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+}
+
 /* ========== 主題 CSS 變數 ========== */
 @layer base {
   :root {

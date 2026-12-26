@@ -25,10 +25,12 @@
  * 預算以 Turbopack 實測校準（量測定義已變更，舊 webpack 推導
  * 最高 150.6KB、default 預算 175KB 不再適用），之後只降不升；
  * 紅燈先看量測值找可懶載入/可刪的 chunk，不要直接調高數字求綠。
- * 最近實測（日曆本體與設定編輯器懶載入、GA 改 next/script、
- * 語系常數拆模組後）：total 666.7 / rootMain 130.3 /
- * viewer/[channelId] 222.5、streamer 222.4、viewer 217.9；
- * channelId 預算隨懶載入由 245 收緊至 232，日曆退回首載會被擋。
+ * 最近實測（socket.io-client 改連線時動態載入、中文字型 CSS
+ * 延後載入後）：total 668.0（socket chunk 移到 lazy 仍計入
+ * 總量，總量不降、首載下降）/ rootMain 130.3 / 首載 CSS 18.9
+ * （字型 CSS 103KB raw 已移出首載）/ viewer/[channelId] 210.5、
+ * streamer 210.2、viewer 205.9；各預算隨實測收緊，socket 或
+ * 字型退回首載會被擋。
  *
  * 用法：node scripts/check-bundle-budget.js [nextDir]
  * 接線（frontend job Build step 之後）：
@@ -42,12 +44,16 @@ const path = require("node:path");
 const zlib = require("node:zlib");
 
 const BUDGETS = {
-  totalChunksKb: 700,
-  rootMainKb: 145,
-  defaultRouteFirstLoadKb: 220,
+  totalChunksKb: 675,
+  rootMainKb: 136,
+  defaultRouteFirstLoadKb: 212,
+  // 首載 CSS（各路由 entryCSSFiles 聯集 gzip）：中文字型
+  // @font-face 切片宣告約 103KB raw/gzip 37KB 已改延後載入，
+  // 不可再進首載；預算只降不升，量測後校準。
+  firstLoadCssKb: 24,
   routeFirstLoadKb: {
-    "/[locale]/dashboard/streamer": 230,
-    "/[locale]/dashboard/viewer/[channelId]": 232,
+    "/[locale]/dashboard/streamer": 216,
+    "/[locale]/dashboard/viewer/[channelId]": 216,
   },
 };
 
@@ -162,6 +168,18 @@ function evaluateBundle(measured, budgets = BUDGETS) {
   for (const route of measured.missingRoutes ?? []) {
     violations.push(`路由 ${route} 未出現在 route-bundle-stats，逐路由檢查未覆蓋`);
   }
+  if (
+    measured.firstLoadCssKb !== undefined &&
+    budgets.firstLoadCssKb !== undefined &&
+    measured.firstLoadCssKb > budgets.firstLoadCssKb
+  ) {
+    violations.push(
+      `首載 CSS ${measured.firstLoadCssKb.toFixed(1)}KB > 預算 ${budgets.firstLoadCssKb}KB`
+    );
+  }
+  for (const file of measured.fontCssInFirstLoad ?? []) {
+    violations.push(`字型 CSS ${file} 進了首載（應延後載入，見 lib/noto-sans-tc-font.ts）`);
+  }
   for (const { route, firstLoadKb } of measured.routes) {
     const budget = budgets.routeFirstLoadKb[route] ?? budgets.defaultRouteFirstLoadKb;
     if (firstLoadKb > budget) {
@@ -169,6 +187,62 @@ function evaluateBundle(measured, budgets = BUDGETS) {
     }
   }
   return violations;
+}
+
+/**
+ * 首載 CSS 量測：各路由 page_client-reference-manifest 引用的
+ * CSS 檔聯集（gzip KB），以及其中含大量 @font-face 的字型
+ * CSS 檔（中文字型切片宣告，延後載入後不應出現在首載）。
+ * manifest 不存在（非 Turbopack build）回 0/空清單，JS 路由
+ * 檢查已 fail-closed 把關 build 形狀。
+ */
+function measureFirstLoadCss(nextDir) {
+  const chunksDir = path.join(nextDir, "static", "chunks");
+  const cssFiles = new Map();
+  const walkCss = (dir) => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walkCss(full);
+      } else if (entry.name.endsWith(".css")) {
+        const buffer = fs.readFileSync(full);
+        const fontFaceCount = (buffer.toString("utf8").match(/@font-face/g) ?? []).length;
+        cssFiles.set(entry.name, { gzipKb: gzipKb(buffer), fontFaceCount });
+      }
+    }
+  };
+  walkCss(chunksDir);
+
+  const referenced = new Set();
+  const appDir = path.join(nextDir, "server", "app");
+  const walkManifests = (dir) => {
+    if (!fs.existsSync(dir)) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walkManifests(full);
+      } else if (entry.name.endsWith("page_client-reference-manifest.js")) {
+        const text = fs.readFileSync(full, "utf8");
+        for (const match of text.matchAll(/([A-Za-z0-9_-]+\.css)/g)) {
+          referenced.add(match[1]);
+        }
+      }
+    }
+  };
+  walkManifests(appDir);
+
+  let firstLoadCssKb = 0;
+  const fontCssInFirstLoad = [];
+  for (const name of referenced) {
+    const file = cssFiles.get(name);
+    if (!file) continue;
+    firstLoadCssKb += file.gzipKb;
+    if (file.fontFaceCount >= 50) {
+      fontCssInFirstLoad.push(name);
+    }
+  }
+  return { firstLoadCssKb, fontCssInFirstLoad };
 }
 
 function measureBundle(nextDir) {
@@ -196,7 +270,8 @@ function measureBundle(nextDir) {
   const covered = new Set(routes.map(({ route }) => route));
   const missingRoutes = [...expectedPageRoutes(nextDir)].filter((route) => !covered.has(route));
 
-  return { totalChunksKb, rootMainKb, routes, missingRoutes };
+  const { firstLoadCssKb, fontCssInFirstLoad } = measureFirstLoadCss(nextDir);
+  return { totalChunksKb, rootMainKb, routes, missingRoutes, firstLoadCssKb, fontCssInFirstLoad };
 }
 
 function main() {
@@ -214,6 +289,9 @@ function main() {
   }
   console.log(
     `chunks 總量（gzip）：${measured.totalChunksKb.toFixed(1)}KB / ${BUDGETS.totalChunksKb}KB`
+  );
+  console.log(
+    `首載 CSS（gzip）：${measured.firstLoadCssKb.toFixed(1)}KB / ${BUDGETS.firstLoadCssKb}KB`
   );
   if (measured.rootMainKb !== null) {
     console.log(`rootMain（gzip）：${measured.rootMainKb.toFixed(1)}KB / ${BUDGETS.rootMainKb}KB`);
@@ -242,4 +320,5 @@ module.exports = {
   deriveRoutesFromStats,
   evaluateBundle,
   measureBundle,
+  measureFirstLoadCss,
 };

@@ -18,7 +18,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { io } from "socket.io-client";
+import type { io as IoFn } from "socket.io-client";
 import type { AppSocket } from "@/lib/socket";
 import { httpClient } from "@/lib/api/httpClient";
 import { SOCKET_URL } from "@/lib/socket";
@@ -34,6 +34,27 @@ async function fetchSocketToken(): Promise<string> {
       !!data && typeof data === "object" && typeof (data as { token?: unknown }).token === "string",
   });
   return data.token;
+}
+
+// socket.io-client 改連線時才動態載入：SocketProvider 掛在
+// [locale] layout，靜態 import 讓每頁 first-load 都含整個 client。
+// 載入成功後 io 存模組變數，之後的 connect() 維持同步建立；
+// 載入失敗清掉 promise 快取，下次重連重新 import（部署後舊 chunk
+// 失效時重抓不到就走既有退避，清單輪詢仍在，不強制重新整理）。
+let cachedIo: typeof IoFn | null = null;
+let ioLoadPromise: Promise<typeof IoFn> | null = null;
+function loadIo(): Promise<typeof IoFn> {
+  if (cachedIo) return Promise.resolve(cachedIo);
+  ioLoadPromise ??= import("socket.io-client")
+    .then((mod) => {
+      cachedIo = mod.io;
+      return mod.io;
+    })
+    .catch((error: unknown) => {
+      ioLoadPromise = null;
+      throw error;
+    });
+  return ioLoadPromise;
 }
 
 // Reconnection constants
@@ -85,8 +106,8 @@ export interface WebSocketActions {
 
 type SetWebSocketState = Dispatch<SetStateAction<WebSocketState>>;
 
-// 排程重連與建 socket 抽模組層函數（useWebSocket 302 行
-// 超上限表），deps 具名物件傳 refs——多數 ref 同型別，位置參數傳錯
+// 排程重連、建 socket 與建立連線抽模組層函數，deps 具名物件
+// 傳 refs——多數 ref 同型別，位置參數傳錯
 // TypeScript 抓不到。邏輯逐字搬移，只改 optionsRef 讀回呼與 clearTimer。
 interface ScheduleReconnectDeps {
   socketRef: RefObject<AppSocket | null>;
@@ -98,6 +119,9 @@ interface ScheduleReconnectDeps {
   isMountedRef: RefObject<boolean>;
   optionsRef: RefObject<WebSocketOptions>;
   setState: SetWebSocketState;
+  // 尚無 socket（client chunk 載入失敗）時計時器到期改走完整
+  // connect 流程重新載入，不可只對既有 socket 呼叫 connect()
+  reconnectWithoutSocket: () => void;
 }
 
 function scheduleReconnectAttempt(deps: ScheduleReconnectDeps): void {
@@ -111,6 +135,7 @@ function scheduleReconnectAttempt(deps: ScheduleReconnectDeps): void {
     isMountedRef,
     optionsRef,
     setState,
+    reconnectWithoutSocket,
   } = deps;
   if (isManualDisconnectRef.current || authFailedRef.current) {
     return;
@@ -153,9 +178,11 @@ function scheduleReconnectAttempt(deps: ScheduleReconnectDeps): void {
     currentDelayRef.current = Math.min(delay * BACKOFF_MULTIPLIER, MAX_DELAY_MS);
 
     // Attempt to reconnect
+    console.log(`[WebSocket] Attempting reconnect (attempt ${attempt})`);
     if (socketRef.current) {
-      console.log(`[WebSocket] Attempting reconnect (attempt ${attempt})`);
       socketRef.current.connect();
+    } else {
+      reconnectWithoutSocket();
     }
   }, delay);
 }
@@ -187,7 +214,7 @@ interface CreateSocketDeps {
   scheduleReconnect: () => void;
 }
 
-function createSocketConnection(deps: CreateSocketDeps): AppSocket | null {
+function createSocketConnection(deps: CreateSocketDeps, ioFn: typeof IoFn): AppSocket | null {
   const {
     pollingFirstRef,
     authFailedRef,
@@ -212,7 +239,7 @@ function createSocketConnection(deps: CreateSocketDeps): AppSocket | null {
 
   console.log("[WebSocket] Creating new socket connection");
 
-  const socket: AppSocket = io(SOCKET_URL, {
+  const socket: AppSocket = ioFn(SOCKET_URL, {
     withCredentials: true,
     // websocket-first，但不加 tryAllTransports——engine.io
     // 6.6.4 的 _onError 只在 opening 階段失敗時 shift 到下一個 transport，
@@ -355,106 +382,65 @@ function createSocketConnection(deps: CreateSocketDeps): AppSocket | null {
   return socket;
 }
 
-export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & WebSocketActions {
-  const { autoConnect = true } = options;
+interface StartConnectionDeps {
+  socketRef: RefObject<AppSocket | null>;
+  reconnectTimeoutRef: RefObject<NodeJS.Timeout | null>;
+  stableTimeoutRef: RefObject<NodeJS.Timeout | null>;
+  isManualDisconnectRef: RefObject<boolean>;
+  authFailedRef: RefObject<boolean>;
+  isMountedRef: RefObject<boolean>;
+  connectGenerationRef: RefObject<number>;
+  hasAttemptedConnectRef: RefObject<boolean>;
+  optionsRef: RefObject<WebSocketOptions>;
+  setState: SetWebSocketState;
+  createSocket: (ioFn: typeof IoFn) => AppSocket | null;
+  scheduleReconnect: () => void;
+}
 
-  const [state, setState] = useState<WebSocketState>({
-    socket: null,
-    connected: false,
-    connecting: false,
-    reconnectAttempt: 0,
-    nextReconnectDelay: INITIAL_DELAY_MS,
-  });
+// 實際建立連線。publicConnect 為使用者/登入觸發的 connect()，
+// 清 authFailed 旗標；退避計時器與前景事件觸發的重連保留旗標，
+// 否則 401 停重連的保護會被自己的計時器繞過。
+function startConnectionAttempt(deps: StartConnectionDeps, publicConnect: boolean): void {
+  const {
+    socketRef,
+    reconnectTimeoutRef,
+    stableTimeoutRef,
+    isManualDisconnectRef,
+    authFailedRef,
+    isMountedRef,
+    connectGenerationRef,
+    hasAttemptedConnectRef,
+    optionsRef,
+    setState,
+    createSocket,
+    scheduleReconnect,
+  } = deps;
+  const generation = ++connectGenerationRef.current;
+  hasAttemptedConnectRef.current = true;
+  clearTimer(stableTimeoutRef);
+  // Clean up existing socket
+  if (socketRef.current) {
+    socketRef.current.removeAllListeners();
+    socketRef.current.disconnect();
+    socketRef.current = null;
+  }
 
-  const socketRef = useRef<AppSocket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  // 連線穩定計時器，到期才把退避歸零
-  const stableTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const reconnectAttemptRef = useRef(0);
-  const currentDelayRef = useRef(INITIAL_DELAY_MS);
-  const isManualDisconnectRef = useRef(false);
-  // socket token 拿 401（httpClient 已自動 refresh 過仍
-  // 401 = session 真的失效）就停止重連，不要每 30 秒無限打限流額度。
-  // connect() 會清掉旗標，重新登入時 SocketProvider 呼叫 connect 恢復。
-  const authFailedRef = useRef(false);
-  // transport 順序狀態放 hook 層，connect() 重建 socket 時沿用，
-  // 被擋 websocket 的使用者不用每次重建都先付一次失敗。見 createSocketConnection 註解。
-  const pollingFirstRef = useRef(false);
-  const isMountedRef = useRef(true);
-  const isInitializedRef = useRef(false);
-
-  // 回呼/maxRetries 合一存 optionsRef（原 6 個 ref + 6 個 effect），
-  // 每次 commit 後存的都是最新 options，handler 讀到的值不變。
-  const optionsRef = useRef(options);
-  useEffect(() => {
-    optionsRef.current = options;
-  }, [options]);
-
-  /** Reset reconnection state */
-  const resetReconnect = useCallback(() => {
-    clearTimer(reconnectTimeoutRef);
-    reconnectAttemptRef.current = 0;
-    currentDelayRef.current = INITIAL_DELAY_MS;
-    if (isMountedRef.current) {
-      setState((prev) => ({
-        ...prev,
-        reconnectAttempt: 0,
-        nextReconnectDelay: INITIAL_DELAY_MS,
-      }));
-    }
-  }, []);
-
-  /** Schedule reconnection with exponential backoff */
-  const scheduleReconnect = useCallback(() => {
-    scheduleReconnectAttempt({
-      socketRef,
-      reconnectTimeoutRef,
-      reconnectAttemptRef,
-      currentDelayRef,
-      isManualDisconnectRef,
-      authFailedRef,
-      isMountedRef,
-      optionsRef,
-      setState,
-    });
-  }, []);
-
-  /** Create and configure socket */
-  const createSocket = useCallback(() => {
-    return createSocketConnection({
-      pollingFirstRef,
-      authFailedRef,
-      reconnectTimeoutRef,
-      stableTimeoutRef,
-      reconnectAttemptRef,
-      currentDelayRef,
-      isManualDisconnectRef,
-      isMountedRef,
-      optionsRef,
-      setState,
-      scheduleReconnect,
-    });
-  }, [scheduleReconnect]);
-
-  /** Connect to WebSocket */
-  const connect = useCallback(() => {
-    clearTimer(stableTimeoutRef);
-    // Clean up existing socket
-    if (socketRef.current) {
-      socketRef.current.removeAllListeners();
-      socketRef.current.disconnect();
-    }
-
-    clearTimer(reconnectTimeoutRef);
-    isManualDisconnectRef.current = false;
+  clearTimer(reconnectTimeoutRef);
+  isManualDisconnectRef.current = false;
+  if (publicConnect) {
     authFailedRef.current = false;
+  }
 
-    setState((prev) => ({
-      ...prev,
-      connecting: true,
-    }));
+  setState((prev) => ({
+    ...prev,
+    connecting: true,
+  }));
 
-    const socket = createSocket();
+  const establish = (ioFn: typeof IoFn) => {
+    if (generation !== connectGenerationRef.current || !isMountedRef.current) {
+      return;
+    }
+    const socket = createSocket(ioFn);
     if (socket) {
       socketRef.current = socket;
       setState((prev) => ({
@@ -468,44 +454,70 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
         connecting: false,
       }));
     }
-  }, [createSocket]);
+  };
 
-  /** Disconnect from WebSocket */
-  const disconnect = useCallback(() => {
-    console.log("[WebSocket] Manual disconnect requested");
-    isManualDisconnectRef.current = true;
-    clearTimer(stableTimeoutRef);
-    clearTimer(reconnectTimeoutRef);
-    reconnectAttemptRef.current = 0;
-    currentDelayRef.current = INITIAL_DELAY_MS;
+  if (cachedIo) {
+    establish(cachedIo);
+    return;
+  }
+  loadIo()
+    .then(establish)
+    .catch((error: unknown) => {
+      if (generation !== connectGenerationRef.current || !isMountedRef.current) {
+        return;
+      }
+      // chunk 載入失敗（部署後舊 chunk 失效等）比照連線失敗
+      // 走退避重連並計入 maxRetries，不要停在 connecting 或
+      // unhandled rejection；退避到期由計時器重新載入。
+      console.error("[WebSocket] Failed to load socket.io-client:", error);
+      optionsRef.current.onError?.(error instanceof Error ? error : new Error(String(error)));
+      if (!isManualDisconnectRef.current) {
+        scheduleReconnect();
+      } else {
+        setState((prev) => ({ ...prev, connecting: false }));
+      }
+    });
+}
 
-    if (socketRef.current) {
-      socketRef.current.disconnect();
-    }
+interface ForegroundReconnectDeps {
+  socketRef: RefObject<AppSocket | null>;
+  hasAttemptedConnectRef: RefObject<boolean>;
+  isManualDisconnectRef: RefObject<boolean>;
+  authFailedRef: RefObject<boolean>;
+  startConnectionRef: RefObject<() => void>;
+  resetReconnect: () => void;
+}
 
-    setState((prev) => ({
-      ...prev,
-      connected: false,
-      connecting: false,
-      reconnectAttempt: 0,
-      nextReconnectDelay: INITIAL_DELAY_MS,
-    }));
-  }, []);
-
-  // 分頁回到前景或網路恢復時，若 socket 未連線（例如退避到 30 秒或
-  // 已達 maxRetries 放棄），重置退避並立即重連，不要讓使用者等下一輪計時。
+// 分頁回到前景或網路恢復時，若 socket 未連線（例如退避到 30 秒或
+// 已達 maxRetries 放棄），重置退避並立即重連，不要讓使用者等下一輪計時。
+function useForegroundReconnect(deps: ForegroundReconnectDeps): void {
+  const {
+    socketRef,
+    hasAttemptedConnectRef,
+    isManualDisconnectRef,
+    authFailedRef,
+    startConnectionRef,
+    resetReconnect,
+  } = deps;
   useEffect(() => {
     if (typeof window === "undefined") return;
 
     const reconnectNowIfDisconnected = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       const socket = socketRef.current;
-      if (!socket || socket.connected) return;
+      if (socket?.connected) return;
+      if (!hasAttemptedConnectRef.current) return;
       if (isManualDisconnectRef.current || authFailedRef.current) return;
 
       console.log("[WebSocket] Page visible / back online, reconnecting now");
       resetReconnect();
-      socket.connect();
+      if (socket) {
+        socket.connect();
+      } else {
+        // client chunk 載入失敗尚無 socket：前景/online 時重新載入，
+        // 不可直接 return 讓即時推播停在退避計時器
+        startConnectionRef.current();
+      }
     };
 
     document.addEventListener("visibilitychange", reconnectNowIfDisconnected);
@@ -514,7 +526,197 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
       document.removeEventListener("visibilitychange", reconnectNowIfDisconnected);
       window.removeEventListener("online", reconnectNowIfDisconnected);
     };
-  }, [resetReconnect]);
+  }, [
+    resetReconnect,
+    socketRef,
+    hasAttemptedConnectRef,
+    isManualDisconnectRef,
+    authFailedRef,
+    startConnectionRef,
+  ]);
+}
+
+interface DisconnectDeps {
+  socketRef: RefObject<AppSocket | null>;
+  reconnectTimeoutRef: RefObject<NodeJS.Timeout | null>;
+  stableTimeoutRef: RefObject<NodeJS.Timeout | null>;
+  reconnectAttemptRef: RefObject<number>;
+  currentDelayRef: RefObject<number>;
+  isManualDisconnectRef: RefObject<boolean>;
+  connectGenerationRef: RefObject<number>;
+  setState: SetWebSocketState;
+}
+
+function disconnectSocket(deps: DisconnectDeps): void {
+  const {
+    socketRef,
+    reconnectTimeoutRef,
+    stableTimeoutRef,
+    reconnectAttemptRef,
+    currentDelayRef,
+    isManualDisconnectRef,
+    connectGenerationRef,
+    setState,
+  } = deps;
+  console.log("[WebSocket] Manual disconnect requested");
+  connectGenerationRef.current += 1;
+  isManualDisconnectRef.current = true;
+  clearTimer(stableTimeoutRef);
+  clearTimer(reconnectTimeoutRef);
+  reconnectAttemptRef.current = 0;
+  currentDelayRef.current = INITIAL_DELAY_MS;
+
+  if (socketRef.current) {
+    socketRef.current.disconnect();
+  }
+
+  setState((prev) => ({
+    ...prev,
+    connected: false,
+    connecting: false,
+    reconnectAttempt: 0,
+    nextReconnectDelay: INITIAL_DELAY_MS,
+  }));
+}
+
+export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & WebSocketActions {
+  const { autoConnect = true } = options;
+
+  const [state, setState] = useState<WebSocketState>({
+    socket: null,
+    connected: false,
+    connecting: false,
+    reconnectAttempt: 0,
+    nextReconnectDelay: INITIAL_DELAY_MS,
+  });
+
+  const socketRef = useRef<AppSocket | null>(null);
+  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const stableTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const reconnectAttemptRef = useRef(0);
+  const currentDelayRef = useRef(INITIAL_DELAY_MS);
+  const isManualDisconnectRef = useRef(false);
+  // socket token 401（refresh 後仍失效）就停止重連，connect() 清旗標恢復
+  const authFailedRef = useRef(false);
+  // transport 順序狀態放 hook 層，connect() 重建 socket 時沿用
+  const pollingFirstRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const isInitializedRef = useRef(false);
+  // client chunk 非同步載入競態防護：世代已變就丟棄、不建 socket
+  const connectGenerationRef = useRef(0);
+  // 未曾嘗試連線時前景/online 事件不可自行啟動
+  const hasAttemptedConnectRef = useRef(false);
+  // 計時器回呼以 ref 轉接 startConnection，避免 useCallback 循環相依
+  const startConnectionRef = useRef<() => void>(() => {});
+
+  // 回呼/maxRetries 合一存 optionsRef，每次 commit 後更新
+  const optionsRef = useRef(options);
+  useEffect(() => {
+    optionsRef.current = options;
+  }, [options]);
+
+  const resetReconnect = useCallback(() => {
+    clearTimer(reconnectTimeoutRef);
+    reconnectAttemptRef.current = 0;
+    currentDelayRef.current = INITIAL_DELAY_MS;
+    if (isMountedRef.current) {
+      setState((prev) => ({
+        ...prev,
+        reconnectAttempt: 0,
+        nextReconnectDelay: INITIAL_DELAY_MS,
+      }));
+    }
+  }, []);
+
+  const scheduleReconnect = useCallback(() => {
+    scheduleReconnectAttempt({
+      socketRef,
+      reconnectTimeoutRef,
+      reconnectAttemptRef,
+      currentDelayRef,
+      isManualDisconnectRef,
+      authFailedRef,
+      isMountedRef,
+      optionsRef,
+      setState,
+      reconnectWithoutSocket: () => startConnectionRef.current(),
+    });
+  }, []);
+
+  const createSocket = useCallback(
+    (ioFn: typeof IoFn) => {
+      return createSocketConnection(
+        {
+          pollingFirstRef,
+          authFailedRef,
+          reconnectTimeoutRef,
+          stableTimeoutRef,
+          reconnectAttemptRef,
+          currentDelayRef,
+          isManualDisconnectRef,
+          isMountedRef,
+          optionsRef,
+          setState,
+          scheduleReconnect,
+        },
+        ioFn
+      );
+    },
+    [scheduleReconnect]
+  );
+
+  const startConnection = useCallback(
+    (publicConnect: boolean) => {
+      startConnectionAttempt(
+        {
+          socketRef,
+          reconnectTimeoutRef,
+          stableTimeoutRef,
+          isManualDisconnectRef,
+          authFailedRef,
+          isMountedRef,
+          connectGenerationRef,
+          hasAttemptedConnectRef,
+          optionsRef,
+          setState,
+          createSocket,
+          scheduleReconnect,
+        },
+        publicConnect
+      );
+    },
+    [createSocket, scheduleReconnect]
+  );
+
+  useEffect(() => {
+    startConnectionRef.current = () => startConnection(false);
+  }, [startConnection]);
+
+  const connect = useCallback(() => {
+    startConnection(true);
+  }, [startConnection]);
+
+  const disconnect = useCallback(() => {
+    disconnectSocket({
+      socketRef,
+      reconnectTimeoutRef,
+      stableTimeoutRef,
+      reconnectAttemptRef,
+      currentDelayRef,
+      isManualDisconnectRef,
+      connectGenerationRef,
+      setState,
+    });
+  }, []);
+
+  useForegroundReconnect({
+    socketRef,
+    hasAttemptedConnectRef,
+    isManualDisconnectRef,
+    authFailedRef,
+    startConnectionRef,
+    resetReconnect,
+  });
 
   // Auto-connect on mount if enabled - only run once
   useEffect(() => {
@@ -528,6 +730,7 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
 
     return () => {
       isMountedRef.current = false;
+      connectGenerationRef.current += 1;
       clearTimer(stableTimeoutRef);
       clearTimer(reconnectTimeoutRef);
 

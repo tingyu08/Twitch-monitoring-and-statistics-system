@@ -32,7 +32,15 @@ export const MAX_FOLLOWED_CHANNELS_RETURNED = 3000;
  * 快照查詢失敗時兜底）；回傳前疊加全站直播快照再排序，開關台
  * 只清快照 tag、不再清所有觀眾清單。
  */
-export async function getFollowedChannels(viewerId: string): Promise<FollowedChannel[]> {
+export interface FollowedChannelsOptions {
+  /** 只回直播中頻道（前端輪詢用）；排序後過濾、再套回傳上限 */
+  liveOnly?: boolean;
+}
+
+export async function getFollowedChannels(
+  viewerId: string,
+  options?: FollowedChannelsOptions
+): Promise<FollowedChannel[]> {
   const cacheKey = `viewer:${viewerId}:channels_list`;
 
   // P1 Fix: 使用後端快取 + 物化摘要表避免昂貴查詢
@@ -85,7 +93,10 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
   );
 
   const overlaid = await applyLiveSnapshot(cached);
-  const sorted = sortFollowedChannels(overlaid);
+  const sortedAll = sortFollowedChannels(overlaid);
+  // liveOnly 在排序後過濾：直播頻道本就排最前，過濾結果維持
+  // 既有排序；上限套在過濾後，直播數達上限才截斷。
+  const sorted = options?.liveOnly ? sortedAll.filter((channel) => channel.isLive) : sortedAll;
   if (sorted.length > MAX_FOLLOWED_CHANNELS_RETURNED) {
     logger.warn(
       "ViewerService",

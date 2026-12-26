@@ -496,6 +496,37 @@ describe("viewer.service", () => {
   });
 
   describe("getFollowedChannels", () => {
+    it("liveOnly 只回直播中頻道且維持排序", async () => {
+      const row = (channelId: string, isLive: number, messageCount: number) => ({
+        viewerId: "viewer-live-only",
+        channelId,
+        twitchChannelId: null,
+        channelName: channelId,
+        displayName: channelId,
+        avatarUrl: "a",
+        category: "A",
+        isLive,
+        viewerCount: 1,
+        streamStartedAt: isLive ? new Date("2026-02-05T01:00:00.000Z") : null,
+        lastWatched: new Date("2026-02-04T00:00:00.000Z"),
+        totalWatchMin: 10,
+        messageCount,
+        isExternal: 0,
+        followedAt: new Date("2026-01-01T00:00:00.000Z"),
+        updatedAt: new Date("2026-02-05T01:00:00.000Z"),
+      });
+      prisma.$queryRaw.mockResolvedValue([
+        row("offline-high", 0, 999),
+        row("live-low", 1, 1),
+        row("live-high", 1, 50),
+      ]);
+
+      const result = await getFollowedChannels("viewer-live-only", { liveOnly: true });
+
+      expect(result.map((ch) => ch.id)).toEqual(["live-high", "live-low"]);
+      expect(result.every((ch) => ch.isLive)).toBe(true);
+    });
+
     it("sorts live and offline channels using all ranking tie-breakers", async () => {
       prisma.$queryRaw.mockResolvedValue([
         {

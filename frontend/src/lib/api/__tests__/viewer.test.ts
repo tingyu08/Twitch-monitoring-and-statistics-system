@@ -161,6 +161,16 @@ describe("viewer api", () => {
       ]);
     });
 
+    it("liveOnly 帶 live=true 查詢參數", async () => {
+      mockHttpClient.mockResolvedValueOnce([]);
+
+      await getFollowedChannels({ liveOnly: true });
+
+      expect(mockHttpClient).toHaveBeenCalledWith("/api/viewer/channels?live=true", {
+        validate: expect.any(Function),
+      });
+    });
+
     it("throws when request fails so React Query keeps old data (BH)", async () => {
       mockHttpClient.mockRejectedValueOnce(new Error("boom"));
 

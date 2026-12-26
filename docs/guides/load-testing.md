@@ -1,12 +1,74 @@
 # 輕量負載測試
 
-AEJ（rescore-2 #9）新增。工具是既有的 `backend/scripts/perf-compare.ts`，
+工具是 `backend/scripts/perf-compare.ts`（輕量施壓/快照）與
+`backend/scripts/load-baseline.ts`（一鍵實測基準，見下節）。前者
 `load` 指令做逐 endpoint 併發施壓並以門檻判定通過與否；`capture`/`compare`
 做改版前後快照對照。**這是本機輕量版**：單機、單程序、數百次請求，
 用來抓明顯退化（p95 暴漲、錯誤率上升），不是大規模負載測試，
 不能推論正式環境容量。
 
-## 怎麼跑
+## 實測基準（perf:baseline）
+
+`npm run perf:baseline` 一鍵完成：建 disposable 資料庫、重放全部
+migrations、灌種子資料（預設 40 使用者 × 500 追蹤頻道、90 天
+直播場次/metrics/daily）、以 production 設定起真 Express app
+（與施壓端分屬不同程序），對 5 支業務 endpoint 施壓並輸出
+冷/熱 p50/p95/p99、錯誤率與各輪 p95 中位數，結果 JSON 寫入
+`backend/perf-metrics/`（gitignore）。
+
+```bash
+cd backend
+# 有真 PostgreSQL 時（併發基準的正確做法）
+PERF_BASELINE_DATABASE_URL=postgresql://postgres:test@127.0.0.1:5432/postgres \
+  npm run perf:baseline -- --channels 500 --requests 200 --concurrency 10 --rounds 3
+
+# 無 DB 時自動 fallback 到 pglite-server（傳遞相依）：單一底層
+# 連線序列化，腳本強制併發 1 + DB_POOL_MAX=1，數字僅為單請求
+# 延遲下限，不可當併發容量；未命名 prepared statement 在多連線
+# 交錯下會互相覆蓋（26000），這是 PGlite 的限制不是後端 bug。
+npm run perf:baseline -- --channels 500 --requests 100 --rounds 3
+```
+
+判讀要點：
+
+- 冷 = 每位使用者首次請求（快取未熱，含 summary 查詢與清單
+  組裝）；熱 = 其餘請求，多數命中記憶體快取。兩組分開看，
+  不要混算。熱 p95 明顯高於 p50 時通常是快取 TTL 到期重算
+  或背景 job 競爭，先看冷組與各輪範圍是否穩定。
+- 多位使用者輪替 cookie 分散 per-viewer 限流桶；預設規模下
+  `/channels` 每人總次數在 20 次/分鐘額度內。調大 requests
+  或 rounds 前先算限流，429 會讓錯誤率非零、基準作廢
+  （腳本此時 exit 1）。
+- 種子規模可調 `--channels 50|500|2000` 看清單成本隨追蹤數
+  成長；基準記錄須連同 commit、CPU、Node/PostgreSQL 版本、
+  種子規模與 DB 種類（真 PG 或 PGlite）一起寫，缺一不可比。
+- 絕對數字受本機 CPU、DB 是否同機、快取狀態影響，只用於
+  同環境改版前後相對比較，不可推論正式環境容量或 SLA。
+  併發容量基準須在真 PostgreSQL 上跑（CI 已有 postgres:17
+  service 可手動觸發同腳本）。
+
+### 基準紀錄
+
+2026-12-27（台北時間）本機 PGlite 實測，commit `496aae16`
+（本批變更前 HEAD；腳本本身為本批新增，量測對象是該版後端
+加本批 live 參數），Node v24.22.1、AMD EPYC 7D13（4 vCPU）、
+PostgreSQL 17.5（PGlite）、40 使用者 × 500 頻道、每 endpoint
+每輪 100 請求、併發 1、3 輪，錯誤率全 0：
+
+| endpoint | 冷 p50/p95 (n=40) | 熱 p50/p95/p99 (n=260) | p95 中位數 [範圍] |
+| --- | --- | --- | --- |
+| `/api/viewer/channels` | 201.1/305.8ms | 10.3/89.8/115.4ms | 94.2ms [74.9, 100.6] |
+| `/api/viewer/channels?live=true` | 4.2/66.1ms | 3.6/66.5/186.7ms | 66.7ms [63.8, 89.3] |
+| `/api/streamer/me/summary?range=30d` | 8.7/75.8ms | 2.0/58.1/69.3ms | 63.0ms [54.5, 63.5] |
+| `/api/streamer/me/time-series?range=30d&granularity=day` | 9.6/72.7ms | 2.2/63.0/68.8ms | 63.4ms [60.4, 68.1] |
+| `/api/streamer/me/heatmap?range=30d` | 97.6/174.1ms | 19.2/85.8/101.6ms | 84.3ms [83.7, 86.7] |
+
+注意：PGlite 單連線 + 同機施壓，絕對值偏高且熱 p95 含快取
+到期重算；此表是「可重跑的量測方法 + 第一組對照數字」，
+不是容量結論。改版後同環境重跑比相對變化，p95 中位數
+退化超過範圍上限再追查。
+
+## 怎麼跑（perf-compare 輕量施壓）
 
 先在本機或測試環境起後端（預設埠 4000），再：
 

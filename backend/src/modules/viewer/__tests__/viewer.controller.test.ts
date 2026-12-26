@@ -488,6 +488,20 @@ describe("ViewerController", () => {
       nowSpy.mockRestore();
     });
 
+    it("live=true 只抓直播中頻道", async () => {
+      mockedGetFollowedChannels.mockResolvedValue([]);
+      const req = makeReq({
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+        query: { live: "true" },
+      });
+      const res = makeRes();
+
+      await controller.getChannels(req, res);
+
+      expect(mockedGetFollowedChannels).toHaveBeenCalledWith("viewer-1", { liveOnly: true });
+      expect(res.json).toHaveBeenCalledWith([]);
+    });
+
     it("returns 500 when service throws", async () => {
       mockedGetChannelStats.mockRejectedValue(new Error("query failed"));
 
@@ -549,10 +563,24 @@ describe("ViewerController", () => {
 
       await controller.getChannels(req, res);
 
-      expect(mockedGetFollowedChannels).toHaveBeenCalledWith("viewer-1");
+      expect(mockedGetFollowedChannels).toHaveBeenCalledWith("viewer-1", { liveOnly: false });
       expect(res.json).toHaveBeenCalledWith([
         expect.objectContaining({ id: "channel-1", channelName: "test-channel" }),
       ]);
+    });
+
+    it("live=true 只抓直播中頻道", async () => {
+      mockedGetFollowedChannels.mockResolvedValue([]);
+      const req = makeReq({
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+        query: { live: "true" },
+      });
+      const res = makeRes();
+
+      await controller.getChannels(req, res);
+
+      expect(mockedGetFollowedChannels).toHaveBeenCalledWith("viewer-1", { liveOnly: true });
+      expect(res.json).toHaveBeenCalledWith([]);
     });
 
     it("returns 500 when service throws", async () => {

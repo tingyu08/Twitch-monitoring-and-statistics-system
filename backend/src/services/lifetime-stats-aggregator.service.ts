@@ -6,6 +6,7 @@ import { lockViewerEligible } from "../utils/viewer-eligibility";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { logger } from "../utils/logger";
 import { retryDatabaseOperation } from "../utils/db-retry";
+import { isInfrastructureError } from "../utils/db-errors";
 
 interface LifetimeStatsResult {
   totalWatchTimeMinutes: number;
@@ -34,6 +35,7 @@ interface LifetimeStatsResult {
 // 依 PG 聚合語意標型別——MIN(date) 回 Date（無列 null）、
 // COUNT/SUM(integer) 回 bigint、COALESCE(...,0) 非 null。
 interface ActivitySummaryRow {
+  channelId: string;
   trackingStartedAt: Date | null;
   trackingDays: bigint;
   activeDaysLast30: bigint;
@@ -43,6 +45,7 @@ interface ActivitySummaryRow {
 }
 
 interface StreakSummaryRow {
+  channelId: string;
   longestStreakDays: bigint;
   currentStreakDays: bigint;
 }
@@ -219,6 +222,48 @@ function buildActivityLifetimeStats(
   };
 }
 
+interface LifetimeStatsEntry {
+  channelId: string;
+  stats: LifetimeStatsResult;
+}
+
+// 多列 VALUES：一句 upsert 寫整批配對。欄位逐一轉型，
+// 首列日期/月份為 null 時型別仍可推導，不靠首列值猜型別。
+function buildUpsertValues(viewerId: string, entries: LifetimeStatsEntry[]): Prisma.Sql {
+  return Prisma.join(
+    entries.map(
+      ({ channelId, stats }) => Prisma.sql`(
+        gen_random_uuid()::text,
+        ${viewerId}::text,
+        ${channelId}::text,
+        ${stats.totalWatchTimeMinutes}::integer,
+        ${stats.totalSessions}::integer,
+        ${stats.avgSessionMinutes}::integer,
+        ${stats.firstWatchedAt}::timestamp,
+        ${stats.lastWatchedAt}::timestamp,
+        ${stats.totalMessages}::integer,
+        ${stats.totalChatMessages}::integer,
+        ${stats.totalSubscriptions}::integer,
+        ${stats.totalCheers}::integer,
+        ${stats.totalBits}::integer,
+        ${stats.trackingStartedAt}::timestamp,
+        ${stats.trackingDays}::integer,
+        ${stats.longestStreakDays}::integer,
+        ${stats.currentStreakDays}::integer,
+        ${stats.activeDaysLast30}::integer,
+        ${stats.activeDaysLast90}::integer,
+        ${stats.mostActiveMonth}::text,
+        ${stats.mostActiveMonthCount}::integer,
+        CURRENT_TIMESTAMP,
+        CURRENT_TIMESTAMP
+      )`
+    )
+  );
+}
+
+/** 每交易配對上限（見 aggregateStatsBatch 說明） */
+export const LIFETIME_BATCH_CHUNK_SIZE = 50;
+
 export class LifetimeStatsAggregatorService {
   /**
    * 計算並更新特定觀眾在特定頻道的全時段統計
@@ -247,11 +292,14 @@ export class LifetimeStatsAggregatorService {
           if (!eligible) {
             return;
           }
-          const stats = await this.calculateStats(tx, viewerId, channelId);
+          const stats = this.requireStats(
+            await this.calculateStats(tx, viewerId, [channelId]),
+            channelId
+          );
           if (preventDecreases) {
-            await this.upsertStatsPreventDecrease(tx, viewerId, channelId, stats);
+            await this.upsertStatsPreventDecrease(tx, viewerId, [{ channelId, stats }]);
           } else {
-            await this.upsertStatsFull(tx, viewerId, channelId, stats);
+            await this.upsertStatsFull(tx, viewerId, [{ channelId, stats }]);
           }
         },
         { maxWait: 6000, timeout: 15000 }
@@ -279,13 +327,16 @@ export class LifetimeStatsAggregatorService {
     // 同 aggregateStats，鎖後才計算，避免清除競態寫回舊值
     await prisma.$transaction(
       async (tx) => {
-        // /SO：與 flush delta 序列化（同 aggregateStats）
+        // 與 flush delta 序列化（同 aggregateStats）
         await lockViewerWrites(tx, [viewerId]);
         const eligible = await lockViewerEligible(tx, viewerId);
         if (!eligible) {
           return;
         }
-        const stats = await this.calculateStats(tx, viewerId, channelId);
+        const stats = this.requireStats(
+          await this.calculateStats(tx, viewerId, [channelId]),
+          channelId
+        );
 
         // 完全沒有活動資料時不寫 DB（以前首次訪問就 upsert
         // 一筆全 0 列，污染排名母體）；沒有就回 null 讓上層走空結構分支。
@@ -294,9 +345,9 @@ export class LifetimeStatsAggregatorService {
         }
 
         if (preventDecreases) {
-          await this.upsertStatsPreventDecrease(tx, viewerId, channelId, stats);
+          await this.upsertStatsPreventDecrease(tx, viewerId, [{ channelId, stats }]);
         } else {
-          await this.upsertStatsFull(tx, viewerId, channelId, stats);
+          await this.upsertStatsFull(tx, viewerId, [{ channelId, stats }]);
         }
       },
       { maxWait: 6000, timeout: 15000 }
@@ -308,11 +359,97 @@ export class LifetimeStatsAggregatorService {
     });
   }
 
+  /**
+   * 批次計算並更新同一觀眾多個頻道：每 50 配對一個交易
+   * （advisory lock 與 eligibility 只做一次、calculateStats
+   * 分組查詢、upsert 多列一句），取代逐配對交易。分塊上限
+   * 是必要條件：flush 交易同為 15 秒且等同一把鎖，鎖持有
+   * 期間隨配對數成長會讓整批 flush 逾時；一句 upsert 每列
+   * 約 20 個參數，過大也可能超過參數上限。timeout 維持
+   * 15 秒不放大。
+   *
+   * 失敗隔離：整塊失敗且為基礎設施錯誤（連線/鎖逾時等）時
+   * 整塊計失敗、不拆逐配對（逐配對只會每筆再等一次逾時）；
+   * 其他錯誤（毒丸列）fallback 逐配對舊路徑，定位失敗配對，
+   * 其餘照常寫入。full 模式（preventDecreases=false）先以
+   * retryDatabaseOperation 整塊重試暫時性錯誤，再 fallback。
+   * 匿名化/不符合資格的觀眾比照單配對版算成功（頻道仍進
+   * affectedChannels 觸發排名重算）。
+   */
+  public async aggregateStatsBatch(
+    viewerId: string,
+    channelIds: string[],
+    options?: AggregateStatsOptions
+  ): Promise<{
+    succeeded: string[];
+    failed: Array<{ channelId: string; error: unknown }>;
+  }> {
+    const preventDecreases = options?.preventDecreases ?? true;
+    // 去重並排序：重複 channelId 會讓多列 upsert 的 ON CONFLICT
+    // 直接報錯；排序讓鎖定與寫入順序穩定
+    const uniqueChannelIds = [...new Set(channelIds)].sort();
+    const succeeded: string[] = [];
+    const failed: Array<{ channelId: string; error: unknown }> = [];
+
+    for (let i = 0; i < uniqueChannelIds.length; i += LIFETIME_BATCH_CHUNK_SIZE) {
+      const chunk = uniqueChannelIds.slice(i, i + LIFETIME_BATCH_CHUNK_SIZE);
+      const runChunk = () =>
+        prisma.$transaction(
+          async (tx) => {
+            await lockViewerWrites(tx, [viewerId]);
+            const eligible = await lockViewerEligible(tx, viewerId);
+            if (!eligible) {
+              return;
+            }
+            const statsByChannel = await this.calculateStats(tx, viewerId, chunk);
+            const entries = chunk.map((channelId) => ({
+              channelId,
+              stats: this.requireStats(statsByChannel, channelId),
+            }));
+            if (preventDecreases) {
+              await this.upsertStatsPreventDecrease(tx, viewerId, entries);
+            } else {
+              await this.upsertStatsFull(tx, viewerId, entries);
+            }
+          },
+          { maxWait: 6000, timeout: 15000 }
+        );
+      try {
+        // 全量長跑中一次暫時性交易逾時不該讓整塊重來（重算冪等）；
+        // 增量隔天會再選中，不加重試負擔（同逐配對版語意）
+        await (preventDecreases ? runChunk() : retryDatabaseOperation(runChunk));
+        succeeded.push(...chunk);
+      } catch (error) {
+        if (chunk.length === 1 || isInfrastructureError(error)) {
+          logger.error(
+            "LifetimeStats",
+            `Batch aggregate failed for viewer=${hashLogId(viewerId)} (${chunk.length} channels): ${error}`
+          );
+          for (const channelId of chunk) {
+            failed.push({ channelId, error });
+          }
+          continue;
+        }
+        // 毒丸隔離：逐配對 fallback，失敗只計該配對
+        for (const channelId of chunk) {
+          try {
+            const aggregate = () => this.aggregateStats(viewerId, channelId, { preventDecreases });
+            await (preventDecreases ? aggregate() : retryDatabaseOperation(aggregate));
+            succeeded.push(channelId);
+          } catch (pairError) {
+            failed.push({ channelId, error: pairError });
+          }
+        }
+      }
+    }
+
+    return { succeeded, failed };
+  }
+
   private async upsertStatsPreventDecrease(
     tx: TxClient,
     viewerId: string,
-    channelId: string,
-    stats: LifetimeStatsResult
+    entries: LifetimeStatsEntry[]
   ): Promise<void> {
     await tx.$executeRaw(Prisma.sql`
       INSERT INTO viewer_channel_lifetime_stats (
@@ -339,31 +476,7 @@ export class LifetimeStatsAggregatorService {
         "mostActiveMonthCount",
         "createdAt",
         "updatedAt"
-      ) VALUES (
-        gen_random_uuid()::text,
-        ${viewerId},
-        ${channelId},
-        ${stats.totalWatchTimeMinutes},
-        ${stats.totalSessions},
-        ${stats.avgSessionMinutes},
-        ${stats.firstWatchedAt},
-        ${stats.lastWatchedAt},
-        ${stats.totalMessages},
-        ${stats.totalChatMessages},
-        ${stats.totalSubscriptions},
-        ${stats.totalCheers},
-        ${stats.totalBits},
-        ${stats.trackingStartedAt},
-        ${stats.trackingDays},
-        ${stats.longestStreakDays},
-        ${stats.currentStreakDays},
-        ${stats.activeDaysLast30},
-        ${stats.activeDaysLast90},
-        ${stats.mostActiveMonth},
-        ${stats.mostActiveMonthCount},
-        CURRENT_TIMESTAMP,
-        CURRENT_TIMESTAMP
-      )
+      ) VALUES ${buildUpsertValues(viewerId, entries)}
       ON CONFLICT("viewerId", "channelId") DO UPDATE SET
         "totalWatchTimeMinutes" = CASE
           WHEN viewer_channel_lifetime_stats."totalWatchTimeMinutes" > excluded."totalWatchTimeMinutes"
@@ -435,8 +548,7 @@ export class LifetimeStatsAggregatorService {
   private async upsertStatsFull(
     tx: TxClient,
     viewerId: string,
-    channelId: string,
-    stats: LifetimeStatsResult
+    entries: LifetimeStatsEntry[]
   ): Promise<void> {
     await tx.$executeRaw(Prisma.sql`
       INSERT INTO viewer_channel_lifetime_stats (
@@ -446,16 +558,7 @@ export class LifetimeStatsAggregatorService {
         "trackingStartedAt", "trackingDays", "longestStreakDays", "currentStreakDays",
         "activeDaysLast30", "activeDaysLast90", "mostActiveMonth",
         "mostActiveMonthCount", "createdAt", "updatedAt"
-      ) VALUES (
-        gen_random_uuid()::text, ${viewerId}, ${channelId},
-        ${stats.totalWatchTimeMinutes}, ${stats.totalSessions}, ${stats.avgSessionMinutes},
-        ${stats.firstWatchedAt}, ${stats.lastWatchedAt}, ${stats.totalMessages},
-        ${stats.totalChatMessages}, ${stats.totalSubscriptions}, ${stats.totalCheers},
-        ${stats.totalBits}, ${stats.trackingStartedAt}, ${stats.trackingDays},
-        ${stats.longestStreakDays}, ${stats.currentStreakDays}, ${stats.activeDaysLast30},
-        ${stats.activeDaysLast90}, ${stats.mostActiveMonth}, ${stats.mostActiveMonthCount},
-        CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-      )
+      ) VALUES ${buildUpsertValues(viewerId, entries)}
       ON CONFLICT("viewerId", "channelId") DO UPDATE SET
         "totalWatchTimeMinutes" = excluded."totalWatchTimeMinutes",
         "totalSessions" = excluded."totalSessions",
@@ -492,142 +595,224 @@ export class LifetimeStatsAggregatorService {
   }
 
   /**
-   * 內部計算邏輯
-   * P1 Fix: 使用資料庫聚合函數減少資料傳輸量
+   * 批次計算同一觀眾多個頻道的 lifetime 統計：四組查詢
+   * （daily/message groupBy、activity/streak 分組 raw SQL）
+   * 與配對數無關，單配對也走同一路徑（傳單元素陣列），
+   * 不維護兩份 SQL。回傳 Map 必含每個輸入 channelId：
+   * 無來源列的配對以零值補齊（groupBy 不回傳它們，漏補會讓
+   * stale 配對每天重選、永遠修不好）。
    */
+  private async queryAggregates(
+    client: TxClient,
+    viewerId: string,
+    channelIds: string[],
+    thirtyDaysAgo: Date,
+    ninetyDaysAgo: Date
+  ) {
+    const inputChannels = Prisma.sql`SELECT unnest(ARRAY[${Prisma.join(
+      channelIds.map((id) => Prisma.sql`${id}::text`)
+    )}]) AS "channelId"`;
+
+    return Promise.all([
+      // 只算 watchSeconds > 0 的「觀看日」。純聊天日（watchSeconds=0）
+      // 以前會被算進 totalSessions/avgSessionMinutes/first/lastWatchedAt，與
+      // 頻道頁摘要（sessionCount 只計 watchSeconds > 0）定義不一致。_sum
+      // 不受影響（0 不改變總和）。trackingDays/activeDays/streak 仍由下方
+      // active_dates 以「任何活動日」計算。注意：增量 job 用
+      // preventDecreases（GREATEST），既有偏高的 totalSessions 與偏早的
+      // firstWatchedAt 不會自動修正，部署後需手動跑一次
+      // runLifetimeStatsUpdate(true)。
+      client.viewerChannelDailyStat.groupBy({
+        by: ["channelId"],
+        where: { viewerId, channelId: { in: channelIds }, watchSeconds: { gt: 0 } },
+        _sum: { watchSeconds: true },
+        _count: true,
+        _min: { date: true },
+        _max: { date: true },
+      }),
+      client.viewerChannelMessageDailyAgg.groupBy({
+        by: ["channelId"],
+        where: { viewerId, channelId: { in: channelIds } },
+        _sum: {
+          totalMessages: true,
+          chatMessages: true,
+          subscriptions: true,
+          cheers: true,
+          totalBits: true,
+        },
+      }),
+      client.$queryRaw<ActivitySummaryRow[]>(Prisma.sql`
+      WITH input AS (${inputChannels}),
+      active_dates AS (
+        SELECT "channelId", date AS d
+        FROM viewer_channel_daily_stats
+        WHERE "viewerId" = ${viewerId} AND "channelId" = ANY(${channelIds}::text[])
+        UNION
+        SELECT "channelId", date AS d
+        FROM viewer_channel_message_daily_aggs
+        WHERE "viewerId" = ${viewerId} AND "channelId" = ANY(${channelIds}::text[])
+      ),
+      month_counts AS (
+        SELECT "channelId", TO_CHAR(d, 'YYYY-MM') AS month, COUNT(*) AS cnt
+        FROM active_dates
+        GROUP BY "channelId", month
+      ),
+      best_month AS (
+        SELECT DISTINCT ON ("channelId") "channelId", month, cnt
+        FROM month_counts
+        ORDER BY "channelId", cnt DESC, month DESC
+      )
+      SELECT
+        input."channelId" AS "channelId",
+        MIN(ad.d) AS "trackingStartedAt",
+        COUNT(ad.d) AS "trackingDays",
+        COALESCE(SUM(CASE WHEN ad.d >= ${thirtyDaysAgo}::date THEN 1 ELSE 0 END), 0) AS "activeDaysLast30",
+        COALESCE(SUM(CASE WHEN ad.d >= ${ninetyDaysAgo}::date THEN 1 ELSE 0 END), 0) AS "activeDaysLast90",
+        bm.month AS "mostActiveMonth",
+        COALESCE(bm.cnt, 0) AS "mostActiveMonthCount"
+      FROM input
+      LEFT JOIN active_dates ad ON ad."channelId" = input."channelId"
+      LEFT JOIN best_month bm ON bm."channelId" = input."channelId"
+      GROUP BY input."channelId", bm.month, bm.cnt
+    `),
+      client.$queryRaw<StreakSummaryRow[]>(Prisma.sql`
+      WITH input AS (${inputChannels}),
+      active_dates AS (
+        SELECT "channelId", date AS d
+        FROM viewer_channel_daily_stats
+        WHERE "viewerId" = ${viewerId} AND "channelId" = ANY(${channelIds}::text[])
+        UNION
+        SELECT "channelId", date AS d
+        FROM viewer_channel_message_daily_aggs
+        WHERE "viewerId" = ${viewerId} AND "channelId" = ANY(${channelIds}::text[])
+      ),
+      ordered AS (
+        SELECT
+          "channelId",
+          d,
+          LAG(d) OVER (PARTITION BY "channelId" ORDER BY d) AS prev_d
+        FROM active_dates
+      ),
+      boundaries AS (
+        SELECT
+          "channelId",
+          d,
+          CASE
+            WHEN prev_d IS NULL THEN 1
+            WHEN (d::date - prev_d::date) = 1 THEN 0
+            ELSE 1
+          END AS is_new_group
+        FROM ordered
+      ),
+      grouped AS (
+        SELECT
+          "channelId",
+          d,
+          SUM(is_new_group) OVER (
+            PARTITION BY "channelId" ORDER BY d ROWS UNBOUNDED PRECEDING
+          ) AS grp
+        FROM boundaries
+      ),
+      streaks AS (
+        SELECT
+          "channelId",
+          grp,
+          COUNT(*) AS streak_len,
+          MAX(d) AS streak_end
+        FROM grouped
+        GROUP BY "channelId", grp
+      ),
+      latest AS (
+        SELECT "channelId", MAX(d) AS last_d
+        FROM active_dates
+        GROUP BY "channelId"
+      )
+      SELECT
+        input."channelId" AS "channelId",
+        COALESCE(
+          (SELECT MAX(streak_len) FROM streaks WHERE streaks."channelId" = input."channelId"),
+          0
+        ) AS "longestStreakDays",
+        CASE
+          WHEN latest.last_d IS NULL THEN 0
+          WHEN ((NOW() AT TIME ZONE 'UTC')::date - latest.last_d::date) <= 1
+            THEN COALESCE(
+              (
+                SELECT streak_len
+                FROM streaks
+                WHERE streaks."channelId" = input."channelId"
+                  AND streak_end = latest.last_d
+                ORDER BY grp DESC
+                LIMIT 1
+              ),
+              0
+            )
+          ELSE 0
+        END AS "currentStreakDays"
+      FROM input
+      LEFT JOIN latest ON latest."channelId" = input."channelId"
+    `),
+    ]);
+  }
+
+  private requireStats(
+    statsByChannel: Map<string, LifetimeStatsResult>,
+    channelId: string
+  ): LifetimeStatsResult {
+    const stats = statsByChannel.get(channelId);
+    if (!stats) {
+      throw new Error(`lifetime stats missing for channel ${channelId}`);
+    }
+    return stats;
+  }
+
   private async calculateStats(
     client: TxClient,
     viewerId: string,
-    channelId: string
-  ): Promise<LifetimeStatsResult> {
+    channelIds: string[]
+  ): Promise<Map<string, LifetimeStatsResult>> {
     const now = new Date();
     // 30/90 天視窗（含今天），與 job 的 stale 偵測共用定義
     const { thirtyDaysAgo, ninetyDaysAgo } = getActiveDaysWindowStarts(now);
+    const [dailyStatsAggs, messageAggsAggs, activitySummaryRows, streakSummaryRows] =
+      await this.queryAggregates(client, viewerId, channelIds, thirtyDaysAgo, ninetyDaysAgo);
 
-    // P1 Fix: 使用資料庫聚合函數計算總和，避免載入所有記錄到記憶體
-    const [dailyStatsAgg, messageAggsAgg, activitySummaryRows, streakSummaryRows] =
-      await Promise.all([
-        // 聚合觀看時間統計
-        // 只算 watchSeconds > 0 的「觀看日」。純聊天日（watchSeconds=0）
-        // 以前會被算進 totalSessions/avgSessionMinutes/first/lastWatchedAt，與 CB 頻道頁
-        // 摘要（sessionCount 只計 watchSeconds > 0）定義不一致。_sum 不受影響（0 不改變總和）。
-        // trackingDays/activeDays/streak 仍由下方 active_dates 以「任何活動日」計算。
-        // 注意：增量 job 用 preventDecreases（GREATEST），既有偏高的 totalSessions 與偏早的
-        // firstWatchedAt 不會自動修正，部署後需手動跑一次 runLifetimeStatsUpdate(true)。
-        client.viewerChannelDailyStat.aggregate({
-          where: { viewerId, channelId, watchSeconds: { gt: 0 } },
-          _sum: { watchSeconds: true },
-          _count: true,
-          _min: { date: true },
-          _max: { date: true },
-        }),
-        // 聚合訊息統計
-        client.viewerChannelMessageDailyAgg.aggregate({
-          where: { viewerId, channelId },
-          _sum: {
-            totalMessages: true,
-            chatMessages: true,
-            subscriptions: true,
-            cheers: true,
-            totalBits: true,
-          },
-        }),
-        client.$queryRaw<ActivitySummaryRow[]>(Prisma.sql`
-          WITH active_dates AS (
-            SELECT date AS d
-            FROM viewer_channel_daily_stats
-            WHERE "viewerId" = ${viewerId} AND "channelId" = ${channelId}
-            UNION
-            SELECT date AS d
-            FROM viewer_channel_message_daily_aggs
-            WHERE "viewerId" = ${viewerId} AND "channelId" = ${channelId}
-          ),
-          month_counts AS (
-            SELECT TO_CHAR(d, 'YYYY-MM') AS month, COUNT(*) AS cnt -- NJ：d 為無時區日期，避免 session 時區偏移
-            FROM active_dates
-            GROUP BY month
-          ),
-          best_month AS (
-            SELECT month, cnt
-            FROM month_counts
-            ORDER BY cnt DESC, month DESC
-            LIMIT 1
-          )
-          SELECT
-            MIN(d) AS "trackingStartedAt",
-            COUNT(*) AS "trackingDays",
-            COALESCE(SUM(CASE WHEN d >= ${thirtyDaysAgo}::date THEN 1 ELSE 0 END), 0) AS "activeDaysLast30",
-            COALESCE(SUM(CASE WHEN d >= ${ninetyDaysAgo}::date THEN 1 ELSE 0 END), 0) AS "activeDaysLast90",
-            (SELECT month FROM best_month) AS "mostActiveMonth",
-            COALESCE((SELECT cnt FROM best_month), 0) AS "mostActiveMonthCount"
-          FROM active_dates
-        `),
-        client.$queryRaw<StreakSummaryRow[]>(Prisma.sql`
-          WITH active_dates AS (
-            SELECT date AS d
-            FROM viewer_channel_daily_stats
-            WHERE "viewerId" = ${viewerId} AND "channelId" = ${channelId}
-            UNION
-            SELECT date AS d
-            FROM viewer_channel_message_daily_aggs
-            WHERE "viewerId" = ${viewerId} AND "channelId" = ${channelId}
-          ),
-          ordered AS (
-            SELECT d, LAG(d) OVER (ORDER BY d) AS prev_d
-            FROM active_dates
-          ),
-          boundaries AS (
-            SELECT
-              d,
-              CASE
-                WHEN prev_d IS NULL THEN 1
-                WHEN (d::date - prev_d::date) = 1 THEN 0
-                ELSE 1
-              END AS is_new_group
-            FROM ordered
-          ),
-          grouped AS (
-            SELECT
-              d,
-              SUM(is_new_group) OVER (ORDER BY d ROWS UNBOUNDED PRECEDING) AS grp
-            FROM boundaries
-          ),
-          streaks AS (
-            SELECT
-              grp,
-              COUNT(*) AS streak_len,
-              MAX(d) AS streak_end
-            FROM grouped
-            GROUP BY grp
-          ),
-          latest AS (
-            SELECT MAX(d) AS last_d
-            FROM active_dates
-          )
-          SELECT
-            COALESCE((SELECT MAX(streak_len) FROM streaks), 0) AS "longestStreakDays",
-            CASE
-              WHEN (SELECT last_d FROM latest) IS NULL THEN 0
-              WHEN ((NOW() AT TIME ZONE 'UTC')::date - (SELECT last_d FROM latest)::date) <= 1
-                THEN COALESCE(
-                  (
-                    SELECT streak_len
-                    FROM streaks
-                    WHERE streak_end = (SELECT last_d FROM latest)
-                    ORDER BY grp DESC
-                    LIMIT 1
-                  ),
-                  0
-                )
-              ELSE 0
-            END AS "currentStreakDays"
-        `),
-      ]);
+    const dailyByChannel = new Map(dailyStatsAggs.map((row) => [row.channelId, row]));
+    const messageByChannel = new Map(messageAggsAggs.map((row) => [row.channelId, row]));
+    const activityByChannel = new Map(activitySummaryRows.map((row) => [row.channelId, row]));
+    const streakByChannel = new Map(streakSummaryRows.map((row) => [row.channelId, row]));
 
-    return {
-      ...buildBaseLifetimeStats(dailyStatsAgg, messageAggsAgg),
-      ...buildActivityLifetimeStats(activitySummaryRows[0], streakSummaryRows[0]),
+    const emptyDaily: DailyStatsAggregate = {
+      _sum: { watchSeconds: null },
+      _count: 0,
+      _min: { date: null },
+      _max: { date: null },
     };
+    const emptyMessage: MessageStatsAggregate = {
+      _sum: {
+        totalMessages: null,
+        chatMessages: null,
+        subscriptions: null,
+        cheers: null,
+        totalBits: null,
+      },
+    };
+
+    return new Map(
+      channelIds.map((channelId) => [
+        channelId,
+        {
+          ...buildBaseLifetimeStats(
+            dailyByChannel.get(channelId) ?? emptyDaily,
+            messageByChannel.get(channelId) ?? emptyMessage
+          ),
+          ...buildActivityLifetimeStats(
+            activityByChannel.get(channelId),
+            streakByChannel.get(channelId)
+          ),
+        },
+      ])
+    );
   }
 
   /**

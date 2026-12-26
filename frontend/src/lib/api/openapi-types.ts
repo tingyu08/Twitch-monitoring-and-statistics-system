@@ -230,11 +230,14 @@ export interface paths {
         };
         /**
          * 取得觀眾追蹤的頻道列表
-         * @description 返回當前觀眾追蹤的所有頻道及其摘要統計。錯誤回應：403 沒有 viewer 身分（FORBIDDEN）
+         * @description 返回當前觀眾追蹤的所有頻道及其摘要統計，上限 3000 筆（直播優先排序後截斷，截斷時帶 X-Truncated 標頭）。live=true 只返回直播中頻道（前端輪詢用，整份清單每 5 分鐘抓一次）。錯誤回應：400 live 參數非法或未知 query 參數（VALIDATION_ERROR）；403 沒有 viewer 身分（FORBIDDEN）
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description true 時只返回直播中頻道 */
+                    live?: "true" | "false";
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -250,6 +253,7 @@ export interface paths {
                         "application/json": components["schemas"]["FollowedChannel"][];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 500: components["responses"]["InternalError"];

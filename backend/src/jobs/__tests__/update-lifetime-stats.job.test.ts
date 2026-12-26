@@ -40,11 +40,15 @@ jest.mock("../../utils/logger", () => ({
 }));
 
 jest.mock("../../services/lifetime-stats-aggregator.service", () => ({
+  LIFETIME_BATCH_CHUNK_SIZE: 50,
   // 視窗起點用真的實作，job 與 aggregator 共用同一定義
   getActiveDaysWindowStarts: jest.requireActual("../../services/lifetime-stats-aggregator.service")
     .getActiveDaysWindowStarts,
   lifetimeStatsAggregator: {
-    aggregateStats: jest.fn().mockResolvedValue(undefined),
+    aggregateStatsBatch: jest.fn(async (_viewerId: string, channelIds: string[]) => ({
+      succeeded: channelIds,
+      failed: [],
+    })),
     updatePercentileRankings: jest.fn().mockResolvedValue(undefined),
   },
 }));
@@ -112,9 +116,14 @@ describe("update-lifetime-stats.job", () => {
     });
     (prisma["systemSetting"].upsert as jest.Mock).mockResolvedValue({});
 
-    // Re-setup aggregateStats/updatePercentileRankings/refreshViewerChannelSummaryForViewer
+    // Re-setup aggregateStatsBatch/updatePercentileRankings/refreshViewerChannelSummaryForViewer
     // as clearAllMocks resets call history but not implementations from jest.mock factory
-    (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockResolvedValue(undefined);
+    (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockImplementation(
+      async (_viewerId: string, channelIds: string[]) => ({
+        succeeded: channelIds,
+        failed: [],
+      })
+    );
     (lifetimeStatsAggregator.updatePercentileRankings as jest.Mock).mockResolvedValue(undefined);
     (refreshViewerChannelSummaryForViewer as jest.Mock).mockResolvedValue(undefined);
   });
@@ -183,22 +192,22 @@ describe("update-lifetime-stats.job", () => {
   // runLifetimeStatsUpdate – incremental update (fullUpdate = false)
   // -------------------------------------------------------------------------
   describe("incremental update (fullUpdate=false)", () => {
-    it("does not call aggregateStats when no targets are found", async () => {
+    it("does not call aggregateStatsBatch when no targets are found", async () => {
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).not.toHaveBeenCalled();
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).not.toHaveBeenCalled();
       expect(lifetimeStatsAggregator.updatePercentileRankings).not.toHaveBeenCalled();
       expect(refreshViewerChannelSummaryForViewer).not.toHaveBeenCalled();
     });
 
-    it("calls aggregateStats for each unique target pair found", async () => {
+    it("calls aggregateStatsBatch for each unique target pair found", async () => {
       // Provide 3 unique pairs via dailyStat; messageAgg returns empty
       const rows = makeRows(3, "inc");
       (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValueOnce(rows);
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(3);
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledTimes(3);
     });
 
     it("passes preventDecreases=true for incremental update", async () => {
@@ -207,9 +216,9 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith(
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledWith(
         expect.any(String),
-        expect.any(String),
+        expect.any(Array),
         { preventDecreases: true }
       );
     });
@@ -235,22 +244,22 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      // Set deduplication → only 1 aggregateStats call
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(1);
+      // Set deduplication → only 1 aggregateStatsBatch call
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledTimes(1);
     });
 
-    it("continues when one aggregateStats throws (allSettled, review-r4-AA)", async () => {
+    it("continues when one aggregateStatsBatch throws (allSettled, review-r4-AA)", async () => {
       const rows = makeRows(3, "inc");
       (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValueOnce(rows);
 
-      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockRejectedValueOnce(
+      (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockRejectedValueOnce(
         new Error("DB error")
       );
 
       await run(false);
 
       // 三組都嘗試了，失敗只記 warn，不中止整個 job
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(3);
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledTimes(3);
       const { logger } = jest.requireMock("../../utils/logger");
       expect(logger.warn).toHaveBeenCalledWith(
         "CronJob",
@@ -258,7 +267,7 @@ describe("update-lifetime-stats.job", () => {
       );
       expect(logger.error).not.toHaveBeenCalledWith(
         "CronJob",
-        "Lifetime Stats 更新失敗:",
+        ["Lifetime Stats 更新失敗:"],
         expect.any(Error)
       );
       // 配對 2 成功 1 失敗整輪 partial
@@ -274,9 +283,13 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith("v-stale", "ch-stale", {
-        preventDecreases: true,
-      });
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledWith(
+        "v-stale",
+        ["ch-stale"],
+        {
+          preventDecreases: true,
+        }
+      );
       // review-r5-AJ: activeDays stale 檢查改為 mismatch 查詢，不再用
       // 加寬邊界窗口 groupBy（同一配對會連續多天重算且可能 starvation）。
       expect(prisma["$queryRaw"]).toHaveBeenCalledTimes(1);
@@ -353,7 +366,7 @@ describe("update-lifetime-stats.job", () => {
         "CronJob",
         expect.stringContaining("stale 配對達上限 20000")
       );
-      expect(lifetimeStatsAggregator.aggregateStats).not.toHaveBeenCalled();
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).not.toHaveBeenCalled();
     });
 
     it("processes activeDays mismatch pairs from the raw query (review-r5-AJ)", async () => {
@@ -363,9 +376,9 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith(
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledWith(
         "v-mismatch",
-        "ch-mismatch",
+        ["ch-mismatch"],
         { preventDecreases: true }
       );
     });
@@ -400,9 +413,9 @@ describe("update-lifetime-stats.job", () => {
 
       await run(true);
 
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith(
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledWith(
         expect.any(String),
-        expect.any(String),
+        expect.any(Array),
         { preventDecreases: false }
       );
     });
@@ -422,7 +435,7 @@ describe("update-lifetime-stats.job", () => {
       await run(true);
 
       // 4 unique pairs (different prefixes → different viewerIds)
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(4);
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledTimes(4);
     });
 
     // 超過 TARGET_FLUSH_SIZE（5000）後，collector 仍寫同一個 Set，
@@ -447,7 +460,7 @@ describe("update-lifetime-stats.job", () => {
       const expected = new Set(
         [...dailyPages.flat(), ...aggRows].map((r) => `${r.viewerId}|${r.channelId}`)
       );
-      const calls = (lifetimeStatsAggregator.aggregateStats as jest.Mock).mock.calls;
+      const calls = (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mock.calls;
       const seen = new Set(calls.map(([v, c]: [string, string]) => `${v}|${c}`));
       expect(expected.size).toBe(8000);
       expect(calls).toHaveLength(expected.size);
@@ -586,7 +599,7 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(120);
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledTimes(120);
     });
 
     it("calls updatePercentileRankings once per unique channelId", async () => {
@@ -741,9 +754,13 @@ describe("update-lifetime-stats.job", () => {
         gte: new Date(START.getTime() - 49 * HOUR),
         lt: new Date(START.getTime() - 26 * HOUR),
       });
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith("v-old", "ch-old", {
-        preventDecreases: true,
-      });
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledWith(
+        "v-old",
+        ["ch-old"],
+        {
+          preventDecreases: true,
+        }
+      );
       expect(upsert()).toHaveBeenCalledTimes(1);
     });
 
@@ -782,7 +799,7 @@ describe("update-lifetime-stats.job", () => {
         .mockResolvedValueOnce([]) // run1 backfill
         .mockResolvedValueOnce([]) // run2 fresh
         .mockResolvedValueOnce([]); // run2 backfill
-      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockRejectedValueOnce(
+      (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockRejectedValueOnce(
         new Error("DB error")
       );
 
@@ -820,7 +837,7 @@ describe("update-lifetime-stats.job", () => {
     it("fresh pair failure blocks advancement", async () => {
       setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
       dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
-      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockRejectedValueOnce(
+      (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockRejectedValueOnce(
         new Error("DB error")
       );
 
@@ -838,7 +855,7 @@ describe("update-lifetime-stats.job", () => {
       dailyFindMany()
         .mockResolvedValueOnce([])
         .mockResolvedValueOnce([{ id: "2", viewerId: "v-old", channelId: "ch-old" }]);
-      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockRejectedValueOnce(
+      (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockRejectedValueOnce(
         new Error("DB error")
       );
 
@@ -870,9 +887,12 @@ describe("update-lifetime-stats.job", () => {
     it("fresh processing timeout blocks advancement", async () => {
       setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
       dailyFindMany().mockResolvedValueOnce(makeRows(51, "fresh"));
-      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockImplementation(async () => {
-        jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
-      });
+      (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockImplementation(
+        async (_viewerId: string, channelIds: string[]) => {
+          jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
+          return { succeeded: channelIds, failed: [] };
+        }
+      );
 
       await run(false);
 
@@ -898,14 +918,18 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).not.toHaveBeenCalledWith(
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).not.toHaveBeenCalledWith(
         "v-old",
-        "ch-old",
+        ["ch-old"],
         expect.anything()
       );
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledWith("v-stale", "ch-stale", {
-        preventDecreases: true,
-      });
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledWith(
+        "v-stale",
+        ["ch-stale"],
+        {
+          preventDecreases: true,
+        }
+      );
       expect(upsert()).not.toHaveBeenCalled();
     });
 
@@ -988,7 +1012,7 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(1);
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledTimes(1);
       expect(dailyFindMany()).toHaveBeenCalledTimes(1);
       expect(upsert()).not.toHaveBeenCalled();
     });
@@ -1029,7 +1053,7 @@ describe("update-lifetime-stats.job", () => {
       (prisma["$queryRaw"] as jest.Mock).mockResolvedValueOnce([
         { viewerId: "v-stale", channelId: "ch-stale" },
       ]);
-      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockRejectedValueOnce(
+      (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockRejectedValueOnce(
         new Error("aggregate boom")
       );
 
@@ -1079,7 +1103,7 @@ describe("update-lifetime-stats.job", () => {
     const aggFindMany = () => prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock;
     const queryRaw = () => prisma["$queryRaw"] as jest.Mock;
     const aggregateCalls = () =>
-      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mock.calls.map(
+      (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mock.calls.map(
         ([v, c]: [string, string]) => `${v}|${c}`
       );
 
@@ -1193,7 +1217,7 @@ describe("update-lifetime-stats.job", () => {
         expect(aggFindMany()).not.toHaveBeenCalled();
         expect(queryRaw()).not.toHaveBeenCalled();
         expect(upsert()).not.toHaveBeenCalled();
-        expect(lifetimeStatsAggregator.aggregateStats).not.toHaveBeenCalled();
+        expect(lifetimeStatsAggregator.aggregateStatsBatch).not.toHaveBeenCalled();
         expect(logger.error).toHaveBeenCalledWith("CronJob", "Lifetime Stats 更新失敗:", boom);
         expect(jobEntry("update-lifetime-stats")).toMatchObject({
           lastOutcome: "failure",
@@ -1204,7 +1228,7 @@ describe("update-lifetime-stats.job", () => {
         dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
         await run(false);
 
-        expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(1);
+        expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledTimes(1);
         expect(upsert()).toHaveBeenCalledTimes(1);
         expect(jobEntry("update-lifetime-stats")).toMatchObject({
           lastOutcome: "success",
@@ -1255,14 +1279,17 @@ describe("update-lifetime-stats.job", () => {
     it("stale processing truncated at 60% budget: partial only (XU)", async () => {
       setCheckpoint(24);
       queryRaw().mockResolvedValueOnce(makeRows(51, "stale"));
-      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockImplementation(async () => {
-        jest.setSystemTime(new Date(START.getTime() + 13 * 60 * 1000));
-      });
+      (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockImplementation(
+        async (_viewerId: string, channelIds: string[]) => {
+          jest.setSystemTime(new Date(START.getTime() + 13 * 60 * 1000));
+          return { succeeded: channelIds, failed: [] };
+        }
+      );
 
       await run(false);
 
       // 逐配對檢查時限，第一組就推過預算，其餘跳過（原批次屏障跑滿 50）
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(1);
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledTimes(1);
       expect(upsert()).toHaveBeenCalledTimes(1);
       expect(logger.warn).toHaveBeenCalledWith(
         "CronJob",
@@ -1295,9 +1322,12 @@ describe("update-lifetime-stats.job", () => {
     it("timeout warns run processTargets, checkpoint, partial in order (XU)", async () => {
       setCheckpoint(24);
       dailyFindMany().mockResolvedValueOnce(makeRows(51, "fresh"));
-      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockImplementation(async () => {
-        jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
-      });
+      (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockImplementation(
+        async (_viewerId: string, channelIds: string[]) => {
+          jest.setSystemTime(new Date(START.getTime() + 21 * 60 * 1000));
+          return { succeeded: channelIds, failed: [] };
+        }
+      );
 
       await run(false);
 
@@ -1331,7 +1361,7 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).not.toHaveBeenCalled();
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).not.toHaveBeenCalled();
       expect(upsert()).not.toHaveBeenCalled();
       expect(logger.warn).toHaveBeenCalledWith(
         "CronJob",
@@ -1346,13 +1376,16 @@ describe("update-lifetime-stats.job", () => {
       dailyFindMany()
         .mockResolvedValueOnce([]) // fresh
         .mockResolvedValueOnce(makeRows(51, "backfill"));
-      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockImplementation(async () => {
-        jest.setSystemTime(new Date(START.getTime() + 9 * 60 * 1000));
-      });
+      (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockImplementation(
+        async (_viewerId: string, channelIds: string[]) => {
+          jest.setSystemTime(new Date(START.getTime() + 9 * 60 * 1000));
+          return { succeeded: channelIds, failed: [] };
+        }
+      );
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(1);
+      expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledTimes(1);
       expect(upsert()).not.toHaveBeenCalled();
       expect(logger.warn).toHaveBeenCalledWith(
         "CronJob",
@@ -1494,9 +1527,10 @@ describe("update-lifetime-stats.job", () => {
     it("still queues remainder when checkpoint already blocked by pair failure (YB)", async () => {
       setCheckpoint(24);
       dailyFindMany().mockResolvedValueOnce(viewerRows(120));
-      (lifetimeStatsAggregator.aggregateStats as jest.Mock).mockImplementation(
-        async (viewerId: string) => {
+      (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockImplementation(
+        async (viewerId: string, channelIds: string[]) => {
           if (viewerId === "v0") throw new Error("aggregate boom");
+          return { succeeded: channelIds, failed: [] };
         }
       );
       expireDuringRefresh();
@@ -1558,7 +1592,7 @@ describe("update-lifetime-stats.job", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
     const dailyFindMany = () => prisma.viewerChannelDailyStat.findMany as jest.Mock;
     const messageFindMany = () => prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock;
-    const aggregateMock = () => lifetimeStatsAggregator.aggregateStats as jest.Mock;
+    const aggregateMock = () => lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock;
     const rankingMock = () => lifetimeStatsAggregator.updatePercentileRankings as jest.Mock;
     const refreshMock = () => refreshViewerChannelSummaryForViewer as jest.Mock;
     const queueMock = () => queueViewerSummaryRefresh as jest.Mock;
@@ -1599,8 +1633,9 @@ describe("update-lifetime-stats.job", () => {
     it("pair failure only is incomplete (YG)", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockResolvedValueOnce(viewerRows(10));
-      aggregateMock().mockImplementation(async (viewerId: string) => {
+      aggregateMock().mockImplementation(async (viewerId: string, channelIds: string[]) => {
         if (viewerId === "v0") throw new Error("aggregate boom");
+        return { succeeded: channelIds, failed: [] };
       });
 
       const result = await run(true);
@@ -1646,35 +1681,22 @@ describe("update-lifetime-stats.job", () => {
       expect(result).toMatchObject({ outcome: "failed", processed: 0 });
     });
 
-    // 全量暫時性 DB 錯誤（P2028）重試吸收；增量不重試、隔天再選中。
-    it("retries transient pair errors in full update only (YG)", async () => {
+    // 全量暫時性 DB 錯誤（P2028）的整塊重試在 aggregator 內
+    // （aggregateStatsBatch 單元測試覆蓋）；job 層 batch 拋錯
+    // 只計失敗一次、不重試。
+    it("counts batch failure once without job-level retry (YG)", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockResolvedValueOnce(viewerRows(10));
       let v0Attempts = 0;
-      aggregateMock().mockImplementation(async (viewerId: string) => {
-        if (viewerId === "v0" && ++v0Attempts === 1) {
-          throw Object.assign(new Error("tx timeout"), { code: "P2028" });
-        }
-      });
-
-      const result = await run(true);
-
-      expect(result).toMatchObject({ outcome: "completed", pairFailed: 0 });
-      expect(v0Attempts).toBe(2);
-    });
-
-    it("does not retry transient pair errors in incremental update (YG)", async () => {
-      jest.setSystemTime(START);
-      dailyFindMany().mockResolvedValueOnce(viewerRows(10));
-      let v0Attempts = 0;
-      aggregateMock().mockImplementation(async (viewerId: string) => {
+      aggregateMock().mockImplementation(async (viewerId: string, channelIds: string[]) => {
         if (viewerId === "v0") {
           v0Attempts += 1;
           throw Object.assign(new Error("tx timeout"), { code: "P2028" });
         }
+        return { succeeded: channelIds, failed: [] };
       });
 
-      const result = await run(false);
+      const result = await run(true);
 
       expect(result).toMatchObject({ outcome: "incomplete", pairFailed: 1 });
       expect(v0Attempts).toBe(1);

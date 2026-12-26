@@ -172,8 +172,10 @@ export class ViewerController {
     }
 
     try {
-      // 獲取用戶追蹤的頻道 (真實資料)
-      const channels = await getFollowedChannels(req.user.viewerId);
+      // 獲取用戶追蹤的頻道 (真實資料)；live=true 只回直播中
+      // （前端輪詢用，整份清單改每 5 分鐘抓一次）
+      const liveOnly = getSingleStringValue(req.query.live) === "true";
+      const channels = await getFollowedChannels(req.user.viewerId, { liveOnly });
       // 截斷標示（恰好達上限也會設，屬可接受誤報；JSON 合約不變）
       if (channels.length >= MAX_FOLLOWED_CHANNELS_RETURNED) {
         res.setHeader("X-Truncated", "true");

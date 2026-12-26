@@ -87,6 +87,7 @@ viewerApiRoutes.get(
   "/channels",
   viewerChannelsLimiter,
   requireAuth(["viewer"]),
+  validateRequest(schemas.channelsQuerySchema),
   noCache, // 個人資料不可 public 快取
   controller.getChannels
 );

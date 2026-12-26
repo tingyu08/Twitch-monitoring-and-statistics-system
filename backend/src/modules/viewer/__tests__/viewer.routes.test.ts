@@ -62,6 +62,23 @@ describe("Viewer Routes", () => {
       // Tests should reflect that if the logic is in controller.
     });
 
+    it("live=true 傳 liveOnly 給 service", async () => {
+      (getFollowedChannels as jest.Mock).mockResolvedValue([]);
+
+      const res = await request(app).get("/api/viewer/channels?live=true");
+
+      expect(res.status).toBe(200);
+      expect(getFollowedChannels).toHaveBeenCalledWith("viewer_test_1", { liveOnly: true });
+    });
+
+    it("live 非法值與未知參數回 400，不進 service", async () => {
+      (getFollowedChannels as jest.Mock).mockResolvedValue([]);
+
+      expect((await request(app).get("/api/viewer/channels?live=banana")).status).toBe(400);
+      expect((await request(app).get("/api/viewer/channels?limit=10")).status).toBe(400);
+      expect(getFollowedChannels).not.toHaveBeenCalled();
+    });
+
     it("should handle empty list", async () => {
       // Mock empty return - 控制器直接返回空陣列，沒有自動種子資料邏輯
       (getFollowedChannels as jest.Mock).mockResolvedValue([]);

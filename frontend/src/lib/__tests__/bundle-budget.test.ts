@@ -21,6 +21,8 @@ type Measured = {
   rootMainKb: number | null;
   routes: Array<{ route: string; firstLoadKb: number }>;
   missingRoutes: string[];
+  firstLoadCssKb?: number;
+  fontCssInFirstLoad?: string[];
 };
 
 const { deriveRoutesFromStats, evaluateBundle, measureBundle } =
@@ -35,6 +37,7 @@ const { deriveRoutesFromStats, evaluateBundle, measureBundle } =
         totalChunksKb: number;
         rootMainKb: number;
         defaultRouteFirstLoadKb: number;
+        firstLoadCssKb?: number;
         routeFirstLoadKb: Record<string, number>;
       }
     ) => string[];
@@ -42,12 +45,13 @@ const { deriveRoutesFromStats, evaluateBundle, measureBundle } =
   };
 
 const BUDGETS = {
-  totalChunksKb: 700,
-  rootMainKb: 145,
-  defaultRouteFirstLoadKb: 220,
+  totalChunksKb: 675,
+  rootMainKb: 136,
+  defaultRouteFirstLoadKb: 212,
+  firstLoadCssKb: 24,
   routeFirstLoadKb: {
-    "/[locale]/dashboard/streamer": 230,
-    "/[locale]/dashboard/viewer/[channelId]": 232,
+    "/[locale]/dashboard/streamer": 216,
+    "/[locale]/dashboard/viewer/[channelId]": 216,
   },
 };
 
@@ -70,9 +74,9 @@ describe("evaluateBundle (VY PERF-4 / ADW)", () => {
     expect(
       evaluateBundle(
         {
-          totalChunksKb: 700,
-          rootMainKb: 145,
-          routes: [{ route: "/[locale]", firstLoadKb: 220 }],
+          totalChunksKb: 675,
+          rootMainKb: 136,
+          routes: [{ route: "/[locale]", firstLoadKb: 212 }],
           missingRoutes: [],
         },
         BUDGETS
@@ -99,6 +103,22 @@ describe("evaluateBundle (VY PERF-4 / ADW)", () => {
 
   // 舊版 manifest 缺失/零路由只 warning 跳過（CI Turbopack 假綠），
   // 現在必須是 violation。
+  it("flags first-load CSS overrun and font CSS in first load", () => {
+    const violations = evaluateBundle(
+      {
+        totalChunksKb: 100,
+        rootMainKb: 100,
+        routes: [{ route: "/[locale]", firstLoadKb: 100 }],
+        missingRoutes: [],
+        firstLoadCssKb: 57,
+        fontCssInFirstLoad: ["font.css"],
+      },
+      BUDGETS
+    );
+    expect(violations.join("\n")).toContain("首載 CSS");
+    expect(violations.join("\n")).toContain("font.css");
+  });
+
   it("fails when rootMain data is missing instead of skipping", () => {
     const violations = evaluateBundle(
       {
@@ -197,6 +217,16 @@ describe("measureBundle with a fake .next directory (ADW)", () => {
     const rootJs = "x".repeat(1000);
     const pageJs = "y".repeat(500);
     fs.writeFileSync(path.join(nextDir, "static", "chunks", "root.js"), rootJs);
+    fs.writeFileSync(path.join(nextDir, "static", "chunks", "main.css"), "body{}".repeat(100));
+    fs.writeFileSync(
+      path.join(nextDir, "static", "chunks", "font.css"),
+      "@font-face{font-family:x}".repeat(60)
+    );
+    fs.mkdirSync(path.join(nextDir, "server", "app", "[locale]"), { recursive: true });
+    fs.writeFileSync(
+      path.join(nextDir, "server", "app", "[locale]", "page_client-reference-manifest.js"),
+      'const s=["static/chunks/main.css"];'
+    );
     fs.writeFileSync(path.join(nextDir, "static", "chunks", "page.js"), pageJs);
     fs.writeFileSync(
       path.join(nextDir, "build-manifest.json"),
@@ -236,6 +266,9 @@ describe("measureBundle with a fake .next directory (ADW)", () => {
     // /_global-error 不在 stats 內屬預期，route handler 不算 page 路由
     expect(measured.missingRoutes).toEqual([]);
     expect(measured.rootMainKb).not.toBeNull();
+    // 首載 CSS 只算 manifest 引用的 main.css，字型 CSS 未進首載
+    expect(measured.firstLoadCssKb).toBeGreaterThan(0);
+    expect(measured.fontCssInFirstLoad).toEqual([]);
   });
 
   it("reports page routes missing from the stats as uncovered", () => {

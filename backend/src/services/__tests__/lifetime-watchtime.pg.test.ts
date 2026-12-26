@@ -279,6 +279,93 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(await lifetimeRow(pausedId, CHANNEL_ID)).toBeNull();
     });
 
+    it("aggregateStatsBatch：多頻道分組計算與逐配對一致，無資料頻道補零列", async () => {
+      const viewerId = "viewer-lifetime-batch";
+      await insertViewer(viewerId);
+      const channelA = "channel-batch-a";
+      const channelB = "channel-batch-b";
+      const channelEmpty = "channel-batch-empty";
+      for (const [id, name] of [
+        [channelA, "batcha"],
+        [channelB, "batchb"],
+        [channelEmpty, "batchempty"],
+      ] as const) {
+        await pg.exec(
+          `INSERT INTO channels (id, "twitchChannelId", "channelName", "updatedAt")
+           VALUES ($1, $2, $3, CURRENT_TIMESTAMP)`,
+          [id, `twitch-${id}`, name]
+        );
+      }
+      // A：連續 3 天觀看；B：隔天觀看 + 純聊天日，streak/活躍日與 A 不同
+      await insertDaily(viewerId, channelA, 2, 3600);
+      await insertDaily(viewerId, channelA, 1, 3600);
+      await insertDaily(viewerId, channelA, 0, 1800);
+      await insertDaily(viewerId, channelB, 5, 7200);
+      await insertDaily(viewerId, channelB, 3, 0, 2, "chat");
+      await pg.exec(
+        `INSERT INTO viewer_channel_message_daily_aggs
+           (id, "viewerId", "channelId", date, "totalMessages", "chatMessages",
+            subscriptions, cheers, "totalBits", "updatedAt")
+         VALUES ($1, $2, $3, $4::timestamp, 7, 6, 0, 1, 50, CURRENT_TIMESTAMP)`,
+        [`agg-batch-b`, viewerId, channelB, `${dayKey(3)} 00:00:00`]
+      );
+
+      const result = await aggregator.aggregateStatsBatch(
+        viewerId,
+        [channelB, channelEmpty, channelA],
+        { preventDecreases: false }
+      );
+      expect(result.failed).toEqual([]);
+      expect(result.succeeded).toEqual([channelA, channelB, channelEmpty].sort());
+
+      const batchRows = {
+        a: await lifetimeRow(viewerId, channelA),
+        b: await lifetimeRow(viewerId, channelB),
+        empty: await lifetimeRow(viewerId, channelEmpty),
+      };
+      expect(batchRows.a).toMatchObject({
+        totalWatchTimeMinutes: 150,
+        totalSessions: 3,
+        trackingDays: 3,
+        longestStreakDays: 3,
+        currentStreakDays: 3,
+      });
+      expect(batchRows.b).toMatchObject({
+        totalWatchTimeMinutes: 120,
+        totalSessions: 1,
+        totalMessages: 7,
+        totalBits: 50,
+        trackingDays: 2,
+        longestStreakDays: 1,
+        currentStreakDays: 0,
+      });
+      // 無來源列的配對也要寫零列，stale 偵測才不會每天重選
+      expect(batchRows.empty).toMatchObject({
+        totalWatchTimeMinutes: 0,
+        totalSessions: 0,
+        trackingDays: 0,
+        mostActiveMonth: null,
+      });
+
+      // 刪掉批次結果逐配對重算，逐欄應與批次一致
+      await pg.exec(`DELETE FROM viewer_channel_lifetime_stats WHERE "viewerId" = $1`, [viewerId]);
+      for (const channelId of [channelA, channelB, channelEmpty]) {
+        await aggregator.aggregateStats(viewerId, channelId, { preventDecreases: false });
+      }
+      const singleRows = {
+        a: await lifetimeRow(viewerId, channelA),
+        b: await lifetimeRow(viewerId, channelB),
+        empty: await lifetimeRow(viewerId, channelEmpty),
+      };
+      // trackingStartedAt 無資料時為執行當下，兩次執行可能差毫秒，只比日期
+      for (const key of ["a", "b", "empty"] as const) {
+        const { trackingStartedAt: batchStart, ...batchRest } = batchRows[key]!;
+        const { trackingStartedAt: singleStart, ...singleRest } = singleRows[key]!;
+        expect(singleRest).toEqual(batchRest);
+        expect(datePart(singleStart)?.slice(0, 10)).toBe(datePart(batchStart)?.slice(0, 10));
+      }
+    });
+
     it("updatePercentileRankings：PERCENT_RANK 同分同名次，只寫有變的列", async () => {
       // 主 viewer 現為 watch 120 / messages 18；再加 60/10、120/18（同分）、240/30
       const others: Array<[string, number, number]> = [

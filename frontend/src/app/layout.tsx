@@ -7,7 +7,8 @@ import "./globals.css";
 import { GoogleAnalyticsGate } from "@/components/GoogleAnalyticsGate";
 
 // Font Optimization with next/font
-import { Inter, Noto_Sans_TC } from "next/font/google";
+import { Inter } from "next/font/google";
+import { NotoSansTcFontLoader } from "@/components/NotoSansTcFontLoader";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -15,20 +16,10 @@ const inter = Inter({
   display: "swap",
 });
 
-// 不指定 weight 改用 variable font（100–900）。
-// 舊寫法 weight 400/700 讓 Google 回傳兩組 unicode-range 切片宣告、
-// 指向同一批 woff2，font CSS 206KB raw / gzip 74KB 每頁必載；
-// variable 只剩一組宣告，實測 103KB raw / gzip 35KB（約減半），
-// 下載的 woff2 切片不變。副作用：font-medium/semibold/extrabold 的
-// 中文由就近字重（500→400、600/800→700）改為真字重，與 Inter
-// （本就是 variable）混排時字重一致。
-const notoSansTC = Noto_Sans_TC({
-  subsets: ["latin"],
-  variable: "--font-noto-sans-tc",
-  display: "swap",
-  preload: false,
-});
-
+// 中文字型不在此靜態載入：@font-face 切片宣告約 103KB raw，
+// 改由 NotoSansTcFontLoader hydration 後動態載入（見
+// lib/noto-sans-tc-font.ts），首繪先用 globals.css 的系統
+// 字型堆疊預設值。
 export const metadata = {
   title: "Twitch 實況監控與統計平台",
   description: "Streamer Analytics Dashboard",
@@ -47,17 +38,14 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // csp.js 檔頭），本批不預判、不自行切換。
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html
-      lang="zh-Hant"
-      suppressHydrationWarning
-      className={`${inter.variable} ${notoSansTC.variable}`}
-    >
+    <html lang="zh-Hant" suppressHydrationWarning className={inter.variable}>
       <head>
         {/* 防止 FOUC (Flash of Unstyled Content) */}
 
         <meta name="theme-color" content="#0e0e10" />
       </head>
       <body className={`theme-transition font-sans`}>
+        <NotoSansTcFontLoader />
         <Providers nonce={nonce}>
           {children}
           <Toaster />

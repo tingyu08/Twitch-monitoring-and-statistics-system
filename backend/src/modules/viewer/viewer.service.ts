@@ -23,6 +23,7 @@ export {
   warmViewerChannelsCache,
   MAX_FOLLOWED_CHANNELS_RETURNED,
 } from "../../services/viewer-followed-channels.service";
+export type { FollowedChannelsOptions } from "../../services/viewer-followed-channels.service";
 export {
   refreshViewerChannelSummaryForViewer,
   resetSummarySyncThrottleForTests,

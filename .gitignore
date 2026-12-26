@@ -105,3 +105,5 @@ frontend/public/swe-worker-*.js
 .stryker-tmp/
 backend/reports/
 tools/mutation/node_modules/
+# 負載基準量測輸出（本機產生，不進版控）
+backend/perf-metrics/

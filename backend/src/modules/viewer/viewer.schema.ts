@@ -205,6 +205,15 @@ export const messageStatsQuerySchema = {
   }),
 };
 
+// GET /api/viewer/channels：live=true 只回直播中頻道（前端輪詢
+// 用，整份清單每 5 分鐘抓一次）；未知參數與非法值一律擋下，
+// 誤拼參數不再靜默回整份清單。
+export const channelsQuerySchema = {
+  query: z.strictObject({
+    live: z.enum(["true", "false"]).optional(),
+  }),
+};
+
 // DTO 由 Zod schema 推導單一來源，handler 以此標註 req，不手寫形狀。
 export type ConsentDto = BodyOf<typeof consentSchema>;
 export type ListenChannelsDto = BodyOf<typeof listenChannelsSchema>;
@@ -216,3 +225,4 @@ export type SaveDashboardLayoutDto = BodyOf<typeof saveDashboardLayoutSchema>;
 export type DashboardLayoutParams = ParamsOf<typeof getDashboardLayoutSchema>;
 export type ChannelStatsQuery = QueryOf<typeof channelStatsQuerySchema>;
 export type MessageStatsQuery = QueryOf<typeof messageStatsQuerySchema>;
+export type ChannelsQuery = QueryOf<typeof channelsQuerySchema>;

@@ -488,10 +488,14 @@ export function isChannelDetailResponse(data: unknown): data is Schemas["Channel
 
 // ========== API Functions ==========
 
-export async function getFollowedChannels(): Promise<FollowedChannel[]> {
+export async function getFollowedChannels(options?: {
+  liveOnly?: boolean;
+}): Promise<FollowedChannel[]> {
   // 錯誤要拋給 React Query，保留舊資料並重試；
   // 回 [] 會被當成功，暫時性錯誤就把頻道清單清空。
-  const response = await httpClient<unknown>("/api/viewer/channels", {
+  // liveOnly 只回直播中頻道（輪詢用），整份清單每 5 分鐘抓一次。
+  const path = options?.liveOnly ? "/api/viewer/channels?live=true" : "/api/viewer/channels";
+  const response = await httpClient<unknown>(path, {
     validate: isFollowedChannelsResponse,
   });
   return normalizeFollowedChannelsResponse(response);
@@ -506,9 +510,9 @@ export const viewerApi = {
     });
   },
 
-  async getFollowedChannels(): Promise<FollowedChannel[]> {
+  async getFollowedChannels(options?: { liveOnly?: boolean }): Promise<FollowedChannel[]> {
     // 由 React Query 負責快取，避免多層快取造成直播狀態不同步
-    return getFollowedChannels();
+    return getFollowedChannels(options);
   },
 
   /**
