@@ -1,0 +1,216 @@
+/**
+ * 90 天訊息保留刪除的真 PostgreSQL 整合測試（第 6 輪審查 ADO，rescore-2 #39）。
+ *
+ * 單元測試 mock 掉 prisma，batchDeleteViewerMessages 的 raw DELETE
+ * 條件（timestamp < cutoff）寫反或邊界差一天都驗不到。這支在
+ * TEST_POSTGRES_URL 有設定時才執行（CI 已設 postgres:17 service），
+ * 在獨立 schema 重放 migrations 建表，走 DataRetentionJob 真碼路徑：
+ * 私有批次刪除以固定 cutoff 驗嚴格小於的邊界，execute() 驗 90 天
+ * 截止點的計算方向，以及同輪另外兩條 raw DELETE（watch-time recalc
+ * queue 過期清理、refresh family 過期清理）的方向。帳號刪除與匯出
+ * 清理兩個步驟 mock 掉（非本批目標）；execute() 的步驟失敗會被
+ * runStep 吞掉，所以同時斷言 job-status 記錄為全步驟成功，步驟在
+ * 真 PG 壞掉不會假綠。分批以 write guard passthrough spy 記錄每批
+ * 刪除筆數證明（最終總數證明不了分批）。
+ */
+
+jest.mock("../../db/prisma", () =>
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  require("../../../test-helpers/pg-test-db").mockPrismaModule("retention_msg_pg")
+);
+
+jest.mock("../../services/account-deletion.service", () => ({
+  accountDeletionService: {
+    executeExpiredDeletions: jest.fn(async () => ({ processed: 0, success: 0, failed: 0 })),
+  },
+}));
+
+jest.mock("../../services/data-export.service", () => ({
+  dataExportService: {
+    cleanupExpiredExports: jest.fn(async () => 0),
+    sweepStaleExportTempDirs: jest.fn(async () => undefined),
+  },
+}));
+
+// 真 write guard + spy 記錄每批刪除筆數（證明分批，見檔頭）
+const mockGuardReturns: Array<[string, unknown]> = [];
+jest.mock("../../utils/job-write-guard", () => {
+  const actual = jest.requireActual("../../utils/job-write-guard");
+  return {
+    runWithWriteGuard: jest.fn(
+      async (key: string, op: () => Promise<unknown>, options?: unknown) => {
+        const result = await actual.runWithWriteGuard(key, op, options);
+        mockGuardReturns.push([key, result]);
+        return result;
+      }
+    ),
+  };
+});
+
+import { prisma } from "../../db/prisma";
+import { createPgTestDb, describePg } from "../../../test-helpers/pg-test-db";
+import { DataRetentionJob } from "../data-retention.job";
+import { getJobStatusSnapshot } from "../../utils/job-status";
+
+const pg = createPgTestDb("retention_msg_pg");
+
+const VIEWER_ID = "viewer-retention-pg";
+const OTHER_VIEWER_ID = "viewer-retention-other-pg";
+const CHANNEL_ID = "channel-retention-pg";
+const OTHER_CHANNEL_ID = "channel-retention-other-pg";
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+interface BatchDeleteAccess {
+  batchDeleteViewerMessages: (before: Date) => Promise<number>;
+  MESSAGE_DELETE_BATCH_SIZE: number;
+}
+
+function batchDelete(job: DataRetentionJob): BatchDeleteAccess {
+  return job as unknown as BatchDeleteAccess;
+}
+
+async function insertMessage(
+  id: string,
+  timestamp: Date,
+  viewerId = VIEWER_ID,
+  channelId = CHANNEL_ID
+): Promise<void> {
+  await pg.exec(
+    `INSERT INTO viewer_channel_messages
+       (id, "messageDedupKey", "viewerId", "channelId", "messageText", "messageType", "timestamp")
+     VALUES ($1, $2, $3, $4, 'hello', 'CHAT', $5::timestamp)`,
+    [id, `dedup-${id}`, viewerId, channelId, timestamp.toISOString()]
+  );
+}
+
+async function remainingIds(): Promise<string[]> {
+  const rows = await pg.query<{ id: string }>(`SELECT id FROM viewer_channel_messages`);
+  // JS 排序，不依賴 DB collation
+  return rows.map((row) => row.id).sort();
+}
+
+describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
+  beforeAll(async () => {
+    await pg.init();
+    await pg.exec(
+      `INSERT INTO viewers (id, "twitchUserId", "displayName", "updatedAt")
+       VALUES ($1, 'twitch-retention-pg', 'RetentionPg', CURRENT_TIMESTAMP),
+              ($2, 'twitch-retention-other-pg', 'RetentionOtherPg', CURRENT_TIMESTAMP)`,
+      [VIEWER_ID, OTHER_VIEWER_ID]
+    );
+    await pg.exec(
+      `INSERT INTO channels (id, "twitchChannelId", "channelName", "updatedAt")
+       VALUES ($1, 'twitch-channel-retention-pg', 'retentionpg', CURRENT_TIMESTAMP),
+              ($2, 'twitch-channel-retention-other-pg', 'retentionotherpg', CURRENT_TIMESTAMP)`,
+      [CHANNEL_ID, OTHER_CHANNEL_ID]
+    );
+  });
+
+  afterAll(() => pg.teardown(prisma));
+
+  beforeEach(async () => {
+    await pg.exec(`DELETE FROM viewer_channel_messages`);
+    await pg.exec(`DELETE FROM watch_time_recalc_queue`);
+    await pg.exec(`DELETE FROM refresh_token_families`);
+    mockGuardReturns.length = 0;
+  });
+
+  it("嚴格小於 cutoff：cutoff 前 1ms 刪、剛好 cutoff 與之後保留", async () => {
+    const cutoff = new Date("2026-09-30T00:00:00.000Z");
+    await insertMessage("msg-91d", new Date(cutoff.getTime() - DAY_MS));
+    await insertMessage("msg-just-before", new Date(cutoff.getTime() - 1));
+    await insertMessage("msg-exactly-cutoff", cutoff);
+    await insertMessage("msg-just-after", new Date(cutoff.getTime() + 1));
+    await insertMessage("msg-89d", new Date(cutoff.getTime() + DAY_MS));
+
+    const deleted = await batchDelete(new DataRetentionJob()).batchDeleteViewerMessages(cutoff);
+
+    expect(deleted).toBe(2);
+    expect(await remainingIds()).toEqual(["msg-89d", "msg-exactly-cutoff", "msg-just-after"]);
+  });
+
+  it("全域政策無使用者/頻道過濾：他人的舊訊息照刪、他人的新訊息保留", async () => {
+    const cutoff = new Date("2026-09-30T00:00:00.000Z");
+    await insertMessage(
+      "msg-other-old",
+      new Date(cutoff.getTime() - DAY_MS),
+      OTHER_VIEWER_ID,
+      OTHER_CHANNEL_ID
+    );
+    await insertMessage(
+      "msg-other-recent",
+      new Date(cutoff.getTime() + DAY_MS),
+      OTHER_VIEWER_ID,
+      OTHER_CHANNEL_ID
+    );
+    await insertMessage("msg-own-recent", new Date(cutoff.getTime() + DAY_MS));
+
+    const deleted = await batchDelete(new DataRetentionJob()).batchDeleteViewerMessages(cutoff);
+
+    expect(deleted).toBe(1);
+    expect(await remainingIds()).toEqual(["msg-other-recent", "msg-own-recent"]);
+  });
+
+  it("分批刪除跑完所有批次（batch size 2、5 筆舊訊息）且不誤刪新訊息", async () => {
+    const cutoff = new Date("2026-09-30T00:00:00.000Z");
+    for (let i = 0; i < 5; i++) {
+      await insertMessage(`msg-old-${i}`, new Date(cutoff.getTime() - (i + 1) * DAY_MS));
+    }
+    await insertMessage("msg-recent", new Date(cutoff.getTime() + DAY_MS));
+
+    const job = new DataRetentionJob();
+    // replaceProperty：欄位改名時拋錯，不會新增沒人讀的屬性假綠
+    jest.replaceProperty(batchDelete(job), "MESSAGE_DELETE_BATCH_SIZE", 2);
+    const deleted = await batchDelete(job).batchDeleteViewerMessages(cutoff);
+
+    expect(deleted).toBe(5);
+    expect(await remainingIds()).toEqual(["msg-recent"]);
+    // 每批刪除筆數 [2, 2, 1]：LIMIT 被拿掉會變 [5]，迴圈提早結束會少批
+    const batchSizes = mockGuardReturns
+      .filter(([key]) => key === "data-retention:delete-messages")
+      .map(([, result]) => result);
+    expect(batchSizes).toEqual([2, 2, 1]);
+  });
+
+  it("execute() 以 90 天前為截止：91 天前與 90 天+2 小時前刪、89 天前與 90 天-2 小時前保留", async () => {
+    const now = Date.now();
+    await insertMessage("msg-exec-91d", new Date(now - 91 * DAY_MS));
+    await insertMessage("msg-exec-just-over-90d", new Date(now - 90 * DAY_MS - 2 * 60 * 60 * 1000));
+    await insertMessage(
+      "msg-exec-just-under-90d",
+      new Date(now - 90 * DAY_MS + 2 * 60 * 60 * 1000)
+    );
+    await insertMessage("msg-exec-89d", new Date(now - 89 * DAY_MS));
+
+    // 同輪另外兩條 raw DELETE：recalc queue 只留 7 天內（date < 今天-6 刪）、
+    // refresh family 刪 expiresAt 已過者（方向寫反會刪光有效 session）
+    const utcDay = (daysAgo: number): string =>
+      new Date(now - daysAgo * DAY_MS).toISOString().slice(0, 10);
+    await pg.exec(
+      `INSERT INTO watch_time_recalc_queue ("viewerId", "channelId", date)
+       VALUES ($1, $2, $3::date), ($1, $2, $4::date)`,
+      [VIEWER_ID, CHANNEL_ID, utcDay(7), utcDay(5)]
+    );
+    await pg.exec(
+      `INSERT INTO refresh_token_families (id, "viewerId", "expiresAt")
+       VALUES ('family-expired', $1, now() - interval '1 hour'),
+              ('family-valid', $1, now() + interval '1 hour')`,
+      [VIEWER_ID]
+    );
+
+    await new DataRetentionJob().execute();
+
+    expect(await remainingIds()).toEqual(["msg-exec-89d", "msg-exec-just-under-90d"]);
+
+    const queueRows = await pg.query<{ date: string }>(
+      `SELECT to_char(date, 'YYYY-MM-DD') AS date FROM watch_time_recalc_queue`
+    );
+    expect(queueRows.map((row) => row.date)).toEqual([utcDay(5)]);
+    const familyRows = await pg.query<{ id: string }>(`SELECT id FROM refresh_token_families`);
+    expect(familyRows.map((row) => row.id)).toEqual(["family-valid"]);
+
+    // runStep 吞步驟錯誤：只看資料在某步壞掉時仍可能綠，job-status 必須全成功
+    const status = getJobStatusSnapshot().find((entry) => entry.jobName === "data-retention");
+    expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 6, lastFailed: 0 });
+  });
+});
