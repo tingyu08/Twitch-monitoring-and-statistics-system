@@ -14,7 +14,7 @@ import {
 } from "@/lib/api/revenue";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { summarizeBits, type BitsSummary } from "./revenueAggregates";
-import { RevenueErrorState } from "./RevenueErrorState";
+import { RevenueErrorState, RevenueRefreshNotice } from "./RevenueErrorState";
 
 // 第 6 輪審查 AAW：摘要卡與贊助者排行抽同檔子元件（JSX 逐字搬移、
 // 自呼 useTranslations 同 namespace），主函式降至 150 行基準以下。
@@ -138,9 +138,25 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
   const loading = bitsQuery.isPending || supportersQuery.isPending;
   const apiErrorMessage = useApiErrorMessage();
   // VV（ERR-4）：原硬寫英文，改依 code/status 在地化
-  const error =
-    bitsQuery.isError || supportersQuery.isError
-      ? apiErrorMessage(bitsQuery.error ?? supportersQuery.error)
+  // ACN：兩支都有資料時背景重抓失敗續顯舊資料＋status 提示（任一
+  // 重抓中清空文字）；任一首次失敗（無資料）整面板錯誤，文案取
+  // 自真正擋住畫面的那支（原 bits 優先可能顯示背景錯誤而非
+  // supporters 的首次失敗）。
+  const blockingError =
+    bitsQuery.isError && bitsQuery.data === undefined
+      ? bitsQuery.error
+      : supportersQuery.isError && supportersQuery.data === undefined
+        ? supportersQuery.error
+        : null;
+  const error = blockingError ? apiErrorMessage(blockingError) : null;
+  const refreshError = bitsQuery.error ?? supportersQuery.error;
+  const refreshNotice =
+    refreshError &&
+    bitsQuery.data !== undefined &&
+    supportersQuery.data !== undefined &&
+    !bitsQuery.isFetching &&
+    !supportersQuery.isFetching
+      ? t("refreshFailed", { reason: apiErrorMessage(refreshError) })
       : null;
 
   const summary = summarizeBits(data);
@@ -163,7 +179,9 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
   }
 
   return (
-    <div className="space-y-6">
+    // ACN：flex gap 取代 space-y，常駐 sr-only 提示不撐出間距
+    <div className="flex flex-col gap-6">
+      <RevenueRefreshNotice message={refreshNotice} />
       {/* 摘要卡片 */}
       <BitsSummaryCards {...summary} />
 

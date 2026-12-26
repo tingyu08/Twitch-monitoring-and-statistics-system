@@ -21,6 +21,14 @@ describe("alertSlot", () => {
     unmount();
   });
 
+  // ACN：claim 型別放寬 HTMLElement，p 等非 div 元素也可 claim
+  // （channel 整頁錯誤 p、rangeError p）
+  it("非 div 元素（p）也可 claim", () => {
+    const { unmount } = render(<p ref={claimAlertSlot}>整頁錯誤</p>);
+    expect(screen.getByRole("alert")).toHaveTextContent("整頁錯誤");
+    unmount();
+  });
+
   it("優先 claim 時間窗內搶非優先持有者，舊持有者 role 被移除", () => {
     const { unmount } = render(
       <>

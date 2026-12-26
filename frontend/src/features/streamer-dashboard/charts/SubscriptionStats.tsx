@@ -8,7 +8,7 @@ import { Loader2, TrendingUp, Users, DollarSign, AlertCircle } from "lucide-reac
 import { getRevenueSubscriptions, revenueKeys, revenueQueryOptions } from "@/lib/api/revenue";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { subscriptionGrowthRate } from "./revenueAggregates";
-import { RevenueErrorState } from "./RevenueErrorState";
+import { RevenueErrorState, RevenueRefreshNotice } from "./RevenueErrorState";
 
 interface SubscriptionStatsProps {
   days?: number;
@@ -26,7 +26,17 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
   const loading = subscriptionsQuery.isPending;
   const apiErrorMessage = useApiErrorMessage();
   // VV（ERR-4）：原硬寫英文，改依 code/status 在地化
-  const error = subscriptionsQuery.isError ? apiErrorMessage(subscriptionsQuery.error) : null;
+  // ACN：有資料時背景重抓失敗續顯舊資料＋status 提示（重抓期間
+  // 清空文字）；快取為空陣列時無內容可保護，維持錯誤卡，避免
+  // 「沒有訂閱資料」誤導（BS）。
+  const error =
+    subscriptionsQuery.isError && data.length === 0
+      ? apiErrorMessage(subscriptionsQuery.error)
+      : null;
+  const refreshNotice =
+    subscriptionsQuery.isError && data.length > 0 && !subscriptionsQuery.isFetching
+      ? t("refreshFailed", { reason: apiErrorMessage(subscriptionsQuery.error) })
+      : null;
 
   const latestData = data[data.length - 1];
   const growthRate = subscriptionGrowthRate(data);
@@ -60,7 +70,9 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
   }
 
   return (
-    <div className="space-y-6">
+    // ACN：flex gap 取代 space-y，常駐 sr-only 提示不撐出間距
+    <div className="flex flex-col gap-6">
+      <RevenueRefreshNotice message={refreshNotice} />
       {/* 摘要卡片 */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-gray-800/50 rounded-xl p-4 border border-gray-700/50">

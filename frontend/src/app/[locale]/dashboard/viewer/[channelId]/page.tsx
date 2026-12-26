@@ -9,6 +9,7 @@ import { useTranslations } from "next-intl";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { ChannelVideosSection } from "@/features/viewer-dashboard/components/ChannelVideosSection";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { claimAlertSlot } from "@/features/streamer-dashboard/charts/alertSlot";
 
 import { ChannelChatSection, ChannelGameSection, ChannelWatchTrend } from "./ChannelChartSections";
 import { ChannelProfileHeader } from "./ChannelProfileHeader";
@@ -35,7 +36,7 @@ export default function ViewerChannelStatsPage() {
     viewerTrends,
     loading,
     showSpinner,
-    queryError,
+    pageError,
     timeRange,
     customRange,
     displayDays,
@@ -59,7 +60,7 @@ export default function ViewerChannelStatsPage() {
 
   const apiErrorMessage = useApiErrorMessage();
   // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化
-  const error = queryError ? apiErrorMessage(queryError) : null;
+  const error = pageError ? apiErrorMessage(pageError) : null;
 
   // 重定向未登入使用者
   useEffect(() => {
@@ -86,7 +87,12 @@ export default function ViewerChannelStatsPage() {
   if (!stats) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center theme-text-primary">
-        <p className="text-red-700 dark:text-red-300 mb-6 text-xl">
+        {/* ACN：整頁錯誤走 alert 槽位（一般 claim），role 放 p 不
+            蓋 main 地標；spinner 子節點是 div，此 p 真重掛。
+            channel.noData 文案即「無法載入資料」（paused／缺
+            channelId 亦屬失敗），一併播報。輪詢重抓保留此畫面
+            不重掛（見 useChannelDetailRange retainedPageError）。 */}
+        <p ref={claimAlertSlot} className="text-red-700 dark:text-red-300 mb-6 text-xl">
           {error || t("channel.noData")}
         </p>
 

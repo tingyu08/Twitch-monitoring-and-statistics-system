@@ -459,10 +459,46 @@ describe("ViewerChannelStatsPage range errors", () => {
 
     // VV（ERR-4）：不再直接顯示英文 message，改在地化（mock t 回鍵名）
     expect(await screen.findByText("generic")).toBeInTheDocument();
+    // ACN：整頁錯誤走 alert 槽位播報（role 在 p、main 地標保留）
+    expect(screen.getByRole("alert")).toHaveTextContent("generic");
     // ZZ：首載失敗分支唯一 main 含錯誤文字
     expect(screen.getByRole("main")).toContainElement(screen.getByText("generic"));
     expect(screen.getByRole("button", { name: "channel.backToDashboard" })).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
+  });
+  // ACN：首載失敗後輪詢重抓（無資料回 pending、error 清空）保留
+  // 錯誤畫面與同一 DOM 節點，返回鈕不失焦、alert 不重播
+  it("keeps the full-page error mounted during polling refetch", async () => {
+    mockGetChannelDetailAll.mockRejectedValue(new Error("boom"));
+    const { queryClient } = renderPage();
+    const alert = await screen.findByRole("alert");
+    const backButton = screen.getByRole("button", { name: "channel.backToDashboard" });
+    backButton.focus();
+    expect(document.activeElement).toBe(backButton);
+
+    let rejectRefetch: ((error: Error) => void) | undefined;
+    mockGetChannelDetailAll.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectRefetch = reject;
+        })
+    );
+    let refetchPromise: Promise<unknown> | undefined;
+    act(() => {
+      refetchPromise = queryClient.refetchQueries();
+    });
+    await waitFor(() => expect(mockGetChannelDetailAll.mock.calls.length).toBeGreaterThan(1));
+    // 重抓進行中：錯誤畫面與節點保留、不翻 spinner
+    expect(screen.getByRole("alert")).toBe(alert);
+    expect(screen.getByRole("button", { name: "channel.backToDashboard" })).toBe(backButton);
+    expect(document.activeElement).toBe(backButton);
+
+    await act(async () => {
+      rejectRefetch?.(new Error("boom again"));
+      await refetchPromise;
+    });
+    expect(screen.getByRole("alert")).toBe(alert);
+    expect(document.activeElement).toBe(backButton);
   });
 });
 

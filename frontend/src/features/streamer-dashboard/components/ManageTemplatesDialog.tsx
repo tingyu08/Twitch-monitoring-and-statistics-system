@@ -64,7 +64,11 @@ export function ManageTemplatesDialog({
                   <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
                 </div>
               ) : templatesLoadFailed && templates.length === 0 ? (
-                <div className="text-center py-8" role="alert">
+                // ACN：key 讓錯誤區與 spinner div 真重掛（同位置同型別
+                // 會沿用節點，role 與插入不同 task 播報不可靠）；此
+                // alert 是對話框開著時唯一播報（toast 已抑制，見
+                // useStreamTemplates）。
+                <div key="templates-error" className="text-center py-8" role="alert">
                   <p className="text-red-400 mb-4">{t("templateLoadError")}</p>
                   <button
                     onClick={() => void fetchTemplates()}

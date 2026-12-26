@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { ChannelVideosSection } from "../ChannelVideosSection";
+import { claimAlertSlot } from "@/features/streamer-dashboard/charts/alertSlot";
 
 const mockGetVideos = jest.fn();
 const mockGetClips = jest.fn();
@@ -65,6 +66,25 @@ describe("ChannelVideosSection", () => {
     expect(await screen.findByText("My VOD")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(mockGetVideos).toHaveBeenCalledTimes(2);
+  });
+
+  // ACN：錯誤納入 alert 槽位（一般 claim），同波已有持有者
+  // （如 chunk 錯誤卡）時只顯示不播報，避免雙播
+  it("does not announce when another alert already holds the slot", async () => {
+    mockGetVideos.mockRejectedValueOnce(new Error("boom"));
+
+    const { unmount } = render(
+      <>
+        <div ref={claimAlertSlot}>圖表錯誤</div>
+        <ChannelVideosSection channelId="ch1" />
+      </>
+    );
+
+    expect(await screen.findByText("streamer.pages.videos.loadFailed")).toBeInTheDocument();
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent("圖表錯誤");
+    unmount();
   });
 
   it("scopes the error to the failed tab and refetches it when switching back", async () => {

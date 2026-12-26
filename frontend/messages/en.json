@@ -524,7 +524,8 @@
       "conversionRate": "Conversion Rate",
       "noData": "No revenue data yet",
       "revenueDisclaimer": "Revenue is estimated based on standard 50% split. Actual earnings may vary by region and contract.",
-      "staleOverview": "Latest query timed out; showing the last successful data, which may be outdated."
+      "staleOverview": "Latest query timed out; showing the last successful data, which may be outdated.",
+      "refreshFailed": "Could not fetch the latest data ({reason}); what is shown may be outdated."
     },
     "overviewTitle": "Stream Stats Overview",
     "displaySettings": "Display Settings",

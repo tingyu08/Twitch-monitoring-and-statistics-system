@@ -130,9 +130,12 @@ export function useChannelDetailRange(
     );
   }, []);
 
+  const pageError = useRetainedPageError(queryError, result, channelId);
+
   // ACA：reverting 幀已續顯 lastGood 資料（上方 shown），不再 spinner；
-  // spinner 只剩首次載入（無任何資料）一途
-  const showSpinner = isLoading && !result;
+  // spinner 只剩首次載入（無任何資料）一途。ACN：已有保留的整頁
+  // 錯誤時輪詢重抓不翻 spinner（見 retainedPageError）。
+  const showSpinner = isLoading && !result && !pageError;
 
   return {
     stats,
@@ -141,7 +144,7 @@ export function useChannelDetailRange(
     viewerTrends,
     loading,
     showSpinner,
-    queryError,
+    pageError,
     timeRange,
     customRange,
     displayDays,
@@ -150,4 +153,27 @@ export function useChannelDetailRange(
     handleRangeChange,
     handleCustomRangeChange,
   };
+}
+
+// ACN：首載失敗後 60 秒輪詢重抓，無資料時 react-query 回到
+// pending 且 error 清空，畫面會錯誤→spinner→錯誤反覆翻頁，
+// 返回鈕失焦、整頁 alert 每分鐘重播。記住同一頻道的整頁錯誤，
+// 重抓期間保留錯誤畫面與文字，成功才清除。
+function useRetainedPageError(
+  queryError: Error | null,
+  result: ReturnType<typeof useChannelDetail>["data"],
+  channelId: string | undefined
+): Error | null {
+  const [retained, setRetained] = useState<{
+    channelId: string | undefined;
+    error: Error;
+  } | null>(null);
+  useEffect(() => {
+    if (queryError && !result?.channelStats) {
+      setRetained({ channelId, error: queryError });
+    } else if (result?.channelStats) {
+      setRetained(null);
+    }
+  }, [queryError, result, channelId]);
+  return queryError ?? (retained && retained.channelId === channelId ? retained.error : null);
 }

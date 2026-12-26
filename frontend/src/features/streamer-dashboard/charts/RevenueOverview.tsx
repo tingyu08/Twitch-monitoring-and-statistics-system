@@ -13,7 +13,7 @@ import {
 } from "@/lib/api/revenue";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { revenueBreakdown } from "./revenueAggregates";
-import { RevenueErrorState } from "./RevenueErrorState";
+import { RevenueErrorState, RevenueRefreshNotice } from "./RevenueErrorState";
 
 const COLORS = ["#8B5CF6", "#F97316"]; // Purple for subs, Orange for bits
 
@@ -115,7 +115,20 @@ export function RevenueOverview() {
   const loading = overviewQuery.isPending;
   const apiErrorMessage = useApiErrorMessage();
   // VV（ERR-4）：原硬寫英文，改依 code/status 在地化
-  const error = overviewQuery.isError ? apiErrorMessage(overviewQuery.error) : null;
+  // ACN：有資料時背景重抓失敗續顯舊資料（對齊 summary UQ），錯誤
+  // 卡只在無資料時；續顯時以 status 提示帶原因，重抓期間清空
+  // 文字（連續失敗才會再播）。更新失敗優先於 data.stale 徽章
+  // （徽章原本就在畫面上，只留它等於藏掉新失敗），共用同一
+  // status 容器。
+  const error = overviewQuery.isError && !data ? apiErrorMessage(overviewQuery.error) : null;
+  const refreshNotice =
+    overviewQuery.isError && data
+      ? overviewQuery.isFetching
+        ? null
+        : t("refreshFailed", { reason: apiErrorMessage(overviewQuery.error) })
+      : data?.stale
+        ? t("staleOverview")
+        : null;
 
   if (loading) {
     return (
@@ -168,11 +181,7 @@ export function RevenueOverview() {
             </p>
           </div>
         </div>
-        {data.stale && (
-          <p role="status" className="text-xs text-amber-400 mt-4">
-            {t("staleOverview")}
-          </p>
-        )}
+        <RevenueRefreshNotice message={refreshNotice} className="mt-4" />
         <p className="text-xs text-gray-500 mt-4">{t("revenueDisclaimer")}</p>
       </div>
 

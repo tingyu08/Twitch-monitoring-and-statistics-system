@@ -36,11 +36,25 @@
 // role 會讓正常內容殘留 role="alert"。呼叫端仍應讓錯誤區真的
 // 重掛（key 或獨立元件型別），維持「role 與 DOM 插入同一
 // task」的播報前提，cleanup 移除是第二層防護。
+//
+// ACN 擴大適用：channel 頁影片錯誤（一般 claim，chunk 卡先佔槽
+// 時影片錯誤無聲、兩者文案不同是已知代價）、換範圍失敗
+// rangeError（優先 claim：使用者主動操作回饋不可被常駐 chunk
+// 卡在時間窗內吞掉，搶槽共播兩次與原硬編 role 相同不更吵）、
+// streamer／channel 整頁錯誤（一般 claim，整頁取代無同波競爭
+// 者；role 放內層元素不放 main，避免蓋掉地標）、設定載入錯誤。
+// 刻意排除：StreamHourlyDialog 等使用者主動開啟的 modal 內
+// alert（開啟情境本身即脈絡，維持硬編 role）。本檔仍在
+// streamer-dashboard 目錄下，channel 頁跨 feature import 是
+// 已知債（與平行批次衝突、本批不搬），搬共用位置列殘餘。
 const ALERT_SLOT_TAKEOVER_MS = 2000;
 
-let alertSlotHolder: { el: HTMLDivElement; claimedAt: number; priority: boolean } | null = null;
+let alertSlotHolder: { el: HTMLElement; claimedAt: number; priority: boolean } | null = null;
 
-function claim(el: HTMLDivElement, priority: boolean): () => void {
+function claim(el: HTMLElement | null, priority: boolean): () => void {
+  // 回傳 cleanup 的 ref callback React 不會以 null 呼叫；null 只
+  // 為符合 RefCallback 型別（參數含 null），直接 no-op。
+  if (!el) return () => {};
   const now = Date.now();
   if (
     alertSlotHolder === null ||
@@ -59,10 +73,12 @@ function claim(el: HTMLDivElement, priority: boolean): () => void {
   };
 }
 
-export function claimAlertSlot(el: HTMLDivElement): () => void {
+// ACN：參數放寬為 HTMLElement | null，div/p 等不同元素都能直接
+// 當 ref callback（原 HTMLDivElement 限定 div）。
+export function claimAlertSlot(el: HTMLElement | null): () => void {
   return claim(el, false);
 }
 
-export function claimPriorityAlertSlot(el: HTMLDivElement): () => void {
+export function claimPriorityAlertSlot(el: HTMLElement | null): () => void {
   return claim(el, true);
 }

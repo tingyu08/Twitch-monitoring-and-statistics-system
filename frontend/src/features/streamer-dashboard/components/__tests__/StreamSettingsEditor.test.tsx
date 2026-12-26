@@ -549,6 +549,65 @@ describe("StreamSettingsEditor", () => {
     });
   });
 
+  // ACN：管理對話框開著且錯誤區可見時不 toast，由對話框內 alert
+  // 唯一播報（原同文案 toast polite + alert assertive 雙播）
+  it("suppresses the templates toast while the manage dialog error is visible", async () => {
+    const user = userEvent.setup();
+    let rejectTemplates: ((error: Error) => void) | undefined;
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.resolve(
+            createJsonResponse({
+              title: "Current title",
+              gameId: "game-1",
+              gameName: "Old Game",
+              tags: ["alpha"],
+              language: "zh-tw",
+            })
+          );
+        }
+        if (url.endsWith("/api/streamer/templates") && !init?.method) {
+          return new Promise((_resolve, reject) => {
+            rejectTemplates = reject;
+          });
+        }
+        return Promise.resolve(createJsonResponse({}));
+      }
+    );
+
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+    await user.click(screen.getByTitle("manageTemplates"));
+    await act(async () => {
+      rejectTemplates?.(new Error("templates down"));
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("templateLoadError");
+    expect(mockToastError).not.toHaveBeenCalledWith("templateLoadError");
+  });
+
+  // ACN：設定載入錯誤原無 role 也無 toast，走 alert 槽位播報
+  it("announces the settings load error via the alert slot", async () => {
+    (global.fetch as jest.Mock).mockImplementation(
+      (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.endsWith("/api/streamer/settings") && !init?.method) {
+          return Promise.reject(new Error("settings down"));
+        }
+        if (url.endsWith("/api/streamer/templates") && !init?.method) {
+          return Promise.resolve(createJsonResponse([]));
+        }
+        return Promise.resolve(createJsonResponse({}));
+      }
+    );
+
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/loadError/);
+  });
+
   it("covers false ok fetches, duplicate tags, confirm cancellation, and unknown select option", async () => {
     const user = userEvent.setup();
     let resolveTemplates: ((value: unknown) => void) | undefined;

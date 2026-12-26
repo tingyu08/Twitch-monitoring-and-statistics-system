@@ -19,6 +19,7 @@ import { TagsField } from "./TagsField";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
 import { StreamTitleField } from "./StreamTitleField";
 import { ManageTemplatesDialog } from "./ManageTemplatesDialog";
+import { claimAlertSlot } from "../charts/alertSlot";
 
 interface StreamSettingsEditorProps {
   isOpen: boolean;
@@ -79,7 +80,14 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
               <Loader2 className="w-8 h-8 text-purple-400 animate-spin" />
             </div>
           ) : error ? (
-            <div className="flex flex-col items-center justify-center py-12 text-red-400">
+            // ACN：設定載入錯誤原無 role 也無 toast，與模板失敗同波
+            // 時主要錯誤無聲。走 alert 槽位播報，key 防與 spinner
+            // div 沿用節點。
+            <div
+              key="settings-error"
+              ref={claimAlertSlot}
+              className="flex flex-col items-center justify-center py-12 text-red-400"
+            >
               <AlertCircle className="w-12 h-12 mb-4" />
               <p>{error}</p>
             </div>

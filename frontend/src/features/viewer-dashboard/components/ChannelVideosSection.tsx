@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { viewerApi } from "@/lib/api/viewer";
+import { claimAlertSlot } from "@/features/streamer-dashboard/charts/alertSlot";
 import type { PublicChannelVideo, PublicChannelClip } from "@/lib/api/streamer";
 import Image from "next/image";
 
@@ -121,8 +122,10 @@ export function ChannelVideosSection({ channelId }: Props) {
             <div key={i} className="h-48 bg-gray-200 dark:bg-white/5 animate-pulse rounded-xl" />
           ))
         ) : hasError ? (
+          // ACN：納入 alert 槽位（一般 claim），與同頁 chunk 錯誤卡
+          // 同波只播一次；骨架 div 帶 key、空狀態是 p，此 div 真重掛。
           <div
-            role="alert"
+            ref={claimAlertSlot}
             className="col-span-full flex flex-col items-center gap-3 py-10 theme-text-muted bg-gray-50 dark:bg-white/5 rounded-xl border border-dashed border-gray-200 dark:border-white/10"
           >
             <p>{t("loadFailed")}</p>

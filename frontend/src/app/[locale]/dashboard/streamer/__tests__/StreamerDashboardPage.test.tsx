@@ -268,6 +268,34 @@ describe("StreamerDashboardPage", () => {
     expect(mockWarn).toHaveBeenCalled();
   });
 
+  // ACN：整頁錯誤走 alert 槽位播報（role 在內層 div、main 地標
+  // 保留）；主動登出（gate 已有 user）不誤播載入失敗
+  it("announces the full-page error only when no streamer identity was obtained", async () => {
+    mockAuthUser = null;
+    const { unmount } = render(<StreamerDashboard />);
+    expect(screen.getByRole("alert")).toHaveTextContent("dashboardLoadFailed");
+    expect(screen.getByRole("main")).toContainElement(screen.getByRole("alert"));
+    unmount();
+
+    mockAuthUser = {
+      role: "streamer",
+      displayName: "Test Streamer",
+      avatarUrl: "https://example.com/streamer.png",
+      twitchUserId: "123",
+      streamerId: "abc",
+      channelUrl: "https://twitch.tv/test",
+    };
+    const { rerender } = render(<StreamerDashboard />);
+    await waitFor(() => {
+      expect(screen.getByTestId("streamer-header-stub")).toBeInTheDocument();
+    });
+    // 登出：authUser 清空、gate user 保留，錯誤畫面短暫出現不播報
+    mockAuthUser = null;
+    rerender(<StreamerDashboard />);
+    expect(screen.getByText("dashboardLoadFailed")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("shows spinner when UI preferences are not loaded", async () => {
     mockUiPreferences.isLoaded = false;
     render(<StreamerDashboard />);

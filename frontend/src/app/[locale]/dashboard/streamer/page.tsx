@@ -20,6 +20,7 @@ import { StreamSettingsEditor } from "@/features/streamer-dashboard/components/S
 // ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
+import { claimAlertSlot } from "@/features/streamer-dashboard/charts/alertSlot";
 
 import { useStreamerAuthGate } from "./useStreamerAuthGate";
 import { useStreamerBootstrap } from "./useStreamerBootstrap";
@@ -80,11 +81,22 @@ export default function StreamerDashboard() {
   if (error) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center p-4">
-        <p className="text-red-700 dark:text-red-400 mb-4 text-xl">{t("dashboardLoadFailed")}</p>
-        <p className="text-purple-700 dark:text-purple-400/70 mb-4">{error}</p>
-        <p className="text-purple-700 dark:text-purple-300/50 text-sm">
-          {t("dashboardReturningHome")}
-        </p>
+        {/* ACN：整頁錯誤播報走 alert 槽位（一般 claim），role 放
+            內層 div 不蓋 main 地標，key 防與 spinner div 沿用節點。
+            只在 !user（從未取得實況主身分）時 claim：主動登出後
+            gate 的 user 不清空、error 會短暫出現到跳轉為止，不可
+            誤播載入失敗。 */}
+        <div
+          key="streamer-page-error"
+          ref={!user ? claimAlertSlot : undefined}
+          className="flex flex-col items-center"
+        >
+          <p className="text-red-700 dark:text-red-400 mb-4 text-xl">{t("dashboardLoadFailed")}</p>
+          <p className="text-purple-700 dark:text-purple-400/70 mb-4">{error}</p>
+          <p className="text-purple-700 dark:text-purple-300/50 text-sm">
+            {t("dashboardReturningHome")}
+          </p>
+        </div>
       </main>
     );
   }

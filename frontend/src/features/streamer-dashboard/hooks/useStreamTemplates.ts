@@ -54,6 +54,11 @@ export function useStreamTemplates({ isOpen, draft, applyTemplate }: UseStreamTe
 
   // 模板載入失敗要讓使用者知道並可在模板管理裡重試，不能靜默顯示
   // 「尚無儲存的模板」；每次失敗（errorUpdatedAt 變化）toast 一次。
+  // ACN：管理對話框開著且錯誤區實際可見（無快取模板）時不 toast，
+  // 由對話框內 role="alert" 播報，避免同文案 toast（aria-live
+  // polite、且在 aria-modal 面板外）與 alert 雙播；有快取模板時
+  // 錯誤區不渲染、仍須 toast。isOpen 條件防編輯器已關（儲存成功
+  // 關閉）但 showManageTemplatesDialog 殘留 true 時吞掉通知。
   const templatesErrorUpdatedAt = templatesQuery.errorUpdatedAt;
   const toastedTemplatesErrorAtRef = useRef(0);
   useEffect(() => {
@@ -63,7 +68,10 @@ export function useStreamTemplates({ isOpen, draft, applyTemplate }: UseStreamTe
       toastedTemplatesErrorAtRef.current !== templatesErrorUpdatedAt
     ) {
       toastedTemplatesErrorAtRef.current = templatesErrorUpdatedAt;
-      toast.error(t("templateLoadError"));
+      const dialogErrorVisible = isOpen && showManageTemplatesDialog && templates.length === 0;
+      if (!dialogErrorVisible) {
+        toast.error(t("templateLoadError"));
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [templatesErrorUpdatedAt]);
