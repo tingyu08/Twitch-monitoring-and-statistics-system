@@ -15,13 +15,17 @@ interface ChartLoadingProps {
   className?: string;
 }
 
+// ACR：深色 token 以 theme-card（white/10 疊 body via #581c87）為
+// 最差底實算——gray-400 僅 3.25、red-400 2.94、red-300 4.43（標題
+// 非大字）皆不過 AA，改 gray-300（5.74）/red-200（5.84）；revenue
+// 寫死深底與 dialog 底較寬鬆。淺色 gray-600/red-700 過不改。
 export function ChartLoading({ message, className = "h-[300px]" }: ChartLoadingProps) {
   const t = useTranslations("streamer.charts.states");
   return (
     <div className={`flex items-center justify-center ${className}`}>
       <div className="flex flex-col items-center gap-3">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-500"></div>
-        <p className="text-sm text-gray-600 dark:text-gray-400">{message || t("loading")}</p>
+        <p className="text-sm text-gray-600 dark:text-gray-300">{message || t("loading")}</p>
       </div>
     </div>
   );
@@ -39,10 +43,10 @@ export function ChartError({ error, onRetry }: ChartErrorProps) {
   return (
     <div ref={claimAlertSlot} className="flex flex-col items-center justify-center h-[300px] px-4">
       <div className="text-5xl mb-4">⚠️</div>
-      <p className="text-base sm:text-lg font-medium text-red-700 dark:text-red-400 mb-2">
+      <p className="text-base sm:text-lg font-medium text-red-700 dark:text-red-200 mb-2">
         {t("errorTitle")}
       </p>
-      <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 text-center mb-4">
+      <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-300 text-center mb-4">
         {error}
       </p>
       {onRetry && (
@@ -78,11 +82,11 @@ export function ChartEmpty({
 }: ChartEmptyProps) {
   const t = useTranslations("streamer.charts.states");
   return (
-    <div className="flex flex-col items-center justify-center h-[300px] text-gray-600 dark:text-gray-400 px-4">
+    <div className="flex flex-col items-center justify-center h-[300px] text-gray-600 dark:text-gray-300 px-4">
       <div className="text-5xl mb-4">{emoji}</div>
       <p className="text-base sm:text-lg font-medium mb-2">{title || t("emptyTitle")}</p>
       <p className="text-xs sm:text-sm text-center">{description}</p>
-      {hint && <p className="text-xs text-gray-600 dark:text-gray-500 mt-2">{hint}</p>}
+      {hint && <p className="text-xs mt-2">{hint}</p>}
       {actionButton && (
         <button
           onClick={actionButton.onClick}

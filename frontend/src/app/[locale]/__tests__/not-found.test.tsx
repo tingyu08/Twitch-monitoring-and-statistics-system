@@ -14,5 +14,8 @@ describe("NotFound", () => {
     expect(screen.getByRole("main")).toContainElement(
       screen.getByRole("heading", { level: 1, name: "404" })
     );
+    // ACR：描述 gray-500 疊 gray-900 僅 3.67:1，改 gray-400（6.82）
+    expect(screen.getByText("notFoundDescription")).toHaveClass("text-gray-400");
+    expect(screen.getByText("notFoundDescription")).not.toHaveClass("text-gray-500");
   });
 });

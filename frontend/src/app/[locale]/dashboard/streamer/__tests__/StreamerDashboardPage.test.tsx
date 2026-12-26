@@ -252,8 +252,9 @@ describe("StreamerDashboardPage", () => {
     // ACD：裸 red-400 淺底約 2.5:1
     expect(screen.getByText("dashboardLoadFailed")).toHaveClass(
       "text-red-700",
-      "dark:text-red-400"
+      "dark:text-red-300"
     );
+    expect(screen.getByText("dashboardLoadFailed")).not.toHaveClass("dark:text-red-400");
     expect(screen.getByText("dashboardLoadFailed")).not.toHaveClass("text-red-400");
     // ZZ：錯誤分支唯一 main 且含真內容
     expect(screen.getByRole("main")).toContainElement(screen.getByText("dashboardLoadFailed"));
@@ -473,6 +474,8 @@ describe("StreamerDashboardPage", () => {
     render(<StreamerDashboard />);
     await waitFor(() => {
       expect(screen.getByText("allHidden")).toBeInTheDocument();
+      expect(screen.getByText("allHidden")).toHaveClass("dark:text-purple-200");
+      expect(screen.getByText("allHidden")).not.toHaveClass("dark:text-purple-300/70");
     });
     expect(screen.getByText('welcome:{"name":"Streamer"}')).toBeInTheDocument();
     expect(screen.queryByTestId("user-avatar")).not.toBeInTheDocument();

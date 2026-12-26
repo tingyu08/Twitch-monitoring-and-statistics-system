@@ -208,11 +208,13 @@ export function HeatmapChart({ data, range = "30d" }: HeatmapChartProps) {
                 return (
                   <div
                     key={`${dayOfWeek}-${hour}`}
-                    className="h-8 rounded hover:ring-2 hover:ring-blue-400 cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-300 ease-in-out hover:scale-105"
-                    style={{
-                      backgroundColor: color,
-                      animation: `fadeIn 0.5s ease-in-out ${(dayIndex * 24 + hour) * 10}ms both`,
-                    }}
+                    className="heatmap-cell h-8 rounded hover:ring-2 hover:ring-blue-400 cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-300 ease-in-out hover:scale-105"
+                    style={
+                      {
+                        backgroundColor: color,
+                        "--heatmap-delay": `${(dayIndex * 24 + hour) * 10}ms`,
+                      } as React.CSSProperties
+                    }
                     title={t("cellTooltip", {
                       day: DAYS[dayIndex],
                       hour: hour,

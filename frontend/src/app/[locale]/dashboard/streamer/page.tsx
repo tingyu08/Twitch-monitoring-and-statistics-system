@@ -73,7 +73,7 @@ export default function StreamerDashboard() {
     return (
       // ZZ：補 main 地標（原 div，版面不變）
       <main className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-400"></div>
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-600 dark:border-purple-400"></div>
       </main>
     );
   }
@@ -91,9 +91,9 @@ export default function StreamerDashboard() {
           ref={!user ? claimAlertSlot : undefined}
           className="flex flex-col items-center"
         >
-          <p className="text-red-700 dark:text-red-400 mb-4 text-xl">{t("dashboardLoadFailed")}</p>
-          <p className="text-purple-700 dark:text-purple-400/70 mb-4">{error}</p>
-          <p className="text-purple-700 dark:text-purple-300/50 text-sm">
+          <p className="text-red-700 dark:text-red-300 mb-4 text-xl">{t("dashboardLoadFailed")}</p>
+          <p className="text-purple-700 dark:text-purple-200 mb-4">{error}</p>
+          <p className="text-purple-700 dark:text-purple-300 text-sm">
             {t("dashboardReturningHome")}
           </p>
         </div>
@@ -104,7 +104,7 @@ export default function StreamerDashboard() {
   if (!isLoaded) {
     return (
       <main className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-400"></div>
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-600 dark:border-purple-400"></div>
       </main>
     );
   }
@@ -173,7 +173,7 @@ export default function StreamerDashboard() {
         </div>
 
         {visibleCount === 0 && (
-          <div className="mb-8 p-6 rounded-2xl border border-dashed border-purple-300 dark:border-white/20 bg-white/40 dark:bg-white/5 text-center text-purple-700 dark:text-purple-300/70">
+          <div className="mb-8 p-6 rounded-2xl border border-dashed border-purple-300 dark:border-white/20 bg-white/40 dark:bg-white/5 text-center text-purple-700 dark:text-purple-200">
             {t("allHidden")}
           </div>
         )}

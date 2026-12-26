@@ -33,13 +33,14 @@ describe("ChannelPagination", () => {
     const btn = screen.getByRole("button", { name: "9" });
     expect(btn).toHaveClass(
       "text-purple-800",
-      "dark:text-purple-300",
+      "dark:text-purple-200",
       "bg-white/50",
       "dark:bg-white/10"
     );
     expect(btn).not.toHaveClass("text-purple-300");
     const ellipsis = screen.getAllByText("...")[0];
-    expect(ellipsis).toHaveClass("text-purple-700", "dark:text-purple-300/50");
+    expect(ellipsis).toHaveClass("text-purple-700", "dark:text-purple-200");
+    expect(ellipsis).not.toHaveClass("dark:text-purple-300/50");
     expect(ellipsis).not.toHaveClass("text-purple-300/50");
   });
 

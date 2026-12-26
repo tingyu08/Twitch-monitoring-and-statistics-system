@@ -32,7 +32,7 @@ export function StreamerAccountCard({
             href={user?.channelUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-purple-600 dark:text-purple-400 hover:text-purple-500 dark:hover:text-purple-300 text-sm truncate max-w-[200px]"
+            className="text-purple-600 dark:text-purple-300 hover:text-purple-700 dark:hover:text-purple-200 text-sm truncate max-w-[200px]"
           >
             {user?.channelUrl}
           </a>

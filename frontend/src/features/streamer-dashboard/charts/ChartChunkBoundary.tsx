@@ -33,7 +33,7 @@ export function ChartChunkErrorCard({
       ref={announce ? claimAlertSlot : undefined}
       className={`flex flex-col items-center justify-center gap-3 px-4 text-center ${className}`}
     >
-      <p className="flex items-center gap-2 text-base font-medium text-red-700 dark:text-red-400">
+      <p className="flex items-center gap-2 text-base font-medium text-red-700 dark:text-red-200">
         <span aria-hidden="true">⚠️</span>
         {t("streamer.charts.states.errorTitle")}
       </p>

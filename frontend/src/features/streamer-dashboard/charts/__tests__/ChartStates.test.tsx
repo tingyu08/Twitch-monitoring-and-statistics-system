@@ -13,7 +13,8 @@ describe("ChartStates", () => {
       render(<ChartLoading />);
       expect(screen.getByText("loading")).toBeInTheDocument();
       // ACD：裸 gray-400 淺底約 2.4:1，鎖淺/深 token
-      expect(screen.getByText("loading")).toHaveClass("text-gray-600", "dark:text-gray-400");
+      expect(screen.getByText("loading")).toHaveClass("text-gray-600", "dark:text-gray-300");
+      expect(screen.getByText("loading")).not.toHaveClass("dark:text-gray-400");
       expect(screen.getByText("loading")).not.toHaveClass("text-gray-400");
     });
 
@@ -48,9 +49,11 @@ describe("ChartStates", () => {
       expect(screen.getByText("errorTitle")).toBeInTheDocument();
       expect(screen.getByText("API 連線失敗")).toBeInTheDocument();
       // ACD：裸 red-400/gray-400 淺底約 2.6/2.4:1，鎖淺/深 token
-      expect(screen.getByText("errorTitle")).toHaveClass("text-red-700", "dark:text-red-400");
+      expect(screen.getByText("errorTitle")).toHaveClass("text-red-700", "dark:text-red-200");
+      expect(screen.getByText("errorTitle")).not.toHaveClass("dark:text-red-400");
       expect(screen.getByText("errorTitle")).not.toHaveClass("text-red-400");
-      expect(screen.getByText("API 連線失敗")).toHaveClass("text-gray-600", "dark:text-gray-400");
+      expect(screen.getByText("API 連線失敗")).toHaveClass("text-gray-600", "dark:text-gray-300");
+      expect(screen.getByText("API 連線失敗")).not.toHaveClass("dark:text-gray-400");
       expect(screen.getByText("API 連線失敗")).not.toHaveClass("text-gray-400");
     });
 

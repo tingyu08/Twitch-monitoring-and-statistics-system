@@ -144,7 +144,7 @@ export default function ViewerSettingsPage() {
         <div className="text-center text-sm">
           <a
             href="/privacy-policy"
-            className="text-purple-700 hover:text-purple-800 dark:text-purple-400 dark:hover:text-purple-300 underline"
+            className="text-purple-700 hover:text-purple-800 dark:text-purple-300 dark:hover:text-purple-200 underline"
           >
             {t("settings.privacyPolicy")}
           </a>

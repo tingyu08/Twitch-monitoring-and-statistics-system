@@ -36,7 +36,8 @@ describe("ChartChunkBoundary (ABX)", () => {
     expect(screen.getByText("streamer.charts.states.errorTitle")).toBeInTheDocument();
     // ACD：裸 red-400 淺底約 2.6:1（revenue 深底靠 main.dark 走深色版）
     const title = screen.getByText("streamer.charts.states.errorTitle");
-    expect(title).toHaveClass("text-red-700", "dark:text-red-400");
+    expect(title).toHaveClass("text-red-700", "dark:text-red-200");
+    expect(title).not.toHaveClass("dark:text-red-400");
     expect(title).not.toHaveClass("text-red-400");
     expect(screen.getByRole("button", { name: "error.retry" })).toBeInTheDocument();
   });

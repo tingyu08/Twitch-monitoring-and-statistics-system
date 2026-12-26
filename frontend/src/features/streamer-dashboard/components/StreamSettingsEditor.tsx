@@ -307,7 +307,7 @@ function StreamSettingsFooter({
             !settings
           }
           title={isSaveBlockedByTitle ? t("titleRequired") : undefined}
-          className="flex items-center gap-2 px-6 py-2 bg-purple-600 hover:bg-purple-500
+          className="flex items-center gap-2 px-6 py-2 bg-purple-600 hover:bg-purple-700
                        text-white rounded-lg font-medium transition-colors disabled:opacity-50
                        disabled:cursor-not-allowed"
         >

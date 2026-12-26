@@ -278,9 +278,37 @@
   --enter-translate-y: -0.5rem;
 }
 
+/* ACR：Heatmap 168 格 stagger 原 inline animation，reduced-motion
+   無法關閉；改 class + --heatmap-delay 變數。fill 用 backwards
+   不用 both（ACM：both 結束後視同 will-change:transform）。 */
+.heatmap-cell {
+  animation: fadeIn 0.5s ease-in-out var(--heatmap-delay, 0ms) backwards;
+}
+
+@keyframes spinner-fade {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* ACR：reduced-motion 一併涵蓋 pulse 與 Heatmap 入場；spin 不直接
+   關閉——多數 spinner 無伴隨文字，靜止像當機，改透明度呼吸保留
+   「載入中」訊號、移除旋轉。規則不在 @layer 內，蓋得過 utilities。 */
 @media (prefers-reduced-motion: reduce) {
   .animate-in {
     animation: none;
+  }
+
+  .animate-pulse {
+    animation: none;
+  }
+
+  .heatmap-cell {
+    animation: none;
+  }
+
+  .animate-spin {
+    animation: spinner-fade 2s ease-in-out infinite;
   }
 }
 

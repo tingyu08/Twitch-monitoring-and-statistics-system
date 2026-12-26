@@ -59,9 +59,9 @@ const RevenueOverview = withChartBoundary(
 );
 
 const REVENUE_TABS = [
-  ["overview", "bg-green-600"],
+  ["overview", "bg-green-700"],
   ["subscriptions", "bg-purple-600"],
-  ["bits", "bg-orange-600"],
+  ["bits", "bg-orange-700"],
 ] as const;
 
 // ACQ：內容抽成 RevenueContent 由 StreamerAuthGate 包住，auth 確認
@@ -197,7 +197,7 @@ function RevenueContent() {
             <button
               onClick={handleSync}
               disabled={syncing}
-              className="flex items-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-500
+              className="flex items-center gap-2 px-4 py-2 bg-purple-600 hover:bg-purple-700
                          text-white rounded-lg text-sm font-medium transition-colors
                          disabled:opacity-50 disabled:cursor-not-allowed"
             >

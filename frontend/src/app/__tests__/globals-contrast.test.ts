@@ -81,6 +81,21 @@ describe("globals.css 入場動畫（ACM）", () => {
     const reducedAt = css.indexOf("@media (prefers-reduced-motion: reduce)");
     expect(reducedAt).toBeGreaterThan(animateInAt);
     expect(css.slice(reducedAt)).toMatch(/\.animate-in \{\s*animation: none;/);
+    // ACR：reduced 涵蓋 pulse/heatmap-cell；spin 改透明度呼吸不靜止
+    // （多數 spinner 無伴隨文字，animation:none 像當機）
+    expect(css.slice(reducedAt)).toMatch(/\.animate-pulse \{\s*animation: none;/);
+    expect(css.slice(reducedAt)).toMatch(/\.heatmap-cell \{\s*animation: none;/);
+    expect(css.slice(reducedAt)).toMatch(
+      /\.animate-spin \{\s*animation: spinner-fade 2s ease-in-out infinite;/
+    );
+    expect(css).toMatch(/@keyframes spinner-fade \{\s*50% \{\s*opacity: 0\.35;/);
+    // heatmap-cell 規則須在 reduced 區塊之前才蓋得過；fill backwards
+    const heatmapAt = css.indexOf(".heatmap-cell {");
+    expect(heatmapAt).toBeGreaterThan(-1);
+    expect(heatmapAt).toBeLessThan(reducedAt);
+    expect(css).toMatch(
+      /\.heatmap-cell \{\s*animation: fadeIn 0\.5s ease-in-out var\(--heatmap-delay, 0ms\) backwards;/
+    );
     // duration-* 寫入 --tw-duration 供 animate-in 讀取
     expect(css).toMatch(/\.duration-500 \{[^}]*--tw-duration: 500ms;/);
     // 死 keyframes 已刪、Heatmap inline 引用的 fadeIn 保留
@@ -113,8 +128,50 @@ describe("globals.css 入場動畫（ACM）", () => {
     expect(used.size).toBeGreaterThan(0);
     const probe = `${source}\n@source inline("${[...used].join(" ")}");\n`;
     const result = await postcss([tailwindcss()]).process(probe, { from: globalsPath });
+    // ACR：reduced 區塊自帶 .animate-spin/.animate-pulse 規則，只查
+    // 全文會讓 Tailwind 未產生也綠；改查 reduced 區塊之前的 CSS
+    const beforeReduced = result.css.slice(
+      0,
+      result.css.indexOf("@media (prefers-reduced-motion: reduce)")
+    );
     for (const cls of used) {
-      expect(result.css).toContain(`.${cls} {`);
+      expect(beforeReduced).toContain(`.${cls} {`);
     }
   }, 30000);
+});
+
+// ACR：實心紫鈕 hover purple-500 白字約 4.12:1 不過 AA（三處已改
+// 700 階）；Heatmap inline animation reduced-motion 關不掉。掃 src
+// 鎖兩者不回潮，平行批合併帶回舊寫法也會紅。
+describe("ACR 對比與 reduced-motion 掃描鎖", () => {
+  const srcRoot = path.join(__dirname, "..", "..");
+  const tsxFiles: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (entry.name !== "__tests__") walk(full);
+      } else if (entry.name.endsWith(".tsx")) {
+        tsxFiles.push(full);
+      }
+    }
+  };
+  walk(srcRoot);
+
+  it("無 hover:bg-purple-500 實心鈕（白字不過 AA，hover 須 700 階）", () => {
+    const offenders = tsxFiles.filter((file) =>
+      /(?<![\w-])hover:bg-purple-500(?![\w/-])/.test(readFileSync(file, "utf8"))
+    );
+    expect(offenders).toEqual([]);
+  });
+
+  it("HeatmapChart 無 inline animation（改 heatmap-cell class）", () => {
+    const heatmap = readFileSync(
+      path.join(srcRoot, "features/streamer-dashboard/charts/HeatmapChart.tsx"),
+      "utf8"
+    );
+    expect(heatmap).not.toContain("animation:");
+    expect(heatmap).toContain("heatmap-cell");
+    expect(heatmap).toContain("--heatmap-delay");
+  });
 });

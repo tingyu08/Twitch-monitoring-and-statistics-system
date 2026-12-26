@@ -288,6 +288,21 @@ describe("HeatmapChart", () => {
     );
   });
 
+  // ACR：入場動畫改 heatmap-cell class + --heatmap-delay 變數，
+  // reduced-motion 才關得掉（原 inline animation 無法覆寫）
+  it("每格帶 heatmap-cell 且 stagger delay 走 CSS 變數", () => {
+    render(<HeatmapChart data={mockData} />);
+    const cells = screen.getAllByRole("gridcell");
+    expect(cells).toHaveLength(168);
+    for (const cell of cells) {
+      expect(cell).toHaveClass("heatmap-cell");
+      expect((cell as HTMLElement).style.animation).toBe("");
+    }
+    expect((cells[0] as HTMLElement).style.getPropertyValue("--heatmap-delay")).toBe("0ms");
+    expect((cells[25] as HTMLElement).style.getPropertyValue("--heatmap-delay")).toBe("250ms");
+    expect((cells[167] as HTMLElement).style.getPropertyValue("--heatmap-delay")).toBe("1670ms");
+  });
+
   it("uses the sunday index when sunday has the peak activity", () => {
     render(<HeatmapChart data={[{ dayOfWeek: 0, hour: 10, value: 5 }]} />);
 
