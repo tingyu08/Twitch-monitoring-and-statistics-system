@@ -17,7 +17,7 @@ jest.mock("../../utils/job-write-guard", () => ({
 
 const executeRaw = prisma.$executeRaw as jest.Mock;
 
-describe("retention cleanup (AEX #31/#27)", () => {
+describe("retention cleanup", () => {
   const saved = { ...process.env };
   beforeEach(() => {
     jest.clearAllMocks();
@@ -63,5 +63,13 @@ describe("retention cleanup (AEX #31/#27)", () => {
     expect(sql).toContain('"streamerId" IS NULL');
     expect(sql).toContain("NOT EXISTS (SELECT 1 FROM user_follows");
     expect(sql).toContain("NOT EXISTS (SELECT 1 FROM viewer_channel_messages");
+    // 參照過濾必須在取批 LIMIT 之前，否則有參照的候選佔滿一批時
+    // 後面的孤兒永遠清不到、且刪不滿一批就提早停
+    expect(sql.indexOf("NOT EXISTS")).toBeLessThan(sql.indexOf("LIMIT"));
+    // 外層重複純量條件，鎖後重驗擋下期間被認領的頻道
+    expect(sql.match(/"streamerId" IS NULL/g)).toHaveLength(2);
+    expect(sql.match(/"isMonitored" = false/g)).toHaveLength(2);
+    // 小批次（部分關聯表無 channelId 索引，cascade 成本高）
+    expect(executeRaw.mock.calls[0][0].values).toContain(200);
   });
 });

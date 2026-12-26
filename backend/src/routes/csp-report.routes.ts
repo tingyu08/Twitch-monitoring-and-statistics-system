@@ -3,7 +3,7 @@
  *
  * nonce + strict-dynamic 目前只以 Report-Only 送出（frontend/csp.js），
  * 本端點讓線上違規進後端 logger，作為日後評估切換強制版的依據；
- * 是否切換、何時切換仍待使用者拍板（#22 三選一），本批不切換。
+ * 是否切換、何時切換仍待使用者拍板，本端點不切換。
  * Report-Only 的 report-uri 指向同源 /api/csp-report，經前端 rewrite
  * 進後端（單實例彙總才準；放前端 serverless 每 instance 各算各的）。
  *
@@ -94,41 +94,69 @@ function sanitizeDocumentPath(raw: string | undefined): string | undefined {
   }
 }
 
-// 簽名彙總：directive + blocked origin。硬上限防攻擊者用隨機
-// blocked-uri 灌爆 Map 與 log；每分鐘 log 總量另設上限。
+// 簽名彙總：directive + blocked origin。表有硬上限防攻擊者用隨機
+// blocked-uri 灌爆 Map 與 log；滿了淘汰最久未出現的簽名（LRU），
+// 不可滿了就永遠不再收新簽名，否則灌滿後真違規再也不記錄、
+// 會誤導強制版切換判斷。被淘汰的簽名再出現時 count 從 1 重算、
+// 視為首次必記；每分鐘 log 總量另設上限，持續灌新簽名最多把
+// log 頂到該上限（30 筆/分）。首次/每百次到期但撞上每分鐘上限
+// 時不消耗到期資格，下一筆同簽名仍會補記；被壓掉的筆數在換窗
+// 時彙總回報，保留「正在被灌」的訊號。
 const MAX_SIGNATURES = 200;
 const MAX_LOGS_PER_MINUTE = 30;
-const signatureCounts = new Map<string, number>();
-let overflowCount = 0;
+interface SignatureEntry {
+  count: number;
+  logged: boolean;
+  nextLogAt: number;
+}
+const signatureCounts = new Map<string, SignatureEntry>();
 let logWindowStart = 0;
 let logsInWindow = 0;
+let suppressedInWindow = 0;
 
-function shouldLog(signature: string, now: number): { log: boolean; count: number } {
+/** 匯出供測試直接驅動彙總（走 HTTP 會先撞限流，測不到滿表）。 */
+export function shouldLogCspReport(
+  signature: string,
+  now: number
+): { log: boolean; count: number; suppressed: number } {
+  let suppressed = 0;
   if (now - logWindowStart >= 60_000) {
+    suppressed = suppressedInWindow;
+    suppressedInWindow = 0;
     logWindowStart = now;
     logsInWindow = 0;
   }
-  let count: number;
-  if (signatureCounts.has(signature) || signatureCounts.size < MAX_SIGNATURES) {
-    count = (signatureCounts.get(signature) ?? 0) + 1;
-    signatureCounts.set(signature, count);
+  let entry = signatureCounts.get(signature);
+  if (entry) {
+    // 移到尾端標記最近使用，淘汰時先走最久未出現者
+    signatureCounts.delete(signature);
+    entry.count += 1;
   } else {
-    overflowCount += 1;
-    count = overflowCount;
-    signature = "__overflow__";
+    if (signatureCounts.size >= MAX_SIGNATURES) {
+      const oldest = signatureCounts.keys().next().value;
+      if (oldest !== undefined) signatureCounts.delete(oldest);
+    }
+    entry = { count: 1, logged: false, nextLogAt: 100 };
   }
-  const due = count === 1 || count % 100 === 0;
-  if (!due || logsInWindow >= MAX_LOGS_PER_MINUTE) return { log: false, count };
+  signatureCounts.set(signature, entry);
+  const due = !entry.logged || entry.count >= entry.nextLogAt;
+  if (!due) return { log: false, count: entry.count, suppressed };
+  if (logsInWindow >= MAX_LOGS_PER_MINUTE) {
+    suppressedInWindow += 1;
+    return { log: false, count: entry.count, suppressed };
+  }
   logsInWindow += 1;
-  return { log: true, count };
+  entry.logged = true;
+  entry.nextLogAt = entry.count + 100;
+  return { log: true, count: entry.count, suppressed };
 }
 
 /** 測試用：重置彙總狀態。 */
 export function resetCspReportAggregationForTest(): void {
   signatureCounts.clear();
-  overflowCount = 0;
   logWindowStart = 0;
   logsInWindow = 0;
+  suppressedInWindow = 0;
 }
 
 cspReportRoutes.post(
@@ -144,7 +172,12 @@ cspReportRoutes.post(
     const directive =
       report["effective-directive"] ?? report["violated-directive"]?.split(" ")[0] ?? "unknown";
     const blocked = sanitizeBlockedUri(report["blocked-uri"]);
-    const { log, count } = shouldLog(`${directive}|${blocked}`, Date.now());
+    const { log, count, suppressed } = shouldLogCspReport(`${directive}|${blocked}`, Date.now());
+    if (suppressed > 0) {
+      logger.warn("CSP_REPORT", "CSP violation logs suppressed by per-minute cap", {
+        suppressedCount: suppressed,
+      });
+    }
     if (log) {
       logger.warn("CSP_REPORT", "CSP violation reported (Report-Only)", {
         directive,

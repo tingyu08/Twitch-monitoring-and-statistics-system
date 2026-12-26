@@ -17,6 +17,7 @@ import { useUiPreferences } from "@/features/streamer-dashboard/hooks/useUiPrefe
 import { DashboardHeader } from "@/components";
 import { QuickActionsPanel } from "@/features/streamer-dashboard/components/QuickActionsPanel";
 import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
+import { ChunkErrorDialog } from "@/components/ChunkErrorDialog";
 // 直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
@@ -75,6 +76,7 @@ const StreamSettingsEditor = dynamic(
 export default function StreamerDashboard() {
   const t = useTranslations("streamer");
   const tCommon = useTranslations("common");
+  const tRoot = useTranslations();
   const { preferences, togglePreference, isLoaded, visibleCount } = useUiPreferences();
   const { user, loading, error, logout, authUnknown } = useStreamerAuthGate(t);
   // gate 轉錯誤（登出/身分不符）後 user 刻意不清（ACN alert
@@ -228,9 +230,24 @@ export default function StreamerDashboard() {
         </div>
       </main>
 
-      {/* Stream Settings Editor：首次開啟才掛載懶載入 chunk */}
+      {/* Stream Settings Editor：首次開啟才掛載懶載入 chunk。
+          chunk 失敗顯示錯誤對話框（重新整理/關閉），不可 fallback
+          null 讓點「管理設定」沒反應；fallback 綁 isSettingsOpen，
+          boundary 不卸載時關閉後遮罩才會真的消失。resetKeys 讓
+          一般 render 錯誤關掉重開可恢復，chunk 錯誤維持到 reload。 */}
       {settingsMounted && (
-        <SectionErrorBoundary section="streamer-settings-editor" fallback={null}>
+        <SectionErrorBoundary
+          section="streamer-settings-editor"
+          resetKeys={[isSettingsOpen]}
+          fallback={
+            isSettingsOpen ? (
+              <ChunkErrorDialog
+                title={tRoot("error.title")}
+                onClose={() => setIsSettingsOpen(false)}
+              />
+            ) : null
+          }
+        >
           <StreamSettingsEditor isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
         </SectionErrorBoundary>
       )}

@@ -8,13 +8,20 @@ import type { ChatServiceState } from "./twitch-chat-state";
 // 頻道加入/離開、重連 rejoin 與分散式取鎖複查。
 
 /**
- * Twurple join 逾時只拋 plain Error（無 name/code
- * 可判，@twurple/chat ChatClient 原始碼 reject 文案），文案比對集中
- * 於此單點相容層；其餘流程一律以型別/錯誤碼判斷。套件升版改字時
- * 由 twitch-chat 測試斷言原始碼仍含此文案而紅燈提醒。
+ * 判斷 join 失敗是不是 IRC 回覆逾時（可重試），以型別/錯誤碼判，
+ * 不比對文案。@twurple/chat 的 join rejection 形狀：
+ * - 逾時：plain Error（name 恰為 "Error"），或同頻道另一個等待者
+ *   收到廣播的字串碼 "twurple_timeout"。
+ * - 頻道被封/停用：字串碼 "msg_banned" / "msg_channel_suspended"。
+ * - 排隊中 quit：RateLimiterDestroyedError；quit 後 join：TypeError。
+ * - 自家 joinWithTimeout 的 TimeoutError（排隊等太久）：不重試，
+ *   重試只會重用同一個 pending promise 等更久、不送新 JOIN。
+ * 套件升版若改 rejection 形狀，由 twitch-chat 測試守衛原始碼結構
+ * 紅燈提醒更新此相容層。
  */
 export function isIrcReplyTimeoutError(error: unknown): boolean {
-  return error instanceof Error && error.message.includes("Did not receive a reply");
+  if (error === "twurple_timeout") return true;
+  return error instanceof Error && error.name === "Error";
 }
 
 export class ChatChannelManager {
@@ -260,7 +267,8 @@ export class ChatChannelManager {
         } else {
           logger.warn(
             "Twurple Chat",
-            `加入頻道失敗：${channelName}，重試 ${MAX_RETRIES} 次後仍發生 IRC 逾時`
+            `加入頻道失敗：${channelName}，重試 ${MAX_RETRIES} 次後仍發生 IRC 逾時`,
+            error
           );
         }
       } else {

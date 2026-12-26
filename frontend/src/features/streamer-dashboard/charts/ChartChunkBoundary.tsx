@@ -10,8 +10,7 @@ import { useCallback, useState, type ComponentType } from "react";
 import { useTranslations } from "next-intl";
 
 import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
-import { reloadPage } from "@/lib/reload-page";
-import { claimAlertSlot } from "@/lib/alertSlot";
+import { ChunkErrorCard } from "@/components/ChunkErrorCard";
 
 /**
  * chunk/render 失敗時的局部錯誤卡。className 須與該處 dynamic
@@ -29,22 +28,11 @@ export function ChartChunkErrorCard({
 }) {
   const t = useTranslations();
   return (
-    <div
-      ref={announce ? claimAlertSlot : undefined}
-      className={`flex flex-col items-center justify-center gap-3 px-4 text-center ${className}`}
-    >
-      <p className="flex items-center gap-2 text-base font-medium text-red-700 dark:text-red-200">
-        <span aria-hidden="true">⚠️</span>
-        {t("streamer.charts.states.errorTitle")}
-      </p>
-      <button
-        type="button"
-        onClick={reloadPage}
-        className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm transition-colors"
-      >
-        {t("error.retry")}
-      </button>
-    </div>
+    <ChunkErrorCard
+      title={t("streamer.charts.states.errorTitle")}
+      className={className}
+      announce={announce}
+    />
   );
 }
 

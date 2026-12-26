@@ -7,7 +7,10 @@ import express from "express";
 import request from "supertest";
 
 import { logger } from "../../utils/logger";
-import cspReportRoutes, { resetCspReportAggregationForTest } from "../csp-report.routes";
+import cspReportRoutes, {
+  resetCspReportAggregationForTest,
+  shouldLogCspReport,
+} from "../csp-report.routes";
 
 const app = express();
 app.use(cookieParser());
@@ -37,7 +40,7 @@ function report(overrides: Record<string, unknown> = {}) {
   };
 }
 
-describe("POST /api/csp-report (AEY #22)", () => {
+describe("POST /api/csp-report", () => {
   let warnSpy: jest.SpyInstance;
 
   beforeEach(() => {
@@ -107,5 +110,46 @@ describe("POST /api/csp-report (AEY #22)", () => {
       .post("/api/csp-report")
       .send(report({ "blocked-uri": `https://evil.example.com/${"a".repeat(20_000)}` }));
     expect(res.status).toBe(413);
+  });
+});
+
+describe("CSP 簽名彙總 LRU", () => {
+  beforeEach(() => {
+    resetCspReportAggregationForTest();
+  });
+
+  it("表滿 200 後新簽名仍記錄（淘汰最舊），被淘汰者回來 count 重算", () => {
+    // 每分鐘 log 上限 30，推進 now 跨窗避免首次記錄被壓掉
+    for (let i = 0; i < 200; i += 1) {
+      const now = 60_000 * Math.floor(i / 30) + 1_000;
+      expect(shouldLogCspReport(`sig-${i}`, now).log).toBe(true);
+    }
+    const later = 60_000 * 10;
+    // 第 201 種：淘汰最舊的 sig-0，本身首次必記
+    expect(shouldLogCspReport("sig-new", later)).toEqual(
+      expect.objectContaining({ log: true, count: 1 })
+    );
+    // sig-0 已被淘汰，回來視為首次
+    expect(shouldLogCspReport("sig-0", later)).toEqual(
+      expect.objectContaining({ log: true, count: 1 })
+    );
+    // 近期命中的 sig-new 不被淘汰，count 續累且不重複 log
+    expect(shouldLogCspReport("sig-new", later)).toEqual(
+      expect.objectContaining({ log: false, count: 2 })
+    );
+  });
+
+  it("首次撞上每分鐘上限時不消耗資格，下一筆補記且換窗回報 suppressed", () => {
+    for (let i = 0; i < 30; i += 1) {
+      expect(shouldLogCspReport(`burst-${i}`, 1_000).log).toBe(true);
+    }
+    // 第 31 種首次到期但額度已滿：壓掉並計 suppressed
+    expect(shouldLogCspReport("burst-late", 1_000).log).toBe(false);
+    expect(shouldLogCspReport("burst-late", 1_000).log).toBe(false);
+    // 下一窗同簽名補記（count 已累計），且回報上一窗被壓掉的筆數
+    const next = shouldLogCspReport("burst-late", 61_000);
+    expect(next.log).toBe(true);
+    expect(next.count).toBe(3);
+    expect(next.suppressed).toBe(2);
   });
 });

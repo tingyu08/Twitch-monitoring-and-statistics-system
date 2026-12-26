@@ -179,19 +179,11 @@ class TokenValidationService {
         const message =
           typeof rawMessage === "string" && rawMessage ? rawMessage : "Invalid access token";
 
-        // 判斷是過期還是已撤銷。注意：Twitch 對過期和撤銷都回同一個
+        // 不以 message 文案分過期/撤銷：Twitch 對兩者都回同一個
         // "invalid access token"，只看 401 分不出來；真正的判斷在
-        // validateAndUpdateToken() 靠刷新結果做。
-        if (message.toLowerCase().includes("expired")) {
-          return {
-            isValid: false,
-            status: TokenStatus.EXPIRED,
-            message: "Token has expired",
-            shouldRetry: true, // 可嘗試刷新
-            transient: false,
-          };
-        }
-
+        // validateAndUpdateToken() 靠刷新結果做（有 refreshToken
+        // 一律先刷新）。無 refreshToken 時一律 INVALID，message
+        // 保留 Twitch 原文供判讀。
         return {
           isValid: false,
           status: TokenStatus.INVALID,

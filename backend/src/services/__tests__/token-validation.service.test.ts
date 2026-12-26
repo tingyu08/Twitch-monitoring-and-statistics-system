@@ -113,7 +113,7 @@ describe("validateToken", () => {
     expect(result.message).toContain("3600");
   });
 
-  it("returns isValid:false, status:EXPIRED, shouldRetry:true when 401 with expired message", async () => {
+  it("returns INVALID on 401 even with expired wording (no message-text branching)", async () => {
     mockedAxios.get.mockResolvedValue({
       status: 401,
       data: { message: "Token has expired" },
@@ -122,8 +122,9 @@ describe("validateToken", () => {
     const result = await tokenValidationService.validateToken("someToken");
 
     expect(result.isValid).toBe(false);
-    expect(result.status).toBe(TokenStatus.EXPIRED);
-    expect(result.shouldRetry).toBe(true);
+    expect(result.status).toBe(TokenStatus.INVALID);
+    expect(result.shouldRetry).toBe(false);
+    expect(result.message).toBe("Token has expired");
   });
 
   it("returns isValid:false, status:INVALID, shouldRetry:false when 401 with non-expired message", async () => {
@@ -379,7 +380,7 @@ describe("validateAndUpdateToken", () => {
         },
         data: expect.objectContaining({
           failureCount: 3,
-          status: TokenStatus.EXPIRED, // 來自 result.status
+          status: TokenStatus.INVALID, // 來自 result.status（401 不以文案分過期）
         }),
       })
     );

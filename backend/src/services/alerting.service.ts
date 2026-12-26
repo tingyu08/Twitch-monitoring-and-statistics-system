@@ -14,7 +14,7 @@
  * 程序本身掛掉時發不出告警，仍需外部監控（見 docs/technical/pending-decisions.md）。
  */
 import { logger } from "../utils/logger";
-import type { JobStatusEntry } from "../utils/job-status";
+import type { JobStatusEntry, JobStatusName } from "../utils/job-status";
 
 export interface Alert {
   key: string;
@@ -94,13 +94,40 @@ export function queueAlerts(
   return alerts;
 }
 
-/** 每日 job 連錯一次就該報（等 3 次 = 3 天）；其餘用 env 門檻。 */
-const DAILY_JOB_NAMES = new Set([
-  "cleanup-extension-heartbeat-dedup",
-  "data-retention",
-  "validate-tokens",
-  "watch-time-reconciliation",
-]);
+/**
+ * 每個 job 的告警頻率分類，型別強制涵蓋全部 JobStatusName：
+ * 新增 job 未分類就編譯失敗，不會再漏列每日 job。
+ * - daily：每日一輪，連錯一次就該報（等門檻 3 次 = 3 天；worker
+ *   類計數還會被隔天首筆成功歸零，可能永遠到不了門檻）。
+ * - dailyWithCatchUp：每日 cron 但失敗後有補跑重試，維持 env 門檻，
+ *   補跑也連續失敗才報。
+ * - intraday：日內多輪，用 env 門檻。
+ */
+const JOB_ALERT_CADENCE: Record<JobStatusName, "daily" | "dailyWithCatchUp" | "intraday"> = {
+  "aggregate-daily-messages": "intraday",
+  "auto-join-live-channels": "intraday",
+  "channel-stats-sync": "intraday",
+  "cleanup-extension-heartbeat-dedup": "daily",
+  "data-retention": "daily",
+  "stream-status": "intraday",
+  "summary-refresh": "intraday",
+  "summary-refresh-persist": "intraday",
+  // 每日 cron，失敗後每 30 分鐘補跑，約 1 小時累到門檻
+  "sync-subscriptions": "dailyWithCatchUp",
+  "sync-subscriptions-worker": "daily",
+  "sync-user-follows": "intraday",
+  "sync-videos": "intraday",
+  "update-lifetime-stats": "daily",
+  "update-live-status": "intraday",
+  "validate-tokens": "daily",
+  "watch-time-reconciliation": "daily",
+};
+
+const DAILY_JOB_NAMES = new Set<string>(
+  Object.entries(JOB_ALERT_CADENCE)
+    .filter(([, cadence]) => cadence === "daily")
+    .map(([name]) => name)
+);
 
 export interface AlertSignals {
   jobs: JobStatusEntry[];

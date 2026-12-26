@@ -1,17 +1,22 @@
 /**
- * M5：判斷是不是 auth 類錯誤（token 已死）。
- * Twurple 會拋 `InvalidTokenError` / `InvalidTokenTypeError`，以及帶
- * `statusCode` 的 `HttpStatusCodeError`（400/401）；字串比對只當備案。
+ * 判斷是不是 auth 類錯誤（token 已死），只以型別名/狀態碼判，
+ * 不看 message 文案：HttpStatusCodeError 的 message 含請求 URL 與
+ * 回應 body，5xx 的 body 若出現 unauthorized/401 字樣，文案比對會
+ * 把暫時性錯誤誤判成 token 已死並觸發 token 處置。
+ * Twurple 會拋 `InvalidTokenError` / `InvalidTokenTypeError`（無
+ * statusCode，靠 name），以及帶 `statusCode` 的
+ * `HttpStatusCodeError`（400/401 靠狀態碼）。不用 instanceof：
+ * Twurple 以原生動態 import 載入，靜態 import 會被編成 require，
+ * 且 name 判斷對跨 realm 錯誤也成立。
  *
  * 原本是 twitch-chat.service 的私有函式，抽出來讓
  * Helix follow-sync provider 的 onRefreshFailure 共用同一判斷。
  */
 export function isAuthError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
-  const err = error as { name?: string; statusCode?: number; message?: string };
+  const err = error as { name?: string; statusCode?: number };
   if (err.name === "InvalidTokenError" || err.name === "InvalidTokenTypeError") return true;
-  if (err.statusCode === 400 || err.statusCode === 401) return true;
-  return /invalid(\s|_)?token|unauthorized|\b401\b/i.test(err.message ?? "");
+  return err.statusCode === 400 || err.statusCode === 401;
 }
 
 /**

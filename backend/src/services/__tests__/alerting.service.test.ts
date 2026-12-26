@@ -28,7 +28,7 @@ function job(partial: Partial<JobStatusEntry>): JobStatusEntry {
   };
 }
 
-describe("alerting (AEX #63)", () => {
+describe("alerting", () => {
   it("only-truncated partial does not alert; consecutive failed>0 does", () => {
     expect(
       evaluateAlertSignals(
@@ -61,6 +61,38 @@ describe("alerting (AEX #63)", () => {
       "queue:Revenue queue waiting oldest > 120s",
     ]);
     expect(alerts[1]!.severity).toBe("critical");
+  });
+
+  it("update-lifetime-stats 與 sync-subscriptions-worker 每日 job 一次失敗即告警", () => {
+    for (const jobName of ["update-lifetime-stats", "sync-subscriptions-worker"]) {
+      const alerts = evaluateAlertSignals(
+        {
+          jobs: [job({ jobName, consecutiveFailedRuns: 1, lastFailed: 1 })],
+          queueAlertMessages: [],
+        },
+        { jobConsecutiveFailures: 3 }
+      );
+      expect(alerts.map((a) => a.key)).toEqual([`job-failing:${jobName}`]);
+    }
+  });
+
+  it("sync-subscriptions 有補跑，維持門檻：1 次不報、3 次才報", () => {
+    const one = evaluateAlertSignals(
+      {
+        jobs: [job({ jobName: "sync-subscriptions", consecutiveFailedRuns: 1, lastFailed: 1 })],
+        queueAlertMessages: [],
+      },
+      { jobConsecutiveFailures: 3 }
+    );
+    expect(one).toEqual([]);
+    const three = evaluateAlertSignals(
+      {
+        jobs: [job({ jobName: "sync-subscriptions", consecutiveFailedRuns: 3, lastFailed: 1 })],
+        queueAlertMessages: [],
+      },
+      { jobConsecutiveFailures: 3 }
+    );
+    expect(three.map((a) => a.key)).toEqual(["job-failing:sync-subscriptions"]);
   });
 
   it("queueAlerts keeps performance-route thresholds and unavailable signal", () => {

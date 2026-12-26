@@ -956,7 +956,8 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     expect(join).toHaveBeenCalledTimes(3);
     expect(logger.warn).toHaveBeenCalledWith(
       "Twurple Chat",
-      "加入頻道失敗：abc，重試 2 次後仍發生 IRC 逾時"
+      "加入頻道失敗：abc，重試 2 次後仍發生 IRC 逾時",
+      expect.any(Error)
     );
     await service.disconnect();
     timeoutSpy.mockRestore();
@@ -1263,18 +1264,16 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
-  it("joinChannel logs non-timeout errors", async () => {
+  it("joinChannel logs non-timeout errors without retrying", async () => {
     const service = new TwurpleChatService();
-    const join = jest.fn().mockRejectedValue(new Error("forbidden"));
+    // 頻道被封時 Twurple 以字串碼 reject，不是 Error
+    const join = jest.fn().mockRejectedValue("msg_banned");
 
     service["chatClient"] = makeFakeChatClient({ join, quit: jest.fn() });
     await expect(service.joinChannel("abc")).resolves.toBe(false);
 
-    expect(logger.error).toHaveBeenCalledWith(
-      "Twurple Chat",
-      "加入頻道失敗：abc",
-      expect.any(Error)
-    );
+    expect(join).toHaveBeenCalledTimes(1);
+    expect(logger.error).toHaveBeenCalledWith("Twurple Chat", "加入頻道失敗：abc", "msg_banned");
     await service.disconnect();
   });
 
@@ -3089,9 +3088,11 @@ describe("TwurpleChatService ADT split locking", () => {
     expect(service["retryTimer"]).toBeNull();
     await service.disconnect();
   });
-  // Twurple join 逾時文案是唯一文案比對點（isIrcReplyTimeoutError），
-  // 套件升版改字時此測試紅燈，提醒更新相容層。
-  it("Twurple 原始碼仍含 join 逾時文案 (AET #70)", async () => {
+  // join 逾時以型別/錯誤碼判斷（isIrcReplyTimeoutError），前提是
+  // Twurple 的 rejection 形狀不變：逾時 reject plain Error 並廣播
+  // "twurple_timeout" 字串碼、被封/停用 reject 字串碼。套件升版
+  // 改形狀時此測試紅燈，提醒更新相容層。
+  it("Twurple join rejection 形狀仍為逾時 plain Error + twurple_timeout 碼", async () => {
     const fs = await import("fs");
     const path = await import("path");
     const candidates = [
@@ -3100,6 +3101,9 @@ describe("TwurpleChatService ADT split locking", () => {
     ];
     const found = candidates.find((candidate) => fs.existsSync(candidate));
     expect(found).toBeTruthy();
-    expect(fs.readFileSync(found as string, "utf8")).toContain("Did not receive a reply");
+    const source = fs.readFileSync(found as string, "utf8");
+    expect(source).toContain("reject(new Error(");
+    expect(source).toContain("'twurple_timeout'");
+    expect(source).toContain("case 'msg_banned':");
   });
 });

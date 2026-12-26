@@ -16,10 +16,12 @@ import type { DateRange } from "react-day-picker";
 import { useTranslations } from "next-intl";
 
 import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
+import { ChunkErrorCard } from "@/components/ChunkErrorCard";
 
 // 日曆本體懶載入：觸發鈕/狀態/焦點邏輯留首載，打開彈出層才載
 // DayPicker 與 date-fns locale。loading 固定尺寸避免彈出層跳動；
-// chunk 失敗由局部 boundary 接住（彈出層外殼與 Esc/焦點還原仍在）。
+// chunk 失敗由局部 boundary 接住並顯示同尺寸錯誤卡（重新整理），
+// 彈出層外殼與 Esc/焦點還原仍在，不可只留空白方塊。
 const DateRangeCalendar = dynamic(
   () => import("./DateRangeCalendar").then((mod) => mod.DateRangeCalendar),
   {
@@ -273,7 +275,7 @@ export function DateRangePicker({
         >
           <SectionErrorBoundary
             section="date-range-calendar"
-            fallback={<div className="h-[340px] w-[288px]" />}
+            fallback={<ChunkErrorCard className="h-[340px] w-[288px]" />}
           >
             <DateRangeCalendar
               range={range}

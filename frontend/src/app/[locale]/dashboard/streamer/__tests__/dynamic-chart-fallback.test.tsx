@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 // mock next/dynamic 為「chunk 永遠不到」，一直渲染
 // options.loading，鎖 dynamic 圖表 fallback 的高度 class（拿掉 loading
@@ -65,7 +66,11 @@ jest.mock("@/features/streamer-dashboard/hooks/useUiPreferences", () => ({
 }));
 jest.mock("@/components", () => ({ DashboardHeader: () => null }));
 jest.mock("@/features/streamer-dashboard/components/QuickActionsPanel", () => ({
-  QuickActionsPanel: () => null,
+  QuickActionsPanel: ({ onManageSettings }: { onManageSettings: () => void }) => (
+    <button type="button" onClick={onManageSettings}>
+      manage-settings
+    </button>
+  ),
 }));
 jest.mock("@/features/streamer-dashboard/components/StreamSettingsEditor", () => ({
   StreamSettingsEditor: () => null,
@@ -91,12 +96,30 @@ import StreamerDashboard from "../page";
 // StreamerChartSections 已被上方 mock 供 page 用；section 本體的
 // fallback 測試在 dynamic-chart-sections-fallback.test.tsx
 
-describe("ABQ dynamic chart fallback（streamer page）", () => {
+describe("dynamic chart fallback（streamer page）", () => {
   it("GameStatsChart fallback 高 300（對齊內部 ChartLoading）、外層 min-h 預留 352", () => {
     const { container } = render(<StreamerDashboard />);
     const fallback = screen.getByText("loading").parentElement?.parentElement;
     expect(fallback).toHaveClass("h-[300px]");
     expect(container.querySelector(".min-h-\\[352px\\]")).not.toBeNull();
+  });
+
+  // 設定編輯器 chunk 失敗：點管理設定顯示錯誤對話框（非沒反應），
+  // 關閉後遮罩消失，再開又出現（boundary 不卸載、fallback 綁開啟狀態）
+  it("chunk 失敗時設定編輯器顯示錯誤對話框，可關閉再開", async () => {
+    mockChunkFails = true;
+    const user = userEvent.setup();
+    render(<StreamerDashboard />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "manage-settings" }));
+    const dialog = screen.getByRole("dialog", { name: "error.title" });
+    expect(within(dialog).getByRole("button", { name: "error.retry" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "common.close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "manage-settings" }));
+    expect(screen.getByRole("dialog", { name: "error.title" })).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   // GameStats chunk 失敗只顯示同高錯誤卡，頁面其餘部分保留
