@@ -3,7 +3,7 @@ import { prisma } from "../../db/prisma";
 import { twurpleVideoService } from "../../services/twitch-video.service";
 import { cacheManager } from "../../utils/cache-manager";
 import { logger } from "../../utils/logger";
-import { startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
+import { addUtcDays, startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
 import { HourlyStatRange } from "../../types/db-values";
 
 export interface StreamerSummary {
@@ -117,6 +117,19 @@ function startOfUTCWeek(date: Date): Date {
   const day = d.getUTCDay(); // 0 = 週日
   d.setUTCDate(d.getUTCDate() + (day === 0 ? -6 : 1 - day));
   return d;
+}
+
+/**
+ * ADQ（rescore-2 #7）：同頁 range（7d/30d/90d）統一定義——含今天共
+ * days 個完整 UTC 日曆日，cutoff 為今天 UTC 午夜往前 (days-1) 天。
+ * summary、每日 timeSeries、heatmap、game stats 共用，總覽與每日圖
+ * 場次數加總恆等（時數差在每日圖逐日四捨五入 0.1 小時內）。舊版
+ * summary/heatmap/game 用滾動視窗 now-days*24h，與每日圖對不上；
+ * 新視窗平均短半天，上線後總覽數字一次性變小屬預期。week 粒度
+ * 仍往前對齊週一（整週 bucket，涵蓋天數依星期幾而定），不在此定義內。
+ */
+function rangeCutoffDate(now: Date, days: number): Date {
+  return startOfUtcDay(addUtcDays(now, -(days - 1)));
 }
 
 async function getChannelIdByStreamerId(streamerId: string): Promise<string | null> {
@@ -407,7 +420,7 @@ export async function getStreamerSummary(
     async () => {
       const now = new Date();
       const days = resolveRangeDays(range);
-      const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+      const cutoffDate = rangeCutoffDate(now, days);
 
       const channelId = await getChannelIdByStreamerId(streamerId);
 
@@ -475,11 +488,9 @@ export async function getStreamerTimeSeries(
     async () => {
       const now = new Date();
       const days = resolveRangeDays(range);
-      // cutoff 是「今天 UTC 午夜往前 (days-1) 天」，剛好 N 天、
-      // 最後一天是今天且第一天完整。舊寫法 `now - days*DAY` 讓第一天只剩一部分、
-      // 今天不在 key 裡。注意：只有 getStreamerTimeSeries 改這裡；summary、
-      // heatmap、game stats 仍是滾動視窗，同一頁上視窗定義會略有不同（這輪不擴大範圍）。
-      const cutoffDate = new Date(startOfUTCDay(now).getTime() - (days - 1) * DAY_MS);
+      // ADQ：與 summary/heatmap/game stats 共用 rangeCutoffDate 定義
+      //（含今天 N 個完整 UTC 日曆日），同頁加總才對得上。
+      const cutoffDate = rangeCutoffDate(now, days);
       // 週粒度 SQL 下界用 cutoff 所在週的週一：否則第一個 bucket 只統計
       // cutoff 那天到週日，但 key 標的是那週週一，第一根柱子會被低估。
       const queryCutoffDate = granularity === "week" ? startOfUTCWeek(cutoffDate) : cutoffDate;
@@ -640,7 +651,7 @@ export async function getStreamerHeatmap(
   if (range === HourlyStatRange.DAYS_7) days = 7;
   if (range === HourlyStatRange.DAYS_90) days = 90;
 
-  const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+  const cutoffDate = rangeCutoffDate(now, days);
 
   const channel = await prisma.channel.findFirst({
     where: { streamerId },
@@ -786,7 +797,7 @@ export async function getStreamerGameStats(
       let days = 30;
       if (range === HourlyStatRange.DAYS_7) days = 7;
       if (range === HourlyStatRange.DAYS_90) days = 90;
-      const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+      const cutoffDate = rangeCutoffDate(now, days);
 
       const channel = await prisma.channel.findFirst({ where: { streamerId } });
       if (!channel) {
@@ -818,7 +829,7 @@ export async function getChannelGameStats(
       let days = 30;
       if (range === HourlyStatRange.DAYS_7) days = 7;
       if (range === HourlyStatRange.DAYS_90) days = 90;
-      const cutoffDate = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
+      const cutoffDate = rangeCutoffDate(now, days);
 
       return getGameStatsByChannelId(channelId, cutoffDate);
     },

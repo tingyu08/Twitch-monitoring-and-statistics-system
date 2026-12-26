@@ -182,6 +182,54 @@ describe("StreamerService", () => {
   });
 
   // ============================================================
+  // ADQ（rescore-2 #7）：同頁 range 統一定義
+  // ============================================================
+  describe("range cutoff unification (ADQ)", () => {
+    // now 固定 2026-03-11T15:30Z；期望值寫死 ISO，不用同一公式重算。
+    // 舊滾動視窗 7d cutoff 會是 2026-03-04T15:30Z，與每日圖對不上。
+    const cases = [
+      ["7d", "2026-03-05T00:00:00.000Z"],
+      ["30d", "2026-02-10T00:00:00.000Z"],
+      ["90d", "2025-12-12T00:00:00.000Z"],
+    ] as const;
+
+    const queryCutoffs = (): string[] =>
+      (prisma.$queryRaw as jest.Mock).mock.calls.flatMap((call) =>
+        ((call[0] as { values?: unknown[] }).values ?? [])
+          .filter((v): v is Date => v instanceof Date)
+          .map((v) => v.toISOString())
+      );
+
+    it.each(cases)(
+      "summary/timeSeries(day)/heatmap/gameStats share the %s calendar cutoff",
+      async (range, expected) => {
+        jest.useFakeTimers();
+        try {
+          jest.setSystemTime(new Date("2026-03-11T15:30:00.000Z"));
+          const runs: Array<() => Promise<unknown>> = [
+            () => getStreamerSummary(`s_adq_summary_${range}`, range),
+            () => getStreamerTimeSeries(`s_adq_ts_${range}`, range, "day"),
+            () => getStreamerHeatmap(`s_adq_heatmap_${range}`, range),
+            () => getStreamerGameStats(`s_adq_game_${range}`, range),
+            () => getChannelGameStats(`c_adq_game_${range}`, range),
+          ];
+          for (const run of runs) {
+            jest.clearAllMocks();
+            cacheManager.clear();
+            (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+            (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+            (prisma.$executeRaw as jest.Mock).mockResolvedValue(0);
+            await run();
+            expect(queryCutoffs()).toContain(expected);
+          }
+        } finally {
+          jest.useRealTimers();
+        }
+      }
+    );
+  });
+
+  // ============================================================
   // getStreamerTimeSeries
   // ============================================================
   describe("getStreamerTimeSeries", () => {

@@ -2453,7 +2453,7 @@ export interface paths {
         };
         /**
          * 公開每小時直播統計（參數實為 channelId）
-         * @description 錯誤回應：400 channelId 格式不合法、sessionId 與 date 皆缺或格式不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；404 場次不存在或不屬於此頻道（SESSION_NOT_FOUND）、以 date 查詢時頻道不存在（CHANNEL_NOT_FOUND）
+         * @description 只回真實採樣點，場次無採樣資料回空陣列（不產生估算曲線）；錯誤回應：400 channelId 格式不合法、sessionId 與 date 皆缺或格式不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；404 場次不存在或不屬於此頻道（SESSION_NOT_FOUND）、以 date 查詢時頻道不存在（CHANNEL_NOT_FOUND）
          */
         get: {
             parameters: {

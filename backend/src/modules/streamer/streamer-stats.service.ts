@@ -192,20 +192,10 @@ export async function getPublicViewerTrends(channelId: string, range: ViewerTren
 }
 
 type HourlySession = {
-  id: string;
-  startedAt: Date;
-  durationSeconds: number | null;
-  avgViewers: number | null;
-  peakViewers: number | null;
   metrics: Array<{ timestamp: Date; viewerCount: number }>;
 };
 
 const HOURLY_SESSION_SELECT = {
-  id: true,
-  startedAt: true,
-  durationSeconds: true,
-  avgViewers: true,
-  peakViewers: true,
   metrics: {
     orderBy: { timestamp: "asc" as const },
     select: {
@@ -218,51 +208,13 @@ const HOURLY_SESSION_SELECT = {
 function buildHourlyFromSession(
   session: HourlySession
 ): Array<{ timestamp: string; viewers: number }> {
-  // 1. 如果有真實數據 (Metrics)，優先使用
-  if (session.metrics && session.metrics.length > 0) {
-    return session.metrics.map((m: { timestamp: Date; viewerCount: number }) => ({
-      timestamp: m.timestamp.toISOString(),
-      viewers: m.viewerCount,
-    }));
-  }
-
-  // 2. 如果沒有真實數據，且無法模擬 (無 duration/avg)，回傳空
-  if (!session.durationSeconds || !session.avgViewers) {
-    return [];
-  }
-
-  // 3. Fallback: 使用模擬演算法 (舊資料/未能採集到時使用)
-  const durationHours = Math.ceil(session.durationSeconds / 3600);
-  const result = [];
-  const avg = session.avgViewers;
-  const peak = session.peakViewers || avg * 1.2;
-
-  for (let i = 0; i < durationHours; i++) {
-    // 模擬曲線：中間高，兩邊低
-    // 使用正弦波模擬: sin(0..PI) -> 0..1..0
-    const progress = (i + 0.5) / durationHours; // 0.1 ~ 0.9
-    const curve = Math.sin(progress * Math.PI); // 0 ~ 1 ~ 0
-
-    // 基礎值是平均值的 80%，加上曲線部分帶來的增量
-    let viewers = avg * 0.8 + (peak - avg * 0.8) * curve;
-
-    // 加入一點隨機波動 (+- 5%)
-    const noise = 1 + (Math.random() * 0.1 - 0.05);
-    viewers *= noise;
-
-    // 確保不超過 Peak，不低於 0
-    viewers = Math.min(peak, Math.max(0, viewers));
-
-    // 計算該小時的準確時間
-    const pointTime = new Date(session.startedAt.getTime() + i * 60 * 60 * 1000);
-
-    result.push({
-      timestamp: pointTime.toISOString(),
-      viewers: Math.round(viewers),
-    });
-  }
-
-  return result;
+  // ADQ（rescore-2 #6）：只回真實採樣。無 metrics 回空陣列（前端顯示
+  // 無採樣空狀態）；舊版用正弦波+亂數依 avg/peak 編造曲線且未標示，
+  // 形狀不來自任何觀測，已移除——平均/峰值在趨勢圖與場次列表另有真值。
+  return (session.metrics ?? []).map((m) => ({
+    timestamp: m.timestamp.toISOString(),
+    viewers: m.viewerCount,
+  }));
 }
 
 /**
@@ -287,8 +239,6 @@ export async function getPublicStreamHourlyBySession(channelId: string, targetSe
       where: { id: targetSessionId, channelId },
       select: HOURLY_SESSION_SELECT,
     });
-    // buildHourlyFromSession 含 Math.random 模擬曲線，必須留在
-    // factory 內，否則每次請求曲線都不同。
     return session ? buildHourlyFromSession(session) : null;
   };
   // 進行中場次走短 TTL 快取（30 秒），避免公開端點

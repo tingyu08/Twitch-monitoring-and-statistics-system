@@ -122,7 +122,7 @@
     "viewerTrendsDesc": "Showing data from {count} streams",
     "clickForDetails": "Click for Details",
     "hourlyAnalysis": "Hourly Viewer Analysis",
-    "noHourlyData": "No detailed analysis data",
+    "noHourlyData": "No hourly viewer samples recorded",
     "hourlyLoadFailed": "Failed to load hourly data. Please try again.",
     "viewers": "Viewers",
     "sessionCount": "{count} streams",

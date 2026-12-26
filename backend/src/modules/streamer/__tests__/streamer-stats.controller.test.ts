@@ -863,50 +863,40 @@ describe("streamer-stats.controller", () => {
       } as unknown as Request;
       const res = mockRes();
       await getPublicStreamHourlyHandler(req, res);
-      expect(res.json).toHaveBeenCalled();
-      const data = (res.json as jest.Mock).mock.calls[0][0] as Array<{ viewers: number }>;
-      expect(data.length).toBe(2);
+      // ADQ：唯一有資料路徑，完整鎖定真採樣原樣回傳
+      expect(res.json).toHaveBeenCalledWith([
+        { timestamp: "2026-01-01T10:00:00.000Z", viewers: 100 },
+        { timestamp: "2026-01-01T10:30:00.000Z", viewers: 120 },
+      ]);
     });
 
-    it("uses fallback simulation when no metrics but has duration/avg", async () => {
-      (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
-        id: "s1",
-        startedAt: new Date("2026-01-01T10:00:00Z"),
-        durationSeconds: 7200,
-        avgViewers: 100,
-        peakViewers: 150,
-        metrics: [],
-      });
-      const req = {
-        params: { streamerId: "ch1" },
-        query: { date: "2026-01-01" },
-      } as unknown as Request;
-      const res = mockRes();
-      await getPublicStreamHourlyHandler(req, res);
-      expect(res.json).toHaveBeenCalled();
-      const data = (res.json as jest.Mock).mock.calls[0][0] as Array<{ viewers: number }>;
-      expect(data.length).toBeGreaterThan(0);
-    });
-
-    it("uses avg * 1.2 as peak fallback when peakViewers is null", async () => {
-      (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
-        id: "s1",
-        startedAt: new Date("2026-01-01T10:00:00Z"),
-        durationSeconds: 3600,
-        avgViewers: 100,
-        peakViewers: null,
-        metrics: [],
-      });
-      const req = {
-        params: { streamerId: "ch1" },
-        query: { date: "2026-01-01" },
-      } as unknown as Request;
-      const res = mockRes();
-      await getPublicStreamHourlyHandler(req, res);
-      const data = (res.json as jest.Mock).mock.calls[0][0] as Array<{ viewers: number }>;
-      expect(data.length).toBe(1);
-      expect(data[0].viewers).toBeGreaterThan(0);
-    });
+    // ADQ（rescore-2 #6）：無採樣一律回 []，不得依 duration/avg/peak
+    // 編造曲線。mock 保留 duration/avg/peak（endedAt 補上走已結束
+    // 分支），日後有人加回 fallback 會紅。
+    it.each([
+      { durationSeconds: 7200, avgViewers: 100, peakViewers: 150 },
+      { durationSeconds: 3600, avgViewers: 100, peakViewers: null },
+    ])(
+      "returns [] when ended session has no metrics (%o)",
+      async ({ durationSeconds, avgViewers, peakViewers }) => {
+        (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
+          id: "s1",
+          startedAt: new Date("2026-01-01T10:00:00Z"),
+          endedAt: new Date("2026-01-01T12:00:00Z"),
+          durationSeconds,
+          avgViewers,
+          peakViewers,
+          metrics: [],
+        });
+        const req = {
+          params: { streamerId: "ch1" },
+          query: { date: "2026-01-01" },
+        } as unknown as Request;
+        const res = mockRes();
+        await getPublicStreamHourlyHandler(req, res);
+        expect(res.json).toHaveBeenCalledWith([]);
+      }
+    );
 
     it("returns empty array when session has no durationSeconds", async () => {
       (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
