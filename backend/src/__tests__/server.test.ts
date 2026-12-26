@@ -503,7 +503,8 @@ describe("server 啟動編排（VZ / TEST-4）", () => {
       Record<string, (...args: unknown[]) => unknown>,
       { deadlineMs: number },
     ];
-    expect(opts).toEqual({ deadlineMs: 10000 });
+    // AET（#74）：排水期限 8s < 強制退出 9.5s
+    expect(opts).toEqual({ deadlineMs: 8000 });
     expect(deps.httpServer).toBe(loaded.httpServer);
 
     deps.stopAcceptingHeartbeats();

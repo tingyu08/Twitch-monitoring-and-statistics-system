@@ -14,6 +14,7 @@ import path from "path";
 import express from "express";
 import cookieParser from "cookie-parser";
 import request from "supertest";
+import { TimeoutError } from "../utils/timeout.utils";
 
 jest.mock("../db/prisma", () => {
   const mockPrisma: Record<string, unknown> = {
@@ -264,7 +265,9 @@ describe("收益端點回應符合 openapi schema（真 controller/service，moc
   });
 
   it("查詢逾時 504 符合 Error schema", async () => {
-    mockPrisma.subscriptionSnapshot.findFirst.mockRejectedValue(new Error("QUERY_TIMEOUT"));
+    mockPrisma.subscriptionSnapshot.findFirst.mockRejectedValue(
+      new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT")
+    );
     const res = await request(app)
       .get("/api/streamer/revenue/overview")
       .set("Cookie", streamerCookie);

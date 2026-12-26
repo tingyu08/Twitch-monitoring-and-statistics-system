@@ -617,9 +617,9 @@ describe("DataExportService", () => {
       jest.spyOn(fs.promises, "readdir").mockResolvedValue([] as any);
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([]);
 
-      const cleaned = await service.cleanupExpiredExports();
+      const result = await service.cleanupExpiredExports();
 
-      expect(cleaned).toBe(0);
+      expect(result).toEqual({ cleaned: 0, failed: 0 });
       expect(prisma.exportJob.updateMany).not.toHaveBeenCalled();
       expect(logger.info).not.toHaveBeenCalled();
     });
@@ -635,23 +635,20 @@ describe("DataExportService", () => {
       (prisma.exportJob.updateMany as jest.Mock).mockResolvedValueOnce({ count: 3 });
       jest.spyOn(fs.promises, "readdir").mockResolvedValue([] as any);
 
-      const accessSpy = jest.spyOn(fs.promises, "access").mockImplementation(async (targetPath) => {
-        if (targetPath === "/tmp/b.zip") {
-          throw new Error("ENOENT");
-        }
-      });
-
+      // AET（#75）：直接 unlink，ENOENT 算不存在、EACCES 計 failed
       const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockImplementation(async (targetPath) => {
+        if (targetPath === "/tmp/b.zip") {
+          throw Object.assign(new Error("missing"), { code: "ENOENT" });
+        }
         if (targetPath === "/tmp/c.zip") {
-          throw new Error("unlink denied");
+          throw Object.assign(new Error("denied"), { code: "EACCES" });
         }
       });
 
-      const cleaned = await service.cleanupExpiredExports();
+      const result = await service.cleanupExpiredExports();
 
-      expect(cleaned).toBe(1);
-      expect(accessSpy).toHaveBeenCalledTimes(3);
-      expect(unlinkSpy).toHaveBeenCalledTimes(2);
+      expect(result).toEqual({ cleaned: 1, failed: 1 });
+      expect(unlinkSpy).toHaveBeenCalledTimes(3);
       expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
         where: { id: { in: ["job-a", "job-b", "job-c"] } },
         data: {
@@ -659,11 +656,12 @@ describe("DataExportService", () => {
           status: "expired",
         },
       });
+      // 彙總 log 只記 errno，不記路徑
       expect(logger.error).toHaveBeenCalledWith(
         "DataExport",
-        "清理匯出檔案失敗",
-        expect.any(Error)
+        expect.stringContaining("清理匯出檔案失敗 1 筆（errorCode：EACCES×1）")
       );
+      expect(JSON.stringify((logger.error as jest.Mock).mock.calls)).not.toContain("/tmp/c.zip");
       expect(logger.info).toHaveBeenCalledWith("DataExport", "已清理 1 個過期的匯出檔案");
     });
 
@@ -680,9 +678,9 @@ describe("DataExportService", () => {
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
       const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
 
-      const cleaned = await service.cleanupExpiredExports();
+      const result = await service.cleanupExpiredExports();
 
-      expect(cleaned).toBe(1);
+      expect(result).toEqual({ cleaned: 1, failed: 0 });
       expect(unlinkSpy).toHaveBeenCalledWith("/tmp/f.zip");
       expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
         where: { id: { in: ["job-failed"] } },
@@ -718,9 +716,9 @@ describe("DataExportService", () => {
       });
       const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
 
-      const cleaned = await service.cleanupExpiredExports();
+      const result = await service.cleanupExpiredExports();
 
-      expect(cleaned).toBe(1);
+      expect(result).toEqual({ cleaned: 1, failed: 0 });
       expect(unlinkSpy).toHaveBeenCalledTimes(1);
       expect(unlinkSpy).toHaveBeenCalledWith(
         expect.stringContaining("viewer-data-export-abcd1234-2026-01-01")
@@ -749,9 +747,9 @@ describe("DataExportService", () => {
       jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
       const rmSpy = jest.spyOn(fs.promises, "rm").mockResolvedValue(undefined);
 
-      const cleaned = await service.cleanupExpiredExports();
+      const result = await service.cleanupExpiredExports();
 
-      expect(cleaned).toBe(1);
+      expect(result).toEqual({ cleaned: 1, failed: 0 });
       expect(rmSpy).toHaveBeenCalledTimes(1);
       expect(rmSpy).toHaveBeenCalledWith(expect.stringContaining("job-old"), {
         recursive: true,

@@ -11,7 +11,7 @@ import {
   TwitchPermissionDeniedError,
   TwitchReauthRequiredError,
 } from "../../utils/errors";
-import { TimeoutError, withTimeout } from "../../utils/timeout.utils";
+import { isTimeoutWithCode, TimeoutError, withTimeout } from "../../utils/timeout.utils";
 import { startOfUtcDay } from "../../utils/iso-date";
 import { REVENUE_SHARE, SUBSCRIPTION_SYNC } from "../../config/revenue.config";
 import { AccountType, TokenStatus } from "../../types/db-values";
@@ -57,12 +57,17 @@ export class RevenueSubscriptionSync {
       this.syncInFlight.set(streamerId, inner);
     }
     try {
-      // VW：統一 withTimeout；仍以 message 比對 SYNC_OVERALL_TIMEOUT，
-      // 不可用 instanceof TimeoutError——內層分頁逾時同為 TimeoutError，
+      // VW：統一 withTimeout；AET（#70）：以專屬錯誤碼比對，
+      // 不可只 instanceof TimeoutError——內層分頁逾時同型別，
       // 誤判會提前釋放 in-flight 鎖。
-      await withTimeout(inner, this.SYNC_TIMEOUT_MS, "SYNC_OVERALL_TIMEOUT");
+      await withTimeout(
+        inner,
+        this.SYNC_TIMEOUT_MS,
+        "SYNC_OVERALL_TIMEOUT",
+        "SYNC_OVERALL_TIMEOUT"
+      );
     } catch (error) {
-      if (error instanceof Error && error.message === "SYNC_OVERALL_TIMEOUT") {
+      if (isTimeoutWithCode(error, "SYNC_OVERALL_TIMEOUT")) {
         // inner 可能久未 settle（各 Twurple 請求雖包 15 秒逾時，
         // 分頁與重試仍可累積），逾時就釋放
         // in-flight 讓下次重抓；舊 inner 若晚到寫入仍會清快取

@@ -1576,9 +1576,10 @@ describe("viewer.service", () => {
       prisma.$executeRaw.mockRejectedValueOnce(new Error("write error"));
 
       await expect(syncSummaryStatsFromLifetime("viewer-1")).resolves.toBeUndefined();
-      expect(log.debug).toHaveBeenCalledWith(
+      // AET（#75）：降級改 warn 可見，不再只記 debug
+      expect(log.warn).toHaveBeenCalledWith(
         "ViewerService",
-        "從 lifetime_stats 同步摘要統計失敗",
+        "從 lifetime_stats 同步摘要統計失敗（降級顯示舊摘要）",
         expect.any(Error)
       );
     });

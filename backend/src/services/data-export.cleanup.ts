@@ -11,13 +11,23 @@ import {
   EXPORT_EXPIRY_HOURS,
   EXPORT_NAME_PREFIX,
   STALE_PROCESSING_JOB_TTL_MS,
-  pathExists,
 } from "./data-export.shared";
+
+export interface ExportCleanupResult {
+  cleaned: number;
+  /** AET（#75）：刪檔失敗筆數（分欄計數，同一檔在 row 清理與 sweep
+   * 各失敗一次會各計一次），供 job 標 partial 與彙總 log。 */
+  failed: number;
+}
+
+function errnoOf(error: unknown): string {
+  return (error as NodeJS.ErrnoException | null)?.code ?? "unknown";
+}
 
 /**
  * 清理過期的匯出檔案
  */
-export async function cleanupExpiredExports(): Promise<number> {
+export async function cleanupExpiredExports(): Promise<ExportCleanupResult> {
   const now = new Date();
 
   // 找到所有過期的匯出任務
@@ -33,20 +43,24 @@ export async function cleanupExpiredExports(): Promise<number> {
   });
 
   let cleaned = 0;
+  let failed = 0;
+  const failureErrnos: string[] = [];
   const expiredJobIds = expiredJobs.map((job) => job.id);
 
+  // AET（#75）：直接 unlink，只有 ENOENT 算不存在；舊 pathExists 把
+  // EACCES 當不存在會不刪、不記、還清掉 downloadPath 變孤兒。
   const deleteResults = await Promise.allSettled(
     expiredJobs
       .map((job) => job.downloadPath)
       .filter((downloadPath): downloadPath is string => Boolean(downloadPath))
       .map(async (downloadPath) => {
-        const exists = await pathExists(downloadPath);
-        if (!exists) {
-          return false;
+        try {
+          await fs.promises.unlink(downloadPath);
+          return true;
+        } catch (error) {
+          if (errnoOf(error) === "ENOENT") return false;
+          throw error;
         }
-
-        await fs.promises.unlink(downloadPath);
-        return true;
       })
   );
 
@@ -54,7 +68,8 @@ export async function cleanupExpiredExports(): Promise<number> {
     if (result.status === "fulfilled" && result.value) {
       cleaned++;
     } else if (result.status === "rejected") {
-      logger.error("DataExport", "清理匯出檔案失敗", result.reason);
+      failed++;
+      failureErrnos.push(errnoOf(result.reason));
     }
   }
 
@@ -74,30 +89,49 @@ export async function cleanupExpiredExports(): Promise<number> {
   // expiresAt 在建立 job 時就設定（EXPORT_EXPIRY_HOURS 後），檔案 mtime
   // 一定晚於這個時間，所以超過「有效期 + 1 小時」的 ZIP 一定已經過期，
   // 不需要查 DB 對照。只比對 .zip，不碰還在產生中的暫存目錄。
-  cleaned += await sweepOrphanExportZips(now);
+  const orphanSweep = await sweepOrphanExportZips(now);
+  cleaned += orphanSweep.swept;
+  failed += orphanSweep.failed;
+  failureErrnos.push(...orphanSweep.failureErrnos);
   // 匯出中途 process 被 kill 會留下含個資明文的暫存目錄。
   cleaned += await sweepStaleExportTempDirs(now);
 
   if (cleaned > 0) {
     logger.info("DataExport", `已清理 ${cleaned} 個過期的匯出檔案`);
   }
+  if (failed > 0) {
+    // 彙總只記 errno 分佈，不記路徑（檔名含 viewerId 前綴）。
+    const counts = new Map<string, number>();
+    for (const errno of failureErrnos) counts.set(errno, (counts.get(errno) ?? 0) + 1);
+    logger.error(
+      "DataExport",
+      `清理匯出檔案失敗 ${failed} 筆（errorCode：${Array.from(
+        counts,
+        ([errno, count]) => `${errno}×${count}`
+      ).join(", ")}），檔案留待下輪 sweep`
+    );
+  }
 
-  return cleaned;
+  return { cleaned, failed };
 }
 
 /**
  * 掃描 EXPORT_DIR，刪除超過有效期的孤兒匯出 ZIP（DB 裡沒有對應 row、
  * 或 row 的 downloadPath 已經不在了）。失敗只 log，不影響呼叫端。
  */
-async function sweepOrphanExportZips(now: Date): Promise<number> {
+async function sweepOrphanExportZips(
+  now: Date
+): Promise<{ swept: number; failed: number; failureErrnos: string[] }> {
   const cutoffMs = now.getTime() - (EXPORT_EXPIRY_HOURS + 1) * 60 * 60 * 1000;
   let swept = 0;
+  let failed = 0;
+  const failureErrnos: string[] = [];
   let fileNames: string[];
   try {
     fileNames = await fs.promises.readdir(EXPORT_DIR);
   } catch (error) {
     logger.error("DataExport", "掃描匯出目錄失敗", error);
-    return 0;
+    return { swept: 0, failed: 1, failureErrnos: [errnoOf(error)] };
   }
 
   for (const fileName of fileNames) {
@@ -113,11 +147,13 @@ async function sweepOrphanExportZips(now: Date): Promise<number> {
       await fs.promises.unlink(filePath);
       swept++;
     } catch (error) {
-      logger.error("DataExport", `清理孤兒匯出檔案失敗（${filePath}）`, error);
+      if (errnoOf(error) === "ENOENT") continue;
+      failed++;
+      failureErrnos.push(errnoOf(error));
     }
   }
 
-  return swept;
+  return { swept, failed, failureErrnos };
 }
 
 /** EXPORT_DIR 下以匯出前綴開頭、非 .zip 的項目（暫存目錄候選）。 */

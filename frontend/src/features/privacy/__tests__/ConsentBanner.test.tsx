@@ -43,7 +43,7 @@ describe("ConsentBanner", () => {
     render(<ConsentBannerWrapper />);
 
     await waitFor(() => {
-      expect(screen.getByText(/我們重視您的隱私/i)).toBeInTheDocument();
+      expect(screen.getByText("title")).toBeInTheDocument();
     });
   });
 
@@ -55,10 +55,10 @@ describe("ConsentBanner", () => {
     render(<ConsentBannerWrapper />);
 
     await waitFor(() => {
-      expect(screen.getByText(/接受全部/i)).toBeInTheDocument();
+      expect(screen.getByText("acceptAll")).toBeInTheDocument();
     });
 
-    const acceptBtn = screen.getByText(/接受全部/i);
+    const acceptBtn = screen.getByText("acceptAll");
     fireEvent.click(acceptBtn);
 
     await waitFor(() => {
@@ -74,10 +74,10 @@ describe("ConsentBanner", () => {
     render(<ConsentBannerWrapper />);
 
     await waitFor(() => {
-      expect(screen.getByText(/自訂設定/i)).toBeInTheDocument();
+      expect(screen.getByText("customize")).toBeInTheDocument();
     });
 
-    const customizeBtn = screen.getByText(/自訂設定/i);
+    const customizeBtn = screen.getByText("customize");
     fireEvent.click(customizeBtn);
 
     await waitFor(() => {
@@ -129,20 +129,30 @@ describe("ConsentBanner", () => {
     const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     (httpClient as jest.Mock)
       .mockResolvedValueOnce({ hasConsent: false }) // Check status
-      .mockRejectedValueOnce(new Error("Accept failed")); // Accept all fails
+      .mockRejectedValueOnce(new Error("Accept failed")) // Accept all fails
+      .mockResolvedValueOnce({}); // Retry succeeds
 
     render(<ConsentBannerWrapper />);
 
     await waitFor(() => {
-      expect(screen.getByText(/接受全部/i)).toBeInTheDocument();
+      expect(screen.getByText("acceptAll")).toBeInTheDocument();
     });
 
-    const acceptBtn = screen.getByText(/接受全部/i);
+    const acceptBtn = screen.getByText("acceptAll");
     fireEvent.click(acceptBtn);
 
+    // AET（#72）：失敗可見提示（role=alert）+ 可重試，不寫 localStorage
     await waitFor(() => {
-      expect(consoleErrorSpy).toHaveBeenCalledWith("接受同意失敗:", expect.any(Error));
+      expect(screen.getByRole("alert")).toHaveTextContent("acceptFailed");
     });
+    expect(consoleErrorSpy).toHaveBeenCalledWith("接受同意失敗:", expect.any(Error));
+    expect(localStorage.getItem("consent_banner_shown")).toBeNull();
+
+    fireEvent.click(screen.getByText("retryAccept"));
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+    expect(localStorage.getItem("consent_banner_shown")).toBe("true");
 
     consoleErrorSpy.mockRestore();
   });
@@ -153,9 +163,9 @@ describe("ConsentBanner", () => {
 
     render(<ConsentBanner onAcceptAll={onAcceptAll} onCustomize={onCustomize} />);
 
-    expect(screen.getByText(/我們重視您的隱私/i)).toBeInTheDocument();
-    expect(screen.getByText(/接受全部/i)).toBeInTheDocument();
-    expect(screen.getByText(/自訂設定/i)).toBeInTheDocument();
+    expect(screen.getByText("title")).toBeInTheDocument();
+    expect(screen.getByText("acceptAll")).toBeInTheDocument();
+    expect(screen.getByText("customize")).toBeInTheDocument();
   });
 
   it("ConsentBanner onAcceptAll is called when button is clicked", () => {
@@ -164,7 +174,7 @@ describe("ConsentBanner", () => {
 
     render(<ConsentBanner onAcceptAll={onAcceptAll} onCustomize={onCustomize} />);
 
-    fireEvent.click(screen.getByText(/接受全部/i));
+    fireEvent.click(screen.getByText("acceptAll"));
     expect(onAcceptAll).toHaveBeenCalledTimes(1);
   });
 
@@ -174,7 +184,7 @@ describe("ConsentBanner", () => {
 
     render(<ConsentBanner onAcceptAll={onAcceptAll} onCustomize={onCustomize} />);
 
-    fireEvent.click(screen.getByText(/自訂設定/i));
+    fireEvent.click(screen.getByText("customize"));
     expect(onCustomize).toHaveBeenCalledTimes(1);
   });
 

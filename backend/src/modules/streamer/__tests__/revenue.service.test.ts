@@ -179,7 +179,7 @@ describe("RevenueService", () => {
   it("getSubscriptionStats rethrows QUERY_TIMEOUT", async () => {
     jest
       .spyOn(service as any, "withQueryTimeout")
-      .mockRejectedValueOnce(new Error("QUERY_TIMEOUT"));
+      .mockRejectedValueOnce(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
 
     await expect(service.getSubscriptionStats("streamer-1", 30)).rejects.toThrow("QUERY_TIMEOUT");
     expect(logger.error).toHaveBeenCalledWith(
@@ -212,7 +212,7 @@ describe("RevenueService", () => {
     jest.spyOn(service as any, "ensureBitsDailyAggFresh").mockResolvedValue(undefined);
     jest
       .spyOn(service as any, "withQueryTimeout")
-      .mockRejectedValueOnce(new Error("QUERY_TIMEOUT"));
+      .mockRejectedValueOnce(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
 
     await expect(service.getBitsStats("streamer-1", 30)).rejects.toThrow("QUERY_TIMEOUT");
     expect(logger.error).toHaveBeenCalledWith(
@@ -258,7 +258,7 @@ describe("RevenueService", () => {
     jest.spyOn(service as any, "ensureBitsDailyAggFresh").mockResolvedValue(undefined);
     jest
       .spyOn(service as any, "withQueryTimeout")
-      .mockRejectedValueOnce(new Error("QUERY_TIMEOUT"));
+      .mockRejectedValueOnce(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
     (cacheManager.get as jest.Mock).mockReturnValue({
       subscriptions: {
         current: 1,
@@ -739,7 +739,7 @@ describe("RevenueService", () => {
     jest.spyOn(service as any, "ensureBitsDailyAggFresh").mockResolvedValue(undefined);
     jest
       .spyOn(service as any, "withQueryTimeout")
-      .mockRejectedValueOnce(new Error("QUERY_TIMEOUT"));
+      .mockRejectedValueOnce(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
     (cacheManager.get as jest.Mock).mockReturnValue(undefined);
 
     await expect(service.getRevenueOverview("streamer-1")).rejects.toThrow("QUERY_TIMEOUT");

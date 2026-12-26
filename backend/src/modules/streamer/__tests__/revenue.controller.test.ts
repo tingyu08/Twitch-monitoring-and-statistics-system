@@ -89,6 +89,7 @@ import { cacheManager } from "../../../utils/cache-manager";
 import { prisma } from "../../../db/prisma";
 import { logger } from "../../../utils/logger";
 import PDFDocument from "pdfkit";
+import { TimeoutError } from "../../../utils/timeout.utils";
 
 // --- Helpers ---
 function makeReq(overrides: Partial<AuthRequest> = {}): AuthRequest {
@@ -808,7 +809,9 @@ describe("RevenueController", () => {
     // 第 6 輪審查 BU：service 逾時往上丟 QUERY_TIMEOUT，PDF 匯出回 504 而非 500 / 空報表
     it("returns 504 QUERY_TIMEOUT when pdf data query times out", async () => {
       (revenueService.getSubscriptionStats as jest.Mock).mockResolvedValue([]);
-      (revenueService.getBitsStats as jest.Mock).mockRejectedValue(new Error("QUERY_TIMEOUT"));
+      (revenueService.getBitsStats as jest.Mock).mockRejectedValue(
+        new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT")
+      );
       (revenueService.getRevenueOverview as jest.Mock).mockResolvedValue({});
       const pdfSpy = jest.spyOn(revenueController as any, "streamPdfExport");
       const req = makeReq({ query: { format: "pdf", days: "30" } });

@@ -11,7 +11,7 @@ import PDFDocument from "pdfkit";
 import { cacheManager } from "../../utils/cache-manager";
 import { SYNC_TIMEOUT_MS, PDF_EXPORT, QUERY_LIMITS } from "../../config/revenue.config";
 import { logger } from "../../utils/logger";
-import { TimeoutError, withTimeout } from "../../utils/timeout.utils";
+import { isTimeoutWithCode, TimeoutError, withTimeout } from "../../utils/timeout.utils";
 import {
   SubscriptionLimitExceededError,
   TwitchPermissionDeniedError,
@@ -47,7 +47,7 @@ function parseIntParam(
 }
 
 // VW（QUA-7）：查詢逾時統一走 withTimeout，不再三處手刻 Promise.race。
-// 25 秒須短於反向代理請求逾時；訊息維持 QUERY_TIMEOUT 供 catch 判斷。
+// 25 秒須短於反向代理請求逾時；AET（#70）：catch 以 TimeoutError.code 判斷。
 const QUERY_TIMEOUT_MS = 25000;
 
 function sendQueryTimeout(res: Response) {
@@ -65,6 +65,7 @@ export class RevenueController {
       const overview = await withTimeout(
         revenueService.getRevenueOverview(streamerId),
         QUERY_TIMEOUT_MS,
+        "QUERY_TIMEOUT",
         "QUERY_TIMEOUT"
       );
 
@@ -72,7 +73,7 @@ export class RevenueController {
     } catch (error) {
       const err = error as Error;
 
-      if (err.message === "QUERY_TIMEOUT") {
+      if (isTimeoutWithCode(err, "QUERY_TIMEOUT")) {
         logger.warn("RevenueController", "Revenue overview query timeout");
         return sendQueryTimeout(res);
       }
@@ -102,6 +103,7 @@ export class RevenueController {
       const stats = await withTimeout(
         revenueService.getSubscriptionStats(streamerId, days),
         QUERY_TIMEOUT_MS,
+        "QUERY_TIMEOUT",
         "QUERY_TIMEOUT"
       );
 
@@ -109,7 +111,7 @@ export class RevenueController {
     } catch (error) {
       const err = error as Error;
 
-      if (err.message === "QUERY_TIMEOUT") {
+      if (isTimeoutWithCode(err, "QUERY_TIMEOUT")) {
         logger.warn("RevenueController", "Subscription stats query timeout");
         return sendQueryTimeout(res);
       }
@@ -139,6 +141,7 @@ export class RevenueController {
       const stats = await withTimeout(
         revenueService.getBitsStats(streamerId, days),
         QUERY_TIMEOUT_MS,
+        "QUERY_TIMEOUT",
         "QUERY_TIMEOUT"
       );
 
@@ -146,7 +149,7 @@ export class RevenueController {
     } catch (error) {
       const err = error as Error;
 
-      if (err.message === "QUERY_TIMEOUT") {
+      if (isTimeoutWithCode(err, "QUERY_TIMEOUT")) {
         logger.warn("RevenueController", "Bits stats query timeout");
         return sendQueryTimeout(res);
       }
@@ -184,11 +187,12 @@ export class RevenueController {
       const supporters = await withTimeout(
         revenueService.getTopSupporters(streamerId, limit),
         QUERY_TIMEOUT_MS,
+        "QUERY_TIMEOUT",
         "QUERY_TIMEOUT"
       );
       return res.json(supporters);
     } catch (error) {
-      if ((error as Error).message === "QUERY_TIMEOUT") {
+      if (isTimeoutWithCode(error, "QUERY_TIMEOUT")) {
         logger.warn("RevenueController", "Top supporters query timeout");
         return sendQueryTimeout(res);
       }
@@ -342,6 +346,7 @@ export class RevenueController {
               revenueService.getRevenueOverview(streamerId),
             ]),
             QUERY_TIMEOUT_MS,
+            "QUERY_TIMEOUT",
             "QUERY_TIMEOUT"
           );
 
@@ -350,7 +355,7 @@ export class RevenueController {
         } catch (pdfError) {
           // service 逾時改往上丟 QUERY_TIMEOUT，PDF 匯出也回 504，
           // 不再產生空表格 / 全 0 的報表或籠統的 500。
-          if ((pdfError as Error).message === "QUERY_TIMEOUT") {
+          if (isTimeoutWithCode(pdfError, "QUERY_TIMEOUT")) {
             logger.warn("RevenueController", "Revenue PDF export query timeout");
             return sendQueryTimeout(res);
           }
@@ -379,7 +384,7 @@ export class RevenueController {
       // ZM：CSV 資料查詢逾時回 504（與 PDF 一致），不再籠統 500。
       // PDF 分支有自己的 catch 並 return，能到這裡的 QUERY_TIMEOUT
       // 只來自 CSV 資料段，且必在寫 header 之前，可乾淨回 JSON。
-      if ((error as Error).message === "QUERY_TIMEOUT") {
+      if (isTimeoutWithCode(error, "QUERY_TIMEOUT")) {
         logger.warn("RevenueController", "Revenue CSV export query timeout");
         return sendQueryTimeout(res);
       }
@@ -403,6 +408,7 @@ export class RevenueController {
     const data = await withTimeout(
       getRevenueCsvExportData(streamerId, days),
       QUERY_TIMEOUT_MS,
+      "QUERY_TIMEOUT",
       "QUERY_TIMEOUT"
     );
 

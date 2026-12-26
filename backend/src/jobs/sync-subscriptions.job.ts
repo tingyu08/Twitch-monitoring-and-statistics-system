@@ -10,7 +10,7 @@ import { revenueSyncQueue, type RevenueSyncJobData } from "../utils/revenue-sync
 import type { QueueAttemptInfo } from "../utils/queue-adapter";
 import { isNonRetryableError } from "../utils/non-retryable-error";
 import { retryDatabaseOperation } from "../utils/db-retry";
-import { withTimeout } from "../utils/timeout.utils";
+import { isTimeoutWithCode, withTimeout } from "../utils/timeout.utils";
 import {
   recordJobFailure,
   recordJobSuccess,
@@ -121,8 +121,8 @@ export async function processRevenueSyncJob(
 
   // cron sync 後先清舊快取再 prewarm，否則使用者看到
   // 的是 sync 前的舊數字直到 TTL 到期。ZF：整段序列包總逾時，
-  // 只吞自己的逾時（專屬 message 比對，內層 TimeoutError 同型別
-  // 不可 instanceof 判斷），其他錯誤照舊往外拋走佇列重試。
+  // 只吞自己的逾時（AET #70：專屬錯誤碼比對，內層 TimeoutError
+  // 同型別不可只 instanceof 判斷），其他錯誤照舊往外拋走佇列重試。
   try {
     await withTimeout(
       (async () => {
@@ -130,10 +130,11 @@ export async function processRevenueSyncJob(
         await deps.prewarmRevenueCache(streamerId);
       })(),
       CACHE_PREWARM_TIMEOUT_MS,
+      CACHE_PREWARM_TIMEOUT_MESSAGE,
       CACHE_PREWARM_TIMEOUT_MESSAGE
     );
   } catch (error) {
-    if (!(error instanceof Error) || error.message !== CACHE_PREWARM_TIMEOUT_MESSAGE) {
+    if (!isTimeoutWithCode(error, CACHE_PREWARM_TIMEOUT_MESSAGE)) {
       throw error;
     }
     logger.warn(

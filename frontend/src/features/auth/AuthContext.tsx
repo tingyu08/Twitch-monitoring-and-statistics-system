@@ -62,9 +62,9 @@ function isTransientAuthError(err: unknown): boolean {
   return err instanceof HttpClientError
     ? err.status >= 500 || err.status === 429
     : err instanceof TypeError ||
-        // VV（ERR-4）：逾時改帶 code 判斷，訊息開頭保留相容
-        (err as { code?: unknown })?.code === "REQUEST_TIMEOUT" ||
-        (err instanceof Error && err.message.startsWith("Request timed out"));
+        // VV（ERR-4）/AET（#70）：逾時只認 code，不再比對 message 文案
+        // （不用 instanceof：多支測試 automock httpClient 未匯出該類別）。
+        (err as { code?: unknown })?.code === "REQUEST_TIMEOUT";
 }
 
 function getRetryAfterMs(err: unknown): number {

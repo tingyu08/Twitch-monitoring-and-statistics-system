@@ -7,6 +7,16 @@ import type { ChatServiceState } from "./twitch-chat-state";
 // ADT（rescore-2 #1）：自 twitch-chat.service 拆出，行為與原版完全相同。
 // 頻道加入/離開、重連 rejoin 與分散式取鎖複查。
 
+/**
+ * AET（rescore-2 #70）：Twurple join 逾時只拋 plain Error（無 name/code
+ * 可判，@twurple/chat ChatClient 原始碼 reject 文案），文案比對集中
+ * 於此單點相容層；其餘流程一律以型別/錯誤碼判斷。套件升版改字時
+ * 由 twitch-chat 測試斷言原始碼仍含此文案而紅燈提醒。
+ */
+export function isIrcReplyTimeoutError(error: unknown): boolean {
+  return error instanceof Error && error.message.includes("Did not receive a reply");
+}
+
 export class ChatChannelManager {
   constructor(private state: ChatServiceState) {}
 
@@ -239,7 +249,7 @@ export class ChatChannelManager {
       return true;
     } catch (error) {
       // IRC 連線超時：嘗試重試
-      if (error instanceof Error && error.message.includes("Did not receive a reply")) {
+      if (isIrcReplyTimeoutError(error)) {
         if (retryCount < MAX_RETRIES) {
           logger.debug(
             "Twurple Chat",

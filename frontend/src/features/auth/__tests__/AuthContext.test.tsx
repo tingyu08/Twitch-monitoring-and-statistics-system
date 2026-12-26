@@ -319,6 +319,20 @@ describe("AuthContext / AuthProvider", () => {
     expect(mockGetMe).toHaveBeenCalledTimes(1);
   });
 
+  // AET（#70）：只有 message 文案、無 code 的逾時錯誤不重試
+  it("getMe 只有訊息文案的逾時錯誤時不重試", async () => {
+    mockGetMe.mockRejectedValueOnce(new Error("Request timed out after 15000ms"));
+    render(
+      <AuthProvider>
+        <Consumer />
+      </AuthProvider>
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+    });
+    expect(mockGetMe).toHaveBeenCalledTimes(1);
+  });
+
   it("getMe Logging out 時不重試", async () => {
     mockGetMe.mockRejectedValueOnce(new Error("Logging out"));
     render(
@@ -890,7 +904,6 @@ describe("AuthContext / AuthProvider", () => {
   it.each([
     ["TypeError 網路錯誤", new TypeError("Failed to fetch")],
     ["只有 code 的逾時錯誤", Object.assign(new Error("boom"), { code: "REQUEST_TIMEOUT" })],
-    ["只有訊息開頭的逾時錯誤", new Error("Request timed out after 15000ms")],
   ])("getMe %s 時退避重試 (AAM)", async (_label, failure) => {
     jest.useFakeTimers();
     mockGetMe.mockRejectedValueOnce(failure).mockResolvedValueOnce(makeViewer());
@@ -997,7 +1010,7 @@ describe("AuthContext / AuthProvider", () => {
   it.each([
     ["401", new HttpClientError("unauthorized", 401)],
     ["403", new HttpClientError("forbidden", 403)],
-    ["Logging out", new Error("Logging out")],
+    ["Logging out", Object.assign(new Error("Logging out"), { code: "LOGGING_OUT" })],
   ])("回前景重驗遇 %s 時清除 user (AAM)", async (_label, failure) => {
     await renderLoggedInThenFocus(() => mockGetMe.mockRejectedValueOnce(failure));
     await waitFor(() => {

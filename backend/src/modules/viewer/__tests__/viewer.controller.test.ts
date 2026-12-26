@@ -8,6 +8,7 @@ import { getAdaptiveTTL, cacheManager, CacheTTL } from "../../../utils/cache-man
 import { logger } from "../../../utils/logger";
 import { getViewerMessageStats } from "../viewer-message-stats.service";
 import { getChannelStats, getFollowedChannels, recordConsent } from "../viewer.service";
+import { BffTimeoutError } from "../../../utils/errors";
 
 jest.mock("../viewer.service", () => ({
   recordConsent: jest.fn(),
@@ -1053,6 +1054,47 @@ describe("ViewerController", () => {
         "BFF 查詢偏慢：頻道 channel-1 耗時 2001ms"
       );
       nowSpy.mockRestore();
+    });
+  });
+
+  // AET（#70）：BFF 逾時/主統計失敗以型別判斷，message 文案不決定流程
+  describe("getChannelDetailAll typed errors (AET #70)", () => {
+    const req = () =>
+      makeReq({
+        user: { viewerId: "viewer-1" } as AuthRequest["user"],
+        params: { channelId: "channel-1" },
+        query: { days: "30" },
+      });
+
+    it("主統計失敗回 503 SERVICE_UNAVAILABLE", async () => {
+      mockedGetChannelStats.mockRejectedValue(new Error("db down"));
+      mockedGetViewerMessageStats.mockResolvedValue({
+        channelId: "channel-1",
+        summary: { totalMessages: 0 },
+      } as Awaited<ReturnType<typeof getViewerMessageStats>>);
+      mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
+        gameStats: [],
+        viewerTrends: [],
+      });
+      const res = makeRes();
+      await controller.getChannelDetailAll(req(), res);
+      expect(res.status).toHaveBeenCalledWith(503);
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Channel stats unavailable",
+        code: "SERVICE_UNAVAILABLE",
+      });
+    });
+
+    it("BffTimeoutError 回 504；同文案 plain Error 回 500", async () => {
+      mockedCacheManager.getOrSetWithTags.mockRejectedValueOnce(new BffTimeoutError());
+      const res1 = makeRes();
+      await controller.getChannelDetailAll(req(), res1);
+      expect(res1.status).toHaveBeenCalledWith(504);
+
+      mockedCacheManager.getOrSetWithTags.mockRejectedValueOnce(new Error("BFF_TIMEOUT"));
+      const res2 = makeRes();
+      await controller.getChannelDetailAll(req(), res2);
+      expect(res2.status).toHaveBeenCalledWith(500);
     });
   });
 });

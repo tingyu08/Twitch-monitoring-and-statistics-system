@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
-import { Suspense } from "react";
 import { headers } from "next/headers";
-import { ConsentBannerClient } from "@/components/ConsentBannerClient";
 import { Providers } from "@/components/Providers";
 import "./globals.css";
 
@@ -63,9 +61,8 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <Providers nonce={nonce}>
           {children}
           <Toaster />
-          <Suspense fallback={null}>
-            <ConsentBannerClient />
-          </Suspense>
+          {/* AET（#72）：ConsentBanner 移至 [locale] layout 的
+              NextIntlClientProvider 內，文案 i18n 才有 provider。 */}
         </Providers>
         {process.env.NEXT_PUBLIC_GA_ID && (
           <GoogleAnalytics gaId={process.env.NEXT_PUBLIC_GA_ID} nonce={nonce} />

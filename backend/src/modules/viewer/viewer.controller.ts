@@ -15,6 +15,7 @@ import { getSingleStringValue, getStringWithDefault } from "../../utils/request-
 import { getChannelGameStatsAndViewerTrendsForRange } from "../streamer/streamer.service";
 import { getViewerMessageStats } from "./viewer-message-stats.service";
 import { parseStatsDate } from "../../utils/iso-date";
+import { BffTimeoutError, ChannelStatsUnavailableError } from "../../utils/errors";
 
 // BFF 慢查詢門檻：低於此不記慢查詢 log，避免正常延遲洗版（可用 env 調整）
 const BFF_SLOW_QUERY_THRESHOLD_MS = readEnv("BFF_SLOW_QUERY_THRESHOLD_MS");
@@ -248,7 +249,7 @@ export class ViewerController {
 
           let timeoutId: NodeJS.Timeout | undefined;
           const timeoutPromise = new Promise<never>((_, reject) => {
-            timeoutId = setTimeout(() => reject(new Error("BFF_TIMEOUT")), this.BFF_TIMEOUT_MS);
+            timeoutId = setTimeout(() => reject(new BffTimeoutError()), this.BFF_TIMEOUT_MS);
             timeoutId.unref?.();
           });
 
@@ -288,7 +289,7 @@ export class ViewerController {
 
           if (channelStatsResult.status === "rejected") {
             // 主統計失敗回 503，不可用 200+null 覆寫前端好資料
-            throw new Error("CHANNEL_STATS_UNAVAILABLE");
+            throw new ChannelStatsUnavailableError();
           }
           // AES（rescore-2 #66）：明確標示部分失敗區塊，前端顯示提示
           // 而非區塊直接消失。null 本身亦只代表子查詢失敗（成功必回
@@ -332,10 +333,10 @@ export class ViewerController {
 
       return res.json(result);
     } catch (err) {
-      if (err instanceof Error && err.message === "CHANNEL_STATS_UNAVAILABLE") {
+      if (err instanceof ChannelStatsUnavailableError) {
         return sendError(res, 503, "SERVICE_UNAVAILABLE", "Channel stats unavailable");
       }
-      if (err instanceof Error && err.message === "BFF_TIMEOUT") {
+      if (err instanceof BffTimeoutError) {
         logger.error("BFF", `BFF 查詢逾時（${this.BFF_TIMEOUT_MS}ms）：頻道 ${channelId}`);
         return sendError(res, 504, "GATEWAY_TIMEOUT", "Gateway Timeout");
       }

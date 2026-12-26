@@ -19,7 +19,8 @@
  * - auth token 類沿用 auth.controller 既有命名：格式錯誤/過期
  *   AUTH_TOKEN_INVALID、tokenVersion 失效 AUTH_TOKEN_INVALIDATED、
  *   viewer 不存在 AUTH_USER_NOT_FOUND；extension 不另加前綴。
- * - 限流一律 RATE_LIMITED（前端 useApiErrorMessage 對照表有專屬翻譯）。
+ * - 本站限流 RATE_LIMITED；Twitch 上游限流 TWITCH_RATE_LIMITED（AET #71，
+ *   streamer settings 429，帶 Retry-After）。兩者前端皆有專屬翻譯。
  * - 前端保留字 REQUEST_TIMEOUT/SESSION_REFRESH_UNAVAILABLE/
  *   INVALID_RESPONSE 是 httpClient 合成的，後端不得另作他義。
  *

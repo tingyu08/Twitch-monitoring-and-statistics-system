@@ -89,7 +89,7 @@ export class HttpClientError extends Error {
  * （useApiErrorMessage），但刻意不繼承 HttpClientError、不帶 status：
  * AuthContext 對 HttpClientError 只認 5xx/429 為暫時錯誤，逾時改型別
  * 會讓 getMe 逾時被當登出；useChartData 對 4xx 不重試，帶 408 也會
- * 改變重試行為。message 維持原文，既有以訊息開頭判斷的路徑不受影響。
+ * 改變重試行為。AET（#70）：流程只認 code，message 只呈現。
  */
 export class RequestTimeoutError extends Error {
   readonly code = "REQUEST_TIMEOUT";

@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { locales, type Locale } from "@/i18n";
 
 import { ExtensionStaleNotice } from "@/features/auth/ExtensionStaleNotice";
+import { ConsentBannerClient } from "@/components/ConsentBannerClient";
 import { LoggingOutGate } from "@/features/auth/LoggingOutGate";
 import { SocketProvider } from "@/features/socket/SocketProvider";
 
@@ -38,6 +39,8 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
       </SocketProvider>
       {/* 第 6 輪審查 DH：extension 失效時提示重新整理 */}
       <ExtensionStaleNotice />
+      {/* AET（#72）：在 provider 內、LoggingOutGate 外，登出中不被 gate 擋 */}
+      <ConsentBannerClient />
     </NextIntlClientProvider>
   );
 }

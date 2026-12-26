@@ -288,20 +288,28 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   }
 });
 
+// AET（#73）：落盤失敗（配額等）不可擋送出——catch 後回 null 照樣送，
+// 比「先送後存、worker 被殺遺失」不更糟。
+async function savePendingBestEffort(session: WatchSession): Promise<string | null> {
+  try {
+    return await savePendingSession(session);
+  } catch (error) {
+    console.warn("[Bmad BG] Failed to persist pending session, submitting anyway", error);
+    return null;
+  }
+}
+
 async function handlePeriodicSubmit() {
   if (currentSession && currentSession.heartbeatCount > 0) {
     const sessionToSubmit = { ...currentSession };
 
-    // 重置計數但保留 session
+    // AET（#73）：先落盤 pending 再重置 current 並送出。舊順序先寫
+    // current（已重置）才存 pending，兩步之間 worker 被殺舊段遺失。
+    // 只有暫時性失敗、限流、認證過期才留 pending；成功/永久失敗移除。
+    const pendingId = await savePendingBestEffort(sessionToSubmit);
     currentSession.heartbeatCount = 0;
     currentSession.startTime = new Date().toISOString();
     await persistCurrentSession();
-
-    // 持久化由呼叫端負責。submitWithBackoff 只回狀態不存；
-    // 只有暫時性失敗（5xx/網路）、限流、認證過期才留 pending，永久 4xx
-    // （rejected）與無法歸屬（dropped）不留。
-    // 先落盤 pending 再送，worker 中途結束不遺失；成功/永久失敗再移除
-    const pendingId = await savePendingSession(sessionToSubmit);
     const status = await submitWithBackoff(sessionToSubmit);
     if (
       pendingId &&
@@ -547,12 +555,21 @@ async function handleHeartbeat(channel: string, timestamp: string) {
     };
     console.log(`[Bmad BG] New session: ${channel}`);
 
-    // 如果正在看別的頻道，提交舊的
+    // 如果正在看別的頻道，提交舊的。AET（#73）：先落盤 pending(舊)
+    // → 寫入新 session → 送出 → 終態移除。舊順序先送後存，送出期間
+    // 又有心跳/alarm 寫入新 session 後 worker 被殺，舊段遺失。
+    // 落盤回 null（無法歸屬/配額）仍送出，讓 submitOnce 記錄丟棄原因。
     if (previousSession && previousSession.heartbeatCount > 0) {
-      // 持久化由呼叫端負責（見 handlePeriodicSubmit 的註解）。
+      const pendingId = await savePendingBestEffort(previousSession);
+      await persistCurrentSession();
       const status = await submitWithBackoff(previousSession);
-      if (status === "transient" || status === "rate-limited" || status === "auth-pending") {
-        await savePendingSession(previousSession);
+      if (
+        pendingId &&
+        status !== "transient" &&
+        status !== "rate-limited" &&
+        status !== "auth-pending"
+      ) {
+        await removePendingSession(pendingId);
       }
     }
   } else if (currentSession.heartbeatCount === 0) {
@@ -670,14 +687,20 @@ async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
       return "rate-limited";
     }
 
-    if (response.status >= 500) {
-      // 伺服器錯誤：暫時性失敗，呼叫端決定要不要重試 / 留 pending。
-      console.warn(`[Bmad BG] Server error ${response.status}, will retry`);
+    // AET（#73）：404（部署中/路由暫缺，後端未知路徑才回；viewer 已刪
+    // 回 401、頻道不存在回 200）與 408（請求逾時）皆暫時性，留 pending
+    // 重試（24h 上限有界），不再直接丟棄。
+    if (response.status >= 500 || response.status === 404 || response.status === 408) {
+      console.warn(
+        `[Bmad BG] Transient failure ${response.status} for ${session.channel}, will retry`
+      );
       return "transient";
     }
 
-    // 其他錯誤（4xx），永久失敗，記錄但不重試、不留 pending。
-    console.error(`[Bmad BG] Request failed with status ${response.status}`);
+    // 其他錯誤（4xx），永久失敗，明確記錄丟棄、不重試、不留 pending。
+    console.error(
+      `[Bmad BG] Dropping session for ${session.channel}: permanent rejection ${response.status}`
+    );
     return "rejected";
   } catch (error) {
     // 網路錯誤，暫時性失敗。

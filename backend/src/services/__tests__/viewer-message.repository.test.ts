@@ -1388,6 +1388,30 @@ describe("ViewerMessageRepository flush batch emits", () => {
     (updateViewerWatchTime as jest.Mock).mockResolvedValue(true);
   });
 
+  // AET（#75）：重算超限放棄要彙總記錄（attempts/transient 分欄）
+  it("logs abandoned watch-time recalcs when attempts exceed the limit (AET #75)", async () => {
+    const repo = new ViewerMessageRepository();
+    (logger.error as jest.Mock).mockClear();
+    (updateViewerWatchTime as jest.Mock).mockResolvedValueOnce(false);
+    (repo as any).enqueueWatchTimeTargets([
+      {
+        viewerId: "v-abandon",
+        channelId: "c",
+        date: new Date("2026-02-26T00:00:00.000Z"),
+        attempts: 3,
+      },
+    ]);
+
+    await repo.drainForShutdown(5000);
+
+    expect(logger.error).toHaveBeenCalledWith(
+      "ViewerMessage",
+      expect.stringContaining("Watch-time 重算放棄 1 筆（attempts 超限 1、transient 超限 0）")
+    );
+    (updateViewerWatchTime as jest.Mock).mockReset();
+    (updateViewerWatchTime as jest.Mock).mockResolvedValue(true);
+  });
+
   // 第 6 輪審查 BV：buffer 空但 saveMessage 還在等 lookup 時，drain 不能先結束
   describe("drainForShutdown with in-flight saveMessage (BV)", () => {
     const chatMessage = {

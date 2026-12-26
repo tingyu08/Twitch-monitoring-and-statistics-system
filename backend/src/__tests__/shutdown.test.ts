@@ -11,6 +11,8 @@ import {
   createGracefulShutdownTrigger,
   registerShutdownProcessHandlers,
   runGracefulShutdown,
+  SHUTDOWN_DEADLINE_MS,
+  SHUTDOWN_FORCE_EXIT_MS,
   type ShutdownDeps,
 } from "../shutdown";
 
@@ -259,5 +261,42 @@ describe("graceful shutdown exit codes (BQ)", () => {
     await flush();
     expect(shutdown.isShuttingDown()).toBe(false);
     expect(exit).not.toHaveBeenCalled();
+  });
+});
+
+describe("AET #74 關機期限與 log", () => {
+  it("排水期限 < 強制退出 < Docker grace 10s", () => {
+    expect(SHUTDOWN_DEADLINE_MS).toBeLessThan(SHUTDOWN_FORCE_EXIT_MS);
+    expect(SHUTDOWN_FORCE_EXIT_MS).toBeLessThan(10000);
+  });
+
+  it("disconnectPrisma 永不結束時仍在期限內回報失敗並走完", async () => {
+    const deps = createDeps({
+      disconnectPrisma: jest.fn(() => new Promise<void>(() => undefined)),
+    });
+    const started = Date.now();
+    const { steps } = await runGracefulShutdown(deps, { deadlineMs: 400 });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(steps.find((s) => s.step === "disconnect-prisma")?.ok).toBe(false);
+  });
+
+  it("trigger log 全走 logger，不用 console", async () => {
+    const { logger } = jest.requireMock("../utils/logger") as {
+      logger: { info: jest.Mock; warn: jest.Mock; error: jest.Mock };
+    };
+    jest.clearAllMocks();
+    const exit = jest.fn();
+    const shutdown = createGracefulShutdownTrigger({
+      run: () => Promise.resolve({ steps: [] }),
+      exit,
+      forceExitMs: 1000,
+    });
+    shutdown.trigger("SIGTERM", 0);
+    shutdown.trigger("SIGTERM", 0);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(logger.info).toHaveBeenCalledWith("Server", expect.stringContaining("開始優雅關閉"));
+    expect(logger.warn).toHaveBeenCalledWith("Server", expect.stringContaining("已經在關閉中"));
+    expect(logger.info).toHaveBeenCalledWith("Server", expect.stringContaining("優雅關閉完成"));
+    expect(exit).toHaveBeenCalledWith(0);
   });
 });

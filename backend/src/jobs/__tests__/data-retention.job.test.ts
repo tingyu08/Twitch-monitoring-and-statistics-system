@@ -132,7 +132,10 @@ describe("DataRetentionJob", () => {
       success: 0,
       failed: 0,
     });
-    (dataExportService.cleanupExpiredExports as jest.Mock).mockResolvedValue(0);
+    (dataExportService.cleanupExpiredExports as jest.Mock).mockResolvedValue({
+      cleaned: 0,
+      failed: 0,
+    });
     jest.spyOn(Date, "now").mockReturnValue(NOW_MS);
     mockWatermark(new Date(CUTOFF_HOUR_MS - DAY_MS).toISOString());
     findFirstMetricMock.mockResolvedValue(null);
@@ -399,7 +402,7 @@ describe("DataRetentionJob", () => {
             .cleanupExpiredExports;
         });
         isolatedDeletion.mockResolvedValue({ processed: 0, success: 0, failed: 0 });
-        isolatedExports.mockResolvedValue(0);
+        isolatedExports.mockResolvedValue({ cleaned: 0, failed: 0 });
         isolatedExecuteRaw.mockResolvedValue(0);
         (isolatedPrisma.systemSetting.findUnique as unknown as jest.Mock).mockResolvedValue({
           value: new Date(NOW_MS - 8 * DAY_MS).toISOString(),

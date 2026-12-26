@@ -23,7 +23,8 @@ info:
       "code": "MACHINE_READABLE_CODE"
     }
     ```
-    共通規則（不逐操作重複文件化）：限流回 429（code `RATE_LIMITED`）；
+    共通規則（不逐操作重複文件化）：本站限流回 429（code `RATE_LIMITED`）；
+    Twitch 上游限流回 429（code `TWITCH_RATE_LIMITED`，AET #71，逐操作文件化）；
     帶登入 cookie 的狀態改變請求 Origin 非前端 allowlist 時回 403
     （`CSRF_ORIGIN_REJECTED`，AEL #36，SameSite=Lax 之外的第二層）；
     認證服務暫時不可用時 requireAuth 回 503（`SERVICE_UNAVAILABLE`，可重試，
@@ -1213,7 +1214,7 @@ paths:
     get:
       tags: [Streamer]
       summary: 取得頻道設定
-      description: 錯誤回應：403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）；404 找不到頻道設定（SETTINGS_NOT_FOUND）
+      description: 錯誤回應：403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）；404 找不到頻道設定（SETTINGS_NOT_FOUND）；429 Twitch 上游限流（TWITCH_RATE_LIMITED，Retry-After header 為建議重試秒數）；502 Twitch 上游失敗或不可達（TWITCH_UPSTREAM_UNAVAILABLE）
       security:
         - cookieAuth: []
       responses:
@@ -1229,12 +1230,16 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/BadGateway"
         "500":
           $ref: "#/components/responses/InternalError"
     post:
       tags: [Streamer]
       summary: 更新頻道設定
-      description: 錯誤回應：400 body 不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 Twitch 拒絕設定內容（TWITCH_CHANNEL_UPDATE_REJECTED）；403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）
+      description: 錯誤回應：400 body 不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 Twitch 拒絕設定內容（TWITCH_CHANNEL_UPDATE_REJECTED）；403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）；429 Twitch 上游限流（TWITCH_RATE_LIMITED，Retry-After header 為建議重試秒數）；502 Twitch 上游失敗或不可達（TWITCH_UPSTREAM_UNAVAILABLE）
       security:
         - cookieAuth: []
       requestBody:
@@ -1256,6 +1261,10 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/BadGateway"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -2559,8 +2568,8 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
           example:
-            error: "Game search unavailable"
-            code: "GAME_SEARCH_UNAVAILABLE"
+            error: "Twitch upstream unavailable. Please retry later."
+            code: "TWITCH_UPSTREAM_UNAVAILABLE"
     ServiceUnavailable:
       description: 服務暫時不可用（可重試）
       content:

@@ -2871,4 +2871,17 @@ describe("TwurpleChatService ADT split locking", () => {
     expect((service as any).retryTimer).toBeNull();
     await service.disconnect();
   });
+  // AET（#70）：Twurple join 逾時文案是唯一文案比對點（isIrcReplyTimeoutError），
+  // 套件升版改字時此測試紅燈，提醒更新相容層。
+  it("Twurple 原始碼仍含 join 逾時文案 (AET #70)", async () => {
+    const fs = await import("fs");
+    const path = await import("path");
+    const candidates = [
+      path.join(__dirname, "../../../../node_modules/@twurple/chat/lib/ChatClient.js"),
+      path.join(__dirname, "../../../node_modules/@twurple/chat/lib/ChatClient.js"),
+    ];
+    const found = candidates.find((candidate) => fs.existsSync(candidate));
+    expect(found).toBeTruthy();
+    expect(fs.readFileSync(found as string, "utf8")).toContain("Did not receive a reply");
+  });
 });

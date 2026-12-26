@@ -99,7 +99,13 @@ export class RevenueBitsDailyAgg {
               `bitsDailyAgg refresh lock lease expired (${BITS_DAILY_AGG_LOCK_LEASE_MS}ms), ` +
                 `releasing lock key=${hashLogId(lockKey)}`
             );
-            reject(new TimeoutError(REVENUE_QUERY_TIMEOUT, BITS_DAILY_AGG_LOCK_LEASE_MS));
+            reject(
+              new TimeoutError(
+                REVENUE_QUERY_TIMEOUT,
+                BITS_DAILY_AGG_LOCK_LEASE_MS,
+                REVENUE_QUERY_TIMEOUT
+              )
+            );
           }, BITS_DAILY_AGG_LOCK_LEASE_MS);
           leaseTimer.unref?.();
         }),

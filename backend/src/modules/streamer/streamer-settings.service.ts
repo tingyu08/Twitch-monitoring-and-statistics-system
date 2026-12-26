@@ -9,6 +9,7 @@ import {
   NotFoundError,
   TokenRevokedError,
   TwitchReauthRequiredError,
+  TwitchUpstreamError,
 } from "../../utils/errors";
 import { markTokenInvalidIfCurrent } from "../../services/token-persistence";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "../../services/token-refresh";
@@ -31,6 +32,33 @@ export interface ChannelInfo {
   gameName: string;
   tags: string[];
   language: string;
+}
+
+/**
+ * AET（#71）：429 的 Retry-After 秒數。Helix 限流給 Ratelimit-Reset
+ * （epoch 秒）而非 Retry-After，兩者都認，換算後夾在 1–60 秒；
+ * 都沒有/不合法回 undefined（不送 header）。
+ */
+export function twitchRetryAfterMs(
+  headers: Pick<Headers, "get"> | undefined,
+  now = Date.now()
+): number | undefined {
+  const retryAfter = headers?.get("retry-after");
+  let ms: number | undefined;
+  if (retryAfter && /^\d+$/.test(retryAfter.trim())) {
+    ms = Number(retryAfter.trim()) * 1000;
+  } else if (retryAfter) {
+    const at = Date.parse(retryAfter);
+    if (!Number.isNaN(at)) ms = at - now;
+  }
+  if (ms === undefined) {
+    const reset = headers?.get("ratelimit-reset");
+    if (reset && /^\d+$/.test(reset.trim())) {
+      ms = Number(reset.trim()) * 1000 - now;
+    }
+  }
+  if (ms === undefined || Number.isNaN(ms)) return undefined;
+  return Math.min(60_000, Math.max(1_000, ms));
 }
 
 export class StreamerSettingsService {
@@ -105,7 +133,16 @@ export class StreamerSettingsService {
         signal: AbortSignal.timeout(10000),
       });
 
-    let response = await sendRequest(accessToken);
+    // AET（#71）：只包 fetch 本身（網路/逾時→502 上游失敗）；
+    // 解密/DB 錯誤不在此包，維持 500。
+    const sendOrUpstreamError = async (token: string): Promise<Response> => {
+      try {
+        return await sendRequest(token);
+      } catch (error) {
+        throw new TwitchUpstreamError("Twitch API request failed", { cause: error });
+      }
+    };
+    let response = await sendOrUpstreamError(accessToken);
 
     if (response.status === 401 && tokenRecord.refreshToken) {
       logger.info(
@@ -148,7 +185,7 @@ export class StreamerSettingsService {
         logger.error("StreamerSettings", "Token refresh failed (transient):", refreshError);
         throw new Error("Token expired and refresh failed. Please re-authenticate.");
       }
-      response = await sendRequest(accessToken);
+      response = await sendOrUpstreamError(accessToken);
     }
 
     // 第 6 輪審查 CP N2：沒有 refresh token 可換、或換完 Twitch 仍回 401
@@ -194,10 +231,20 @@ export class StreamerSettingsService {
     );
 
     if (!response.ok) {
-      throw new Error(`Twitch API error: ${response.status}`);
+      // AET（#71）：上游狀態映射 429/502，不再籠統 500。
+      throw new TwitchUpstreamError(`Twitch API error: ${response.status}`, {
+        upstreamStatus: response.status,
+        retryAfterMs: twitchRetryAfterMs(response.headers),
+      });
     }
 
-    const data = await response.json();
+    let data;
+    try {
+      data = await response.json();
+    } catch (error) {
+      // 讀 body 中斷/壞 JSON 是上游失敗，不是本站 500。
+      throw new TwitchUpstreamError("Twitch API response unreadable", { cause: error });
+    }
     const channel = data.data?.[0];
 
     if (!channel) {
@@ -244,7 +291,8 @@ export class StreamerSettingsService {
     );
 
     if (!response.ok) {
-      const errorText = await response.text();
+      // AET（#71）：讀 error body 失敗不可蓋掉原本的 status 分類。
+      const errorText = await response.text().catch(() => "");
       logger.error("StreamerSettings", "updateChannelInfo error:", errorText);
       // 第 6 輪審查 BK N5：Twitch 對內容本身的 4xx（無效 tag / game_id / 標題等）
       // 包成 BadRequestError，controller 才能回 400 而不是 500。401/403（授權）
@@ -261,7 +309,12 @@ export class StreamerSettingsService {
           "TWITCH_CHANNEL_UPDATE_REJECTED"
         );
       }
-      throw new Error(`Twitch API error: ${response.status}`);
+      // 401 已在 executeChannelApiRequest 轉 reauth；403/429/5xx 走上游映射
+      // （403→502：本端點 403 已表非實況主/需重新登入，不可再表上游拒絕）。
+      throw new TwitchUpstreamError(`Twitch API error: ${response.status}`, {
+        upstreamStatus: response.status,
+        retryAfterMs: twitchRetryAfterMs(response.headers),
+      });
     }
 
     return true;

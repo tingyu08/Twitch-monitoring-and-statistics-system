@@ -63,7 +63,7 @@ export function useCrossTabAuthSync(
         } catch (err) {
           const loggedOut =
             (err instanceof HttpClientError && (err.status === 401 || err.status === 403)) ||
-            (err instanceof Error && err.message === "Logging out");
+            (err as { code?: unknown } | null)?.code === "LOGGING_OUT";
           // 暫時性失敗（5xx/429/網路）不踢人，與 fetchUser 的 HF/HI 原則一致
           if (loggedOut && userRef.current) leaveAsLoggedOut();
         } finally {

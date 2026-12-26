@@ -85,7 +85,9 @@ export async function syncSummaryStatsFromLifetime(viewerId: string): Promise<vo
       `);
     });
   } catch (error) {
-    logger.debug("ViewerService", "從 lifetime_stats 同步摘要統計失敗", error);
+    // AET（#75）：降級（摘要停留在舊值）不可只記 debug 看不到；
+    // scheduleSummaryStatsSync 每 viewer 5 分鐘節流，warn 不洗版。
+    logger.warn("ViewerService", "從 lifetime_stats 同步摘要統計失敗（降級顯示舊摘要）", error);
   }
 }
 

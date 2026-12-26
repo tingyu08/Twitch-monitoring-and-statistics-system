@@ -68,8 +68,9 @@ import {
   RefreshTokenInvalidError,
   TokenRevokedError,
   TwitchReauthRequiredError,
+  TwitchUpstreamError,
 } from "../../../utils/errors";
-import { StreamerSettingsService } from "../streamer-settings.service";
+import { StreamerSettingsService, twitchRetryAfterMs } from "../streamer-settings.service";
 import { templateService } from "../template.service";
 
 describe("StreamerSettingsService", () => {
@@ -471,12 +472,18 @@ describe("StreamerSettingsService", () => {
       ).rejects.toBeInstanceOf(TwitchReauthRequiredError);
     });
 
-    it.each([403, 429, 500])("keeps Twitch %i as a generic (non-400) error", async (status) => {
+    it.each([403, 429, 500])("maps Twitch %i to TwitchUpstreamError (AET #71)", async (status) => {
       fetchMock.mockResolvedValue(mockResponse({ ok: false, status, text: "nope" }));
 
       const promise = service.updateChannelInfo("streamer-1", { title: "x" });
       await expect(promise).rejects.toThrow(`Twitch API error: ${status}`);
       await expect(promise).rejects.not.toBeInstanceOf(BadRequestError);
+      await expect(promise).rejects.toBeInstanceOf(TwitchUpstreamError);
+      await expect(promise).rejects.toMatchObject({
+        upstreamStatus: status,
+        statusCode: status === 429 ? 429 : 502,
+        code: status === 429 ? "TWITCH_RATE_LIMITED" : "TWITCH_UPSTREAM_UNAVAILABLE",
+      });
     });
   });
 
@@ -806,6 +813,28 @@ describe("StreamerSettingsService", () => {
       await expect(service.deleteTemplate("streamer-1", "tpl-missing")).rejects.toThrow(
         "Template not found or permission denied"
       );
+    });
+  });
+
+  describe("twitchRetryAfterMs (AET #71)", () => {
+    const headers = (map: Record<string, string>) => ({
+      get: (name: string) => map[name] ?? null,
+    });
+    it("Retry-After 秒數換算並夾 1-60 秒", () => {
+      expect(twitchRetryAfterMs(headers({ "retry-after": "5" }))).toBe(5000);
+      expect(twitchRetryAfterMs(headers({ "retry-after": "0" }))).toBe(1000);
+      expect(twitchRetryAfterMs(headers({ "retry-after": "3600" }))).toBe(60000);
+    });
+    it("無 Retry-After 時用 Ratelimit-Reset epoch 秒換算", () => {
+      const now = 1_700_000_000_000;
+      expect(twitchRetryAfterMs(headers({ "ratelimit-reset": String(now / 1000 + 30) }), now)).toBe(
+        30000
+      );
+    });
+    it("都沒有/不合法回 undefined", () => {
+      expect(twitchRetryAfterMs(headers({}))).toBeUndefined();
+      expect(twitchRetryAfterMs(headers({ "retry-after": "soon" }))).toBeUndefined();
+      expect(twitchRetryAfterMs(undefined)).toBeUndefined();
     });
   });
 });

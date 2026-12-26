@@ -989,6 +989,20 @@ describe("background service worker (stage Q)", () => {
       expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_A));
     });
 
+    // AET（#73）：404/408 是暫時性（部署中/逾時），換頻道先落盤、
+    // 退避重試後仍留 pending，不直接丟棄
+    it.each([404, 408])(
+      "live submit %i is transient: pre-saved pending kept after backoff",
+      async (status) => {
+        await liveSwitchSubmit(status);
+        expect(fetchInits.length).toBeGreaterThan(1);
+        const pending = getPending();
+        expect(pending).toHaveLength(1);
+        expect(pending[0]).toMatchObject({ channel: "ch1" });
+        expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_A));
+      }
+    );
+
     it.each([400, 422])(
       "live submit %i is rejected permanently: no pending, no retry, token kept",
       async (status) => {

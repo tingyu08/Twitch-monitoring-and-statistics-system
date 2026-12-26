@@ -9,6 +9,8 @@ import {
   createGracefulShutdownTrigger,
   registerShutdownProcessHandlers,
   runGracefulShutdown,
+  SHUTDOWN_DEADLINE_MS,
+  SHUTDOWN_FORCE_EXIT_MS,
 } from "./shutdown";
 import { twurpleEventSubService } from "./services/twurple-eventsub.service";
 import { logger } from "./utils/logger";
@@ -161,8 +163,9 @@ function startJobsWithMemoryGuard(attempt: number = 1): void {
 // 以前崩潰後也 exit(0)，Docker restart policy 與監控都看不到異常。
 const shutdownTrigger = createGracefulShutdownTrigger({
   onStart: clearPendingStartupTasks,
-  // 給予 10 秒完成關閉（流程本身也以 10 秒為期限，見 shutdown.ts）
-  forceExitMs: 10000,
+  // AET（#74）：排水期限 8s < 強制退出 9.5s < Docker grace 10s，
+  // 尾段（queues/disconnect/log）有緩衝不被同刻截斷。
+  forceExitMs: SHUTDOWN_FORCE_EXIT_MS,
   exit: (code) => process.exit(code),
   // 線性關閉流程抽到 shutdown.ts（可單元測試）。
   // 順序：停定時任務 → 斷聊天 → 關 HTTP → 斷 WebSocket → 排乾訊息 →
@@ -186,7 +189,7 @@ const shutdownTrigger = createGracefulShutdownTrigger({
           await prisma.$disconnect();
         },
       },
-      { deadlineMs: 10000 }
+      { deadlineMs: SHUTDOWN_DEADLINE_MS }
     ),
 });
 
@@ -198,8 +201,8 @@ registerShutdownProcessHandlers(process, shutdownTrigger.trigger);
 initHeartbeatBufferWal();
 
 httpServer.listen(PORT, "0.0.0.0", () => {
-  console.log(`伺服器運行於 http://0.0.0.0:${PORT}`);
-  console.log(`🚀 環境: ${process.env.NODE_ENV || "development"}`);
+  logger.info("Server", `伺服器運行於 http://0.0.0.0:${PORT}`);
+  logger.info("Server", `環境: ${process.env.NODE_ENV || "development"}`);
 
   // AEQ（#58）：記憶體監控改顯式啟動（原 import 時 production 自動啟動）。
   // 生產 15 秒、開發 60 秒，間隔與原行為相同。

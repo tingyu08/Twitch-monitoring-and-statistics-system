@@ -188,6 +188,10 @@ export class WatchTimeRecalcQueue {
     let promise!: Promise<number>;
     promise = (async (): Promise<number> => {
       let failed = 0;
+      // AET（#75）：超限放棄（刪 DB 待辦、時數不再補算）要可觀測，
+      // 整輪彙總計數；已有較新 pending 取代者不算放棄。
+      let abandonedAttempts = 0;
+      let abandonedTransient = 0;
       let nextIndex = 0;
       const thrownErrorCodes: string[] = [];
       let targets: WatchTimeRecalculationTarget[] = [];
@@ -233,6 +237,8 @@ export class WatchTimeRecalcQueue {
                 this.pendingWatchTimeTargets.set(key, { ...target, attempts, transientAttempts });
               }
             } else if (!withinLimit && !this.pendingWatchTimeTargets.has(key)) {
+              if (transientFailure) abandonedTransient += 1;
+              else abandonedAttempts += 1;
               // WN：attempts 只留記憶體（暫時性失敗通常是 DB 不可用，
               // 持久化計數的 UPDATE 也會失敗；超限刪列後下一則訊息重建
               // 計數照樣歸零）。超限放棄且沒有更新的 pending 時盡力刪
@@ -255,6 +261,14 @@ export class WatchTimeRecalcQueue {
         this.watchTimeInFlightCount = targets.length;
         const workerCount = Math.min(WATCH_TIME_RECALC_CONCURRENCY, targets.length);
         await Promise.all(Array.from({ length: workerCount }, () => worker()));
+        if (abandonedAttempts + abandonedTransient > 0) {
+          logger.error(
+            "ViewerMessage",
+            `Watch-time 重算放棄 ${abandonedAttempts + abandonedTransient} 筆` +
+              `（attempts 超限 ${abandonedAttempts}、transient 超限 ${abandonedTransient}），` +
+              `待辦已刪除、時數不再補算`
+          );
+        }
         if (thrownErrorCodes.length > 0) {
           const codeCounts = new Map<string, number>();
           for (const code of thrownErrorCodes) {

@@ -312,6 +312,8 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                429: components["responses"]["RateLimited"];
+                502: components["responses"]["BadGateway"];
                 500: components["responses"]["InternalError"];
             };
         };
@@ -1703,7 +1705,7 @@ export interface paths {
         };
         /**
          * 取得頻道設定
-         * @description 錯誤回應：403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）；404 找不到頻道設定（SETTINGS_NOT_FOUND）
+         * @description 錯誤回應：403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）；404 找不到頻道設定（SETTINGS_NOT_FOUND）；429 Twitch 上游限流（TWITCH_RATE_LIMITED，Retry-After header 為建議重試秒數）；502 Twitch 上游失敗或不可達（TWITCH_UPSTREAM_UNAVAILABLE）
          */
         get: {
             parameters: {
@@ -1732,7 +1734,7 @@ export interface paths {
         put?: never;
         /**
          * 更新頻道設定
-         * @description 錯誤回應：400 body 不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 Twitch 拒絕設定內容（TWITCH_CHANNEL_UPDATE_REJECTED）；403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）
+         * @description 錯誤回應：400 body 不合法、任何 query 參數或未知 body 欄位（VALIDATION_ERROR），或 Twitch 拒絕設定內容（TWITCH_CHANNEL_UPDATE_REJECTED）；403 非實況主（FORBIDDEN）或 Twitch 授權失效，需重新登入（TWITCH_REAUTH_REQUIRED）；429 Twitch 上游限流（TWITCH_RATE_LIMITED，Retry-After header 為建議重試秒數）；502 Twitch 上游失敗或不可達（TWITCH_UPSTREAM_UNAVAILABLE）
          */
         post: {
             parameters: {
@@ -1759,6 +1761,8 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
+                429: components["responses"]["RateLimited"];
+                502: components["responses"]["BadGateway"];
                 500: components["responses"]["InternalError"];
             };
         };

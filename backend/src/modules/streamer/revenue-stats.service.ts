@@ -6,6 +6,7 @@ import { CacheTags } from "../../constants";
 import { addUtcDays, startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
 import { BITS_TO_USD_RATE, QUERY_LIMITS } from "../../config/revenue.config";
 import { REVENUE_QUERY_TIMEOUT } from "./revenue.helpers";
+import { isTimeoutWithCode } from "../../utils/timeout.utils";
 import type { BitsStats, RevenueOverview, SubscriptionStats } from "./revenue.types";
 
 // AEE（rescore-2 #1）：自 revenue.service 拆出，行為與原版完全相同。
@@ -81,7 +82,7 @@ export class RevenueStats {
           }));
         } catch (error) {
           // 逾時不再吞成 []（會被快取且讓前端以為沒有訂閱），往上丟給 504
-          if ((error as Error).message === REVENUE_QUERY_TIMEOUT) {
+          if (isTimeoutWithCode(error, REVENUE_QUERY_TIMEOUT)) {
             logger.error(
               "RevenueService",
               `getSubscriptionStats query timeout for streamer ${hashLogId(streamerId)}`
@@ -159,7 +160,7 @@ export class RevenueStats {
           }));
         } catch (error) {
           // 逾時不再吞成 []，往上丟給 504
-          if ((error as Error).message === REVENUE_QUERY_TIMEOUT) {
+          if (isTimeoutWithCode(error, REVENUE_QUERY_TIMEOUT)) {
             logger.error(
               "RevenueService",
               `getBitsStats query timeout for streamer ${hashLogId(streamerId)}`
@@ -195,7 +196,7 @@ export class RevenueStats {
     try {
       return await this.loadRevenueOverview(streamerId, cacheKey, staleKey);
     } catch (error) {
-      if ((error as Error).message !== REVENUE_QUERY_TIMEOUT) {
+      if (!isTimeoutWithCode(error, REVENUE_QUERY_TIMEOUT)) {
         throw error;
       }
       logger.error(

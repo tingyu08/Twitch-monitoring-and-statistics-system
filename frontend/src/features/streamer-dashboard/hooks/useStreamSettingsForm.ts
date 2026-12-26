@@ -178,6 +178,12 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
         toast.error(t("reauthRequired"));
         return;
       }
+      // AET（#71）：Twitch 上游失敗/限流顯示專屬文案，其餘維持 saveError。
+      const code = (mutationError as { code?: unknown } | null)?.code;
+      if (code === "TWITCH_UPSTREAM_UNAVAILABLE" || code === "TWITCH_RATE_LIMITED") {
+        toast.error(apiErrorMessage(mutationError));
+        return;
+      }
       toast.error(t("saveError"));
     },
   });

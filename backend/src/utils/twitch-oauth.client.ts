@@ -33,8 +33,9 @@ function isRetryableOAuthError(error: unknown): boolean {
     return true;
   }
 
-  const message = (error.message || "").toLowerCase();
-  return message.includes("timeout") || message.includes("socket hang up");
+  // AET（#70）：不再以 message 文案判斷——axios 逾時 code=ECONNABORTED、
+  // socket hang up code=ECONNRESET，皆已在上方 code 清單。
+  return false;
 }
 
 async function wait(ms: number): Promise<void> {

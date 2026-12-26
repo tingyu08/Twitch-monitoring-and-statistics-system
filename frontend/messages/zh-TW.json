@@ -37,7 +37,17 @@
     "settings": "設定",
     "logout": "登出",
     "loggingOut": "登出中…",
-    "login": "登入"
+    "login": "登入",
+    "consentBanner": {
+      "title": "🔒 我們重視您的隱私",
+      "body": "Twitch Analytics 會收集您的觀看時數、互動統計和成就進度，以為您提供個人化的分析儀表板。您可以隨時在設定中調整這些偏好，或完全停用資料收集。",
+      "privacyPolicy": "隱私政策",
+      "acceptAll": "接受全部",
+      "accepting": "處理中…",
+      "retryAccept": "重試接受",
+      "customize": "自訂設定",
+      "acceptFailed": "接受同意失敗，請檢查連線後重試。"
+    }
   },
   "error": {
     "title": "發生錯誤",
@@ -52,6 +62,8 @@
       "network": "網路連線異常，請檢查連線後再試。",
       "sessionRefreshUnavailable": "登入狀態暫時無法確認，請稍後再試。",
       "twitchReauthRequired": "Twitch 授權已失效，請重新登入。",
+      "twitchUpstreamUnavailable": "Twitch 服務暫時無法使用，請稍後再試。",
+      "twitchRateLimited": "Twitch 請求過於頻繁，請稍後再試。",
       "unauthorized": "登入已失效，請重新登入。",
       "forbidden": "您沒有權限執行此操作。",
       "notFound": "找不到請求的資料。",

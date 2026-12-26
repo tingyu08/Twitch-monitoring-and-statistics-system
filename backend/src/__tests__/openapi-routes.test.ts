@@ -263,7 +263,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
     );
   });
 
-  it("YE+YV+ZD+ZM+ZO handler 專屬非 401 狀態碼清單只增不減（120 個全受刪除保護）", () => {
+  it("YE+YV+ZD+ZM+ZO+AET handler 專屬非 401 狀態碼清單只增不減（124 個全受刪除保護）", () => {
     const documented = new Set(
       listErrorResponses(doc).map((e) => `${e.method} ${e.pathName} ${e.status}`)
     );
@@ -391,8 +391,13 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "post /api/admin/tokens/validate-all 400",
       "post /api/admin/tokens/recover-invalid 400",
       "post /api/monitoring/reset 400",
+      // AET（#71）Twitch 上游 429/502
+      "get /api/streamer/settings 429",
+      "get /api/streamer/settings 502",
+      "post /api/streamer/settings 429",
+      "post /api/streamer/settings 502",
     ];
-    expect(required).toHaveLength(120);
+    expect(required).toHaveLength(124);
     expect(required.filter((key) => !documented.has(key))).toEqual([]);
     for (const key of required) {
       const [method, pathName, status] = key.split(" ");

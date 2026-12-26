@@ -27,6 +27,7 @@ import {
   validateAgainstSchema,
 } from "../../test-helpers/openapi-schema";
 import { signAccessToken } from "../utils/jwt.utils";
+import { TimeoutError } from "../utils/timeout.utils";
 
 process.env.ENABLE_MONITORING = "true"; // ZO：monitoring/reset 條件掛載，建構時讀
 process.env.REDIS_URL = "";
@@ -462,7 +463,9 @@ describe("revenue 五 GET 錯誤回應符合 openapi schema（YV）", () => {
     const { revenueService } = loadModule<typeof import("../modules/streamer/revenue.service")>(
       "../modules/streamer/revenue.service"
     );
-    jest.spyOn(revenueService, methodName).mockRejectedValue(new Error("QUERY_TIMEOUT"));
+    jest
+      .spyOn(revenueService, methodName)
+      .mockRejectedValue(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
     const res = await request(app).get(url).set("Cookie", streamerCookie);
     expect(res.status).toBe(504);
     expect(res.body.code).toBe("QUERY_TIMEOUT");
@@ -475,9 +478,11 @@ describe("revenue 五 GET 錯誤回應符合 openapi schema（YV）", () => {
     );
     jest
       .spyOn(revenueService, "getSubscriptionStats")
-      .mockRejectedValue(new Error("QUERY_TIMEOUT"));
+      .mockRejectedValue(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
     jest.spyOn(revenueService, "getBitsStats").mockResolvedValue([]);
-    jest.spyOn(revenueService, "getRevenueOverview").mockRejectedValue(new Error("QUERY_TIMEOUT"));
+    jest
+      .spyOn(revenueService, "getRevenueOverview")
+      .mockRejectedValue(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
     const res = await request(app)
       .get("/api/streamer/revenue/export?format=pdf&days=30")
       .set("Cookie", streamerCookie);
@@ -495,7 +500,7 @@ describe("revenue 五 GET 錯誤回應符合 openapi schema（YV）", () => {
     );
     jest
       .spyOn(exportService, "getRevenueCsvExportData")
-      .mockRejectedValue(new Error("QUERY_TIMEOUT"));
+      .mockRejectedValue(new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT"));
     const res = await request(app)
       .get("/api/streamer/revenue/export?format=csv&days=30")
       .set("Cookie", streamerCookie);

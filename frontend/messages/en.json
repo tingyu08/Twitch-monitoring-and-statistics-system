@@ -37,7 +37,17 @@
     "settings": "Settings",
     "logout": "Logout",
     "loggingOut": "Signing out…",
-    "login": "Login"
+    "login": "Login",
+    "consentBanner": {
+      "title": "🔒 We value your privacy",
+      "body": "Twitch Analytics collects your watch time, interaction statistics and achievement progress to provide a personalized analytics dashboard. You can adjust these preferences at any time in settings, or disable data collection entirely.",
+      "privacyPolicy": "Privacy Policy",
+      "acceptAll": "Accept all",
+      "accepting": "Processing…",
+      "retryAccept": "Retry accept",
+      "customize": "Customize",
+      "acceptFailed": "Failed to save your consent. Please check your connection and retry."
+    }
   },
   "error": {
     "title": "Something went wrong",
@@ -52,6 +62,8 @@
       "network": "Network connection problem. Please check your connection and try again.",
       "sessionRefreshUnavailable": "Your session could not be verified right now. Please try again later.",
       "twitchReauthRequired": "Your Twitch authorization has expired. Please log in again.",
+      "twitchUpstreamUnavailable": "Twitch is temporarily unavailable. Please try again later.",
+      "twitchRateLimited": "Too many requests to Twitch. Please try again later.",
       "unauthorized": "Your session has expired. Please log in again.",
       "forbidden": "You do not have permission to perform this action.",
       "notFound": "The requested data was not found.",

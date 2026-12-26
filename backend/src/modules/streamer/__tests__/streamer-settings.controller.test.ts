@@ -23,7 +23,12 @@ jest.mock("../../../utils/logger", () => ({
 }));
 
 import { logger } from "../../../utils/logger";
-import { BadRequestError, NotFoundError, TwitchReauthRequiredError } from "../../../utils/errors";
+import {
+  BadRequestError,
+  NotFoundError,
+  TwitchReauthRequiredError,
+  TwitchUpstreamError,
+} from "../../../utils/errors";
 import { streamerSettingsController } from "../streamer-settings.controller";
 import { streamerSettingsService } from "../streamer-settings.service";
 
@@ -42,6 +47,7 @@ function makeRes(): Response {
   const res = {
     status: jest.fn(),
     json: jest.fn(),
+    setHeader: jest.fn(),
   } as unknown as Response;
 
   (res.status as jest.Mock).mockReturnValue(res);
@@ -522,6 +528,46 @@ describe("StreamerSettingsController", () => {
         error: "Failed to delete template",
         code: "INTERNAL_ERROR",
       });
+    });
+  });
+
+  // AET（#71）：Twitch 上游失敗映射 502/429，不再 500
+  describe("Twitch upstream mapping (AET #71)", () => {
+    it("getSettings 上游 5xx 回 502 TWITCH_UPSTREAM_UNAVAILABLE", async () => {
+      (streamerSettingsService.getChannelInfo as jest.Mock).mockRejectedValue(
+        new TwitchUpstreamError("Twitch API error: 503", { upstreamStatus: 503 })
+      );
+      const res = makeRes();
+      await streamerSettingsController.getSettings(makeReq(), res);
+      expect(res.status).toHaveBeenCalledWith(502);
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Twitch upstream unavailable. Please retry later.",
+        code: "TWITCH_UPSTREAM_UNAVAILABLE",
+      });
+    });
+
+    it("updateSettings 上游 429 回 429 TWITCH_RATE_LIMITED 帶 Retry-After", async () => {
+      (streamerSettingsService.updateChannelInfo as jest.Mock).mockRejectedValue(
+        new TwitchUpstreamError("Twitch API error: 429", {
+          upstreamStatus: 429,
+          retryAfterMs: 12_500,
+        })
+      );
+      const res = makeRes();
+      await streamerSettingsController.updateSettings(makeReq(), res);
+      expect(res.setHeader).toHaveBeenCalledWith("Retry-After", "13");
+      expect(res.status).toHaveBeenCalledWith(429);
+      expect(res.json).toHaveBeenCalledWith({
+        error: "Twitch rate limit exceeded. Please retry later.",
+        code: "TWITCH_RATE_LIMITED",
+      });
+    });
+
+    it("內部錯誤（DB 等）維持 500", async () => {
+      (streamerSettingsService.getChannelInfo as jest.Mock).mockRejectedValue(new Error("db down"));
+      const res = makeRes();
+      await streamerSettingsController.getSettings(makeReq(), res);
+      expect(res.status).toHaveBeenCalledWith(500);
     });
   });
 });

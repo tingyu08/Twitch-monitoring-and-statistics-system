@@ -196,10 +196,12 @@ export async function processExportJob(
     }
   } catch (error) {
     if (isRecordNotFoundError(error)) {
-      if (downloadPath) {
-        await unlinkBestEffort(downloadPath);
-      }
-      logger.warn("DataExport", `匯出工作 ${job.id} 在產生期間被刪除，已清除剛產生的檔案`);
+      // AET（#75）：依刪檔結果記錄，不無條件宣稱已清除。
+      const removed = downloadPath ? await unlinkBestEffort(downloadPath) : false;
+      logger.warn(
+        "DataExport",
+        `匯出工作 ${job.id} 在產生期間被刪除，剛產生的檔案${removed ? "已清除" : "清除失敗或不存在（見上方 error log，sweep 後備）"}`
+      );
       return;
     }
 

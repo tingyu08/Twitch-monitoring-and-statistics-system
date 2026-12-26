@@ -1,9 +1,11 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { useLocale, useTranslations } from "next-intl";
 import { HttpClientError, httpClient } from "@/lib/api/httpClient";
 import { isHasConsentResponse } from "@/lib/api/privacy";
+import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 export function isHttpClient401Instance(error: unknown) {
   return error instanceof HttpClientError && error.status === 401;
@@ -29,42 +31,61 @@ export function buildConsentBannerHandlers(args: {
 interface ConsentBannerProps {
   onAcceptAll: () => void;
   onCustomize: () => void;
+  // AET（rescore-2 #72）：接受失敗的可見提示與進行中狀態。
+  acceptError?: string | null;
+  accepting?: boolean;
+  // 401（登入失效）重試無意義，按鈕停用只顯示提示。
+  acceptRetryable?: boolean;
 }
 
-export function ConsentBanner({ onAcceptAll, onCustomize }: ConsentBannerProps) {
+export function ConsentBanner({
+  onAcceptAll,
+  onCustomize,
+  acceptError = null,
+  accepting = false,
+  acceptRetryable = true,
+}: ConsentBannerProps) {
+  // AET（#72）：文案走 i18n（zh-TW/en），不再中文寫死。本元件掛在
+  // [locale] layout 的 NextIntlClientProvider 內（見 ConsentBannerClient）。
+  const t = useTranslations("common.consentBanner");
+  const locale = useLocale();
   return (
     <div className="fixed bottom-0 left-0 right-0 bg-gray-900 border-t border-gray-700 shadow-lg z-50">
       <div className="max-w-6xl mx-auto px-4 py-6">
         <div className="flex flex-col md:flex-row items-center gap-6">
-          {/* 說明文字 */}
           <div className="flex-1 text-gray-300">
-            <h3 className="text-lg font-semibold text-white mb-2">🔒 我們重視您的隱私</h3>
-            <p className="text-sm">
-              Twitch Analytics
-              會收集您的觀看時數、互動統計和成就進度，以為您提供個人化的分析儀表板。您可以隨時在設定中調整這些偏好，或完全停用資料收集。
-            </p>
+            <h3 className="text-lg font-semibold text-white mb-2">{t("title")}</h3>
+            <p className="text-sm">{t("body")}</p>
             <p className="text-sm mt-2">
-              閱讀我們的{" "}
-              <a href="/privacy-policy" className="text-purple-400 underline hover:text-purple-300">
-                隱私政策
-              </a>{" "}
-              了解更多。
+              <a
+                href={`/${locale}/privacy-policy`}
+                className="text-purple-400 underline hover:text-purple-300"
+              >
+                {t("privacyPolicy")}
+              </a>
             </p>
+            {acceptError ? (
+              <p role="alert" className="text-sm mt-3 text-red-400">
+                {acceptError}
+              </p>
+            ) : null}
           </div>
 
-          {/* 按鈕區 */}
           <div className="flex flex-col sm:flex-row gap-3">
             <button
               onClick={onAcceptAll}
-              className="px-6 py-3 bg-purple-600 hover:bg-purple-700 text-white font-medium rounded-lg transition-colors"
+              disabled={accepting || !acceptRetryable}
+              className="px-6 py-3 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-colors"
             >
-              接受全部
+              {accepting ? t("accepting") : acceptError ? t("retryAccept") : t("acceptAll")}
             </button>
             <button
               onClick={onCustomize}
-              className="px-6 py-3 bg-gray-700 hover:bg-gray-600 text-white font-medium rounded-lg transition-colors"
+              // 送出期間停用自訂：晚到的 opt-all 會覆蓋使用者在設定頁的選擇。
+              disabled={accepting}
+              className="px-6 py-3 bg-gray-700 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed text-white font-medium rounded-lg transition-colors"
             >
-              自訂設定
+              {t("customize")}
             </button>
           </div>
         </div>
@@ -78,24 +99,26 @@ export function ConsentBanner({ onAcceptAll, onCustomize }: ConsentBannerProps) 
  */
 export function ConsentBannerWrapper() {
   const router = useRouter();
+  const t = useTranslations("common.consentBanner");
+  const apiErrorMessage = useApiErrorMessage();
   const [showBanner, setShowBanner] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [accepting, setAccepting] = useState(false);
+  const [acceptError, setAcceptError] = useState<string | null>(null);
+  const [acceptRetryable, setAcceptRetryable] = useState(true);
+  const acceptingRef = useRef(false);
 
   useEffect(() => {
     const checkConsent = async () => {
       try {
-        // 先檢查 localStorage 是否已顯示過
         const hasShownBanner = localStorage.getItem("consent_banner_shown");
         if (hasShownBanner) {
           setIsLoading(false);
           return;
         }
 
-        // Check API for consent record
-        // httpClient handles base URL and credentials automatically
         const data = await httpClient<{ hasConsent: boolean }>("/api/viewer/pref/status", {
           silentStatuses: [401],
-          // WJ（TYP-4）：只讀 hasConsent，用子集守衛
           validate: isHasConsentResponse,
         });
 
@@ -106,8 +129,6 @@ export function ConsentBannerWrapper() {
         if (isUnauthorizedConsentError(error)) {
           return;
         }
-
-        // Log error but don't crash - just won't show banner if API fails
         console.error("無法檢查同意狀態:", error);
       } finally {
         setIsLoading(false);
@@ -118,6 +139,12 @@ export function ConsentBannerWrapper() {
   }, []);
 
   const handleAcceptAll = async () => {
+    // AET（#72）：防連點；失敗可見提示且可重試，不寫 localStorage、
+    // 不隱藏 banner（同意語意不變，#21 待使用者決策）。
+    if (acceptingRef.current) return;
+    acceptingRef.current = true;
+    setAccepting(true);
+    setAcceptError(null);
     try {
       await httpClient("/api/viewer/pref/opt-all", {
         method: "POST",
@@ -127,6 +154,16 @@ export function ConsentBannerWrapper() {
       setShowBanner(false);
     } catch (error) {
       console.error("接受同意失敗:", error);
+      if (isUnauthorizedConsentError(error)) {
+        setAcceptError(apiErrorMessage(error));
+        setAcceptRetryable(false);
+      } else {
+        setAcceptError(t("acceptFailed"));
+        setAcceptRetryable(true);
+      }
+    } finally {
+      acceptingRef.current = false;
+      setAccepting(false);
     }
   };
 
@@ -141,5 +178,13 @@ export function ConsentBannerWrapper() {
     return null;
   }
 
-  return <ConsentBanner onAcceptAll={handleAcceptAll} onCustomize={handleCustomize} />;
+  return (
+    <ConsentBanner
+      onAcceptAll={handleAcceptAll}
+      onCustomize={handleCustomize}
+      acceptError={acceptError}
+      accepting={accepting}
+      acceptRetryable={acceptRetryable}
+    />
+  );
 }

@@ -174,3 +174,38 @@ test.describe("Viewer Privacy Settings", () => {
     await expect(page.getByText(/刪除請求已建立|已安排於/)).toBeVisible();
   });
 });
+
+// AET（#72）：banner 掛在 [locale] layout 的 intl provider 內，
+// hasConsent=false 時中英文路徑都必須看得到（provider 外會靜默消失）。
+test.describe("Consent banner i18n (AET #72)", () => {
+  for (const { locale, acceptLabel } of [
+    { locale: "zh-TW", acceptLabel: "接受全部" },
+    { locale: "en", acceptLabel: "Accept all" },
+  ]) {
+    test(`banner visible on /${locale} when consent not given`, async ({ page }) => {
+      await page.route("**/api/viewer/pref/status", async (route) => {
+        await route.fulfill({
+          json: { hasConsent: false, settings: {} },
+        });
+      });
+      await page.route("**/api/auth/me", async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            viewerId: "v1",
+            twitchUserId: "t1",
+            displayName: "TestViewer",
+            role: "viewer",
+            isViewer: true,
+          }),
+        });
+      });
+
+      await page.goto(`/${locale}/dashboard/viewer/settings`);
+      await expect(page.getByRole("button", { name: acceptLabel })).toBeVisible({
+        timeout: 10000,
+      });
+    });
+  }
+});

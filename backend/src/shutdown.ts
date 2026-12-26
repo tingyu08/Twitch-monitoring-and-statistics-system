@@ -38,7 +38,15 @@ export interface ShutdownStep {
   detail?: string;
 }
 
-const DEFAULT_DEADLINE_MS = 10000;
+/**
+ * AET（rescore-2 #74）：排水期限 < 強制退出 < Docker stop grace（10s）。
+ * 舊值兩者同為 10000：排水用到期限時 force-exit 同刻觸發，尾段
+ * （queues/disconnect）被 exit(1) 截斷、正常關機誤報失敗；forceExit
+ * 設 10000 又與 SIGKILL 撞刻。8000/9500 留 1.5s 緩衝給尾段與 log。
+ */
+export const SHUTDOWN_DEADLINE_MS = 8000;
+export const SHUTDOWN_FORCE_EXIT_MS = 9500;
+const DEFAULT_DEADLINE_MS = SHUTDOWN_DEADLINE_MS;
 /** 關機後段（queues + 等 HTTP + 斷 DB）保留的時間。 */
 const SHUTDOWN_TAIL_RESERVE_MS = 1500;
 /** 等 HTTP 關完之前，留給最後斷 DB 的時間。 */
@@ -147,8 +155,14 @@ export async function runGracefulShutdown(
   // − 後段保留）；drain 自己跑超過時用 race 放行（強制退出計時器是最後
   // 防線），但 $disconnect 一定會跑到。
   const drainBudgetMs = Math.max(0, startedAt + deadlineMs - tailReserveMs - Date.now());
+  // AET（#74）：內層期限比外層 race 少 250ms，內層先到期回報 dropped/
+  // 延後筆數，不與外層同刻競賽誤報失敗（正常部署不該因此 exit 1）。
+  const innerDrainBudgetMs = Math.max(0, drainBudgetMs - 250);
   const drainResults = await Promise.race([
-    Promise.allSettled([deps.drainMessages(drainBudgetMs), deps.drainHeartbeats(drainBudgetMs)]),
+    Promise.allSettled([
+      deps.drainMessages(innerDrainBudgetMs),
+      deps.drainHeartbeats(innerDrainBudgetMs),
+    ]),
     sleep(drainBudgetMs).then((): null => null),
   ]);
   if (drainResults === null) {
@@ -218,9 +232,20 @@ export async function runGracefulShutdown(
   }
 
   // 8. 斷 DB。放在最後——飛行中的 HTTP handler 到這裡都還可能在用 Prisma。
+  // AET（#74）：disconnect 本身要有期限——drain 逾時後交易可能還佔著
+  // 連線，pool.end() 無限等會被 force-exit 截斷且無 log。預算為期限
+  // 後再給至多 1 秒（總量仍 < forceExit），逾時記失敗走完流程。
+  const disconnectBudgetMs = Math.max(0, startedAt + deadlineMs + scale(1000, 0.125) - Date.now());
   try {
-    await deps.disconnectPrisma();
-    record("disconnect-prisma", true);
+    const disconnectResult = await Promise.race([
+      deps.disconnectPrisma().then((): "done" => "done"),
+      sleep(disconnectBudgetMs).then((): "timeout" => "timeout"),
+    ]);
+    if (disconnectResult === "timeout") {
+      record("disconnect-prisma", false, "超過斷 DB 期限，繼續關閉");
+    } else {
+      record("disconnect-prisma", true);
+    }
   } catch (error) {
     record("disconnect-prisma", false, errorDetail(error));
   }
@@ -252,16 +277,16 @@ export function createGracefulShutdownTrigger(deps: GracefulShutdownTriggerDeps)
 
   const trigger = (signal: string, exitCode: number = 0): void => {
     if (shuttingDown) {
-      console.log(`⚠️ 已經在關閉中，忽略 ${signal}`);
+      logger.warn("Server", `已經在關閉中，忽略 ${signal}`);
       return;
     }
     shuttingDown = true;
-    console.log(`\n🛑 收到 ${signal}，開始優雅關閉...`);
+    logger.info("Server", `收到 ${signal}，開始優雅關閉...`);
 
     deps.onStart?.();
 
     const forceExitTimeout = setTimeout(() => {
-      console.log(`⚠️ 強制關閉（超時 ${Math.round(deps.forceExitMs / 1000)} 秒）`);
+      logger.error("Server", `強制關閉（超時 ${deps.forceExitMs}ms）`);
       deps.exit(1);
     }, deps.forceExitMs);
 
@@ -275,11 +300,11 @@ export function createGracefulShutdownTrigger(deps: GracefulShutdownTriggerDeps)
         const steps = (result as { steps?: ShutdownStep[] } | null)?.steps;
         const failed = steps?.some((s) => !s.ok) ?? false;
         const finalCode = failed ? 1 : exitCode;
-        console.log(`🏁 優雅關閉完成（exit ${finalCode}）`);
+        logger.info("Server", `優雅關閉完成（exit ${finalCode}）`);
         deps.exit(finalCode);
       })
       .catch((error: unknown) => {
-        console.error("❌ 優雅關閉失敗", error);
+        logger.error("Server", "優雅關閉失敗", error);
         clearTimeout(forceExitTimeout);
         deps.exit(1);
       });

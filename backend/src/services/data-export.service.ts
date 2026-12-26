@@ -278,7 +278,7 @@ export class DataExportService {
   /**
    * 清理過期的匯出檔案
    */
-  async cleanupExpiredExports(): Promise<number> {
+  async cleanupExpiredExports(): Promise<cleanup.ExportCleanupResult> {
     return cleanup.cleanupExpiredExports();
   }
 

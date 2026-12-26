@@ -27,7 +27,7 @@ jest.mock("../../services/account-deletion.service", () => ({
 
 jest.mock("../../services/data-export.service", () => ({
   dataExportService: {
-    cleanupExpiredExports: jest.fn(async () => 0),
+    cleanupExpiredExports: jest.fn(async () => ({ cleaned: 0, failed: 0 })),
     sweepStaleExportTempDirs: jest.fn(async () => undefined),
   },
 }));

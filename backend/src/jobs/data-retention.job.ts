@@ -249,6 +249,8 @@ export class DataRetentionJob {
     // WV（ERR-2）：帳號刪除 inner failed>0 讓該步驟算失敗一步（不混
     // 筆數單位）；降採樣有剩餘算 incomplete。
     let accountDeletionFailed = false;
+    // AET（#75）：匯出清檔失敗比照帳號刪除，計入 partial 失敗一步。
+    let exportCleanupFailed = false;
     let downsampleIncomplete = false;
     let lastError: unknown;
     let stage = "初始化";
@@ -286,8 +288,17 @@ export class DataRetentionJob {
       // 2. 清理過期的匯出檔案
       await runStep("匯出檔案清理", async () => {
         logger.info("DataRetention", "清理過期的匯出檔案...");
-        const cleanedExports = await dataExportService.cleanupExpiredExports();
-        logger.info("DataRetention", `清理了 ${cleanedExports} 個過期匯出檔案`);
+        const { cleaned, failed } = await dataExportService.cleanupExpiredExports();
+        if (failed > 0) {
+          exportCleanupFailed = true;
+          lastError ??= Object.assign(new Error("export cleanup partially failed"), {
+            code: "EXPORT_CLEANUP_FAILED",
+          });
+        }
+        logger.info(
+          "DataRetention",
+          `清理了 ${cleaned} 個過期匯出檔案${failed > 0 ? `（失敗 ${failed} 筆）` : ""}`
+        );
       });
 
       // 3. 清理過期聊天室訊息（保留 90 天，使用分批刪除避免鎖表）
@@ -355,7 +366,8 @@ export class DataRetentionJob {
       } else {
         logger.info("DataRetention", "Job 執行完成");
       }
-      const failedCount = failedSteps.length + (accountDeletionFailed ? 1 : 0);
+      const failedCount =
+        failedSteps.length + (accountDeletionFailed ? 1 : 0) + (exportCleanupFailed ? 1 : 0);
       recordJobRun(JOB_STATUS_NAME, {
         succeeded: Math.max(0, DATA_RETENTION_STEP_COUNT - failedCount),
         failed: failedCount,

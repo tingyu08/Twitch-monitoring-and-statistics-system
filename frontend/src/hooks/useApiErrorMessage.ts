@@ -22,6 +22,9 @@ const CODE_MESSAGE_KEYS: Record<string, string> = {
   QUERY_TIMEOUT: "timeout",
   SESSION_REFRESH_UNAVAILABLE: "sessionRefreshUnavailable",
   TWITCH_REAUTH_REQUIRED: "twitchReauthRequired",
+  // AET（#71）：Twitch 上游失敗/限流專屬文案，不落 generic/serverError
+  TWITCH_UPSTREAM_UNAVAILABLE: "twitchUpstreamUnavailable",
+  TWITCH_RATE_LIMITED: "twitchRateLimited",
 };
 
 function statusMessageKey(status: number): string {

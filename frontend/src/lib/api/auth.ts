@@ -98,7 +98,8 @@ export async function getMe(): Promise<UserInfo> {
     } catch {
       // 如果登出失敗，保持標誌，繼續視為未登入
     }
-    throw new Error("Logging out");
+    // AET（#70）：帶 code 供流程判斷，文案只呈現。
+    throw Object.assign(new Error("Logging out"), { code: "LOGGING_OUT" as const });
   }
 
   // 使用 httpClient 以獲得超時保護；WJ（TYP-4）形狀守衛在 httpClient

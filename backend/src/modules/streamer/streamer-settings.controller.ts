@@ -3,7 +3,12 @@ import type { Response } from "express";
 import { streamerSettingsService } from "./streamer-settings.service";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
-import { BadRequestError, NotFoundError, TwitchReauthRequiredError } from "../../utils/errors";
+import {
+  BadRequestError,
+  NotFoundError,
+  TwitchReauthRequiredError,
+  TwitchUpstreamError,
+} from "../../utils/errors";
 import { getSingleStringValue } from "../../utils/request-values";
 
 // 第 6 輪審查 CP N2：Twitch 授權失效統一回 403 + TWITCH_REAUTH_REQUIRED，
@@ -14,6 +19,26 @@ function respondTwitchReauthRequired(res: Response) {
     403,
     "TWITCH_REAUTH_REQUIRED",
     "Twitch authorization expired. Please re-authenticate."
+  );
+}
+
+// AET（#71）：Twitch 上游失敗依狀態回 429（TWITCH_RATE_LIMITED，
+// 帶 Retry-After）或 502（TWITCH_UPSTREAM_UNAVAILABLE），不再 500。
+function respondTwitchUpstreamError(res: Response, error: TwitchUpstreamError) {
+  logger.warn(
+    "StreamerSettings",
+    `Twitch upstream failure: status=${error.upstreamStatus ?? "network"} code=${error.code}`
+  );
+  if (error.retryAfterMs !== undefined) {
+    res.setHeader("Retry-After", String(Math.ceil(error.retryAfterMs / 1000)));
+  }
+  return sendError(
+    res,
+    error.statusCode,
+    error.code,
+    error.statusCode === 429
+      ? "Twitch rate limit exceeded. Please retry later."
+      : "Twitch upstream unavailable. Please retry later."
   );
 }
 
@@ -34,6 +59,9 @@ export class StreamerSettingsController {
       if (error instanceof TwitchReauthRequiredError) {
         logger.warn("StreamerSettings", "Get settings requires Twitch re-auth:", error.message);
         return respondTwitchReauthRequired(res);
+      }
+      if (error instanceof TwitchUpstreamError) {
+        return respondTwitchUpstreamError(res, error);
       }
       logger.error("StreamerSettings", "Get settings error:", error);
       return sendError(res, 500, "INTERNAL_ERROR", "Internal server error");
@@ -56,6 +84,9 @@ export class StreamerSettingsController {
       if (error instanceof TwitchReauthRequiredError) {
         logger.warn("StreamerSettings", "Update settings requires Twitch re-auth:", error.message);
         return respondTwitchReauthRequired(res);
+      }
+      if (error instanceof TwitchUpstreamError) {
+        return respondTwitchUpstreamError(res, error);
       }
       if (error instanceof BadRequestError) {
         logger.warn("StreamerSettings", "Twitch rejected settings update:", error.message);

@@ -8,12 +8,23 @@
  * 基礎應用程式錯誤類別
  */
 export class AppError extends Error {
+  public readonly cause?: unknown;
   public readonly statusCode: number;
   public readonly code: string;
   public readonly isOperational: boolean;
 
-  constructor(message: string, statusCode = 500, code = "INTERNAL_ERROR", isOperational = true) {
+  constructor(
+    message: string,
+    statusCode = 500,
+    code = "INTERNAL_ERROR",
+    isOperational = true,
+    // AET（#71）：保留原始錯誤供 log 追因（如上游 ECONNRESET）。
+    options?: { cause?: unknown }
+  ) {
     super(message);
+    if (options?.cause !== undefined) {
+      this.cause = options.cause;
+    }
     this.name = "AppError";
     this.statusCode = statusCode;
     this.code = code;
@@ -133,6 +144,58 @@ export class NotFoundError extends AppError {
 /**
  * 409 Conflict - 資源衝突
  */
+
+/**
+ * AET（rescore-2 #70）：viewer BFF 聚合逾時。取代以
+ * err.message === "BFF_TIMEOUT" 判斷流程；controller 以 instanceof
+ * 回 504 + GATEWAY_TIMEOUT。
+ */
+export class BffTimeoutError extends AppError {
+  constructor(message = "BFF query timed out") {
+    super(message, 504, "GATEWAY_TIMEOUT");
+    this.name = "BffTimeoutError";
+  }
+}
+
+/**
+ * AET（#70）：viewer BFF 主統計失敗。取代 message ===
+ * "CHANNEL_STATS_UNAVAILABLE"；controller 以 instanceof 回
+ * 503 + SERVICE_UNAVAILABLE（不可用 200+null 覆寫前端好資料）。
+ */
+export class ChannelStatsUnavailableError extends AppError {
+  constructor(message = "Channel stats unavailable") {
+    super(message, 503, "SERVICE_UNAVAILABLE");
+    this.name = "ChannelStatsUnavailableError";
+  }
+}
+
+/**
+ * AET（rescore-2 #71）：Twitch Helix 上游失敗。依上游狀態映射：
+ * 429 → 429 + TWITCH_RATE_LIMITED（retryAfterMs 供 Retry-After），
+ * 其餘（5xx/403/其他 4xx/網路/逾時）→ 502 + TWITCH_UPSTREAM_UNAVAILABLE。
+ * 本站 DB/解密等內部錯誤不包此型別，維持 500。
+ */
+export class TwitchUpstreamError extends AppError {
+  public readonly upstreamStatus?: number;
+  public readonly retryAfterMs?: number;
+
+  constructor(
+    message: string,
+    options: { upstreamStatus?: number; retryAfterMs?: number; cause?: unknown } = {}
+  ) {
+    const rateLimited = options.upstreamStatus === 429;
+    super(
+      message,
+      rateLimited ? 429 : 502,
+      rateLimited ? "TWITCH_RATE_LIMITED" : "TWITCH_UPSTREAM_UNAVAILABLE",
+      true,
+      { cause: options.cause }
+    );
+    this.name = "TwitchUpstreamError";
+    this.upstreamStatus = options.upstreamStatus;
+    this.retryAfterMs = options.retryAfterMs;
+  }
+}
 
 // 第 6 輪審查 HT：移除未使用的錯誤類別（Unauthorized/Conflict/
 // Validation/RateLimit/ServiceUnavailable/GatewayTimeout/

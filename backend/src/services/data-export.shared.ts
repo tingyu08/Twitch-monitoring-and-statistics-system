@@ -83,16 +83,22 @@ export function isRecordNotFoundError(error: unknown): boolean {
   return (error as { code?: unknown } | null)?.code === "P2025";
 }
 
-/** 盡力刪除檔案（失敗只 log，不丟錯）。 */
+/**
+ * 盡力刪除檔案（失敗只 log，不丟錯）。AET（#75）：直接 unlink，
+ * 只有 ENOENT 算不存在——舊 pathExists 把 EACCES 也當不存在，
+ * 檔案沒刪、沒紀錄、路徑還被清掉。log 只記 errno 不記路徑
+ * （檔名含 viewerId 前綴）。
+ */
 export async function unlinkBestEffort(filePath: string): Promise<boolean> {
   try {
-    if (!(await pathExists(filePath))) {
-      return false;
-    }
     await fs.promises.unlink(filePath);
     return true;
   } catch (error) {
-    logger.error("DataExport", `刪除匯出檔案失敗（${filePath}）`, error);
+    const errno = (error as NodeJS.ErrnoException | null)?.code;
+    if (errno === "ENOENT") {
+      return false;
+    }
+    logger.error("DataExport", `刪除匯出檔案失敗（errorCode：${errno ?? "unknown"}）`);
     return false;
   }
 }
