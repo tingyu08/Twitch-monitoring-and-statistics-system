@@ -23,20 +23,26 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-jest.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
-}));
+// ACF：t/user 身分須穩定（真實 next-intl translator 與 AuthContext
+// user state 皆穩定）；mock 每 render 回新物件會讓頁面 effect
+// （deps 含 user/t）無限重抓、dashboard 反覆卸載重掛，錯誤卡
+// 移到 boundary 外多一次 setState 後時序翻車進 error 分支。
+jest.mock("next-intl", () => {
+  const t = (key: string) => key;
+  return { useTranslations: () => t };
+});
 jest.mock("next/navigation", () => ({
   useParams: () => ({ channelId: "c1" }),
   useRouter: () => ({ push: jest.fn() }),
 }));
-jest.mock("@/features/auth/AuthContext", () => ({
-  useAuthSession: () => ({
+jest.mock("@/features/auth/AuthContext", () => {
+  const session = {
     user: { role: "viewer", viewerId: "v1" },
     loading: false,
     authUnknown: false,
-  }),
-}));
+  };
+  return { useAuthSession: () => session };
+});
 jest.mock("@/lib/api/lifetime-stats", () => ({
   getLifetimeStats: jest.fn(async () => ({
     channelDisplayName: "Channel",

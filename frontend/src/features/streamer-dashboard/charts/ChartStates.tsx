@@ -5,6 +5,8 @@
  */
 import { useTranslations } from "next-intl";
 
+import { claimAlertSlot } from "./alertSlot";
+
 interface ChartLoadingProps {
   message?: string;
   // ABQ：dynamic chunk fallback 與資料載入狀態共用此元件，高度須對齊
@@ -32,8 +34,10 @@ interface ChartErrorProps {
 
 export function ChartError({ error, onRetry }: ChartErrorProps) {
   const t = useTranslations("streamer.charts.states");
+  // ACF：與 chunk/render 錯誤卡共用 alert 槽位（見 alertSlot），
+  // 多圖同時 API 失敗只播報一張，不再每張硬編 role="alert"。
   return (
-    <div className="flex flex-col items-center justify-center h-[300px] px-4" role="alert">
+    <div ref={claimAlertSlot} className="flex flex-col items-center justify-center h-[300px] px-4">
       <div className="text-5xl mb-4">⚠️</div>
       <p className="text-base sm:text-lg font-medium text-red-700 dark:text-red-400 mb-2">
         {t("errorTitle")}

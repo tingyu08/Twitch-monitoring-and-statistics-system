@@ -39,6 +39,16 @@ interface SectionErrorBoundaryProps {
    * 每次 render 新產生的物件會變成父層每 render 重試一次。
    */
   resetKeys?: readonly unknown[];
+  /**
+   * ACF：錯誤卡移到 boundary 外的呼叫端（withChartBoundary）用
+   * 這兩個 callback 同步卡片顯示：onError 在 componentDidCatch
+   * 呼叫、onRecover 在 reset 成功 commit 後呼叫。reset 後子樹
+   * 同步再 throw 時不觸發 onRecover，外部卡 DOM 不動、不重播
+   * alert、焦點不掉（卡在 fallback 內時 React 接錯會刪光
+   * boundary 子樹重建，ACF 實測 DOM/焦點都換新）。
+   */
+  onError?: () => void;
+  onRecover?: () => void;
   fallback: ReactNode;
   children: ReactNode;
 }
@@ -65,12 +75,20 @@ export class SectionErrorBoundary extends Component<
     // production 回報走既有第一方端點（函式內含 prod-only、去重與上限，
     // chunk 類錯誤跨區段合併去重，見 report-client-error）。
     reportClientError(error, this.props.boundary ?? "locale", this.props.section);
+    this.props.onError?.();
   }
 
   componentDidUpdate(
     prevProps: SectionErrorBoundaryProps,
     prevState: SectionErrorBoundaryState
   ): void {
+    // ACF：reset 成功 commit（上一 commit 錯誤、這一 commit 健康）
+    // 通知外部收卡。放在下方 early return 之前：resetKeys 此時
+    // 通常未變，early return 會擋掉通知。reset 後同步再 throw 的
+    // commit prevState/state 皆錯誤，不觸發。
+    if (prevState.hasError && !this.state.hasError) {
+      this.props.onRecover?.();
+    }
     // ACB 三條件：上一 commit 已在錯誤狀態（同 commit 剛出錯不立刻
     // 重置，避免新資料與 throw 同批時 componentDidCatch 重複觸發）、
     // resetKeys 有變、且不是 chunk 錯誤。用 componentDidUpdate 而非

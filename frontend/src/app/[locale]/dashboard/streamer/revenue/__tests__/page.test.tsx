@@ -228,6 +228,29 @@ describe("RevenuePage 同步", () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
+  // ACF：overview 壞快取（過守衛但缺 subscriptions/bits，
+  // revenueBreakdown render throw）面板被 boundary 錯誤卡取代、
+  // query inactive；同步成功須移除 inactive 快取並以 epoch
+  // 重置 boundary，面板重抓恢復（原行為卡到 reload）。
+  it("overview render 錯誤後同步成功恢復面板", async () => {
+    let overviewBad = true;
+    mockHttpClient.mockImplementation((url: string) =>
+      url.includes("/revenue/overview") && overviewBad
+        ? Promise.resolve({ totalEstimatedRevenue: 1 })
+        : routeHttpClient(url)
+    );
+    renderPage();
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText("$700.00")).not.toBeInTheDocument();
+
+    overviewBad = false;
+    await userEvent.click(screen.getByRole("button", { name: "sync" }));
+
+    expect(await screen.findByText("$700.00")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(toastSuccess).toHaveBeenCalledWith("syncSuccess");
+  });
+
   it("同步進行中按鈕 disabled", async () => {
     let resolveSync!: (v: unknown) => void;
     syncBehavior = () => new Promise((resolve) => (resolveSync = resolve));

@@ -71,6 +71,9 @@ export default function RevenuePage() {
 
   const [activeTab, setActiveTab] = useState<"overview" | "subscriptions" | "bits">("overview");
   const [days, setDays] = useState(30);
+  // ACF：同步完成 epoch，經 resetSignal 觸發面板 boundary 重置
+  // （見 syncMutation onSuccess 三步）。
+  const [syncEpoch, setSyncEpoch] = useState(0);
   const queryClient = useQueryClient();
   const apiErrorMessage = useApiErrorMessage();
 
@@ -82,6 +85,17 @@ export default function RevenuePage() {
     onSuccess: () => {
       toast.success(t("syncSuccess"));
       void queryClient.invalidateQueries({ queryKey: revenueKeys.all });
+      // ACF：面板 render throw 時 boundary fallback 取代面板、
+      // useQuery observer 卸載，query 變 inactive，invalidate 只
+      // 標 stale 不重抓，days 不變也不重置，錯誤卡卡到 reload
+      // （壞快取還在時切分頁重掛也一樣：首次 render 就 throw、
+      // 從未訂閱，不會觸發重抓）。移除 inactive 的 revenue
+      // query（崩潰面板與其他分頁/天數的快取；健康 active 面板
+      // 不受影響、只被上方 invalidate 背景重抓），再遞增
+      // syncEpoch 經 resetSignal 重置 boundary，面板重掛無快取
+      // 走 spinner 重抓新資料。代價：同步後切其他分頁先 spinner。
+      queryClient.removeQueries({ queryKey: revenueKeys.all, type: "inactive" });
+      setSyncEpoch((epoch) => epoch + 1);
     },
     onError: (error) => {
       const { status, code, details } = (error ?? {}) as Partial<HttpClientError>;
@@ -217,9 +231,11 @@ export default function RevenuePage() {
 
         {/* 內容區域 */}
         <div className="bg-gray-800/30 rounded-2xl p-6 border border-gray-700/50">
-          {activeTab === "overview" && <RevenueOverview />}
-          {activeTab === "subscriptions" && <SubscriptionStats days={days} />}
-          {activeTab === "bits" && <BitsStats days={days} />}
+          {activeTab === "overview" && <RevenueOverview resetSignal={syncEpoch} />}
+          {activeTab === "subscriptions" && (
+            <SubscriptionStats days={days} resetSignal={syncEpoch} />
+          )}
+          {activeTab === "bits" && <BitsStats days={days} resetSignal={syncEpoch} />}
         </div>
       </div>
     </main>

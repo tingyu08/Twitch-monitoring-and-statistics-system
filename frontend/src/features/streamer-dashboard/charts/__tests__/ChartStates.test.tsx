@@ -71,6 +71,21 @@ describe("ChartStates", () => {
       expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
     });
 
+    // ACF：與 chunk/render 錯誤卡共用 alert 槽位，多圖同時 API
+    // 失敗只播報一張（其餘仍可見、重試按鈕可聚焦）
+    it("多張 ChartError 同時掛載只有一張 role=alert", () => {
+      render(
+        <div>
+          <ChartError error="錯誤一" onRetry={jest.fn()} />
+          <ChartError error="錯誤二" onRetry={jest.fn()} />
+          <ChartError error="錯誤三" onRetry={jest.fn()} />
+        </div>
+      );
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(screen.getByText("錯誤二")).toBeInTheDocument();
+      expect(screen.getAllByRole("button", { name: /retry/i })).toHaveLength(3);
+    });
+
     it("點擊重試按鈕時應該呼叫 onRetry", async () => {
       const onRetry = jest.fn();
       const user = userEvent.setup();

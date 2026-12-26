@@ -32,7 +32,7 @@ jest.mock("next/navigation", () => ({
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("@tanstack/react-query", () => ({
   useMutation: () => ({ mutate: jest.fn(), isPending: false }),
-  useQueryClient: () => ({ invalidateQueries: jest.fn() }),
+  useQueryClient: () => ({ invalidateQueries: jest.fn(), removeQueries: jest.fn() }),
 }));
 jest.mock("@/hooks/useApiErrorMessage", () => ({
   useApiErrorMessage: () => () => "error",

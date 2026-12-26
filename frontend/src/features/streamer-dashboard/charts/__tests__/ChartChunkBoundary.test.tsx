@@ -155,3 +155,122 @@ describe("ChartChunkBoundary alert 槽位與 resetProps (ACB)", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 });
+
+// ACF：錯誤卡移到 boundary 外（reset 再 throw 不重掛、不重播、
+// 焦點不掉）、alert 槽位時間窗接手（常駐卡之後的獨立錯誤仍
+// 播報）、resetSignal 外部恢復訊號。
+describe("ChartChunkBoundary ACF", () => {
+  let consoleError: jest.SpyInstance;
+
+  beforeEach(() => {
+    mockReload.mockClear();
+    consoleError = jest.spyOn(console, "error").mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    consoleError.mockRestore();
+    jest.useRealTimers();
+  });
+
+  it("reset 後仍 throw：同一張卡 DOM、焦點保留、單一 alert", () => {
+    const Chart = withChartBoundary(
+      ({ data }: { data: number[] }) => {
+        if (data[0] < 0) throw new Error("bad data");
+        return <div>chart-{data[0]}</div>;
+      },
+      "heatmap",
+      "h-[320px]",
+      ["data"]
+    );
+    const { rerender } = render(<Chart data={[-1]} />);
+    const card = screen.getByRole("alert");
+    const button = screen.getByRole("button", { name: "error.retry" });
+    button.focus();
+    expect(document.activeElement).toBe(button);
+
+    // 模擬 channel 頁 60 秒輪詢：新資料身分、錯誤持續
+    rerender(<Chart data={[-2]} />);
+    expect(screen.getByRole("alert")).toBe(card);
+    expect(screen.getByRole("button", { name: "error.retry" })).toBe(button);
+    expect(document.activeElement).toBe(button);
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+
+    rerender(<Chart data={[-3]} />);
+    expect(screen.getByRole("alert")).toBe(card);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it("真恢復後再壞：新卡重新播報", () => {
+    const Chart = withChartBoundary(
+      ({ data }: { data: number[] }) => {
+        if (data[0] < 0) throw new Error("bad data");
+        return <div>chart-{data[0]}</div>;
+      },
+      "heatmap",
+      "h-[320px]",
+      ["data"]
+    );
+    const { rerender } = render(<Chart data={[-1]} />);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    rerender(<Chart data={[7]} />);
+    expect(screen.getByText("chart-7")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    rerender(<Chart data={[-1]} />);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+  });
+
+  it("resetSignal 變化觸發重置（revenue 同步 epoch 用）", () => {
+    let shouldThrow = true;
+    const Chart = withChartBoundary(
+      () => {
+        if (shouldThrow) throw new Error("bad cached data");
+        return <div>panel-ok</div>;
+      },
+      "revenue-overview",
+      "h-32"
+    );
+    const { rerender } = render(<Chart resetSignal={0} />);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    shouldThrow = false;
+    rerender(<Chart resetSignal={0} />);
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    rerender(<Chart resetSignal={1} />);
+    expect(screen.getByText("panel-ok")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("槽位時間窗接手：常駐卡超過時間窗後新卡播報、舊卡 role 移除", () => {
+    jest.useFakeTimers();
+    const { rerender } = render(
+      <div>
+        <ChartChunkErrorCard className="h-[300px]" />
+      </div>
+    );
+    const first = screen.getByRole("alert");
+    expect(first).toHaveClass("h-[300px]");
+
+    // 時間窗內新卡不播報（同波故障）
+    rerender(
+      <div>
+        <ChartChunkErrorCard className="h-[300px]" />
+        <ChartChunkErrorCard className="h-[320px]" />
+      </div>
+    );
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toBe(first);
+
+    // 超過時間窗後才發生的獨立錯誤接手播報
+    jest.advanceTimersByTime(2001);
+    rerender(
+      <div>
+        <ChartChunkErrorCard className="h-[300px]" />
+        <ChartChunkErrorCard className="h-[320px]" />
+        <ChartChunkErrorCard className="h-[352px]" />
+      </div>
+    );
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveClass("h-[352px]");
+    expect(first).not.toHaveAttribute("role");
+  });
+});
