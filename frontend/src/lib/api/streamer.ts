@@ -107,23 +107,67 @@ export function isGameStatsArray(data: unknown): data is GameStats[] {
   return isRecordArray(data);
 }
 
-function isPagedDataResponse(data: unknown): boolean {
+function isPagedDataResponse(
+  data: unknown,
+  isItem: (item: Record<string, unknown>) => boolean
+): boolean {
   return (
     isRecord(data) &&
     arrayField(data, "data", true) &&
+    (data.data as Record<string, unknown>[]).every(isItem) &&
     optionalNumber(data, "total") &&
     optionalNumber(data, "page") &&
     optionalNumber(data, "limit") &&
-    optionalNumber(data, "totalPages")
+    // ACY：totalPages 必填——VideosPagination 以
+    // page >= totalPages 決定下一頁 disabled，缺值恆 false、
+    // 下一頁永遠可按；後端必回此欄。
+    typeof data.totalPages === "number"
+  );
+}
+
+/**
+ * ACY：/me videos/clips 逐筆分級（比照 viewer.ts 公開端，兩邊
+ * 合約刻意拆開、欄位讀法不同，各寫小 validator 不共用）。
+ * VideoCards/ClipCards 無 boundary 裸用 viewCount.toLocaleString，
+ * 缺/null 整頁 throw，故 viewCount 必填 number；url 整張卡連結
+ * 必填 string；video 日期 UI 讀 createdAt 必填 string
+ * （publishedAt 未讀不驗）；clip duration Math.round 缺值印
+ * NaNs 必填 number，createdAt UI 未讀不驗。title/duration
+ * （video 字串）/twitchVideoId/twitchClipId 缺席只印空白或只當
+ * key，存在才驗拒 null；thumbnailUrl 有黑底 fallback、
+ * creatorName 可 null 顯示空白，皆 optionalNullableString；
+ * description/language/type/embedUrl/id UI 未讀不驗。
+ */
+function isStreamerVideoItem(item: Record<string, unknown>): boolean {
+  return (
+    typeof item.url === "string" &&
+    typeof item.viewCount === "number" &&
+    typeof item.createdAt === "string" &&
+    optionalString(item, "title") &&
+    optionalString(item, "duration") &&
+    optionalString(item, "twitchVideoId") &&
+    optionalNullableString(item, "thumbnailUrl")
+  );
+}
+
+function isStreamerClipItem(item: Record<string, unknown>): boolean {
+  return (
+    typeof item.url === "string" &&
+    typeof item.viewCount === "number" &&
+    typeof item.duration === "number" &&
+    optionalString(item, "title") &&
+    optionalString(item, "twitchClipId") &&
+    optionalNullableString(item, "thumbnailUrl") &&
+    optionalNullableString(item, "creatorName")
   );
 }
 
 export function isVideoResponse(data: unknown): data is VideoResponse {
-  return isPagedDataResponse(data);
+  return isPagedDataResponse(data, isStreamerVideoItem);
 }
 
 export function isClipResponse(data: unknown): data is ClipResponse {
-  return isPagedDataResponse(data);
+  return isPagedDataResponse(data, isStreamerClipItem);
 }
 
 export function isChannelSettings(data: unknown): data is ChannelSettings {

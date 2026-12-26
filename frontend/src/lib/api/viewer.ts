@@ -348,10 +348,14 @@ export function isListenChannelsResponse(data: unknown): data is Schemas["Listen
   );
 }
 
-function isPublicPagedResponse(data: unknown): boolean {
+function isPublicPagedResponse(
+  data: unknown,
+  isItem: (item: Record<string, unknown>) => boolean
+): boolean {
   return (
     isRecord(data) &&
     arrayField(data, "data", true) &&
+    (data.data as Record<string, unknown>[]).every(isItem) &&
     optionalNumber(data, "total") &&
     optionalNumber(data, "page") &&
     optionalNumber(data, "limit") &&
@@ -359,12 +363,50 @@ function isPublicPagedResponse(data: unknown): boolean {
   );
 }
 
+/**
+ * ACY：公開 videos/clips 逐筆分級。ChannelVideosSection 無
+ * boundary，viewCount 缺/null 裸 toLocaleString 整頁 throw
+ * （探針實測），故 viewCount 必填 number；日期缺/物件印
+ * Invalid Date 假值，publishedAt/createdAt 必填 string（壞字串
+ * 仍 Invalid Date，列殘餘）；clip duration 缺/物件 Math.round
+ * 印 NaNs，必填 number。url 缺席不 throw，但整張卡就是連結、
+ * 會靜默變點不動的卡，必填 string（分級字面唯一例外）。
+ * title/video duration 缺席只印空白、twitchVideoId/twitchClipId
+ * 只當 key，存在才驗（物件 child 仍 throw，拒 null）；
+ * thumbnailUrl 有 noThumbnail fallback，optionalNullableString
+ * （數字 truthy 時 .replace throw）；id/creatorName UI 未讀不驗。
+ * 守衛失敗只讓該區塊顯示錯誤加重試，不是整頁錯誤。
+ */
+function isPublicVideoItem(item: Record<string, unknown>): boolean {
+  return (
+    typeof item.url === "string" &&
+    typeof item.viewCount === "number" &&
+    typeof item.publishedAt === "string" &&
+    optionalString(item, "title") &&
+    optionalString(item, "duration") &&
+    optionalString(item, "twitchVideoId") &&
+    optionalNullableString(item, "thumbnailUrl")
+  );
+}
+
+function isPublicClipItem(item: Record<string, unknown>): boolean {
+  return (
+    typeof item.url === "string" &&
+    typeof item.viewCount === "number" &&
+    typeof item.createdAt === "string" &&
+    typeof item.duration === "number" &&
+    optionalString(item, "title") &&
+    optionalString(item, "twitchClipId") &&
+    optionalNullableString(item, "thumbnailUrl")
+  );
+}
+
 export function isPublicVideoResponse(data: unknown): data is PublicVideoResponse {
-  return isPublicPagedResponse(data);
+  return isPublicPagedResponse(data, isPublicVideoItem);
 }
 
 export function isPublicClipResponse(data: unknown): data is PublicClipResponse {
-  return isPublicPagedResponse(data);
+  return isPublicPagedResponse(data, isPublicClipItem);
 }
 
 export function isHourlyViewerStatArray(data: unknown): data is HourlyViewerStat[] {
@@ -378,8 +420,10 @@ export function isHourlyViewerStatArray(data: unknown): data is HourlyViewerStat
  * 裸 toLocaleString 必填 number；mostActiveDate 物件 child throw、
  * lastMessageAt 物件變 Invalid Date，皆 optionalNullableString
  * （null 合法）；mostActiveDateCount 模板字串不 throw，存在才驗。
- * interactionBreakdown 在 boundary 圖表內且 e2e mock 形狀與合約
- * 不符（陣列 vs 物件），維持不驗（殘餘）。
+ * ACY：interactionBreakdown 驗容器不驗欄位（比照 gameStats）——
+ * 合約是物件，陣列放行會讓圖表欄位全 undefined、假顯示無資料
+ * 且 boundary 接不到；缺/null 子集放行（圖表 throw 由 boundary
+ * 接）。e2e mock 已改合約物件形狀並以 satisfies 鎖住。
  */
 function isMessageStatsShape(messageStats: unknown): boolean {
   if (messageStats === undefined || messageStats === null) return true;
@@ -398,7 +442,10 @@ function isMessageStatsShape(messageStats: unknown): boolean {
     // 才 throw（實測 chartData.slice/data.map is not a function），
     // 輪詢每輪 reset 都先收錯誤卡再延遲重掛、alert 重播。擋下後
     // 整包 channel-detail 判失敗，與 dailyStats 現行做法一致。
-    arrayField(messageStats, "dailyBreakdown")
+    arrayField(messageStats, "dailyBreakdown") &&
+    (messageStats.interactionBreakdown === undefined ||
+      messageStats.interactionBreakdown === null ||
+      isRecord(messageStats.interactionBreakdown))
   );
 }
 

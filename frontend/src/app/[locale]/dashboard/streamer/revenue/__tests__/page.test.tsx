@@ -248,8 +248,9 @@ describe("RevenuePage 同步", () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  // ACF：overview 壞快取（過守衛但缺 subscriptions/bits，
-  // revenueBreakdown render throw）面板被 boundary 錯誤卡取代、
+  // ACF：overview render throw（mock httpClient 不跑 validate，
+  // 直接注入缺 subscriptions/bits 的形狀；真路徑自 ACV 起已被
+  // 守衛擋下，此處模擬守衛未預見的壞形狀）面板被 boundary 錯誤卡取代、
   // query inactive；同步成功須移除 inactive 快取並以 epoch
   // 重置 boundary，面板重抓恢復（原行為卡到 reload）。
   it("overview render 錯誤後同步成功恢復面板", async () => {

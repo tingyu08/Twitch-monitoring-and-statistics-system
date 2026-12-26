@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
 
+import type { components } from "../src/lib/api/openapi-types";
+
 const mockViewerUser = {
   id: "viewer-123",
   displayName: "測試觀眾",
@@ -55,27 +57,33 @@ const mockChannelStats = {
   },
 };
 
+// ACY：mock 改合約形狀並以 satisfies 鎖住（舊形狀
+// interactionBreakdown 為陣列、dailyBreakdown 欄位名不符，
+// 圖表欄位全 undefined 假顯示無資料，e2e 卻照樣綠）。
+// interactionBreakdown 是 dailyBreakdown 同批資料的加總。
 const mockMessageStats = {
+  channelId: "ch_1",
+  timeRange: { startDate: "2025-01-01", endDate: "2025-01-02" },
   summary: {
     totalMessages: 12,
     avgMessagesPerStream: 6,
-    chatMessages: 10,
-    emotes: 6,
-    subscriptions: 0,
-    cheers: 0,
     mostActiveDate: "2025-01-01",
     mostActiveDateCount: 10,
-    lastMessageAt: "2025-01-02T12:00:00Z",
+    lastMessageAt: "2025-01-02",
   },
   dailyBreakdown: [
-    { date: "2025-01-01", messageCount: 10, emoteCount: 5, type: "chat" },
-    { date: "2025-01-02", messageCount: 2, emoteCount: 1, type: "chat" },
+    { date: "2025-01-01", totalMessages: 10, chatMessages: 10, subscriptions: 0, cheers: 0 },
+    { date: "2025-01-02", totalMessages: 2, chatMessages: 2, subscriptions: 0, cheers: 0 },
   ],
-  interactionBreakdown: [
-    { type: "chat", count: 10 },
-    { type: "emote", count: 6 },
-  ],
-};
+  interactionBreakdown: {
+    chatMessages: 12,
+    subscriptions: 0,
+    cheers: 0,
+    giftSubs: 0,
+    raids: 0,
+    totalBits: 0,
+  },
+} satisfies components["schemas"]["ViewerMessageStatsResponse"];
 
 test.describe("Viewer Stats & Charts", () => {
   test.beforeEach(async ({ page }) => {
@@ -125,6 +133,13 @@ test.describe("Viewer Stats & Charts", () => {
     await expect(page).toHaveURL(/.*\/dashboard\/viewer\/ch_1/);
 
     await expect(page.getByRole("heading", { level: 1, name: /Shroud/i })).toBeVisible({
+      timeout: 8000,
+    });
+
+    // ACY：互動圖表 h3 只在 interactionBreakdown 有資料時出現
+    // （合約物件形狀下 chatMessages>0），形狀退回陣列會變無資料
+    // 空狀態、此斷言翻紅。
+    await expect(page.getByRole("heading", { name: "互動類型分佈" })).toBeVisible({
       timeout: 8000,
     });
   });

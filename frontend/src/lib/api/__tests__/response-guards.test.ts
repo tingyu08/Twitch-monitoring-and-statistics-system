@@ -55,8 +55,8 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
       { range: "30d", data: [], hasExactData: false },
     ],
     ["game-stats", isGameStatsArray, []],
-    ["videos", isVideoResponse, { data: [], total: 0 }],
-    ["clips", isClipResponse, { data: [] }],
+    ["videos", isVideoResponse, { data: [], total: 0, totalPages: 1 }],
+    ["clips", isClipResponse, { data: [], totalPages: 1 }],
     ["settings", isChannelSettings, { title: "t", tags: ["a"] }],
     ["games/search", isGameSearchResultArray, [{ id: "1", name: "g" }]],
     ["templates", isStreamTemplateArray, [{ id: "1", templateName: "t", tags: [] }]],
@@ -155,8 +155,8 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isChannelDetailResponse(wrap({ isLive: true }))).toBe(true);
   });
 
-  // ACV：messageStats.summary 必填與欄位分級；e2e 形狀
-  // （interactionBreakdown 為陣列、無 timeRange）必過。
+  // ACV：messageStats.summary 必填與欄位分級。ACY：
+  // interactionBreakdown 驗容器（合約物件過、陣列擋、缺席放行）。
   it("channel-detail messageStats summary 分級", () => {
     const base = { channelStats: { dailyStats: [] } };
     const summary = {
@@ -171,9 +171,20 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(
       isChannelDetailResponse({
         ...base,
-        messageStats: { summary, dailyBreakdown: [], interactionBreakdown: [{ type: "chat" }] },
+        messageStats: {
+          summary,
+          dailyBreakdown: [],
+          interactionBreakdown: { chatMessages: 12 },
+        },
       })
     ).toBe(true);
+    // 舊 e2e 陣列形狀假顯示無資料，改擋
+    expect(
+      isChannelDetailResponse({
+        ...base,
+        messageStats: { summary, dailyBreakdown: [], interactionBreakdown: [{ type: "chat" }] },
+      })
+    ).toBe(false);
     expect(isChannelDetailResponse(wrap({ avgMessagesPerStream: 6 }))).toBe(false);
     expect(isChannelDetailResponse(wrap({ totalMessages: 12 }))).toBe(false);
     expect(isChannelDetailResponse(wrap({ ...summary, totalMessages: "12" }))).toBe(false);
@@ -211,6 +222,58 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isChannelDetailResponse(wrap([{ ...good, title: {} }]))).toBe(false);
     expect(isChannelDetailResponse(wrap([{ ...good, category: {} }]))).toBe(false);
     expect(isChannelDetailResponse(wrap([{ ...good, sessionId: 1 }]))).toBe(false);
+  });
+
+  // ACY：公開與 /me videos/clips 逐筆分級。viewCount/url/日期/
+  // clip duration 必填，title 等存在才驗，thumbnailUrl 可 null。
+  it("videos/clips 逐筆欄位分級（公開與 /me）", () => {
+    const video = {
+      twitchVideoId: "v1",
+      title: "t",
+      url: "https://twitch.tv/videos/v1",
+      thumbnailUrl: null,
+      viewCount: 10,
+      duration: "1h",
+      publishedAt: "2026-03-10T00:00:00.000Z",
+      createdAt: "2026-03-10T00:00:00.000Z",
+    };
+    const clip = {
+      twitchClipId: "c1",
+      title: "t",
+      url: "https://clips.twitch.tv/c1",
+      thumbnailUrl: null,
+      viewCount: 5,
+      duration: 30,
+      createdAt: "2026-03-10T00:00:00.000Z",
+      creatorName: null,
+    };
+    const { title: _t, ...videoNoTitle } = video;
+    const { publishedAt: _p, ...videoNoPublished } = video;
+    const { createdAt: _c, ...clipNoCreated } = clip;
+    // 公開端：缺 title/thumbnailUrl null 放行，/me video 缺
+    // publishedAt、/me clip 缺 createdAt 放行（UI 未讀）
+    expect(isPublicVideoResponse({ data: [videoNoTitle] })).toBe(true);
+    expect(isPublicClipResponse({ data: [clip] })).toBe(true);
+    expect(isVideoResponse({ data: [videoNoPublished], totalPages: 1 })).toBe(true);
+    expect(isClipResponse({ data: [clipNoCreated], totalPages: 1 })).toBe(true);
+    // viewCount 缺/null/字串整頁 throw 或假值，擋
+    for (const guard of [isPublicVideoResponse, isVideoResponse]) {
+      expect(guard({ data: [{ ...video, viewCount: undefined }], totalPages: 1 })).toBe(false);
+      expect(guard({ data: [{ ...video, viewCount: null }], totalPages: 1 })).toBe(false);
+      expect(guard({ data: [{ ...video, viewCount: "10" }], totalPages: 1 })).toBe(false);
+    }
+    expect(isPublicClipResponse({ data: [{ ...clip, viewCount: "5" }] })).toBe(false);
+    expect(isPublicClipResponse({ data: [{ ...clip, duration: "30" }] })).toBe(false);
+    expect(isClipResponse({ data: [{ ...clip, duration: "30" }], totalPages: 1 })).toBe(false);
+    // url 缺、公開 video 缺 publishedAt、title 物件、thumbnailUrl 數字擋
+    const { url: _u, ...videoNoUrl } = video;
+    expect(isPublicVideoResponse({ data: [videoNoUrl] })).toBe(false);
+    expect(isPublicVideoResponse({ data: [videoNoPublished] })).toBe(false);
+    expect(isPublicVideoResponse({ data: [{ ...video, title: {} }] })).toBe(false);
+    expect(isPublicVideoResponse({ data: [{ ...video, thumbnailUrl: 42 }] })).toBe(false);
+    // /me totalPages 必填（缺值下一頁永遠可按）
+    expect(isVideoResponse({ data: [video] })).toBe(false);
+    expect(isClipResponse({ data: [clip] })).toBe(false);
   });
 
   // ACV：revenue overview 巢狀欄位分級。金額/totalBits 必填，

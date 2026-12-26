@@ -76,9 +76,9 @@ export function ChartChunkErrorCard({
  * - 可達的延遲路徑是自抓資料面板（revenue 三面板換 days/同步
  *   後先 spinner、回應到達才 throw）：使用者觸發，重播是正確
  *   回饋，焦點在 select/同步鈕不在卡上，且等的是網路（逾時
- *   30 秒），數百毫秒寬限蓋不住。ACO 後 bits/subs 已知壞形狀
- *   （數字/缺失 date 等）先在 revenue.ts 守衛擋下、變 API 錯誤
- *   UI，延遲 throw 只剩守衛未預見形狀與 overview 巢狀欄位；
+ *   30 秒），數百毫秒寬限蓋不住。ACO 後 bits/subs、ACV 後
+ *   overview 巢狀的已知壞形狀都先在 revenue.ts 守衛擋下、變
+ *   API 錯誤 UI，延遲 throw 只剩守衛未預見形狀；
  *   重播語意不變（真路徑測試見 revenue 頁 delayed-replay）。
  * - 輪詢頁 prop 傳入的圖，延遲 throw 曾有一條真路徑：
  *   dailyBreakdown 非陣列放行守衛、recharts 尺寸到達後才
