@@ -74,7 +74,8 @@ backend/src/services/（Twitch 相關節錄；其餘服務見目錄本身）
 ├── twurple-auth.service.ts      # Token 管理
 ├── twitch-helix.service.ts      # Helix API (使用 @twurple/api)
 ├── twitch-chat.service.ts       # 聊天監聽 (使用 @twurple/chat)
-├── twurple-eventsub.service.ts  # EventSub Webhook (使用 @twurple/eventsub-http)
+├── twurple-eventsub.service.ts  # EventSub facade (使用 @twurple/eventsub-http)
+├── twurple-eventsub-{context,lifecycle,reconcile,subscriptions,handlers}.ts  # EventSub 拆分模組
 ├── twitch-auth-provider.ts      # chat/helix/revenue 共用 auth provider 工廠
 ├── token-persistence.ts         # token 刷新落庫唯一入口
 └── unified-twitch.service.ts    # 統一服務層
@@ -87,7 +88,7 @@ backend/src/services/（Twitch 相關節錄；其餘服務見目錄本身）
 | `twurple-auth.service.ts`   | App/User Token 管理、自動刷新  |
 | `twitch-helix.service.ts`   | 用戶、頻道、直播、追蹤者 API   |
 | `twitch-chat.service.ts`    | 聊天室連接、訊息監聽、事件處理 |
-| `twurple-eventsub.service.ts` | EventSub 訂閱與 webhook 事件處理 |
+| `twurple-eventsub.service.ts` | EventSub facade（實作分至 twurple-eventsub-context/lifecycle/reconcile/subscriptions/handlers） |
 | `twitch-auth-provider.ts`   | 統一 onRefresh 落庫與失敗處理   |
 | `token-persistence.ts`      | access/refresh 落庫唯一入口     |
 | `unified-twitch.service.ts` | 整合所有服務，提供高階 API     |

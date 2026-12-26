@@ -60,16 +60,21 @@ jest.mock("../../utils/cache-manager", () => ({
 }));
 
 import { twurpleEventSubService } from "../twurple-eventsub.service";
+import { eventSubServiceAccess } from "../../../test-helpers/eventsub-service-access";
 import { prisma } from "../../db/prisma";
+import { webSocketGateway } from "../websocket.gateway";
 
-const service = twurpleEventSubService as any;
+const service = eventSubServiceAccess(twurpleEventSubService) as any;
 const db = prisma as unknown as { channel: { findMany: jest.Mock } };
 
 describe("TwurpleEventSubService channel.update in eventsub mode (WL)", () => {
   let created: Array<{ topic: string; sub: { stop: jest.Mock } }>;
+  // ADN：捕捉訂閱 callback，驗證接線到正確 handler（拆分後跨檔）
+  let callbacks: Record<string, (event: never) => Promise<void>>;
 
   const makeSubscriber = (topic: string) =>
-    jest.fn(async () => {
+    jest.fn(async (_channelId: string, callback: (event: never) => Promise<void>) => {
+      callbacks[topic] = callback;
       const sub = { stop: jest.fn() };
       created.push({ topic, sub });
       return sub;
@@ -78,6 +83,7 @@ describe("TwurpleEventSubService channel.update in eventsub mode (WL)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     created = [];
+    callbacks = {};
     service.middleware = {
       onStreamOnline: makeSubscriber("stream.online"),
       onStreamOffline: makeSubscriber("stream.offline"),
@@ -171,5 +177,88 @@ describe("TwurpleEventSubService channel.update in eventsub mode (WL)", () => {
     expect(deleteSubscription).not.toHaveBeenCalled();
     expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
     expect(service.subscriptionObjects.get("b1")).toHaveLength(4);
+  });
+
+  // ADN：四 topic callback 接線（online/offline/update 在此、cheer 在
+  // service 測試檔）。接反或 this 綁錯時 handler 效果不符，測試須紅。
+  it("wires online/offline/update callbacks to their handlers (ADN)", async () => {
+    const dbAny = prisma as unknown as {
+      $transaction: jest.Mock;
+      channel: { findUnique: jest.Mock };
+      streamSession: { findFirst: jest.Mock; update: jest.Mock };
+    };
+    const channel = {
+      id: "c1",
+      streamerId: null,
+      channelName: "demo",
+      twitchChannelId: "b1",
+      isLive: false,
+      isMonitored: true,
+      currentViewerCount: null,
+      currentStreamStartedAt: null,
+      currentGameName: null,
+    };
+    dbAny.channel.findUnique.mockResolvedValue(channel);
+    const txChannelUpdateMany = jest.fn().mockResolvedValue({ count: 1 });
+    const txSessionCreate = jest.fn().mockResolvedValue({});
+    dbAny.$transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
+      fn({
+        channel: { updateMany: txChannelUpdateMany },
+        streamSession: {
+          findFirst: jest.fn().mockResolvedValue(null),
+          create: txSessionCreate,
+        },
+      })
+    );
+
+    await service.subscribeToChannel("b1", "demo");
+    expect(Object.keys(callbacks).sort()).toEqual([
+      "channel.cheer",
+      "channel.update",
+      "stream.offline",
+      "stream.online",
+    ]);
+
+    const startedAt = new Date("2026-12-26T00:00:00Z");
+    await callbacks["stream.online"]({
+      broadcasterId: "b1",
+      broadcasterDisplayName: "Demo",
+      startDate: startedAt,
+    } as never);
+    expect(txSessionCreate).toHaveBeenCalledTimes(1);
+    expect(webSocketGateway.broadcastStreamStatus).toHaveBeenCalledWith(
+      "stream.online",
+      expect.objectContaining({ channelId: "c1", twitchChannelId: "b1", startedAt })
+    );
+
+    jest.clearAllMocks();
+    dbAny.channel.findUnique.mockResolvedValue(channel);
+    dbAny.streamSession.findFirst.mockResolvedValue({ id: "s1" });
+    dbAny.streamSession.update.mockResolvedValue({});
+    await callbacks["channel.update"]({
+      broadcasterId: "b1",
+      broadcasterDisplayName: "Demo",
+      streamTitle: "新標題",
+      categoryName: "新分類",
+    } as never);
+    expect(dbAny.streamSession.update).toHaveBeenCalledWith({
+      where: { id: "s1" },
+      data: { title: "新標題", category: "新分類" },
+    });
+    expect(webSocketGateway.broadcastStreamStatus).not.toHaveBeenCalled();
+
+    jest.clearAllMocks();
+    dbAny.channel.findUnique.mockResolvedValue(channel);
+    dbAny.streamSession.findFirst.mockResolvedValue(null);
+    await callbacks["stream.offline"]({
+      broadcasterId: "b1",
+      broadcasterDisplayName: "Demo",
+    } as never);
+    expect(dbAny.channel.findUnique).toHaveBeenCalledWith({
+      where: { twitchChannelId: "b1" },
+    });
+    expect(dbAny.streamSession.findFirst).toHaveBeenCalled();
+    expect(dbAny.streamSession.update).not.toHaveBeenCalled();
+    expect(webSocketGateway.broadcastStreamStatus).not.toHaveBeenCalled();
   });
 });

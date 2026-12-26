@@ -63,6 +63,7 @@ jest.mock("../../utils/cache-manager", () => ({
 }));
 
 import { twurpleEventSubService } from "../twurple-eventsub.service";
+import { eventSubServiceAccess } from "../../../test-helpers/eventsub-service-access";
 import { prisma } from "../../db/prisma";
 import { cacheManager } from "../../utils/cache-manager";
 import { webSocketGateway } from "../websocket.gateway";
@@ -76,7 +77,7 @@ import {
   streamOnlineLastEmittedAt,
 } from "../../utils/stream-transition-tracker";
 
-const service = twurpleEventSubService as unknown as {
+const service = eventSubServiceAccess(twurpleEventSubService) as unknown as {
   handleStreamOffline: (twitchChannelId: string) => Promise<void>;
   handleStreamOnline: (
     twitchChannelId: string,

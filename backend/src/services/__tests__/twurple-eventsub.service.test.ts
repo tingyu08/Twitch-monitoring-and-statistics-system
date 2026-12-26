@@ -1,6 +1,7 @@
 import express from "express";
 import request from "supertest";
 import { twurpleEventSubService } from "../twurple-eventsub.service";
+import { eventSubServiceAccess } from "../../../test-helpers/eventsub-service-access";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
@@ -84,7 +85,7 @@ jest.mock("../../utils/cache-manager", () => ({
   },
 }));
 
-const service = twurpleEventSubService as any;
+const service = eventSubServiceAccess(twurpleEventSubService) as any;
 
 // 第 6 輪審查 CU：cheer 成功記錄不得以 info 帶出觀眾名稱與頻道
 describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
@@ -2197,6 +2198,11 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
       await jest.advanceTimersByTimeAsync(60_000);
       expect(prisma.channel.findMany).toHaveBeenCalledTimes(2);
       expect(service.reconcilePromise).toBeNull();
+
+      // ADN：reconcile interval 真的接到 reconcileSubscriptions
+      // （預設 30 分鐘），推進後再查一次
+      await jest.advanceTimersByTimeAsync(30 * 60 * 1000);
+      expect(prisma.channel.findMany).toHaveBeenCalledTimes(3);
     } finally {
       jest.useRealTimers();
       if (service.reconcileTimer) clearInterval(service.reconcileTimer);
@@ -2337,5 +2343,56 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
       service.middlewareApplied = false;
       service.callbackUrlPrefix = null;
     }
+  });
+});
+
+// ADN：channel.cheer callback 接線到 handleChannelCheer（拆分後跨檔，
+// 接錯 handler 時 cheerEvent.create 不會被呼叫）
+describe("TwurpleEventSubService cheer callback wiring (ADN)", () => {
+  const db = prisma as unknown as {
+    streamer: { findFirst: jest.Mock };
+    cheerEvent: { create: jest.Mock };
+  };
+
+  afterEach(() => {
+    service.middleware = null;
+    service.subscribedChannels.clear();
+    service.subscriptionObjects.clear();
+  });
+
+  it("routes the cheer subscription callback into cheer persistence", async () => {
+    jest.clearAllMocks();
+    db.streamer.findFirst.mockResolvedValue({ id: "streamer-1" });
+    db.cheerEvent.create.mockResolvedValue({ id: "cheer-1" });
+    (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
+
+    let cheerCallback: ((event: unknown) => Promise<void>) | undefined;
+    const subscriber = jest.fn(async () => ({ stop: jest.fn() }));
+    service.middleware = {
+      onStreamOnline: subscriber,
+      onStreamOffline: subscriber,
+      onChannelUpdate: subscriber,
+      onChannelCheer: jest.fn(async (_channelId: string, callback: typeof cheerCallback) => {
+        cheerCallback = callback;
+        return { stop: jest.fn() };
+      }),
+    };
+    service.subscribedChannels.clear();
+    service.subscriptionObjects.clear();
+
+    await service.subscribeToChannel("b-1", "demo");
+    expect(cheerCallback).toBeDefined();
+
+    await cheerCallback!({
+      broadcasterId: "b-1",
+      broadcasterDisplayName: "Demo",
+      userId: "u-1",
+      userDisplayName: "Viewer",
+      bits: 500,
+      isAnonymous: false,
+    });
+    expect(db.cheerEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ streamerId: "streamer-1", bits: 500 }),
+    });
   });
 });
