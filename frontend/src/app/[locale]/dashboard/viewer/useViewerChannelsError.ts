@@ -32,11 +32,28 @@ import type { FollowedChannel } from "@/lib/api/viewer";
 //
 // 首載等待（ADC）：離線首載 fetchStatus paused、isLoading
 // false、無 error 無資料，原落入「未追蹤」空狀態誤導。
-// waiting latch：無資料 paused 設 true，fetching 維持（連線
-// 恢復不翻整頁 spinner、不卸載搜尋框丟焦點），idle 或取得
-// 資料清除。paused 不只離線（retry 等待分頁隱藏亦然），
-// 文案中性不斷言離線；不比照 useChartData 把 paused 當
-// 載入中 spinner，viewer 首載需明確等待提示與播報。
+// paused latch：paused 設 true，fetching 維持（連線恢復不翻
+// 整頁 spinner、不卸載搜尋框丟焦點），idle 清除。paused 不只
+// 離線（retry 等待分頁隱藏亦然），文案中性不斷言離線；不比照
+// useChartData 把 paused 當載入中 spinner，viewer 首載需明確
+// 等待提示與播報。
+//
+// 有資料離線（ADK）：輪詢嘗試直接 paused 不失敗（error 與
+// failureReason 皆 null），舊清單含 LIVE 標示冒充最新且無
+// 提示。同一 latch 依 hasData 分流：無資料 loadWaiting、有
+// 資料 refreshWaiting（可能不是最新），同進 status 容器紫
+// banner。activeNotice 存在時抑制 stale：refreshFailed 已含
+// 「可能不是最新」，並存會因 status aria-atomic 整區重播；
+// 代價是 data=[] 已有 notice 又離線按重試時按鈕載入中無另行
+// 說明（notice 本身仍在）。首試失敗 retry paused（failureReason
+// 已寫、notice 未定案）先顯 stale，idle 失敗定案 notice 接手。
+// 正常輪詢 fetching 未曾 paused 不顯；paused 後慢速 fetching
+// 維持到 idle（httpClient 逾時＋一次重試封頂）。不訂閱
+// onlineManager 即時提示：最多早一個輪詢週期（離線後 socket
+// 斷線使輪詢以 20 秒重算，見 WB）、不涵蓋隱藏分頁 retry
+// paused、多一個狀態來源；不以 socketConnected 提示：上線時
+// 輪詢 20 秒仍新鮮，且 socket 401 永久停重連會變常駐誤報。
+// data=[] 時 stale 與空狀態並存（真實舊資料，不抑制）。
 export function useViewerChannelsError(
   queryError: Error | null,
   channelsData: FollowedChannel[] | undefined,
@@ -50,15 +67,14 @@ export function useViewerChannelsError(
   const hasData = channelsData !== undefined;
   const retainedQueryError = useRetainedQueryError(queryError, hasData, scope);
   const [notice, setNotice] = useState<{ scope: string; error: Error } | null>(null);
-  const [waitingLatch, setWaitingLatch] = useState(false);
+  const [pausedLatch, setPausedLatch] = useState(false);
   const [announceKey, setAnnounceKey] = useState(0);
   const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
-    setWaitingLatch((prev) => {
-      if (hasData || fetchStatus === "idle") return false;
-      return fetchStatus === "paused" ? true : prev;
-    });
+    // ADK：paused 設、fetching 維持、idle 清（首載等待與有
+    // 資料 stale 共用，render 依 hasData 分流）
+    setPausedLatch((prev) => fetchStatus === "paused" || (fetchStatus === "fetching" && prev));
     setNotice((prev) => {
       if (!hasData || !scope) return prev ? null : prev;
       // scope 變更（換帳號登入）：先清舊 notice；同 commit 已
@@ -94,6 +110,12 @@ export function useViewerChannelsError(
   };
 
   const activeNotice = notice && notice.scope === scope ? notice : null;
+  // ADK：首個 commit latch 未設，先以 fetchStatus 直接判斷免閃
+  // 空狀態；idle 永遠不 blocked，latch 由 effect 清除（漏清會在
+  // 下一輪正常 fetching 誤顯，測試鎖 paused→idle→fetching）
+  const blocked = fetchStatus === "paused" || (fetchStatus === "fetching" && pausedLatch);
+  const waiting = !hasData && blocked;
+  const stale = hasData && !activeNotice && blocked;
 
   return {
     // VV（ERR-4）：依 code/status 在地化，不直接顯示英文 message。
@@ -107,8 +129,8 @@ export function useViewerChannelsError(
     noticeMessage: activeNotice
       ? t("viewer.refreshFailed", { reason: apiErrorMessage(activeNotice.error) })
       : null,
-    // 首個 commit latch 未設，先以 fetchStatus 直接判斷免閃空狀態
-    waiting: !hasData && (fetchStatus === "paused" || waitingLatch),
+    waiting,
+    waitingMessage: waiting ? t("viewer.loadWaiting") : stale ? t("viewer.refreshWaiting") : null,
     announceKey,
     retrying,
     handleRetry,

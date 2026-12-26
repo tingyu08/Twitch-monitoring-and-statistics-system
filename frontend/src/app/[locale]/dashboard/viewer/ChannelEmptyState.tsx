@@ -73,9 +73,10 @@ export function ChannelErrorBanner({ error, announceKey }: { error: string; anno
 // 見 ACU SettingsMessageBanner）。noticeMessage 為有資料背景
 // 失敗的可見 banner（failureReason 保留，socket 清 error 不
 // 卸載、不每輪重播；announceKey 供手動重試再失敗重掛重播）。
-// waitingMessage 為首載 paused 等待提示（與 notice 互斥：
-// 前者無資料、後者有資料；retained error＋paused 時與 alert
-// banner 並存，說明重試為何卡住）。
+// waitingMessage 為 paused 提示（ADK：無資料首載 loadWaiting、
+// 有資料離線 refreshWaiting；與 notice 互斥，notice 存在時
+// stale 抑制不雙播；retained error＋paused 時與 alert banner
+// 並存，說明重試為何卡住）。
 export function ChannelStatusRegion({
   noticeMessage,
   waitingMessage,

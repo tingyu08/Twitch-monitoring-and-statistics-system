@@ -20,11 +20,13 @@ describe("i18n messages", () => {
     expect(enMessages.home.authErrors.accountStateChanged).toBeTruthy();
   });
 
-  // ADC：viewer 背景失敗/首載等待文案兩語系非空且 refreshFailed 帶 {reason}
-  it("defines viewer refreshFailed/loadWaiting copy in both locales (ADC)", () => {
+  // ADC/ADK：viewer 背景失敗/首載等待/有資料離線文案兩語系
+  // 非空且 refreshFailed 帶 {reason}
+  it("defines viewer refreshFailed/loadWaiting/refreshWaiting copy in both locales (ADC/ADK)", () => {
     for (const messages of [zhMessages, enMessages]) {
       expect(messages.viewer.refreshFailed).toContain("{reason}");
       expect(messages.viewer.loadWaiting).toBeTruthy();
+      expect(messages.viewer.refreshWaiting).toBeTruthy();
     }
   });
 

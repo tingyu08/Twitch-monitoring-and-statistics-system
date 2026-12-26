@@ -47,7 +47,9 @@
 // 資料時 claim）、streamer videos/clips 錯誤 banner（一般
 // claim）。ADC：viewer 有資料背景失敗改常駐 role=status
 // polite 播報（failureReason 判定，socket 清 error 不卸載、
-// 輪詢不每輪重播，見 useViewerChannelsError），不走本槽位。
+// 輪詢不每輪重播，見 useViewerChannelsError），不走本槽位；
+// ADK 有資料離線 paused 的 refreshWaiting 同進該 status 容器、
+// notice 存在時抑制不雙播，亦不走本槽位。
 // 刻意排除：StreamHourlyDialog、GameCategoryField 搜尋失敗等
 // 使用者主動開啟的 modal 內 alert（開啟情境本身即脈絡，維持
 // 硬編 role）。ACT 本檔自 streamer-dashboard/charts 搬到 lib

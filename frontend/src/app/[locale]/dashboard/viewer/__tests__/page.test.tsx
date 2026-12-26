@@ -4,6 +4,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react
 import ViewerDashboardPage from "../page";
 import { viewerApi } from "@/lib/api/viewer";
 import { useAuthSession } from "@/features/auth/AuthContext";
+import { resetChannelsRateLimitForTests } from "@/hooks/useViewer";
 
 // Mock next/image to avoid issues with optimized images in test
 jest.mock("next/image", () => ({
@@ -244,5 +245,89 @@ describe("ViewerDashboardPage", () => {
       expect(queryClient.getQueryState(["viewer", "channels"])?.error).not.toBeNull()
     );
     expect(status.firstElementChild).toBe(banner);
+  });
+
+  // ADK：有資料後離線，輪詢計時器嘗試 fetch 直接 paused 不
+  // 失敗（真 QueryClient＋onlineManager）：離線未及輪詢時無
+  // 提示，輪詢嘗試後 status 顯示 refreshWaiting、API 未被
+  // 呼叫、空狀態並存；恢復連線自動續跑成功清除。拿掉 stale
+  // 判斷即紅（status 維持空）。
+  it("有資料離線輪詢 paused 顯示 refreshWaiting、恢復清除 (ADK)", async () => {
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: createMockUser(),
+      loading: false,
+    });
+    resetChannelsRateLimitForTests();
+    // RQ 通知排程走 queueMicrotask，全假會卡首載 spinner
+    jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
+    try {
+      renderWithQueryClient(<ViewerDashboardPage />);
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByText("viewer.noFollowedChannels")).toBeInTheDocument();
+      expect(viewerApi.getFollowedChannels).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        onlineManager.setOnline(false);
+      });
+      // 尚未輪詢嘗試：無提示（已知無提示窗，見 hook 註解）
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
+
+      await act(async () => {
+        jest.advanceTimersByTime(21_000);
+      });
+      expect(screen.getByRole("status")).toHaveTextContent("viewer.refreshWaiting");
+      expect(screen.getByText("viewer.noFollowedChannels")).toBeInTheDocument();
+      expect(viewerApi.getFollowedChannels).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(viewerApi.getFollowedChannels).toHaveBeenCalledTimes(2);
+      expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    } finally {
+      onlineManager.setOnline(true);
+      jest.useRealTimers();
+    }
+  });
+
+  // ADK：離線 paused 顯 refreshWaiting，恢復後該輪失敗定案
+  // 由 refreshFailed notice 接手、不並存雙播。
+  it("離線 stale 恢復後失敗由 notice 接手 (ADK)", async () => {
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: createMockUser(),
+      loading: false,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, retryDelay: 0 } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ViewerDashboardPage />
+      </QueryClientProvider>
+    );
+    expect(await screen.findByText("viewer.noFollowedChannels")).toBeInTheDocument();
+
+    onlineManager.setOnline(false);
+    try {
+      act(() => {
+        void queryClient.invalidateQueries({ queryKey: ["viewer", "channels"] });
+      });
+      const status = screen.getByRole("status");
+      await waitFor(() => expect(status).toHaveTextContent("viewer.refreshWaiting"));
+
+      (viewerApi.getFollowedChannels as jest.Mock).mockRejectedValue(new Error("down"));
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+      await waitFor(() => expect(status).toHaveTextContent("viewer.refreshFailed"));
+      expect(status).not.toHaveTextContent("viewer.refreshWaiting");
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 });

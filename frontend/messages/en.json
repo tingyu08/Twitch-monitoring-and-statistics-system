@@ -98,6 +98,7 @@
     "loadFailed": "Failed to load your channel list. Please try again later.",
     "refreshFailed": "Could not fetch the latest channel list ({reason}); what is shown may be outdated.",
     "loadWaiting": "Your channel list hasn't loaded yet. It will load automatically when the connection returns.",
+    "refreshWaiting": "Your channel list may be outdated. It will update automatically when the connection returns.",
     "retry": "Retry",
     "exploreStreamers": "Start exploring streamers",
     "watchNow": "Watch Now",

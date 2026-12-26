@@ -47,7 +47,7 @@ export default function ViewerDashboardPage() {
 
   // ACT/ADC：錯誤保留/背景失敗 polite 播報/首載等待/手動重試
   // 重播見 useViewerChannelsError
-  const { error, noticeMessage, waiting, announceKey, retrying, handleRetry } =
+  const { error, noticeMessage, waiting, waitingMessage, announceKey, retrying, handleRetry } =
     useViewerChannelsError(
       queryError,
       channelsData,
@@ -174,10 +174,11 @@ export default function ViewerDashboardPage() {
           <ChannelErrorBanner error={error} announceKey={announceKey} />
         )}
 
-        {/* ADC：常駐 status 容器（背景失敗 polite／首載等待） */}
+        {/* ADC/ADK：常駐 status 容器（背景失敗 polite／首載
+            等待／有資料離線 stale） */}
         <ChannelStatusRegion
           noticeMessage={noticeMessage}
-          waitingMessage={waiting ? t("viewer.loadWaiting") : null}
+          waitingMessage={waitingMessage}
           announceKey={announceKey}
         />
 

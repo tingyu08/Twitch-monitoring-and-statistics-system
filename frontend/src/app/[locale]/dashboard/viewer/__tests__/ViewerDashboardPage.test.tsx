@@ -900,6 +900,85 @@ describe("ViewerDashboardPage", () => {
     expect(screen.getByText("viewer.loadFailed")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "viewer.retry" })).toBeInTheDocument();
   });
+
+  // ADK：有資料離線 paused（無 error/failureReason）顯示
+  // refreshWaiting 進 status，與空狀態並存、不走 alert；
+  // fetching 維持同節點，idle 清除，之後正常輪詢 fetching
+  // 不再顯示（latch 已清）。拿掉 paused 設定、latch 維持或
+  // idle 清除任一即紅。
+  it("有資料 paused 顯示 refreshWaiting、恢復清除不殘留 (ADK)", () => {
+    mockChannels = [];
+    mockFetchStatus = "paused";
+    const { rerender } = render(<ViewerDashboardPage />);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("viewer.refreshWaiting");
+    expect(screen.getByText("viewer.noFollowedChannels")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    const banner = status.firstElementChild;
+
+    // 連線恢復 fetching：latch 維持、同節點不重掛
+    mockFetchStatus = "fetching";
+    rerender(<ViewerDashboardPage />);
+    expect(status.firstElementChild).toBe(banner);
+    expect(status).toHaveTextContent("viewer.refreshWaiting");
+
+    // 成功 idle 清除；下一輪正常輪詢 fetching 不誤顯
+    mockFetchStatus = "idle";
+    rerender(<ViewerDashboardPage />);
+    expect(status).toBeEmptyDOMElement();
+    mockFetchStatus = "fetching";
+    rerender(<ViewerDashboardPage />);
+    expect(status).toBeEmptyDOMElement();
+  });
+
+  // ADK：有 LIVE 卡片時 stale banner 與清單並存（清單照常
+  // 顯示、banner 說明可能不是最新）。
+  it("有 LIVE 卡片 paused 時清單與 refreshWaiting 並存 (ADK)", () => {
+    mockChannels = [buildChannels()[0]];
+    mockFetchStatus = "paused";
+    render(<ViewerDashboardPage />);
+    expect(screen.getByRole("status")).toHaveTextContent("viewer.refreshWaiting");
+    expect(screen.getByText("Live Alpha")).toBeInTheDocument();
+  });
+
+  // ADK：首試失敗 retry paused（failureReason 已寫、notice 未
+  // 定案）先顯 refreshWaiting 不提前播 refreshFailed；idle
+  // 失敗定案 notice 接手、stale 消失不雙播。拿掉 notice 抑制
+  // 或 idle 條件即紅。
+  it("retry paused 先顯 stale、失敗定案 notice 接手 (ADK)", () => {
+    mockChannels = [];
+    mockFetchStatus = "paused";
+    mockFailureReason = Object.assign(new Error("down"), { status: 500 });
+    const { rerender } = render(<ViewerDashboardPage />);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("viewer.refreshWaiting");
+    expect(status).not.toHaveTextContent("viewer.refreshFailed");
+
+    mockFetchStatus = "idle";
+    mockChannelsError = mockFailureReason;
+    rerender(<ViewerDashboardPage />);
+    expect(status).toHaveTextContent("viewer.refreshFailed");
+    expect(status).not.toHaveTextContent("viewer.refreshWaiting");
+  });
+
+  // ADK：已有 notice 再離線 paused 只顯 notice（已含可能不
+  // 是最新），不疊 refreshWaiting 雙播、節點不重掛。拿掉
+  // activeNotice 抑制即紅。
+  it("已有 notice 再 paused 不疊 refreshWaiting (ADK)", () => {
+    mockChannels = [];
+    mockChannelsError = Object.assign(new Error("down"), { status: 500 });
+    mockFailureReason = mockChannelsError;
+    const { rerender } = render(<ViewerDashboardPage />);
+    const status = screen.getByRole("status");
+    const banner = status.firstElementChild;
+    expect(status).toHaveTextContent("viewer.refreshFailed");
+
+    mockFetchStatus = "paused";
+    rerender(<ViewerDashboardPage />);
+    expect(status.firstElementChild).toBe(banner);
+    expect(status).toHaveTextContent("viewer.refreshFailed");
+    expect(status).not.toHaveTextContent("viewer.refreshWaiting");
+  });
 });
 
 function buildChannels() {
