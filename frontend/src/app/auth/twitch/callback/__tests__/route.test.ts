@@ -381,8 +381,9 @@ describe("GET /auth/twitch/callback characterization (ABG)", () => {
         { httpOnly: true, secure: false, sameSite: "lax", path: "/", maxAge: 7 * 24 * 60 * 60 },
       ],
     ]);
-    expect(response.cookies.delete).toHaveBeenCalledTimes(1);
+    expect(response.cookies.delete).toHaveBeenCalledTimes(2);
     expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_state");
+    expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_mode");
   });
 
   it("marks auth cookies secure in production", async () => {
@@ -545,6 +546,7 @@ describe("GET /auth/twitch/callback ABL residuals", () => {
     expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
     expect(response.cookies.set).not.toHaveBeenCalled();
     expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_state");
+    expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_mode");
     const logged = JSON.stringify((console.error as jest.Mock).mock.calls);
     expect(logged).toContain("missing tokens");
     expect(logged).not.toContain("secret-at-value");
@@ -581,8 +583,9 @@ describe("GET /auth/twitch/callback ABL residuals", () => {
 
     const response = (await GET(makeRequest())) as unknown as RedirectResponse;
 
-    expect(response.cookies.delete).toHaveBeenCalledTimes(1);
+    expect(response.cookies.delete).toHaveBeenCalledTimes(2);
     expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_state");
+    expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_mode");
     expect(response.cookies.set).not.toHaveBeenCalled();
   });
 
@@ -707,8 +710,9 @@ describe("GET /auth/twitch/callback ABL state clearing scope", () => {
     )) as unknown as RedirectResponse;
 
     if (clears) {
-      expect(response.cookies.delete).toHaveBeenCalledTimes(1);
+      expect(response.cookies.delete).toHaveBeenCalledTimes(2);
       expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_state");
+      expect(response.cookies.delete).toHaveBeenCalledWith("twitch_auth_mode");
     } else {
       expect(response.cookies.delete).not.toHaveBeenCalled();
     }

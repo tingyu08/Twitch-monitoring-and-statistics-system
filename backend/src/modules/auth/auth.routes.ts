@@ -4,7 +4,7 @@ import { AuthController, clearAuthCookies } from "./auth.controller";
 import { runLogoutTransaction } from "./logout.service";
 import { requireAuth, resolveLogoutUser, type AuthRequest } from "./auth.middleware";
 import type { Response } from "express";
-import { resolveMeProfile } from "./me-profile.service";
+import { resolveGrantedScopes, resolveMeProfile } from "./me-profile.service";
 import { getFollowedChannels } from "../../services/viewer-followed-channels.service";
 import { logger } from "../../utils/logger";
 import { hasValidConsent } from "../../services/privacy-consent.service";
@@ -86,7 +86,10 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
         });
     }
 
+    const grantedScopes = await resolveGrantedScopes(req.user?.streamerId);
+
     const response = {
+      grantedScopes,
       streamerId: req.user?.streamerId,
       viewerId: req.user?.viewerId,
       twitchUserId: req.user?.twitchUserId,

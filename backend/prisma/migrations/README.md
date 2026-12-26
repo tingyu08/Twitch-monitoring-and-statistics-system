@@ -559,6 +559,16 @@ commit、檢查目錄必須含
 `20261227030000_watch_time_measured_estimated_split`、
 `migrate status` 待套清單必須只剩第 10 支；套用後盡快
 換版並跑「觀看時數拆欄」節的補修 UPDATE。
+第三段同時帶上容器預設非 root 與 OAuth scope 拆分，push 前
+另有兩項前置：(1) 依 `deploy/vps/README.md`「容器非 root」
+先查掛載、`chown -R 1000:1000` 實際掛載點並以 `-u 1000`
+試寫——換版前檢查不會執行可寫目錄試寫，未 chown 要等舊容器
+被換掉後才失敗回滾（migration 已套、健康檢查等待期停機）；
+(2) 前端不得先於後端生效：push 前先關 Vercel 自動升為正式版
+（或停在 preview），後端部署確認後再 promote，或先推只含
+後端的 commit。窗口期新前端配舊後端登入會縮減既有寬 token
+（收益/設定權限與 bot 的 `chat:read`），見 pending-decisions
+#24。
 
 ### 套後驗證
 

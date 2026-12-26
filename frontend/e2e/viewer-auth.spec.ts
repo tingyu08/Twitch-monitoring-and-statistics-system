@@ -3,7 +3,8 @@ import { test, expect } from "@playwright/test";
 import type { components } from "../src/lib/api/openapi-types";
 
 const HOME_URL_PATTERN = /\/(?:zh-TW|en)?\/?$/;
-const LOGIN_BUTTON_NAME = /前往登入|登入|log\s?in|sign\s?in|twitch/i;
+// 首頁有觀眾/實況主兩顆登入按鈕，只鎖觀眾登入避免 strict mode 命中兩顆。
+const LOGIN_BUTTON_NAME = /觀眾登入|Viewer sign-in/i;
 
 /**
  * 所有 API mock 綁 OpenAPI 合約型別

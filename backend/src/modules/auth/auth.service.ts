@@ -3,7 +3,10 @@ import { Prisma, type TwitchToken } from "@prisma/client";
 import {
   exchangeCodeForToken,
   fetchTwitchUser,
+  parseStoredScopes,
+  shouldKeepExistingToken,
   TWITCH_LOGIN_SCOPES,
+  TWITCH_VIEWER_SCOPES,
 } from "../../utils/twitch-oauth.client";
 import { signAccessToken, signRefreshToken, type JWTPayload } from "../../utils/jwt.utils";
 import { prisma } from "../../db/prisma";
@@ -368,6 +371,144 @@ function schedulePostLoginTasks(viewerId: string, accessTokenValue: string): voi
   }, 30000); // 延遲 30 秒，避開 Dashboard 初次載入高峰，讓登入回應先完成
 }
 
+// 實際 scope 含清單以外項目時記 warn 抓前後端漂移；已存 token 在
+// 重新登入前仍保有舊 scope，refresh 不會縮減。
+function warnExtraScopes(grantedScopes: string[]): void {
+  const extraScopes = grantedScopes.filter((scope) => !TWITCH_LOGIN_SCOPES.includes(scope));
+  if (extraScopes.length > 0) {
+    logger.warn(
+      "Auth",
+      `Twitch 授權回應含 TWITCH_LOGIN_SCOPES 以外的 scope：${extraScopes.join(", ")}`
+    );
+  }
+}
+
+// 登入落庫後撤銷被取代/未落庫的 token。保留舊 token 時新授權 token
+// 不落庫，等登入後追蹤同步用完（延遲 30 秒）再撤銷，避免同步中途失效。
+function revokeAfterLogin(options: {
+  keptExistingToken: boolean;
+  keptEncryptedTokens: string[];
+  replacedEncryptedTokens: string[];
+  encryptedAccess: string;
+  encryptedRefresh: string | null;
+  tokenData: Awaited<ReturnType<typeof exchangeCodeForToken>>;
+}): void {
+  if (!options.keptExistingToken) {
+    revokeReplacedTokensIfDifferent(options.replacedEncryptedTokens, options.tokenData);
+    return;
+  }
+  // 同值保護：新舊 token 值可能相同（refresh 沿用同值），撤銷前
+  // 濾掉與保留列明文相同者，否則會撤掉剛保留的 token；任一保留值
+  // 解密失敗無法確認不同值，保守全不撤。
+  let keptValues: Set<string>;
+  try {
+    keptValues = new Set(options.keptEncryptedTokens.map((encrypted) => decryptToken(encrypted)));
+  } catch {
+    logger.warn("Auth", "Kept token decrypt failed; skipping superseded token revoke");
+    return;
+  }
+  const newEncrypted = [
+    options.encryptedAccess,
+    ...(options.encryptedRefresh ? [options.encryptedRefresh] : []),
+  ].filter((encrypted) => {
+    try {
+      return !keptValues.has(decryptToken(encrypted));
+    } catch {
+      return false;
+    }
+  });
+  if (newEncrypted.length === 0) return;
+  setTimeout(() => {
+    void revokeTwitchTokensBestEffort(newEncrypted).catch((err) => {
+      logger.warn("Auth", "Failed to revoke superseded login token:", err);
+    });
+  }, 60_000).unref?.();
+  logger.info("Auth", "Login kept existing token with broader scopes (no downgrade)");
+}
+
+function signLoginTokens(options: {
+  streamerRecord: {
+    id: string;
+    twitchUserId: string;
+    displayName: string;
+    avatarUrl: string | null;
+  };
+  channelUrl: string;
+  viewerId: string;
+  consentedAt: Date | null;
+  consentVersion: number | null;
+  tokenVersion: number;
+  refreshFamilyId: string;
+}): { streamer: Streamer; accessToken: string; refreshToken: string } {
+  const streamer: Streamer = {
+    id: options.streamerRecord.id,
+    twitchUserId: options.streamerRecord.twitchUserId,
+    displayName: options.streamerRecord.displayName,
+    avatarUrl: options.streamerRecord.avatarUrl || "",
+    channelUrl: options.channelUrl,
+  };
+  const jwtPayload: Omit<JWTPayload, "tokenType"> = {
+    streamerId: streamer.id,
+    viewerId: options.viewerId,
+    twitchUserId: streamer.twitchUserId,
+    displayName: streamer.displayName,
+    avatarUrl: streamer.avatarUrl,
+    channelUrl: streamer.channelUrl,
+    // 保持 role 為 streamer，但在 middleware 允許其存取 viewer 資源
+    role: "streamer",
+    consentedAt: options.consentedAt?.toISOString() ?? null,
+    consentVersion: options.consentVersion,
+    tokenVersion: options.tokenVersion,
+  };
+  return {
+    streamer,
+    accessToken: signAccessToken(jwtPayload),
+    refreshToken: signRefreshToken({ ...jwtPayload, fid: options.refreshFamilyId, gen: 0 }),
+  };
+}
+
+// 非阻塞 Channel upsert，避免被 update-live-status Job 寫入鎖阻塞
+function scheduleChannelUpsert(payload: ChannelUpsertPayload): void {
+  setImmediate(() => {
+    void upsertChannelWithCompensation(payload);
+  });
+}
+
+// 登入不降級判定：新授權是舊 token 真子集時保留舊列（實況主用
+// 預設觀眾登入不靜默失去收益/設定權限；bot 釘選帳號缺 chat:read
+// 一律保留，聊天監聽不斷）。保留時回傳舊列加密值，供延遲撤銷新
+// token 前做同值比對。
+async function checkKeepExistingToken(
+  tx: Prisma.TransactionClient,
+  streamerId: string,
+  grantedScopes: string[]
+): Promise<{ kept: boolean; keptEncryptedTokens: string[] }> {
+  const existingTokens = await tx.twitchToken.findMany({
+    where: {
+      streamerId,
+      ownerType: AccountType.STREAMER,
+      status: TokenStatus.ACTIVE,
+      refreshToken: { not: null },
+    },
+    select: { scopes: true, accessToken: true, refreshToken: true },
+    orderBy: { updatedAt: "desc" },
+    take: 1,
+  });
+  const kept = shouldKeepExistingToken({
+    existingScopes: parseStoredScopes(existingTokens[0]?.scopes),
+    newScopes: grantedScopes,
+    isPinnedBot: readEnv("TWITCH_CHAT_BOT_STREAMER_ID") === streamerId,
+  });
+  if (!kept || !existingTokens[0]) return { kept, keptEncryptedTokens: [] };
+  return {
+    kept,
+    keptEncryptedTokens: [
+      existingTokens[0].accessToken,
+      ...(existingTokens[0].refreshToken ? [existingTokens[0].refreshToken] : []),
+    ],
+  };
+}
+
 async function completeStreamerLogin(
   tokenData: Awaited<ReturnType<typeof exchangeCodeForToken>>,
   startTime: number,
@@ -448,18 +589,10 @@ async function completeStreamerLogin(
     ? new Date(Date.now() + tokenData.expires_in * 1000)
     : null;
 
-  // 若 Twitch 回應的實際 scope 含清單以外的 scope（例如
-  // 前端登入路由改了清單、後端沒跟上），記 warn 抓漂移；已存的 token 在
-  // 使用者重新登入前仍保有舊 scope，refresh 不會縮減。
-  if (tokenData.scope) {
-    const extraScopes = tokenData.scope.filter((scope) => !TWITCH_LOGIN_SCOPES.includes(scope));
-    if (extraScopes.length > 0) {
-      logger.warn(
-        "Auth",
-        `Twitch 授權回應含 TWITCH_LOGIN_SCOPES 以外的 scope：${extraScopes.join(", ")}`
-      );
-    }
-  }
+  // 實際授權 scope；回應沒帶時只認 viewer 最小集，不假造授權紀錄
+  // （升級提示會引導重新授權，勝過存全集讓功能以為有權限）。
+  const grantedScopes = tokenData.scope ?? [...TWITCH_VIEWER_SCOPES];
+  warnExtraScopes(grantedScopes);
 
   // token 寫入改互動式 tx，先 FOR SHARE 鎖 viewer 再鎖
   // streamer（順序比照刪帳 tx，避免死鎖）。刪帳先走時資格檢查等它 commit
@@ -469,6 +602,8 @@ async function completeStreamerLogin(
   // 舊 token 列刪除時 RETURNING 取回加密值，tx commit 後
   // 向 Twitch 撤銷；只刪列不撤銷，舊 refresh token 對 Twitch 仍有效。
   let replacedEncryptedTokens: string[] = [];
+  let keptExistingToken = false;
+  let keptEncryptedTokens: string[] = [];
   // family 與 token 同 tx 建立，避免 token 已存、session
   // 卻沒建成而簽出無法換發的 refresh token。
   let refreshFamilyId = "";
@@ -499,33 +634,37 @@ async function completeStreamerLogin(
         viewerRecord.consentVersion = viewerRecord.consentVersion ?? 1;
       }
 
-      // 刪除該 streamer 的所有舊 token 並取回加密值供 commit 後撤銷
-      const replacedRows = await tx.$queryRaw<
-        Array<Pick<TwitchToken, "accessToken" | "refreshToken">>
-      >(
-        Prisma.sql`DELETE FROM "twitch_tokens" WHERE "streamerId" = ${streamerRecord.id} AND "ownerType" = 'streamer' RETURNING "accessToken", "refreshToken"`
-      );
-      replacedEncryptedTokens = replacedRows.flatMap((row) => [
-        row.accessToken,
-        ...(row.refreshToken ? [row.refreshToken] : []),
-      ]);
-      // 建立新 token
-      await tx.twitchToken.create({
-        data: {
-          ownerType: AccountType.STREAMER,
-          streamerId: streamerRecord.id,
-          viewerId: viewerRecord.id,
-          accessToken: encryptedAccess,
-          refreshToken: encryptedRefresh,
-          expiresAt,
-          status: TokenStatus.ACTIVE,
-          failureCount: 0,
-          // 存 token 回應實際授權的 scope，不要手寫清單
-          //（舊清單漏了 channel:manage:broadcast 與 bits:read，又多了 6 個
-          // 未使用的 scope）。回應沒帶 scope 時才 fallback 到請求的清單。
-          scopes: JSON.stringify(tokenData.scope ?? TWITCH_LOGIN_SCOPES),
-        },
-      });
+      ({ kept: keptExistingToken, keptEncryptedTokens } = await checkKeepExistingToken(
+        tx,
+        streamerRecord.id,
+        grantedScopes
+      ));
+      if (!keptExistingToken) {
+        // 刪除該 streamer 的所有舊 token 並取回加密值供 commit 後撤銷
+        const replacedRows = await tx.$queryRaw<
+          Array<Pick<TwitchToken, "accessToken" | "refreshToken">>
+        >(
+          Prisma.sql`DELETE FROM "twitch_tokens" WHERE "streamerId" = ${streamerRecord.id} AND "ownerType" = 'streamer' RETURNING "accessToken", "refreshToken"`
+        );
+        replacedEncryptedTokens = replacedRows.flatMap((row) => [
+          row.accessToken,
+          ...(row.refreshToken ? [row.refreshToken] : []),
+        ]);
+        // 建立新 token，存實際授權 scope（見 grantedScopes）
+        await tx.twitchToken.create({
+          data: {
+            ownerType: AccountType.STREAMER,
+            streamerId: streamerRecord.id,
+            viewerId: viewerRecord.id,
+            accessToken: encryptedAccess,
+            refreshToken: encryptedRefresh,
+            expiresAt,
+            status: TokenStatus.ACTIVE,
+            failureCount: 0,
+            scopes: JSON.stringify(grantedScopes),
+          },
+        });
+      }
       refreshFamilyId = await createRefreshTokenFamily(tx, viewerRecord.id);
     },
     { maxWait: 6000, timeout: 15000 }
@@ -535,49 +674,36 @@ async function completeStreamerLogin(
 
   cacheManager.delete(CacheKeys.viewerLookup(user.id));
 
-  revokeReplacedTokensIfDifferent(replacedEncryptedTokens, tokenData);
+  revokeAfterLogin({
+    keptExistingToken,
+    keptEncryptedTokens,
+    replacedEncryptedTokens,
+    encryptedAccess,
+    encryptedRefresh,
+    tokenData,
+  });
 
-  const result = { streamerRecord, viewerRecord };
-
-  const streamer: Streamer = {
-    id: result.streamerRecord.id,
-    twitchUserId: result.streamerRecord.twitchUserId,
-    displayName: result.streamerRecord.displayName,
-    avatarUrl: result.streamerRecord.avatarUrl || "",
-    channelUrl: channelUrl,
-  };
-
-  const jwtPayload: Omit<JWTPayload, "tokenType"> = {
-    streamerId: streamer.id,
-    viewerId: result.viewerRecord.id, // 重要：加入 viewerId
-    twitchUserId: streamer.twitchUserId,
-    displayName: streamer.displayName,
-    avatarUrl: streamer.avatarUrl,
-    channelUrl: streamer.channelUrl,
-    role: "streamer", // 保持 role 為 streamer，但在 middleware 允許其存取 viewer 資源
-    consentedAt: result.viewerRecord.consentedAt?.toISOString() ?? null,
-    consentVersion: result.viewerRecord.consentVersion ?? null,
-    tokenVersion: result.viewerRecord.tokenVersion, // 用於 Token 失效機制
-  };
-
-  const accessToken = signAccessToken(jwtPayload);
-  const refreshToken = signRefreshToken({ ...jwtPayload, fid: refreshFamilyId, gen: 0 });
+  const { streamer, accessToken, refreshToken } = signLoginTokens({
+    streamerRecord,
+    channelUrl,
+    viewerId: viewerRecord.id,
+    consentedAt: viewerRecord.consentedAt,
+    consentVersion: viewerRecord.consentVersion,
+    tokenVersion: viewerRecord.tokenVersion,
+    refreshFamilyId,
+  });
 
   const totalTime = Date.now() - startTime;
   logger.info("Auth", `OAuth callback completed in ${totalTime}ms`);
 
-  // ✅ 非阻塞執行 Channel upsert（避免被 update-live-status Job 的寫入鎖阻塞）
-  // 這是修復晚上登入 100% 失敗問題的關鍵改動
-  setImmediate(() => {
-    void upsertChannelWithCompensation({
-      streamerId: streamerRecord.id,
-      twitchChannelId: user.id,
-      channelName: channelLogin,
-      channelUrl,
-    });
+  scheduleChannelUpsert({
+    streamerId: streamerRecord.id,
+    twitchChannelId: user.id,
+    channelName: channelLogin,
+    channelUrl,
   });
 
-  schedulePostLoginTasks(result.viewerRecord.id, tokenData.access_token);
+  schedulePostLoginTasks(viewerRecord.id, tokenData.access_token);
 
   return { streamer, accessToken, refreshToken };
 }

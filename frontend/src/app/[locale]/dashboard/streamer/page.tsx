@@ -27,6 +27,7 @@ import { useStreamerAuthGate } from "./useStreamerAuthGate";
 import { useStreamerBootstrap } from "./useStreamerBootstrap";
 import { StreamerProfileHeader } from "./StreamerProfileHeader";
 import { StreamerAccountCard } from "./StreamerAccountCard";
+import { ScopeUpgradeBanner } from "./ScopeUpgradeBanner";
 import {
   StreamerHeatmapSection,
   StreamerSubscriptionSection,
@@ -154,6 +155,7 @@ export default function StreamerDashboard() {
       {/* 內容區改 main 地標；DashboardHeader 留在 main 外成 banner、modal 亦在外 */}
       <main className="max-w-7xl mx-auto px-4 py-4 sm:py-6 md:py-8">
         <StreamerProfileHeader t={t} user={user} onLogout={logout} />
+        <ScopeUpgradeBanner grantedScopes={user?.grantedScopes} />
 
         <div className="mb-6 flex justify-end">
           <DisplayPreferences preferences={preferences} onToggle={togglePreference} />

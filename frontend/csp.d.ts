@@ -9,7 +9,7 @@ export interface CspOptions {
 
 export declare function buildCsp(options?: CspOptions): string;
 
-export declare function buildReportOnlyCsp(options: CspOptions & { nonce: string }): string;
+export declare function buildNonceCsp(options: CspOptions & { nonce: string }): string;
 
 export declare function buildSecurityHeaders(
   options?: CspOptions

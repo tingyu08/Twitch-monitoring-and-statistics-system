@@ -15,8 +15,14 @@ import {
 
 jest.mock("next/script", () => ({
   __esModule: true,
-  default: ({ id, src }: { id?: string; src?: string }) =>
-    id === "_next-ga" ? <div data-testid="ga">{src}</div> : null,
+  default: ({ id, src, nonce }: { id?: string; src?: string; nonce?: string }) =>
+    id === "_next-ga" ? (
+      <div data-testid="ga" data-nonce={nonce}>
+        {src}
+      </div>
+    ) : id === "_next-ga-init" ? (
+      <div data-testid="ga-init" data-nonce={nonce} />
+    ) : null,
 }));
 
 describe("shouldLoadGa (AEY #28)", () => {
@@ -53,6 +59,14 @@ describe("GoogleAnalyticsGate (AEY #28)", () => {
       window.dispatchEvent(new Event(GA_CONSENT_EVENT));
     });
     expect(getByTestId("ga")).toBeInTheDocument();
+  });
+
+  it("forwards the CSP nonce to both GA scripts", () => {
+    const { getByTestId } = render(
+      <GoogleAnalyticsGate gaId="G-TEST" nonce="test-nonce" requireConsent={false} />
+    );
+    expect(getByTestId("ga-init")).toHaveAttribute("data-nonce", "test-nonce");
+    expect(getByTestId("ga")).toHaveAttribute("data-nonce", "test-nonce");
   });
 
   it("renders GA when consent was granted in a previous visit", () => {

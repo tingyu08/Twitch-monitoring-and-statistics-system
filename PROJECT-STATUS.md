@@ -20,23 +20,30 @@
   字串直通、語法由 jobs/index 啟動預檢，其餘 secrets/redirect URI/
   admin 白名單刻意不進 schema）、
   前後端 type-aware lint 與 eslint 豁免清空、監控併入 admin
-  （舊 `/api/monitoring` 僅轉址）、CSP nonce Report-Only。
+  （舊 `/api/monitoring` 僅轉址）、CSP nonce 強制執行、OAuth scope 依 mode 拆分、容器預設非 root。
 - 待使用者事項（文件不假裝已解決）：DB 備份腳本已備但 VPS
   是否啟用/演練待確認、LICENSE 已定案 MIT（push 後不可撤回，
-  見 pending-decisions #96）、容器非 root 待確認 volume 權限、
+  見 pending-decisions #96）、容器非 root 已定案預設 node、
+  VPS volume chown 親手清單待執行（見 pending-decisions #23）、
   隱私政策聯絡信箱已改為已公開作者信箱（push 部署後上線、
   待寄測試信確認收得到）、
   觀看時數單一來源已定案並實作拆欄（2026-12-27，待套 migration
   與全量重算，見 `docs/technical/watch-time-single-source.md`）、
   主動告警已定案預設啟用（log 通道；webhook URL 與外部 uptime
   待使用者設定，見 pending-decisions #63）、
-  CSP nonce 何時由 Report-Only 轉強制待決策（report-uri 收集端點
-  已備）、登入逾時已定案後端 35 秒/前端 75 秒（Vercel 函式上限
-  與 VPS 代理 120 秒建議待使用者確認，見 pending-decisions #69）、
-  上述與 scope 拆分等待拍板項、以及已定案項的部署前確認
+  CSP 已轉強制 nonce（Vercel preview 須確認只有一份 CSP 標頭，
+  見 pending-decisions #22）、OAuth scope 已定案依 mode 拆分
+  （聊天 bot 建議以 mode=bot 重新授權移除 chat:edit、失效後必須
+  用 mode=bot 恢復；上線順序後端先於前端，見 pending-decisions
+  #24）、登入逾時已定案後端 35 秒/
+  前端 75 秒（Vercel 函式上限與 VPS 代理 120 秒建議待使用者
+  確認，見 pending-decisions #69）、
+  上述已定案項的部署前確認
   （VPS 後端 env 未設 `CONSENT_MODE=login`、Vercel
   `NEXT_PUBLIC_GA_REQUIRE_CONSENT` 不是 `false`、部署金鑰遷移與
-  CI 閘門首次全綠）見 `docs/technical/pending-decisions.md`、收益
+  CI 閘門首次全綠）與其餘待拍板項見
+  `docs/technical/pending-decisions.md`（共 22 項清單，多數已
+  定案，逐項狀態以該文件總覽為準）、收益
   overview／subscriptions／bits／top-supporters／CSV 與 PDF 匯出
   查詢上限 25 秒（寫死）與 sync 預設 25 秒（`REVENUE_SYNC_TIMEOUT`
   可調）是否短於 Vercel rewrite 與 VPS 反向代理逾時待確認；串流

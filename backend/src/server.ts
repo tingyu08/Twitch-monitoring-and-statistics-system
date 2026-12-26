@@ -30,6 +30,7 @@ import {
 } from "./modules/extension/heartbeat-ingest.service";
 import { TokenStatus } from "./types/db-values";
 import { readEnv } from "./config/env-schema";
+import { assertWritableDirs, writableDirsToCheck } from "./utils/writable-dirs";
 
 const PORT = readEnv("PORT"); // 不再直讀，env-schema 統一驗證
 const JOB_START_RETRY_DELAY_MS = 5 * 60 * 1000;
@@ -195,6 +196,12 @@ const shutdownTrigger = createGracefulShutdownTrigger({
 
 // 註冊信號處理器與未捕獲錯誤處理（SIGTERM/SIGINT → 0、uncaughtException → 1）
 registerShutdownProcessHandlers(process, shutdownTrigger.trigger);
+
+// production 啟動前試寫狀態/匯出目錄：volume 權限未對齊 uid 1000
+// 時直接退出讓部署回滾，不靜默降級（見 utils/writable-dirs）。
+if (process.env.NODE_ENV === "production") {
+  assertWritableDirs(writableDirsToCheck());
+}
 
 // listen 前啟用心跳 WAL 並復原遺留心跳，第一次 flush
 // 的快照重寫才不會蓋掉舊資料。

@@ -6,7 +6,8 @@ import { test, expect } from "@playwright/test";
  * update_snapshots，下載 visual-baselines artifact 人工確認後提交，
  * 不要在本機 --update-snapshots 直接洗（字型環境與 CI 容器不同）。
  */
-const LOGIN_BUTTON_NAME = /前往登入|登入|log\s?in|sign\s?in|twitch/i;
+// 首頁有觀眾/實況主兩顆登入按鈕，只鎖觀眾登入避免 strict mode 命中兩顆。
+const LOGIN_BUTTON_NAME = /觀眾登入|Viewer sign-in/i;
 
 test.describe("首頁視覺回歸", () => {
   test.beforeEach(async ({ page }) => {

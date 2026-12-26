@@ -1,10 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
-import { TWITCH_LOGIN_SCOPES } from "@/lib/auth/twitch-scopes";
+import { parseTwitchLoginMode, twitchScopesForMode } from "@/lib/auth/twitch-scopes";
 import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 import { shouldClearAuthCookiesOnLogin } from "@/lib/server/csrf";
-
-const OAUTH_SCOPES = TWITCH_LOGIN_SCOPES;
 
 function getCookieOptions() {
   const isProd = process.env.NODE_ENV === "production";
@@ -33,6 +31,10 @@ export async function GET(request: NextRequest) {
     return missingClientIdResponse;
   }
 
+  // scope 依 mode 請求：預設 viewer 最小權限，streamer/bot 為升級
+  // 授權。跨站導航一律降 viewer，避免外部連結誘導使用者授權高權限。
+  const requestedMode = parseTwitchLoginMode(request.nextUrl.searchParams.get("mode"));
+  const mode = shouldClearAuthCookiesOnLogin(request) ? requestedMode : "viewer";
   const state = crypto.randomBytes(16).toString("hex");
   const origin = request.nextUrl.origin;
   const redirectUri = `${origin}/auth/twitch/callback`;
@@ -41,15 +43,18 @@ export async function GET(request: NextRequest) {
   authUrl.searchParams.set("client_id", clientId);
   authUrl.searchParams.set("redirect_uri", redirectUri);
   authUrl.searchParams.set("response_type", "code");
-  authUrl.searchParams.set("scope", OAUTH_SCOPES.join(" "));
+  authUrl.searchParams.set("scope", twitchScopesForMode(mode).join(" "));
   authUrl.searchParams.set("state", state);
 
   const response = NextResponse.redirect(authUrl.toString());
   response.cookies.set("twitch_auth_state", state, getCookieOptions());
-  // 登入導向時清舊 auth/refresh cookie，取消登入維持登出。
+  // callback 依 mode 決定成功後落點（streamer/bot 回實況主頁）。
+  response.cookies.set("twitch_auth_mode", mode, getCookieOptions());
+  // 一般登入清舊 auth/refresh cookie，取消登入維持登出；升級授權
+  // （streamer/bot）不清，取消授權時原 session 還在。
   // 跨站頂層導航也能觸發此 GET，無條件清等於登出 CSRF；
   // 只在自本站/手動輸入（Sec-Fetch-Site same-origin/none）時清。
-  if (shouldClearAuthCookiesOnLogin(request)) {
+  if (mode === "viewer" && shouldClearAuthCookiesOnLogin(request)) {
     for (const name of ["auth_token", "refresh_token"]) {
       response.cookies.set(name, "", { ...getCookieOptions(), maxAge: 0 });
     }

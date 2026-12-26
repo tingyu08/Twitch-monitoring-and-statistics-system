@@ -16,9 +16,9 @@
 | --- | -------------------------------- | ---------- | ------------------------------------ |
 | 19  | 待套 migration 套用              | VPS 操作   | 定案：分三段，前 8 支、phase 2、拆欄（待親手執行） |
 | 21  | GDPR 同意模式                    | 產品/法遵  | **已定案 explicit**（見該節）        |
-| 22  | CSP nonce 強制切換               | 安全       | 先看 CSP_REPORT 違規再三選一         |
-| 23  | 容器非 root                      | VPS 操作   | volume 確認通過後切 node             |
-| 24  | OAuth scope 拆分                 | 安全/產品  | bot 專用授權 + 觀眾最小 scope        |
+| 22  | CSP nonce 強制切換               | 安全       | 已定案強制 nonce，靜態快取讓位       |
+| 23  | 容器非 root                      | VPS 操作   | 已定案預設 node，VPS chown 待親手    |
+| 24  | OAuth scope 拆分                 | 安全/產品  | 已定案 mode 拆分，bot 需重新授權     |
 | 25  | 隱私政策聯絡信箱                 | 法遵       | 定案：用已公開作者信箱（repo 已改）  |
 | 26  | DB 備份機制                      | VPS 操作   | 定案：每日備份腳本已備（待 VPS 啟用）|
 | 27  | 刪帳 channels 殘留               | 產品/隱私  | 已定案：零參照清除預設啟用           |
@@ -39,7 +39,7 @@
 
 跨項順序提醒：#26 備份是 #19、#31 的前置；#19 套用是 #40 部署確認的
 前置；#37 若要改寫歷史，應與後續 push 時機一併規劃（見各節）；
-#21、#25、#28、#29 均已定案，#97 文件宣稱已同步修訂。
+#21、#22、#23、#24、#25、#28、#29 均已定案，#97 文件宣稱已同步修訂。
 
 ## #19 待套 migration 套用（VPS 操作）
 
@@ -140,53 +140,82 @@
   explicit 隨含本節的版本 push 部署才上線（#19 分三段時為第三段）；
   前兩段版本預設仍是 login，影響人數查詢應在第三段 push 前跑。
 
-## #22 CSP nonce 強制切換
+## #22 CSP nonce 強制切換（已定案，2026-12-27 使用者指示直接修）
 
-- 現況：nonce + strict-dynamic 以 Report-Only 送出，強制版仍是靜態 CSP
-  （`'unsafe-inline'`）。三選一未定：強制 nonce 維持全站動態／放棄 nonce
-  改靜態／等 Next 免 nonce 嚴格 CSP 機制穩定（見 `frontend/csp.js` 檔頭）。
-- 已備：Report-Only 加 `report-uri /api/csp-report`，後端收集端點
-  （專屬限流、簽名彙總節流、logger `CSP_REPORT` 分類；狀態碼
-  204/400/413/415/429 分開回，解析壞掉不會假裝零報告）。
-- 待決選項：上述三選一；若選強制，先看一段時間 `CSP_REPORT` log 確認
-  script 類違規為零，並先手動 POST 一筆假報告確認收集有效。
-- 建議：先累積報告數據再選；切換步驟為 `frontend/src/proxy.ts` 改送強制
-  `Content-Security-Policy`（nonce 版），靜態版保留作底線，GA 開/關各
-  驗一次（見 #28）。
-- 風險：強制 nonce 讓全站動態渲染（效能/快取代價）；違規未清就強制會
-  直接擋掉 script。
+- 定案：強制 nonce + strict-dynamic，靜態 HTML 快取讓位（原三選一
+  取第一案）。`proxy.ts` 每請求產生 nonce，經強制
+  `Content-Security-Policy` 送出並保留 `report-uri /api/csp-report`
+  收集違規；不再送 Report-Only。matcher 擴大涵蓋含點未知路徑
+  （404 HTML）與 `/authors` 等一般頁面，只排除 api/auth 路徑邊界、
+  `_next`、`_vercel` 與已知靜態資產副檔名。
+- 靜態底線：`next.config` 靜態 CSP 保留且仍含 `'unsafe-inline'`，
+  只作 proxy 覆蓋不到路徑（靜態資產、global-error 預產頁）與平台
+  標頭優先序未驗證時的底線；proxy 覆蓋頁面一律 nonce 版、無 inline
+  允許。拿掉底線的 unsafe-inline 在 proxy 標頭未勝出時會擋掉全站
+  inline script，收益不抵風險（辯論共識）。
+- 靜態快取：接受 HTML 動態渲染，`/_next/static` 資產維持
+  immutable 快取。重評條件：Next 免 nonce 嚴格 CSP 機制
+  （experimental.externalBrowserRuntime）穩定。
+- 上線前親手確認：Vercel preview 以 curl 確認回應只有一份
+  `Content-Security-Policy` 且為 nonce 版（Vercel 部署不等 CI，
+  e2e 紅燈擋不住）；GA 同意閘門已定案預設啟用（#28），
+  GA script 由 layout 傳入同一 nonce 載入、子資源靠 strict-dynamic
+  信任，preview 須在設有 GA ID 且已同意狀態下確認無 CSP 違規。違規觀察看
+  後端 `CSP_REPORT` log（簽名含 disposition，強制後真違規不被
+  Report-Only 時期紀錄壓掉）。
+- 事後可改：回退為 Report-Only 只需改 `proxy.ts` 標頭名稱與
+  request header 設定，收集端點不動。
 
-## #23 容器非 root
+## #23 容器非 root（已定案，2026-12-27 使用者指示直接修）
 
-- 現況：正式映像以 root 執行。
-- 已備：Dockerfile `ARG RUNTIME_USER=root`（預設不變）、可寫目錄
-  （`exports`、`tmp`、`/data`）chown node、程式碼留 root 擁有；CI 另建
-  `RUNTIME_USER=node` 映像驗證可寫目錄可寫、程式碼不可寫。
-- 待決/前置：VPS volume 權限確認（步驟見 `deploy/vps/README.md`
-  「容器非 root」：查掛載、chown 1000、`-u 1000` 試寫、prisma 試跑）。
-- 建議：確認通過後在 VPS compose `build.args` 設 `RUNTIME_USER: node`
-  重新部署；不要在 compose 加 `user:`（回滾舊映像會受影響），緊急退回
-  用 `user: "0:0"`。
-- 風險：volume 權限未對齊就切，啟動與健康檢查仍全綠、不會自動回滾
-  （錯誤只寫 log），但狀態檔寫入與匯出會失敗、過期 ZIP 刪不掉
-  （個資留在磁碟）——出錯看不見，所以確認步驟不可跳過。
+- 定案：Dockerfile `ARG RUNTIME_USER=node` 預設非 root（uid 1000），
+  可寫目錄（`exports`、`tmp`、`/data`）chown node、程式碼留 root
+  擁有。CI docker-build 驗預設映像 uid=1000、可寫目錄可寫、程式碼
+  不可寫，並驗 `RUNTIME_USER=root` 退回映像可建置。
+- 防靜默降級：production 啟動前試寫狀態檔/WAL/匯出目錄，失敗就
+  退出、部署健康檢查失敗並自動回滾（`utils/writable-dirs`）。
+- VPS 親手清單（未做，不假裝完成；詳見 `deploy/vps/README.md`
+  「容器非 root」）：部署前查掛載、`chown -R 1000:1000 /data`
+  （實際掛載點）、`-u 1000` 試寫與 prisma migrate status；部署後
+  驗 `id -u`=1000、再 chown 一次處理空窗期 root 檔案、實際觸發
+  匯出確認可寫可刪。緊急退回：compose `user: "0:0"` 或 build.args
+  `RUNTIME_USER: root`。
+- 事後可改：改回 root 預設只需改 Dockerfile ARG 預設值。
 
-## #24 OAuth scope 拆分
+## #24 OAuth scope 拆分（已定案，2026-12-27 使用者指示直接修）
 
-- 現況：所有登入者（純觀眾也是）請求全部 6 個 scope（含
-  `chat:read/chat:edit`，實際只有 bot 實況主的 token 用來連 IRC）。
-- 已備：前後端清單依用途拆三組常數（streamer／bot／viewer），登入仍請求
-  聯集，順序與內容不變。本批刻意不加模式開關：登入 URL 由前端清單產生，
-  後端開關切不到實際登入；半套開關誤開會刪除並撤銷舊 token、逐人重登
-  才恢復。
-- 待決選項與切換設計：(1) 純觀眾只給 `user:read:follows`；(2) 實況主
-  升級授權流程——進 streamer dashboard 時偵測缺 streamer scope、導向
-  re-auth 補授權；(3) bot 專用授權——管理員 bot 帳號獨立 OAuth
-  callback，`chat:read/chat:edit` 只給 bot，一般登入移除。
-- 建議：(3) 先行（收益最大、影響面最小），(1)(2) 隨後；切換前需實測
-  ChatClient readOnly 與 EventSub bits 前提。
-- 風險：scope 變更會使既有 token 與新請求不一致，處理不當會逐人被登出
-  或 bot 斷線。
+- 定案：登入依 mode 請求 scope。預設 `viewer` 只給
+  `user:read:follows`；`mode=streamer` 加實況主三項
+  （`channel:read:subscriptions`、`channel:manage:broadcast`、
+  `bits:read`）；`mode=bot` 再加 `chat:read`，僅供聊天 bot 帳號。
+  前端 `/api/auth/login?mode=` 與後端 `/auth/twitch/login?mode=`
+  同步；未知 mode 退 viewer，跨站導航一律降 viewer。
+- `chat:edit` 全面移除：ChatClient 改 `readOnly: true`，只監聽
+  不發訊息。bot token 缺 `chat:read` 時不連線、log 指示以 bot
+  帳號開 `/api/auth/login?mode=bot` 重新授權（現行 bot 授權已含
+  `chat:read`，readOnly 下照常監聽；建議做一次移除 `chat:edit`，
+  授權失效後則必須用 mode=bot 恢復，一般登入救不回來）。
+- 不降級保護：新授權是舊 token 真子集時保留舊 token（實況主用
+  預設觀眾登入不靜默失去權限；舊列含 `chat:edit` 允許縮減清掉，
+  釘選 bot 缺 `chat:read` 一律保留）。保留時新 token 等登入後
+  追蹤同步用完再撤銷。
+- 升級流程：首頁有實況主登入入口；`/api/auth/me` 回
+  `grantedScopes`（未知為 null 不提示），實況主頁缺 scope 時顯示
+  升級橫幅導 `mode=streamer`（不清 cookie，取消授權原 session
+  還在，成功回實況主頁）。收益同步 job 只入列有訂閱 scope 者，
+  手動同步與頻道設定寫入缺 scope 先回重新授權錯誤，不反覆重試。
+- 上線順序：後端相容改動先上線確認，再讓前端預設觀眾登入生效。
+  本項隨第三段（拆欄）同批上線時，前後端在同一 commit，push 後
+  Vercel 會先上線；可執行做法二選一：(a) push 前先在 Vercel 關閉
+  自動升為正式版（或把該 deployment 停在 preview），後端部署與
+  健康檢查確認後再 promote；(b) 先推只含後端相容改動的 commit，
+  確認後再推前端。窗口期（新前端配舊後端）後果不只收益同步：
+  舊後端登入會刪掉既有寬 token、改存觀眾 token，實況主收益/
+  設定權限與釘選 bot 的 `chat:read` 都會被縮減，須重新授權才
+  恢復。第三段前置另含容器非 root 的 volume chown（見 #23 與
+  migrations README 第三段），未做會在換版後試寫失敗回滾。
+- 事後可改：mode 對應 scope 在前後端 `twitch-scopes` /
+  `twitch-oauth.client` 兩處同步調整。
 
 ## #25 隱私政策聯絡信箱
 

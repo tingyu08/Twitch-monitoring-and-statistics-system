@@ -58,8 +58,8 @@ const nextConfig = {
   // 統一公開順序（與 socket 一致，改 env 需重新 build 才生效）。
   // nosniff / Referrer-Policy / Permissions-Policy
   // 一併由 csp.js 的 buildSecurityHeaders 產生，測試驗同一份清單。
-  // nonce 版 CSP 以 Report-Only 由 src/proxy.ts
-  // 每請求送出，此處強制版保留不變（切換條件見 csp.js 檔頭）。
+  // nonce 強制版 CSP 由 src/proxy.ts 每請求送出並覆蓋此處；
+  // 此靜態版只作 proxy 覆蓋不到路徑的底線（定案見 csp.js 檔頭）。
   async headers() {
     return [
       {

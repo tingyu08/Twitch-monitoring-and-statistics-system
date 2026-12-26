@@ -11,8 +11,8 @@ jest.mock("next/server", () => ({
 
 import { GET } from "../route";
 
-function makeRequest(headers: Record<string, string> = {}) {
-  const url = new URL("https://app.example/api/auth/login");
+function makeRequest(headers: Record<string, string> = {}, query = "") {
+  const url = new URL(`https://app.example/api/auth/login${query}`);
   return { url: url.toString(), nextUrl: url, headers: new Headers(headers) } as never;
 }
 
@@ -70,6 +70,32 @@ describe("GET /api/auth/login", () => {
     expect(cleared).toContain("twitch_auth_state");
     expect(cleared).not.toContain("auth_token");
     expect(cleared).not.toContain("refresh_token");
+  });
+
+  it("default login requests viewer scope only; streamer mode adds streamer scopes", async () => {
+    process.env.TWITCH_CLIENT_ID = "cid";
+    const viewer = (await GET(makeRequest({ "sec-fetch-site": "same-origin" }))) as unknown as {
+      location: string;
+    };
+    expect(new URL(viewer.location).searchParams.get("scope")).toBe("user:read:follows");
+
+    const streamer = (await GET(
+      makeRequest({ "sec-fetch-site": "same-origin" }, "?mode=streamer")
+    )) as unknown as { location: string; cookies: { set: jest.Mock } };
+    const scope = new URL(streamer.location).searchParams.get("scope") ?? "";
+    expect(scope).toContain("channel:read:subscriptions");
+    expect(scope).not.toContain("chat:read");
+    // 升級授權不清 auth cookie，取消授權原 session 還在
+    const cleared = streamer.cookies.set.mock.calls.map(([name]) => name);
+    expect(cleared).not.toContain("auth_token");
+  });
+
+  it("cross-site navigation cannot request elevated mode", async () => {
+    process.env.TWITCH_CLIENT_ID = "cid";
+    const response = (await GET(
+      makeRequest({ "sec-fetch-site": "cross-site" }, "?mode=bot")
+    )) as unknown as { location: string };
+    expect(new URL(response.location).searchParams.get("scope")).toBe("user:read:follows");
   });
 
   it("clears auth cookies on same-origin navigation", async () => {

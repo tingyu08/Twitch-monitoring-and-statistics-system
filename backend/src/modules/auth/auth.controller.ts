@@ -4,7 +4,11 @@ import type { ExchangeDto } from "./auth.schema";
 import crypto from "crypto";
 import axios from "axios";
 import { handleStreamerTwitchCallback, LoginAccountStateError } from "./auth.service";
-import { TwitchOAuthClient, TWITCH_LOGIN_SCOPES } from "../../utils/twitch-oauth.client";
+import {
+  parseTwitchLoginMode,
+  TwitchOAuthClient,
+  twitchScopesForMode,
+} from "../../utils/twitch-oauth.client";
 import {
   SOCKET_TOKEN_EXPIRES_IN_SECONDS,
   signAccessToken,
@@ -213,7 +217,7 @@ export class AuthController {
   }
 
   // 登入：產生 State 並導向 Twitch
-  public login = async (_req: Request, res: Response) => {
+  public login = async (req: Request, res: Response) => {
     try {
       // 1. 產生隨機 State
       const state = crypto.randomBytes(16).toString("hex");
@@ -224,12 +228,16 @@ export class AuthController {
         maxAge: 5 * 60 * 1000,
       });
 
-      // 3. 取得帶有 State 的授權 URL (統一登入：請求所有權限)
+      // 3. 取得帶有 State 的授權 URL：scope 依 mode 請求，預設
+      // viewer 最小權限；跨站導航一律降 viewer，防外部連結誘導
+      // 授權高權限（與前端登入路由同一規則）。
+      const mode =
+        req.headers?.["sec-fetch-site"] === "cross-site"
+          ? "viewer"
+          : parseTwitchLoginMode(req.query?.mode);
       const authUrl = this.twitchClient.getOAuthUrl(state, {
         redirectUri: env.twitchRedirectUri,
-        // 統一登入：合併實況主 + 觀眾所需的所有權限（清單見
-        // TWITCH_LOGIN_SCOPES，只列實際有用的 scope）
-        scopes: TWITCH_LOGIN_SCOPES,
+        scopes: twitchScopesForMode(mode),
       });
 
       // 4. 導向

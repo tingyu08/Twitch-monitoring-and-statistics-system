@@ -177,48 +177,90 @@ const twitchUserResponseSchema = z.object({
   ),
 });
 
-// 次要項目：登入時請求的 scope 清單（單一來源，auth.controller
-// 與 auth.service 共用，避免手寫清單漂移）。
-// 只列實際有用的 scope：channel:read:subscriptions
-//（收益）、channel:manage:broadcast（快速操作中心）、bits:read（EventSub
-// channel.cheer 訂閱需要授權方有 bits:read）、chat:read（聊天監聽）、
-// chat:edit、user:read:follows（追蹤同步的過濾條件）。
-// chat:edit 雖然程式碼沒有主動發訊息，但 ChatClient 不是 readOnly 模式，
-// 依 twurple 要求連線時 token 必須同時有 chat:read 與 chat:edit；拿掉它
-// 要同時改 readOnly: true 並在 dev 實測連線，留待以後。
-// 已移除未使用的 scope：analytics:read:games、analytics:read:extensions、
-// user:read:subscriptions、user:read:blocked_users、
-// user:manage:blocked_users、whispers:read。
-// 移除 user:read:email。email 存進 Streamer.email 後從未使用；
-// GET /helix/users 不需任何 scope 就會回 id/login/display_name/
-// profile_image_url，只有 email 欄位需要這個 scope。前端
-// frontend/src/lib/auth/twitch-scopes.ts 要同步。
-// 依用途拆三組，登入仍請求聯集
-// （TWITCH_LOGIN_SCOPES 順序與內容不變，extraScopes warn 仍比聯集）。
-// 拆分切換（純觀眾只給 viewer、實況主升級授權、bot 專用授權流程）
-// 待使用者拍板，設計見 docs/technical/pending-decisions.md；本批不加
-// 開關——登入 URL 由前端清單產生，後端開關切不到實際登入，半套開關
-// 誤開還會撤銷舊 token 且逐人重登才恢復（Claude 辯論結論）。
+// 登入 scope 依用途拆三組、依 mode 請求（定案見
+// docs/technical/pending-decisions.md）：預設 viewer 只給
+// user:read:follows（追蹤同步）；mode=streamer 加實況主三項
+// （channel:read:subscriptions 收益、channel:manage:broadcast
+// 快速操作中心、bits:read 為 EventSub channel.cheer 前提）；
+// mode=bot 再加 chat:read，僅供聊天 bot 帳號授權。ChatClient 以
+// readOnly 連線、從不發訊息，只需 chat:read，不請求 chat:edit。
+// 不請求未使用 scope（analytics、user:read:subscriptions、
+// blocked_users、whispers、user:read:email——email 從未使用，
+// /helix/users 不需該 scope 也回 id/login/display_name/頭像）。
+// 前端 frontend/src/lib/auth/twitch-scopes.ts 要同步。
 export const TWITCH_STREAMER_SCOPES = [
   "channel:read:subscriptions",
-  // Epic 4: 快速操作中心
   "channel:manage:broadcast", // 編輯標題/分類/標籤
   "bits:read", // 讀取 Bits 贊助（EventSub channel.cheer 前提）
 ];
 export const TWITCH_BOT_SCOPES = [
-  // bot 帳號連 IRC 用；目前由每個登入者的 token 代替（ChatClient
-  // 非 readOnly 要求 chat:read + chat:edit 同時存在）
+  // bot 帳號連 IRC 用（readOnly，只讀不發）
   "chat:read",
-  "chat:edit",
 ];
 export const TWITCH_VIEWER_SCOPES = [
-  "user:read:follows", // Story 3.6: 追蹤同步
+  "user:read:follows", // 追蹤同步
 ];
+/** 全部 scope 全集：extraScopes 漂移偵測與舊 token 比對用，非登入預設。 */
 export const TWITCH_LOGIN_SCOPES = [
   ...TWITCH_STREAMER_SCOPES,
   ...TWITCH_BOT_SCOPES,
   ...TWITCH_VIEWER_SCOPES,
 ];
+
+export type TwitchLoginMode = "viewer" | "streamer" | "bot";
+
+/** 未知 mode 一律退預設 viewer（最小權限），不報錯擋登入。 */
+export function parseTwitchLoginMode(value: unknown): TwitchLoginMode {
+  return value === "streamer" || value === "bot" ? value : "viewer";
+}
+
+export function twitchScopesForMode(mode: TwitchLoginMode): string[] {
+  if (mode === "bot") {
+    return [...TWITCH_VIEWER_SCOPES, ...TWITCH_STREAMER_SCOPES, ...TWITCH_BOT_SCOPES];
+  }
+  if (mode === "streamer") {
+    return [...TWITCH_VIEWER_SCOPES, ...TWITCH_STREAMER_SCOPES];
+  }
+  return [...TWITCH_VIEWER_SCOPES];
+}
+
+/** DB 存的 scopes JSON 解析；壞掉回 null（未知，不可當成空授權）。 */
+export function parseStoredScopes(raw: string | null | undefined): string[] | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === "string")) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 登入不降級判定：新授權 scope 是舊 token 的真子集時保留舊 token，
+ * 避免實況主用預設觀眾登入就靜默失去收益/設定權限（登入原本會刪
+ * 舊列並撤銷）。例外：舊 token 含 chat:edit 是拆分前舊列，允許
+ * 縮減清掉它；但釘選的 bot 帳號新授權缺 chat:read 時一律保留舊
+ * token，否則聊天監聽會斷。舊 scopes 無法解析時不保留（照常換新）。
+ */
+export function shouldKeepExistingToken(options: {
+  existingScopes: string[] | null;
+  newScopes: string[];
+  isPinnedBot: boolean;
+}): boolean {
+  const { existingScopes, newScopes, isPinnedBot } = options;
+  if (!existingScopes || existingScopes.length === 0) return false;
+  if (isPinnedBot && existingScopes.includes("chat:read") && !newScopes.includes("chat:read")) {
+    return true;
+  }
+  if (existingScopes.includes("chat:edit")) return false;
+  const isStrictSuperset =
+    existingScopes.length > newScopes.length &&
+    newScopes.every((scope) => existingScopes.includes(scope));
+  return isStrictSuperset;
+}
 
 export class TwitchOAuthClient {
   private readonly clientId = env.twitchClientId;
@@ -232,7 +274,7 @@ export class TwitchOAuthClient {
    * @param state 防止 CSRF 的隨機字串
    */
   public getOAuthUrl(state: string, options?: { redirectUri?: string; scopes?: string[] }): string {
-    const scopes = options?.scopes ?? TWITCH_LOGIN_SCOPES;
+    const scopes = options?.scopes ?? twitchScopesForMode("viewer");
 
     const url = new URL("https://id.twitch.tv/oauth2/authorize");
     url.searchParams.append("client_id", this.clientId);

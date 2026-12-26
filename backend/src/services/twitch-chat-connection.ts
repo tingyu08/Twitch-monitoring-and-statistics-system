@@ -16,6 +16,7 @@ import { pickActiveStreamerToken } from "./twitch-token-picker";
 import { importTwurpleChat } from "../utils/esm-import";
 import { createRefreshingAuthProvider } from "./twitch-auth-provider";
 import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
+import { parseStoredScopes } from "../utils/twitch-oauth.client";
 import type { ChatServiceState } from "./twitch-chat-state";
 
 // 自 twitch-chat.service 拆出，行為與原版完全相同。
@@ -199,6 +200,11 @@ export class ChatConnectionManager {
           return;
         }
 
+        if (this.isBotScopeMissing(tokenRecord.scopes)) {
+          this.scheduleRetry();
+          return;
+        }
+
         try {
           await this.initializeInternal(tokenRecord);
           return; // 成功則直接返回
@@ -242,6 +248,20 @@ export class ChatConnectionManager {
     } finally {
       this.initializing = false;
     }
+  }
+
+  // scope 已拆分：bot token 必須含 chat:read。存的 scopes 是授權
+  // 當下實際值（refresh 不改 scope）可信；缺 scope 硬連只會每輪
+  // 白白刷新 token 再 auth 失敗。無法解析時照常嘗試連線。
+  isBotScopeMissing(rawScopes: string): boolean {
+    const botScopes = parseStoredScopes(rawScopes);
+    if (!botScopes || botScopes.includes("chat:read")) return false;
+    logger.warn(
+      "Twurple Chat",
+      "聊天 bot token 缺 chat:read scope，聊天室監聽已停用。" +
+        "請以 bot 帳號開啟 /api/auth/login?mode=bot 重新授權。"
+    );
+    return true;
   }
 
   // initialize catch 尾段抽出（complexity 上限）。回 true
@@ -453,6 +473,8 @@ export class ChatConnectionManager {
     // ChatClientInterface 是 Pick<ChatClient> 真型別，不再雙重斷言
     this.state.chatClient = new ChatClient({
       authProvider,
+      // 只監聽不發訊息：readOnly 只需 chat:read，不請求 chat:edit
+      readOnly: true,
       channels: [], // 初始為空，稍後動態加入
       logger: twurpleLoggerOptions("Twurple Chat"),
     });

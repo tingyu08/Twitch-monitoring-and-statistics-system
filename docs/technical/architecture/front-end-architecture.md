@@ -42,9 +42,11 @@ frontend/src/
   別名（勿手改產生檔；改 schema 後跑
   `npm --workspace frontend run generate:api-types`，CI 有 drift 檢查）；
   改欄位時後端 controller 與 OpenAPI 要一起改。
-- CSP：既有強制 CSP 不變，另由 `proxy.ts` 每請求產生 nonce 送
-  `Content-Security-Policy-Report-Only`（nonce + strict-dynamic）先行驗證，
-  `/auth/error` 繞過 next-intl 但仍帶 Report-Only；何時轉強制待決策。
+- CSP：`proxy.ts` 每請求產生 nonce，nonce + strict-dynamic 以強制
+  `Content-Security-Policy` 送出並保留 report-uri 收集；
+  `/auth/error` 繞過 next-intl 但仍帶 nonce。next.config 靜態版只作
+  proxy 覆蓋不到路徑的底線。代價是 HTML 動態渲染無法靜態快取，
+  已定案安全優先（見 `frontend/csp.js` 檔頭）。
 - 認證狀態由 `features/auth/AuthContext.tsx` 管理；登入 cookie 為
   httpOnly，前端不保存 token（extension token 經 postMessage 同步）。
 - 即時更新走 Socket.IO（`hooks/useWebSocket.ts`），輪詢為退路。

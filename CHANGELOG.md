@@ -19,9 +19,8 @@ commit message（`fix(review-r6-XX): …`，查法見
 - 維運文件：人工回滾、DB 備份還原、金鑰輪換與事故處理步驟
   （`deploy/vps/README.md`）、VPS compose 與 env 範本
   （`deploy/vps/docker-compose.example.yml`、`.env.example`）。
-- CSP 報告收集端點（Report-Only 違規回報）。
-- 多項功能的工程準備開關：exchange 強制密鑰、非 root 容器
-  預設不啟用；主動告警、GA 同意閘門、明確同意模式、session
+- CSP 報告收集端點（強制 CSP 違規回報）。
+- 多項功能的工程準備開關：exchange 強制密鑰預設不啟用；主動告警、GA 同意閘門、明確同意模式、session
   絕對上限（30 天）、保留清理（cheer 身分 365 天、稽核 IP
   90 天）與孤兒頻道清除已定案預設啟用。決策與改回方式見
   `docs/technical/pending-decisions.md`。
@@ -57,6 +56,20 @@ commit message（`fix(review-r6-XX): …`，查法見
   開關關閉後遮罩隱藏、排名不納入計算。
 - Google Analytics 同意閘門預設啟用：未同意與匿名訪客不載入，
   設定頁可另行開關。
+- 登入 scope 拆分：預設觀眾登入只請求追蹤權限，實況主改用首頁
+  實況主登入或儀表板升級橫幅授權；聊天 bot 既有授權含 chat:read
+  可照常監聽，建議以 mode=bot 重新授權移除 chat:edit，授權失效
+  後也必須用 mode=bot 恢復。拆分後取得的較寬授權不會因觀眾登入
+  被降級；拆分前的舊授權含 chat:edit，第一次觀眾登入會縮減，
+  實況主請改用實況主登入。
+
+### Security
+
+- CSP nonce + strict-dynamic 由 Report-Only 轉強制執行，保留
+  report-uri 收集；全站 HTML 改動態渲染（靜態快取讓位）。
+- 後端容器預設以非 root（uid 1000）執行；VPS 部署前須依
+  `deploy/vps/README.md` 把 volume chown 1000，否則啟動試寫
+  失敗並自動回滾。
 
 ## 維護規則
 
@@ -65,6 +78,6 @@ commit message（`fix(review-r6-XX): …`，查法見
   （文件整理、狀態標示）不記。
 - 發布（推上 main 並確認部署完成）後，把 Unreleased 內容
   移到以日期為標題的段落，標明線上 commit（REVISION）。
-- 待使用者拍板的事項（CSP 強制、scope 拆分等）不要寫成本檔的
+- 尚未定案的事項不要寫成本檔的
   已完成變更；現況見
   `PROJECT-STATUS.md` 待使用者事項。

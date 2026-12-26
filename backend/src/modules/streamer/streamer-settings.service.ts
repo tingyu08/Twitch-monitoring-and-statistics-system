@@ -25,6 +25,7 @@ import {
 import type { UpdateChannelInfoDto } from "./streamer-settings.schema";
 import { AccountType, TokenStatus } from "../../types/db-values";
 import { z } from "zod";
+import { parseStoredScopes } from "../../utils/twitch-oauth.client";
 
 // Helix 回應以 zod 寬鬆驗證（欄位缺失/型別異常降為預設值，
 // 保留舊 || 預設行為；data 缺失視為空陣列）。
@@ -120,6 +121,7 @@ export class StreamerSettingsService {
             id: true,
             accessToken: true,
             refreshToken: true,
+            scopes: true,
           },
         },
       },
@@ -316,6 +318,14 @@ export class StreamerSettingsService {
     const streamerData = await this.getStreamerWithActiveToken(streamerId);
     if (!streamerData) {
       throw new Error("Streamer not found or no valid token");
+    }
+    // 寫入需 channel:manage:broadcast（scope 拆分後觀眾 token 沒有）：
+    // 先檢查，避免無謂刷新 token 後才被 Twitch 403。讀取不擋。
+    const grantedScopes = parseStoredScopes(streamerData.tokenRecord.scopes);
+    if (grantedScopes && !grantedScopes.includes("channel:manage:broadcast")) {
+      throw new TwitchReauthRequiredError(
+        "Missing channel:manage:broadcast scope - streamer authorization upgrade required"
+      );
     }
 
     // Twitch API 要求的 body 格式

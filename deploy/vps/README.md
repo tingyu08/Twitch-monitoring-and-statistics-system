@@ -71,7 +71,8 @@ CI 的 `deploy-scripts` job 會跑 `__tests__/` 下的 shell 測試（deploy_ent
 VPS 上的 `~/twitch/.env`（不在 repo 裡）部署前確認：
 
 - **`TWITCH_CHAT_BOT_STREAMER_ID` 必設**：聊天 bot 使用的實況主 ID（`Streamer.id`，
-  該實況主需已登入過、資料庫有有效 token）。未設定時聊天室監聽停用（第 6 輪審查 CI，
+  該帳號需以 bot 帳號開 `/api/auth/login?mode=bot` 授權過、資料庫有含
+  `chat:read` 的有效 token；一般登入沒有 `chat:read`，救不回聊天監聽）。未設定時聊天室監聽停用（第 6 輪審查 CI，
   不會借用任何使用者的 token），production 下 `/api/health` 會回 `degraded: true`。
   `degraded` 不影響部署健康檢查（仍回 200），所以漏設不會擋下部署，部署後請確認
   `/api/health` 的 `degraded` 為 `false`。
@@ -142,32 +143,35 @@ volumes:
 容器內 `cwd/tmp`——只撐得過同一容器原地重啟（如 OOM），部署重建
 容器會遺失。WAL 只支援單一後端實例（與 cron 限制一致）。
 
-## 容器非 root（UK/AEY #23，開關已備、待 VPS 確認後切換）
+## 容器非 root（已定案：預設 node，VPS 親手清單）
 
-後端容器目前以 root 執行。改 `USER node`（uid 1000）前必須先確認 volume
-權限：執行期只寫匯出目錄（`EXPORT_STORAGE_PATH`，預設 `/src/exports`）與
-追蹤狀態檔（`FOLLOW_SYNC_STATE_PATH`，預設 `/src/tmp`，compose 範例掛
-`/data`）。若掛載目錄 uid 1000 不可寫，啟動與健康檢查仍會全綠（不會自動
-回滾），但狀態檔寫入失敗、匯出失敗、過期 ZIP 刪不掉（個資留在磁碟）。
-推上 main 會自動部署，文件前置步驟擋不住，所以順序不可顛倒：
+後端映像預設以 `node`（uid 1000）執行（Dockerfile
+`ARG RUNTIME_USER=node`）。執行期只寫匯出目錄
+（`EXPORT_STORAGE_PATH`）與追蹤狀態檔/WAL
+（`FOLLOW_SYNC_STATE_PATH`、`HEARTBEAT_BUFFER_STATE_PATH`，compose
+範例掛 `/data`）。production 啟動前會試寫這些目錄，失敗就退出、
+部署健康檢查失敗並自動回滾，不會靜默降級；但回滾後新版上不了線，
+所以部署前仍須先完成下列親手步驟（順序不可顛倒）：
 
 1. 查現行掛載與 user：`docker inspect -f '{{json .Mounts}} {{.Config.User}}' twitch-backend`
-2. 用現有 root 容器改權限（路徑換成實際掛載點）：
+2. 用現有 root 容器改權限（路徑換成實際掛載點，遞迴含 exports 子目錄）：
    `docker exec -u 0 twitch-backend chown -R 1000:1000 /data`
-3. 用現行映像試寫：
+3. 試寫並以 node 身分驗 prisma：
    `docker compose run --rm --no-deps -T -u 1000:1000 twitch-backend sh -c 'touch /data/.w && rm /data/.w'`
-   （匯出目錄若有掛載也要試寫；另試以 node 身分跑 `npx prisma migrate status`。）
-4. 通過後在 VPS compose 的 build.args 設 `RUNTIME_USER: node` 並重新
-   部署（AEY 已把開關做進 Dockerfile：可寫目錄 chown node、
-   `ARG RUNTIME_USER=root` 預設不變、`USER ${RUNTIME_USER}`；
-   deploy_entry 不傳 --build-arg，所以切換點在 compose build.args，
-   USER 固化在映像內、回滾舊映像仍是 root）。程式碼刻意不
-   `COPY --chown`，留給 root 擁有，執行身分才改不了。CI docker-build
-   會另建 RUNTIME_USER=node 映像驗可寫目錄與 prisma 離線指令。
-5. 上線後再 chown 並試寫一次，處理空窗期 root 建立的檔案。
+   `docker compose run --rm --no-deps -T -u 1000:1000 -w /src/backend twitch-backend npx prisma migrate status`
+4. 部署新版（不需改 compose；不要加 `user:`，回滾舊映像本身是 root）。
+   注意 chown 與部署之間的空窗：舊 root 容器新建立的檔案（如 WAL
+   以 0600 重建）仍是 root 擁有，新容器讀不到會當空的；盡量在部署
+   前最後一刻再 chown 一次，部署後立刻驗證。
+5. 部署後驗證：`docker exec twitch-backend id -u` 應為 `1000`；
+   再 `docker exec -u 0 twitch-backend chown -R 1000:1000 /data` 處理
+   空窗期檔案，並實際觸發一次匯出確認可寫、過期 ZIP 可刪。
 
-compose 不要加 `user:`（回滾只換映像，舊映像會變成以 1000 執行而寫不了
-`/src`）；緊急時可暫設 `user: "0:0"` 退回 root。
+緊急退回 root：compose 暫設 `user: "0:0"` 重建容器，或 build.args
+設 `RUNTIME_USER: root` 重建映像；事後移除並重做上面步驟。
+程式碼刻意不 `COPY --chown`，留 root 擁有，執行身分改不了；
+CI docker-build 驗預設映像 uid=1000、可寫目錄可寫、程式碼不可寫，
+並驗 root 退回映像可建置。
 
 ## 未套用 migration 會中止部署
 
@@ -254,9 +258,10 @@ repo 內只有範本，VPS 現行 `~/twitch/docker-compose.yml`、`.env`、
 5. 起後端並確認健康：`docker compose up -d twitch-backend`，
    `curl -fsS http://127.0.0.1:8080/api/health` 應回 200。
    全新環境此時 `degraded: true` 是預期的：空 DB 沒有
-   Streamer 可填 `TWITCH_CHAT_BOT_STREAMER_ID`。先完成一次
-   實況主登入、查出 `Streamer.id` 填入 `.env`、重建容器，
-   再確認 `degraded: false`。埠與反向代理依現行環境接。
+   Streamer 可填 `TWITCH_CHAT_BOT_STREAMER_ID`。先以聊天 bot 帳號
+   開啟 `/api/auth/login?mode=bot` 完成授權（scope 已拆分，一般
+   登入沒有 chat:read，聊天監聽起不來）、查出該帳號 `Streamer.id`
+   填入 `.env`、重建容器，再確認 `degraded: false`。埠與反向代理依現行環境接。
 6. 安裝部署入口（見上方「人工步驟」）並設定 `authorized_keys`
    forced command；安裝後先 `sha256sum ~/bin/twitch-deploy-entry`
    與 repo 版比對（此時還沒有部署 log 可看）。
@@ -475,7 +480,7 @@ DB 備份過期為止，不要輪換完成就刪。密鑰不可印出或貼進
 | 症狀 | 先查 | 處理 |
 | ---- | ---- | ---- |
 | health 503 | log 是否有未套用 migration | 依「未套用 migration 會中止部署」套用後重新部署；不要繞過守衛直接 up 新映像 |
-| health 200、`degraded: true` | `TWITCH_CHAT_BOT_STREAMER_ID` 是否設定、聊天 bot token 是否有效、EventSub／背景服務是否啟動失敗、`BACKEND_INSTANCE_COUNT` 是否誤宣告 > 1 導致 cron 被拒絕 | 補設定或讓該實況主重新登入後重建容器；背景服務失敗看容器 log |
+| health 200、`degraded: true` | `TWITCH_CHAT_BOT_STREAMER_ID` 是否設定、聊天 bot token 是否有效、EventSub／背景服務是否啟動失敗、`BACKEND_INSTANCE_COUNT` 是否誤宣告 > 1 導致 cron 被拒絕 | 補設定或讓 bot 帳號開 `/api/auth/login?mode=bot` 重新授權後重建容器；背景服務失敗看容器 log |
 | 部署失敗、線上未變 | `~/twitch-deploy.log`、入口 sha256 是否與 repo 版一致 | 入口舊版先人工重裝；migration 中止照 log 指令套用；建置失敗看 log 內 docker 輸出 |
 | 容器反覆重啟 | `docker inspect` 的 ExitCode/RestartCount、容器 log 最後 40 行（自動回滾已寫入部署 log） | env 嚴格欄位設錯會啟動失敗，先核對 `.env`；修不好先人工回滾 |
 | DB 連不上 | `docker compose ps`、db 容器 log、磁碟空間 `df -h` | 磁碟滿先清 build cache／舊映像（`docker image prune`，不要刪 `previous`）；DB 損壞走還原流程 |

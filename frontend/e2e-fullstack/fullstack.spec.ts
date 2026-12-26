@@ -20,7 +20,8 @@ import { test, expect } from "@playwright/test";
  * 寫入案每案先寫已知狀態、finally 還原，CI 重試不污染。
  */
 
-const LOGIN_BUTTON_NAME = /前往登入|登入|log\s?in|sign\s?in|twitch/i;
+// 首頁有觀眾/實況主兩顆登入按鈕，只鎖觀眾登入避免 strict mode 命中兩顆。
+const LOGIN_BUTTON_NAME = /觀眾登入|Viewer sign-in/i;
 
 function signAccessToken(streamerId: string): string {
   const secret = process.env.APP_JWT_SECRET ?? "";
@@ -161,7 +162,7 @@ test.describe("Full-stack (real backend + seed data)", () => {
       "http://localhost:3000/auth/twitch/callback"
     );
     expect(location.searchParams.get("response_type")).toBe("code");
-    expect(location.searchParams.get("scope")).toContain("user:read:follows");
+    expect(location.searchParams.get("scope")).toBe("user:read:follows");
     const state = location.searchParams.get("state") ?? "";
     expect(state).not.toBe("");
     expect(response.headers()["set-cookie"] ?? "").toContain(`twitch_auth_state=${state}`);

@@ -1,5 +1,13 @@
 import axios from "axios";
-import { TwitchOAuthClient, exchangeCodeForToken, fetchTwitchUser } from "../twitch-oauth.client";
+import {
+  parseStoredScopes,
+  parseTwitchLoginMode,
+  shouldKeepExistingToken,
+  twitchScopesForMode,
+  TwitchOAuthClient,
+  exchangeCodeForToken,
+  fetchTwitchUser,
+} from "../twitch-oauth.client";
 import { logger } from "../logger";
 
 jest.mock("axios");
@@ -26,9 +34,10 @@ describe("TwitchOAuthClient", () => {
       expect(url).toContain("client_id=");
       expect(url).toContain("redirect_uri=");
       expect(url).toContain("state=state123");
-      // 預設 scope 不再含 user:read:email
-      expect(url).toContain("scope=channel%3Aread%3Asubscriptions");
-      expect(url).not.toContain("user%3Aread%3Aemail");
+      // 預設 viewer 最小權限：只有 user:read:follows
+      expect(url).toContain("scope=user%3Aread%3Afollows");
+      expect(url).not.toContain("channel%3Aread%3Asubscriptions");
+      expect(url).not.toContain("chat%3Aread");
     });
 
     it("should support custom scopes and redirect URI", () => {
@@ -335,5 +344,56 @@ describe("TwitchOAuthClient Exported Functions", () => {
 
     const user = await fetchTwitchUser("at");
     expect(user.id).toBe("wrap_u");
+  });
+  describe("scope mode helpers", () => {
+    it("mode scopes: viewer minimal, streamer adds, bot adds chat:read only", () => {
+      expect(twitchScopesForMode("viewer")).toEqual(["user:read:follows"]);
+      expect(twitchScopesForMode("streamer")).toEqual([
+        "user:read:follows",
+        "channel:read:subscriptions",
+        "channel:manage:broadcast",
+        "bits:read",
+      ]);
+      expect(twitchScopesForMode("bot")).toContain("chat:read");
+      expect(twitchScopesForMode("bot")).not.toContain("chat:edit");
+      expect(parseTwitchLoginMode("streamer")).toBe("streamer");
+      expect(parseTwitchLoginMode("evil")).toBe("viewer");
+      expect(parseTwitchLoginMode(undefined)).toBe("viewer");
+    });
+
+    it("parseStoredScopes: bad JSON is unknown (null), not empty", () => {
+      expect(parseStoredScopes('["chat:read"]')).toEqual(["chat:read"]);
+      expect(parseStoredScopes("not json")).toBeNull();
+      expect(parseStoredScopes(null)).toBeNull();
+      expect(parseStoredScopes('{"a":1}')).toBeNull();
+    });
+
+    it("shouldKeepExistingToken: no downgrade, legacy chat:edit cleans, bot pinned", () => {
+      const streamer = twitchScopesForMode("streamer");
+      const viewer = twitchScopesForMode("viewer");
+      expect(
+        shouldKeepExistingToken({ existingScopes: streamer, newScopes: viewer, isPinnedBot: false })
+      ).toBe(true);
+      expect(
+        shouldKeepExistingToken({ existingScopes: viewer, newScopes: streamer, isPinnedBot: false })
+      ).toBe(false);
+      expect(
+        shouldKeepExistingToken({
+          existingScopes: [...streamer, "chat:read", "chat:edit"],
+          newScopes: viewer,
+          isPinnedBot: false,
+        })
+      ).toBe(false);
+      expect(
+        shouldKeepExistingToken({
+          existingScopes: [...streamer, "chat:read", "chat:edit"],
+          newScopes: streamer,
+          isPinnedBot: true,
+        })
+      ).toBe(true);
+      expect(
+        shouldKeepExistingToken({ existingScopes: null, newScopes: viewer, isPinnedBot: false })
+      ).toBe(false);
+    });
   });
 });

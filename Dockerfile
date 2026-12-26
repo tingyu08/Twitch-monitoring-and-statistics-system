@@ -80,15 +80,16 @@ ENV PORT=8080
 ENV NODE_ENV=production
 EXPOSE 8080
 
-# 非 root 執行開關，預設 root 行為不變。
-# 切換前須完成 deploy/vps/README.md 的 volume 權限前置步驟（查掛載、
-# chown 1000、-u 1000 試寫），再於 VPS compose build.args 設
-# RUNTIME_USER=node（deploy_entry 不傳 --build-arg；USER 固化在映像
-# 內，回滾舊映像仍是 root，不受 compose user: 影響）。
+# 非 root 執行定案：預設 node（uid 1000）。VPS volume 須先依
+# deploy/vps/README.md「容器非 root」把 /data 遞迴 chown 1000:1000，
+# 否則啟動試寫檢查失敗、容器退出、部署自動回滾（不靜默降級）。
+# 緊急退回：compose build.args 設 RUNTIME_USER: root 重建，或
+# user: "0:0"（回滾舊映像本身是 root，不受影響）。
 # 程式碼刻意不 COPY --chown，留 root 擁有，執行身分才改不了；
-# 只有可寫目錄歸 node。
+# 只有可寫目錄歸 node。volume 掛載會蓋掉映像內 /data 的擁有者，
+# 故 VPS 上那份必須親手 chown，映像內設定救不了它。
 RUN mkdir -p exports tmp /data && chown node:node exports tmp /data
-ARG RUNTIME_USER=root
+ARG RUNTIME_USER=node
 USER ${RUNTIME_USER}
 
 # 啟動（使用記憶體優化參數）

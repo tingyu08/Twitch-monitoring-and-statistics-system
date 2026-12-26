@@ -1,6 +1,9 @@
 import { prisma } from "../../db/prisma";
 import type { JWTPayload } from "../../utils/jwt.utils";
 import { API_TIMEOUT_MS, withTimeout } from "../../utils/timeout.utils";
+import { parseStoredScopes } from "../../utils/twitch-oauth.client";
+import { AccountType, TokenStatus } from "../../types/db-values";
+import { logger } from "../../utils/logger";
 
 /**
  * GET /me 的顯示資料解析自 auth.routes 移入 service
@@ -63,4 +66,33 @@ export async function resolveMeProfile(
   }
 
   return { displayName, avatarUrl, channelUrl };
+}
+
+/**
+ * 目前 token 已授權 scope，供前端判斷是否需升級授權。
+ * 查詢失敗回 null 表示未知（前端不提示），不可讓 /me 變 500。
+ */
+export async function resolveGrantedScopes(
+  streamerId: string | undefined
+): Promise<string[] | null> {
+  if (!streamerId) return null;
+  try {
+    const token = await withTimeout(
+      prisma.twitchToken.findFirst({
+        where: {
+          streamerId,
+          ownerType: AccountType.STREAMER,
+          status: TokenStatus.ACTIVE,
+        },
+        orderBy: { updatedAt: "desc" },
+        select: { scopes: true },
+      }),
+      API_TIMEOUT_MS.SHORT,
+      "resolveGrantedScopes lookup timed out"
+    );
+    return parseStoredScopes(token?.scopes);
+  } catch (error) {
+    logger.warn("AuthAPI", "grantedScopes lookup failed", error);
+    return null;
+  }
 }

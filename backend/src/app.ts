@@ -159,7 +159,7 @@ class App {
     // 讓其 keyGenerator 能讀 viewer session 分桶。
     this.express.use("/api/client-error", clientErrorRoutes);
     // 2.6 CSP 違規報告：同 client-error 的掛載理由；
-    // Report-Only 的 report-uri 經前端 rewrite 進來。
+    // 強制 CSP 的 report-uri 經前端 rewrite 進來。
     this.express.use("/api/csp-report", cspReportRoutes);
 
     // 3. Rate limiting，降低濫用與 DoS 風險

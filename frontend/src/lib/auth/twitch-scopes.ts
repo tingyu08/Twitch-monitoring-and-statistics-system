@@ -1,39 +1,53 @@
 /**
- * Twitch OAuth 登入時請求的 scope 清單（前端登入路由用）。
+ * Twitch OAuth 登入 scope（前端登入路由用），與後端
+ * `backend/src/utils/twitch-oauth.client.ts` 同一份定義——兩個套件
+ * 無法共用程式碼，改動時兩邊要一起改，測試檔會釘住清單。
  *
- * 與後端 `backend/src/utils/twitch-oauth.client.ts` 的
- * TWITCH_LOGIN_SCOPES 是同一份清單（共 6 個）——兩個套件無法共用
- * 程式碼，改動時兩邊要一起改；測試檔會釘住這份清單，後端 exchange
- * 時也會對超出清單的 scope 記 warn。
- *
- * 只列實際有用的 scope：channel:read:subscriptions
- * （收益）、channel:manage:broadcast（快速操作中心）、bits:read（EventSub
- * channel.cheer 訂閱前提）、chat:read（聊天監聽）、chat:edit（非 readOnly
- * ChatClient 連線時要求同時有 chat:read 與 chat:edit）、user:read:follows
- * （追蹤同步）。不請求未使用的 scope（analytics、subscriptions、
- * blocked_users、whispers 等）；也不請求 user:read:email（email
- * 從未使用，/helix/users 不需該 scope 也會回
- * id/login/display_name/profile_image_url）。
+ * 依 mode 請求（定案見 docs/technical/pending-decisions.md）：
+ * 預設 viewer 只給 user:read:follows；mode=streamer 加實況主三項
+ * （收益、快速操作中心、bits:read 為 EventSub cheer 前提）；
+ * mode=bot 再加 chat:read，僅供聊天 bot 帳號（ChatClient readOnly
+ * 只讀不發，不請求 chat:edit）。不請求未使用 scope 與
+ * user:read:email（email 從未使用）。
  */
-// 與後端同步拆三組，登入仍請求聯集
-// （順序與內容不變）。拆分切換待使用者拍板，見
-// docs/technical/pending-decisions.md。
 export const TWITCH_STREAMER_SCOPES: readonly string[] = [
   "channel:read:subscriptions",
-  // Epic 4: 快速操作中心
   "channel:manage:broadcast", // 編輯標題/分類/標籤
   "bits:read", // 讀取 Bits 贊助
 ];
 export const TWITCH_BOT_SCOPES: readonly string[] = [
-  // bot 帳號連 IRC 用，目前由每個登入者的 token 代替
+  // bot 帳號連 IRC 用（readOnly，只讀不發）
   "chat:read",
-  "chat:edit",
 ];
 export const TWITCH_VIEWER_SCOPES: readonly string[] = [
-  "user:read:follows", // Story 3.6: 追蹤同步
+  "user:read:follows", // 追蹤同步
 ];
+/** 全部 scope 全集：比對已授權範圍用，非登入預設。 */
 export const TWITCH_LOGIN_SCOPES: readonly string[] = [
   ...TWITCH_STREAMER_SCOPES,
   ...TWITCH_BOT_SCOPES,
   ...TWITCH_VIEWER_SCOPES,
 ];
+
+export type TwitchLoginMode = "viewer" | "streamer" | "bot";
+
+/** 未知 mode 一律退預設 viewer（最小權限），不報錯擋登入。 */
+export function parseTwitchLoginMode(value: unknown): TwitchLoginMode {
+  return value === "streamer" || value === "bot" ? value : "viewer";
+}
+
+export function twitchScopesForMode(mode: TwitchLoginMode): readonly string[] {
+  if (mode === "bot") {
+    return [...TWITCH_VIEWER_SCOPES, ...TWITCH_STREAMER_SCOPES, ...TWITCH_BOT_SCOPES];
+  }
+  if (mode === "streamer") {
+    return [...TWITCH_VIEWER_SCOPES, ...TWITCH_STREAMER_SCOPES];
+  }
+  return TWITCH_VIEWER_SCOPES;
+}
+
+/** 已授權 scope 是否缺實況主功能所需項目（升級提示判定）。 */
+export function missingStreamerScopes(granted: readonly string[] | null | undefined): boolean {
+  if (!granted) return false; // 未知不提示，避免誤報
+  return TWITCH_STREAMER_SCOPES.some((scope) => !granted.includes(scope));
+}

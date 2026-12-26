@@ -22,6 +22,7 @@ import { REVENUE_SHARE, SUBSCRIPTION_SYNC } from "../../config/revenue.config";
 import { AccountType, TokenStatus } from "../../types/db-values";
 import type { SubscriptionCounts } from "./revenue.types";
 import type { RevenueTwurpleClients } from "./revenue-twurple-clients";
+import { parseStoredScopes } from "../../utils/twitch-oauth.client";
 
 // 自 revenue.service 拆出，行為與原版完全相同。
 // 訂閱快照同步（in-flight 去重、整體逾時）與 Twurple 訂閱抓取/計數/
@@ -100,6 +101,16 @@ export class RevenueSubscriptionSync {
     const tokenData = streamer.twitchTokens[0];
     if (!tokenData) {
       throw new TwitchReauthRequiredError("Streamer not found or no valid token", false);
+    }
+    // scope 拆分後純觀眾 token 無訂閱權限：先檢查再呼叫，避免
+    // twurple 丟無 statusCode 的一般錯誤被佇列當可重試反覆重試。
+    // scopes 無法解析時照常嘗試（舊列可能未存實際值）。
+    const grantedScopes = parseStoredScopes(tokenData.scopes);
+    if (grantedScopes && !grantedScopes.includes("channel:read:subscriptions")) {
+      throw new TwitchReauthRequiredError(
+        "Missing channel:read:subscriptions scope - streamer authorization upgrade required",
+        false
+      );
     }
     const broadcasterId = streamer.twitchUserId;
 

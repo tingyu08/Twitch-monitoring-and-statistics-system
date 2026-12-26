@@ -13,11 +13,14 @@ export interface paths {
         };
         /**
          * 啟動 Twitch OAuth 登入流程
-         * @description 重導向至 Twitch OAuth 授權頁面
+         * @description 重導向至 Twitch OAuth 授權頁面。scope 依 mode 請求：預設 viewer 只給 user:read:follows，streamer 加實況主權限，bot 再加 chat:read（僅聊天 bot 帳號）；跨站導航一律降 viewer
          */
         get: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description 授權模式（未知值退 viewer） */
+                    mode?: "viewer" | "streamer" | "bot";
+                };
                 header?: never;
                 path?: never;
                 cookie?: never;
@@ -2793,7 +2796,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * CSP 違規報告收集（無 auth，Report-Only report-uri，專屬限流與簽名彙總）
+         * CSP 違規報告收集（無 auth，強制 CSP report-uri，專屬限流與簽名彙總）
          * @description 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或 JSON 損壞（INVALID_JSON）；413 超過 16kb（PAYLOAD_TOO_LARGE）；415 非 application/csp-report 或 application/json（UNSUPPORTED_MEDIA_TYPE）；429 每 key 20 次/分、全站 60 次/分（RATE_LIMITED）。同簽名違規只在首次與每累計 100 次寫 log（CSP_REPORT 分類），其餘只計數。
          */
         post: {
@@ -3876,6 +3879,8 @@ export interface components {
             /** Format: date-time */
             consentedAt: string | null;
             consentVersion: number | null;
+            /** @description 目前 token 已授權的 Twitch scope；null 表示未知（查詢失敗或無 token），前端不據此提示升級 */
+            grantedScopes?: string[] | null;
         };
         ViewerConsentResponse: {
             viewerId: string;

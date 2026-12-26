@@ -523,23 +523,19 @@ jobs:
             twitch-ci npx prisma migrate diff --from-empty \
               --to-schema prisma/schema.prisma --script)
           printf '%s\n' "$out" | grep -q 'CREATE TABLE'
-      # 非 root 開關驗證。正式映像預設仍 root；
-      # 另建 RUNTIME_USER=node 映像，驗可寫目錄可寫、程式碼不可寫、
-      # prisma 離線指令以 node 身分可跑。切換步驟見 deploy/vps/README.md。
-      - name: Non-root runtime image check (RUNTIME_USER=node)
+      # 非 root 定案驗證：預設映像（上面 smoke/prisma 步驟用的同一份）
+      # 必須以 uid 1000 執行、可寫目錄可寫、程式碼不可寫；另建
+      # RUNTIME_USER=root 確認緊急退回路徑仍可建置。VPS volume 前置
+      # 步驟見 deploy/vps/README.md「容器非 root」。
+      - name: Non-root default runtime image check
         run: |
-          cd "$RUNNER_TEMP/release"
-          docker build --build-arg RUNTIME_USER=node -t twitch-ci-nonroot .
-          docker run --rm twitch-ci-nonroot sh -c '
+          docker run --rm twitch-ci sh -c '
             test "$(id -u)" = "1000" &&
             touch exports/.w tmp/.w /data/.w &&
             ! touch backend/dist/.w 2>/dev/null'
-          out=$(docker run --rm --network none -w /src/backend \
-            -e DATABASE_URL=postgresql://ci:ci@127.0.0.1:5432/ci \
-            -e CHECKPOINT_DISABLE=1 \
-            twitch-ci-nonroot npx prisma migrate diff --from-empty \
-              --to-schema prisma/schema.prisma --script)
-          printf '%s\n' "$out" | grep -q 'CREATE TABLE'
+          cd "$RUNNER_TEMP/release"
+          docker build --build-arg RUNTIME_USER=root -t twitch-ci-root .
+          test "$(docker run --rm twitch-ci-root id -u)" = "0"
 
   # 部署金鑰範圍偵測：本 job 不宣告 environment，只看得到 repo/
   # organization secrets；VPS_DEPLOY_KEY 若仍在該層（任何 workflow

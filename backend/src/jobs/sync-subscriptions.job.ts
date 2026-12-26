@@ -228,6 +228,9 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
               some: {
                 ownerType: AccountType.STREAMER,
                 status: TokenStatus.ACTIVE,
+                // scope 拆分後純觀眾 token 無訂閱權限，入列只會
+                // 每日重試失敗；只同步已升級授權的實況主。
+                scopes: { contains: "channel:read:subscriptions" },
               },
             },
           },

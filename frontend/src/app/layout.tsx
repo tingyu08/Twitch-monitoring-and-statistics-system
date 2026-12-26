@@ -30,12 +30,9 @@ import { Toaster } from "@/components/ui/sonner";
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   // proxy 每請求產生的 CSP nonce，傳給 next-themes/GA 的
-  // inline script（Report-Only 先行，見 frontend/csp.js）。
-  // 讀 headers() 使全站動態、無法靜態快取；
-  // [locale] 已補 setRequestLocale 移除第二個動態來源，實測拿掉本行
-  // 後 [locale] 幾乎全數可 SSG，但靜態 HTML 無法帶 per-request nonce，
-  // 與強制 CSP nonce 路線根本衝突。取捨併入待使用者決策 （見
-  // csp.js 檔頭），本批不預判、不自行切換。
+  // inline script（強制 nonce 定案見 frontend/csp.js）。
+  // 讀 headers() 使全站 HTML 動態、無法靜態快取：已定案安全
+  // 優先於靜態化，靜態資產仍走 immutable 快取。
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html lang="zh-Hant" suppressHydrationWarning className={inter.variable}>

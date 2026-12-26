@@ -24,9 +24,9 @@ function LandingPageContent() {
     }
   }, [loading, user, router, locale]);
 
-  const handleLogin = async () => {
+  const handleLogin = async (mode: "viewer" | "streamer" = "viewer") => {
     // logout_pending 時先補撤銷，失敗留在首頁保留旗標重試
-    if (!(await startLoginRedirect())) {
+    if (!(await startLoginRedirect(mode))) {
       setLoginBlocked(true); // 補撤銷失敗要提示，不可無反應
     }
   };
@@ -93,13 +93,22 @@ function LandingPageContent() {
         {authUnknown && !authRateLimited ? (
           <p className="text-center text-sm">{t("common.authUnknownRetry")}</p>
         ) : (
-          <button
-            type="button"
-            onClick={handleLogin}
-            className="w-full px-4 py-3 rounded theme-btn-primary"
-          >
-            {t("home.loginButton")}
-          </button>
+          <>
+            <button
+              type="button"
+              onClick={() => handleLogin("viewer")}
+              className="w-full px-4 py-3 rounded theme-btn-primary"
+            >
+              {t("home.loginButton")}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleLogin("streamer")}
+              className="w-full px-4 py-3 rounded border border-purple-400 text-purple-700 dark:text-purple-300"
+            >
+              {t("home.streamerLoginButton")}
+            </button>
+          </>
         )}
       </div>
     </main>

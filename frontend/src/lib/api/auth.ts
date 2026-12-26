@@ -40,6 +40,14 @@ export function isUserInfo(data: unknown): data is UserInfo {
     return false;
   }
   if (
+    user.grantedScopes !== undefined &&
+    user.grantedScopes !== null &&
+    (!Array.isArray(user.grantedScopes) ||
+      !user.grantedScopes.every((scope) => typeof scope === "string"))
+  ) {
+    return false;
+  }
+  if (
     user.consentVersion !== undefined &&
     user.consentVersion !== null &&
     typeof user.consentVersion !== "number"
@@ -144,10 +152,12 @@ export async function prepareLoginRedirect(): Promise<boolean> {
 // state 後導向 Twitch OAuth），不是 Next 頁面，必須全頁導向；回傳 false
 // 表示補撤銷未完成、未導向，呼叫端要給使用者提示不可無反應。
 export async function startLoginRedirect(
+  // scope 依 mode 請求：預設 viewer 最小權限，streamer 為升級授權
+  mode: "viewer" | "streamer" | "bot" = "viewer",
   // jsdom 的 window.location 不可 mock，導向動作留注入接縫供測試斷言路徑
   navigate: () => void = () => {
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- API route 全頁導向 OAuth，非 Next 頁面
-    window.location.assign("/api/auth/login");
+    // API route 全頁導向 OAuth，非 Next 頁面
+    window.location.assign(mode === "viewer" ? "/api/auth/login" : `/api/auth/login?mode=${mode}`);
   }
 ): Promise<boolean> {
   if (!(await prepareLoginRedirect())) {

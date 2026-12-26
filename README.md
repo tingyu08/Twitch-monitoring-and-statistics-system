@@ -75,7 +75,7 @@
 - **JWT Token** 搭配 HttpOnly Cookie
 - **雙重角色機制**：實況主自動獲得觀眾身份
 - **同意紀錄**：明確同意已定案為預設（`CONSENT_MODE=explicit`）：登入不寫同意，橫幅接受全部、自訂確認或同意頁主動同意才寫入現行版本；未同意期間暫停收集（觀看、聊天、追蹤清單同步，Cheer 改匿名）。舊版登入自動寫入的同意不算明確同意，會重新徵求。定案與改法見 `docs/technical/pending-decisions.md`
-- **Refresh token 輪換**：family + 代次輪換與重用撤銷，舊版 refresh token 一律拒絕（上線後需重新登入）；CSP nonce 以 Report-Only 先行。機制見 [`docs/technical/architecture/fullstack-architecture.md`](./docs/technical/architecture/fullstack-architecture.md) 與 [`front-end-architecture.md`](./docs/technical/architecture/front-end-architecture.md)，部署影響見 [`deploy/vps/README.md`](./deploy/vps/README.md)
+- **Refresh token 輪換**：family + 代次輪換與重用撤銷，舊版 refresh token 一律拒絕（上線後需重新登入）；CSP nonce + strict-dynamic 強制執行（保留 report-uri 收集）。機制見 [`docs/technical/architecture/fullstack-architecture.md`](./docs/technical/architecture/fullstack-architecture.md) 與 [`front-end-architecture.md`](./docs/technical/architecture/front-end-architecture.md)，部署影響見 [`deploy/vps/README.md`](./deploy/vps/README.md)
 
 ---
 

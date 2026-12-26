@@ -74,12 +74,17 @@ jest.mock("../../../utils/jwt.utils", () => ({
   signRefreshToken: jest.fn(() => "signed-refresh"),
 }));
 
-jest.mock("../../../utils/twitch-oauth.client", () => ({
-  // auth.service.ts also uses this constant; use the real list.
-  TWITCH_LOGIN_SCOPES: jest.requireActual("../../../utils/twitch-oauth.client").TWITCH_LOGIN_SCOPES,
-  exchangeCodeForToken: jest.fn(),
-  fetchTwitchUser: jest.fn(),
-}));
+jest.mock("../../../utils/twitch-oauth.client", () => {
+  const actual = jest.requireActual("../../../utils/twitch-oauth.client");
+  return {
+    TWITCH_LOGIN_SCOPES: actual.TWITCH_LOGIN_SCOPES,
+    TWITCH_VIEWER_SCOPES: actual.TWITCH_VIEWER_SCOPES,
+    parseStoredScopes: actual.parseStoredScopes,
+    shouldKeepExistingToken: actual.shouldKeepExistingToken,
+    exchangeCodeForToken: jest.fn(),
+    fetchTwitchUser: jest.fn(),
+  };
+});
 
 jest.mock("../../../services/follow-sync.service", () => ({
   triggerFollowSyncForUser: jest.fn().mockResolvedValue(undefined),

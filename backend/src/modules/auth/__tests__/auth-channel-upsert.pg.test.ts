@@ -26,6 +26,10 @@ jest.mock("../../../utils/twitch-oauth.client", () => ({
   })),
   fetchTwitchUser: jest.fn(),
   TWITCH_LOGIN_SCOPES: ["user:read:follows"],
+  TWITCH_VIEWER_SCOPES: ["user:read:follows"],
+  parseStoredScopes: jest.requireActual("../../../utils/twitch-oauth.client").parseStoredScopes,
+  shouldKeepExistingToken: jest.requireActual("../../../utils/twitch-oauth.client")
+    .shouldKeepExistingToken,
 }));
 
 jest.mock("../../../services/follow-sync.service", () => ({

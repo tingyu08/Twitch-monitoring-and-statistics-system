@@ -11,7 +11,8 @@ type Schemas = components["schemas"];
 // 冷編譯可超過 60 秒；拉長的是等待上限，不是放寬斷言）
 test.setTimeout(120000);
 
-const LOGIN_BUTTON_NAME = /前往登入|登入|log\s?in|sign\s?in|twitch/i;
+// 首頁有觀眾/實況主兩顆登入按鈕，只鎖觀眾登入避免 strict mode 命中兩顆。
+const LOGIN_BUTTON_NAME = /觀眾登入|Viewer sign-in/i;
 
 // avatarUrl 必須用 next.config.mjs images 白名單內的網域
 // （static-cdn.jtvnw.net），example.com 會讓 next/image 在 dev 直接 throw、

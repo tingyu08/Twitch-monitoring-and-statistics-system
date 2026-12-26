@@ -1,55 +1,53 @@
 /**
- * 釘住前端登入時請求的 Twitch scope 清單（共 6 個）。
- * 必須與後端 TWITCH_LOGIN_SCOPES
- * （backend/src/utils/twitch-oauth.client.ts）一致，改動時兩邊
- * 要一起改。
+ * 釘住前端登入 scope 定義，必須與後端
+ * backend/src/utils/twitch-oauth.client.ts 一致，改動時兩邊一起改。
  */
 import {
+  missingStreamerScopes,
+  parseTwitchLoginMode,
+  twitchScopesForMode,
   TWITCH_BOT_SCOPES,
   TWITCH_LOGIN_SCOPES,
   TWITCH_STREAMER_SCOPES,
   TWITCH_VIEWER_SCOPES,
 } from "../twitch-scopes";
 
-describe("TWITCH_LOGIN_SCOPES", () => {
-  // user:read:email 已移除，剩 6 個。
-  it("requests exactly the 6 scopes the backend uses, in the same order", () => {
-    expect([...TWITCH_LOGIN_SCOPES]).toEqual([
+describe("twitch scopes by mode", () => {
+  it("viewer default requests only user:read:follows", () => {
+    expect([...twitchScopesForMode("viewer")]).toEqual(["user:read:follows"]);
+  });
+
+  it("streamer adds revenue/settings/bits, bot adds chat:read without chat:edit", () => {
+    expect([...twitchScopesForMode("streamer")]).toEqual([
+      "user:read:follows",
       "channel:read:subscriptions",
       "channel:manage:broadcast",
       "bits:read",
-      "chat:read",
-      "chat:edit",
-      "user:read:follows",
     ]);
+    expect([...twitchScopesForMode("bot")]).toContain("chat:read");
+    expect([...twitchScopesForMode("bot")]).not.toContain("chat:edit");
   });
 
-  // 三組拆分只是工程準備，聯集必須與拆分前完全相同
-  it("splits scopes by purpose without changing the login union", () => {
+  it("groups and union match backend definition", () => {
     expect([...TWITCH_STREAMER_SCOPES]).toEqual([
       "channel:read:subscriptions",
       "channel:manage:broadcast",
       "bits:read",
     ]);
-    expect([...TWITCH_BOT_SCOPES]).toEqual(["chat:read", "chat:edit"]);
+    expect([...TWITCH_BOT_SCOPES]).toEqual(["chat:read"]);
     expect([...TWITCH_VIEWER_SCOPES]).toEqual(["user:read:follows"]);
-    expect([...TWITCH_STREAMER_SCOPES, ...TWITCH_BOT_SCOPES, ...TWITCH_VIEWER_SCOPES]).toEqual([
-      ...TWITCH_LOGIN_SCOPES,
-    ]);
+    expect([...TWITCH_LOGIN_SCOPES]).toHaveLength(5);
+    for (const unused of ["user:read:email", "chat:edit", "whispers:read"]) {
+      expect(TWITCH_LOGIN_SCOPES).not.toContain(unused);
+    }
   });
 
-  it("does not request any unused scope", () => {
-    const unused = [
-      "analytics:read:games",
-      "analytics:read:extensions",
-      "user:read:subscriptions",
-      "user:read:blocked_users",
-      "user:manage:blocked_users",
-      "whispers:read",
-      "user:read:email",
-    ];
-    for (const scope of unused) {
-      expect(TWITCH_LOGIN_SCOPES).not.toContain(scope);
-    }
+  it("unknown mode falls back to viewer; missing streamer scopes detection", () => {
+    expect(parseTwitchLoginMode("bot")).toBe("bot");
+    expect(parseTwitchLoginMode("evil")).toBe("viewer");
+    expect(missingStreamerScopes(["user:read:follows"])).toBe(true);
+    expect(missingStreamerScopes([...twitchScopesForMode("streamer")])).toBe(false);
+    expect(missingStreamerScopes(null)).toBe(false);
+    expect(missingStreamerScopes(undefined)).toBe(false);
   });
 });

@@ -97,6 +97,7 @@ function finalizeRedirect(response: NextResponse, clearState: boolean): NextResp
   response.headers.set("Cache-Control", NO_STORE_CACHE_CONTROL);
   if (clearState) {
     response.cookies.delete("twitch_auth_state");
+    response.cookies.delete("twitch_auth_mode");
   }
   return response;
 }
@@ -253,7 +254,12 @@ export async function GET(request: NextRequest) {
 
     stage = "build_success_redirect";
     const isProd = process.env.NODE_ENV === "production";
-    const response = NextResponse.redirect(new URL("/dashboard/viewer", request.url));
+    // 升級授權（streamer/bot）成功回實況主頁，一般登入回觀眾頁；
+    // mode cookie 由登入路由寫入，白名單外一律觀眾頁。
+    const authMode = request.cookies.get("twitch_auth_mode")?.value;
+    const landing =
+      authMode === "streamer" || authMode === "bot" ? "/dashboard/streamer" : "/dashboard/viewer";
+    const response = NextResponse.redirect(new URL(landing, request.url));
 
     // 使用 "lax" 而非 "none" 以避免 third-party cookie 阻擋問題
     // 因為前端和 API routes 在同一個域名下，不需要 cross-site cookie

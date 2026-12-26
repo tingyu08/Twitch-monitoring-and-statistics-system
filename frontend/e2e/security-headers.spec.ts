@@ -23,23 +23,29 @@ test.describe("Security headers", () => {
       // inline event handler 與 media 全擋
       expect(csp).toContain("script-src-attr 'none'");
       expect(csp).toContain("media-src 'none'");
-      // nonce + strict-dynamic 以 Report-Only 先行，強制版不變
-      const reportOnly = headers["content-security-policy-report-only"] ?? "";
-      expect(reportOnly).toMatch(
-        /script-src 'self' 'nonce-[A-Za-z0-9+/=_-]{22,}' 'strict-dynamic'/
-      );
-      expect(reportOnly).toContain("script-src-attr 'none'");
+      // nonce + strict-dynamic 強制執行、無 inline 允許、保留 report-uri；
+      // 不再送 Report-Only，且同名 CSP 只能有一份（headers() 會合併重複值，
+      // 用 headersArray 才能抓到靜態底線版與 nonce 版同時送出的假綠）。
+      expect(csp).toMatch(/script-src 'self' 'nonce-[A-Za-z0-9+/=_-]{22,}' 'strict-dynamic'/);
+      const scriptSrc = csp.split("; ").find((part) => part.startsWith("script-src "));
+      expect(scriptSrc).not.toContain("'unsafe-inline'");
+      expect(csp).toContain("report-uri /api/csp-report");
+      expect(headers["content-security-policy-report-only"]).toBeUndefined();
+      const cspHeaders = response
+        .headersArray()
+        .filter((header) => header.name.toLowerCase() === "content-security-policy");
+      expect(cspHeaders).toHaveLength(1);
     });
   }
 
   // 最脆弱的是 request header → Next 把 nonce 套進 HTML 這段，
   // 取同一個 200 回應比對每個 <script> 的 nonce 與 header 一致。
-  test("report-only nonce matches HTML script nonces and differs per request", async ({
+  test("enforced CSP nonce matches HTML script nonces and differs per request", async ({
     request,
   }) => {
     const first = await request.get("/en");
     expect(first.status()).toBe(200);
-    const reportOnly = first.headers()["content-security-policy-report-only"] ?? "";
+    const reportOnly = first.headers()["content-security-policy"] ?? "";
     const headerNonce = reportOnly.match(/'nonce-([A-Za-z0-9+/=_-]+)'/)?.[1];
     expect(headerNonce).toBeTruthy();
 
@@ -51,17 +57,42 @@ test.describe("Security headers", () => {
     }
 
     const second = await request.get("/en");
-    const secondNonce = (second.headers()["content-security-policy-report-only"] ?? "").match(
+    const secondNonce = (second.headers()["content-security-policy"] ?? "").match(
       /'nonce-([A-Za-z0-9+/=_-]+)'/
     )?.[1];
     expect(secondNonce).toBeTruthy();
     expect(secondNonce).not.toBe(headerNonce);
   });
 
-  // /auth/error 繞過 next-intl 但仍要有 Report-Only
-  test("report-only present on /auth/error", async ({ request }) => {
+  // /auth/error 繞過 next-intl 但仍要有強制 nonce CSP
+  test("enforced nonce CSP present on /auth/error", async ({ request }) => {
     const response = await request.get("/auth/error", { maxRedirects: 0 });
-    const reportOnly = response.headers()["content-security-policy-report-only"] ?? "";
-    expect(reportOnly).toMatch(/'nonce-[A-Za-z0-9+/=_-]{22,}' 'strict-dynamic'/);
+    const csp = response.headers()["content-security-policy"] ?? "";
+    expect(csp).toMatch(/'nonce-[A-Za-z0-9+/=_-]{22,}' 'strict-dynamic'/);
+  });
+
+  // 強制後真瀏覽器不得有 script 類違規（先故意觸發一次確認監聽有效，
+  // 否則零違規可能只是監聽壞掉）。
+  test("no script CSP violations in browser on home page", async ({ page }) => {
+    await page.addInitScript(() => {
+      const violations: string[] = [];
+      (window as unknown as { __cspViolations: string[] }).__cspViolations = violations;
+      document.addEventListener("securitypolicyviolation", (event) => {
+        violations.push(`${event.effectiveDirective}:${event.blockedURI}`);
+      });
+    });
+    await page.goto("/en");
+    await page.evaluate(() => {
+      const script = document.createElement("script");
+      script.textContent = "window.__cspProbe = true";
+      document.head.appendChild(script);
+    });
+    await page.waitForTimeout(500);
+    const violations = await page.evaluate(
+      () => (window as unknown as { __cspViolations: string[] }).__cspViolations
+    );
+    // 故意注入的 inline script 必須被擋（監聽有效），其餘不得有違規
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toMatch(/^script-src/);
   });
 });

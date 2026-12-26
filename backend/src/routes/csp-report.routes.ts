@@ -1,18 +1,17 @@
 /**
- * CSP 違規報告收集端點（工程準備）
+ * CSP 違規報告收集端點
  *
- * nonce + strict-dynamic 目前只以 Report-Only 送出（frontend/csp.js），
- * 本端點讓線上違規進後端 logger，作為日後評估切換強制版的依據；
- * 是否切換、何時切換仍待使用者拍板（三選一），本端點不切換。
- * Report-Only 的 report-uri 指向同源 /api/csp-report，經前端 rewrite
+ * nonce + strict-dynamic 已強制執行（frontend/csp.js），
+ * 本端點讓線上違規進後端 logger 供持續觀察。
+ * 強制版的 report-uri 指向同源 /api/csp-report，經前端 rewrite
  * 進後端（單實例彙總才準；放前端 serverless 每 instance 各算各的）。
  *
  * 無 auth（瀏覽器自動送出，偽造擋不掉）：防護比照 client-error——
  * 專屬限流 + 16kb parser + 欄位 allowlist；另加簽名彙總與 log 節流，
  * 因為 blocked-uri 由攻擊者控制，「同簽名首次必記」若無上限等於
  * 無限寫 log。簽名數、每分鐘 log 量都有硬上限，超限只計數不記。
- * 狀態碼分開回（204/400/413/415/429）：切換強制版以「零報告」為
- * 依據之一，解析壞掉不能也長得像零報告。
+ * 狀態碼分開回（204/400/413/415/429）：解析壞掉不能長得像零報告，
+ * 否則違規被擋了也看不見。
  *
  * 掛載位置同 client-error：cookieParser 之後、全域 apiLimiter 與
  * 全域 JSON parser 之前（app.ts）。CSRF guard 在其之前：經 rewrite
@@ -172,14 +171,18 @@ cspReportRoutes.post(
     const directive =
       report["effective-directive"] ?? report["violated-directive"]?.split(" ")[0] ?? "unknown";
     const blocked = sanitizeBlockedUri(report["blocked-uri"]);
-    const { log, count, suppressed } = shouldLogCspReport(`${directive}|${blocked}`, Date.now());
+    // 簽名含 disposition：Report-Only 時期記過的同簽名不可壓掉強制後的真違規。
+    const { log, count, suppressed } = shouldLogCspReport(
+      `${report.disposition ?? "unknown"}|${directive}|${blocked}`,
+      Date.now()
+    );
     if (suppressed > 0) {
       logger.warn("CSP_REPORT", "CSP violation logs suppressed by per-minute cap", {
         suppressedCount: suppressed,
       });
     }
     if (log) {
-      logger.warn("CSP_REPORT", "CSP violation reported (Report-Only)", {
+      logger.warn("CSP_REPORT", "CSP violation reported", {
         directive,
         blockedUri: blocked,
         documentPath: sanitizeDocumentPath(report["document-uri"]),
