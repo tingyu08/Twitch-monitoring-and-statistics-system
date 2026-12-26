@@ -86,6 +86,21 @@ export interface UserTokenInfo {
 
 const MAX_FOLLOWS = 2000;
 
+// 第 6 輪審查 AEI（rescore-2 #8）：單次 Twurple 呼叫逾時。Twurple 無請求
+// 逾時，半開連線會卡約 300 秒（undici headersTimeout）。涵蓋 Helix 呼叫
+// 與 addUserForToken（OAuth 端點，內部最多依序驗證/刷新/再驗證 3 個請求，
+// 調低前先確認刷新路徑不會被誤殺）。
+const TWURPLE_REQUEST_TIMEOUT_MS = 15000;
+
+// Helix 批量查詢單批上限（users/streams 皆 100）。
+const HELIX_BATCH_SIZE = 100;
+
+// cache key 用的 token 指紋截斷長度：sha256 hex 摘要（不可逆）。
+const TOKEN_FINGERPRINT_HEX_LENGTH = 16;
+// legacy 路徑 cache key 用的是有效 access token 的明文前綴（非指紋，
+// 不可寫進 log），與上者語意不同、分開命名。
+const LEGACY_TOKEN_PREFIX_LENGTH = 16;
+
 /** 將 Twurple 的直播物件轉成內部 TwitchStream 格式 */
 type HelixUserLike = {
   id: string;
@@ -195,14 +210,13 @@ class TwurpleHelixService {
   /**
    * 透過用戶名獲取用戶資訊
    */
-  // 以下單次 Helix 呼叫加 15s 逾時，
-  // Twurple 無請求逾時，半開連線會卡約 300 秒（undici headersTimeout）。
+  // 以下單次 Helix 呼叫加 TWURPLE_REQUEST_TIMEOUT_MS 逾時（理由見常數註解）。
   async getUserByLogin(login: string): Promise<TwitchUser | null> {
     try {
       const api = await this.getApiClient();
       const user = await withTimeout(
         api.users.getUserByName(login),
-        15000,
+        TWURPLE_REQUEST_TIMEOUT_MS,
         "Helix getUserByName timed out"
       );
       if (!user) return null;
@@ -224,10 +238,10 @@ class TwurpleHelixService {
     if (ids.length === 0) return [];
     const api = await this.getApiClient();
     const users: TwitchUser[] = [];
-    for (let i = 0; i < ids.length; i += 100) {
+    for (let i = 0; i < ids.length; i += HELIX_BATCH_SIZE) {
       const batch = await withTimeout(
-        api.users.getUsersByIds(ids.slice(i, i + 100)),
-        15000,
+        api.users.getUsersByIds(ids.slice(i, i + HELIX_BATCH_SIZE)),
+        TWURPLE_REQUEST_TIMEOUT_MS,
         "Helix getUsersByIds timed out"
       );
       users.push(...batch.map(toTwitchUser));
@@ -244,15 +258,15 @@ class TwurpleHelixService {
     if (ids.length === 0) return [];
     try {
       const api = await this.getApiClient();
-      // 每 100 位分批，不截斷丟棄
+      // 依 HELIX_BATCH_SIZE 分批，不截斷丟棄
       const users = [];
       let failedBatches = 0;
-      for (let i = 0; i < ids.length; i += 100) {
+      for (let i = 0; i < ids.length; i += HELIX_BATCH_SIZE) {
         try {
           users.push(
             ...(await withTimeout(
-              api.users.getUsersByIds(ids.slice(i, i + 100)),
-              15000,
+              api.users.getUsersByIds(ids.slice(i, i + HELIX_BATCH_SIZE)),
+              TWURPLE_REQUEST_TIMEOUT_MS,
               "Helix getUsersByIds timed out"
             ))
           );
@@ -289,13 +303,13 @@ class TwurpleHelixService {
     const api = await this.getApiClient();
     const allStreams: TwitchStream[] = [];
 
-    for (let i = 0; i < userIds.length; i += 100) {
-      const chunk = userIds.slice(i, i + 100);
+    for (let i = 0; i < userIds.length; i += HELIX_BATCH_SIZE) {
+      const chunk = userIds.slice(i, i + HELIX_BATCH_SIZE);
       // Twurple 無請求逾時，Helix 不回應會卡住
       // update-live-status 整輪（undici 預設約 300 秒）；逾時當整批失敗
       const streams = await withTimeout(
         api.streams.getStreamsByUserIds(chunk),
-        15000,
+        TWURPLE_REQUEST_TIMEOUT_MS,
         "Helix getStreamsByUserIds timed out"
       );
       allStreams.push(...streams.map(toTwitchStream));
@@ -340,7 +354,7 @@ class TwurpleHelixService {
       const tokenFingerprint = createHash("sha256")
         .update(tokenInfo.refreshToken)
         .digest("hex")
-        .slice(0, 16);
+        .slice(0, TOKEN_FINGERPRINT_HEX_LENGTH);
       const cacheKey = `token:${tokenInfo.tokenId}:${tokenFingerprint}`;
       const cachedClient = this.getRememberedUserApiClient(cacheKey);
       if (cachedClient) {
@@ -433,7 +447,7 @@ class TwurpleHelixService {
             },
             ["user:read:follows"]
           ),
-          15000,
+          TWURPLE_REQUEST_TIMEOUT_MS,
           "Helix addUserForToken timed out"
         );
       } catch (error) {
@@ -460,7 +474,7 @@ class TwurpleHelixService {
     }
 
     if (userAccessToken) {
-      const cacheKey = `legacy:${userId}:${userAccessToken.slice(0, 16)}`;
+      const cacheKey = `legacy:${userId}:${userAccessToken.slice(0, LEGACY_TOKEN_PREFIX_LENGTH)}`;
       const cachedClient = this.getRememberedUserApiClient(cacheKey);
       if (cachedClient) {
         return cachedClient;
@@ -507,7 +521,7 @@ class TwurpleHelixService {
       for (;;) {
         const page = await withTimeout(
           paginator.getNext(),
-          15000,
+          TWURPLE_REQUEST_TIMEOUT_MS,
           "Helix getFollowedChannels page timed out"
         );
         if (page.length === 0) break;
@@ -577,8 +591,8 @@ class TwurpleHelixService {
 
     // VU（ERR-2）：users 用嚴格版往外丟錯，讓呼叫端把 API 故障計 failed，
     // 不再與「帳號不存在」混為一談；streams 僅供 isLive 顯示，維持寬容版。
-    for (let i = 0; i < normalizedIds.length; i += 100) {
-      const chunk = normalizedIds.slice(i, i + 100);
+    for (let i = 0; i < normalizedIds.length; i += HELIX_BATCH_SIZE) {
+      const chunk = normalizedIds.slice(i, i + HELIX_BATCH_SIZE);
       const [users, streams] = await Promise.all([
         this.getUsersByIdsStrict(chunk),
         this.getStreamsByUserIds(chunk),

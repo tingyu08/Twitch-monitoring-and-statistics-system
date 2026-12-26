@@ -74,7 +74,7 @@ function App() {
       )}
 
       <div className="footer">
-        <span>v1.0.0</span>
+        <span>v{chrome.runtime.getManifest().version}</span>
       </div>
     </div>
   );

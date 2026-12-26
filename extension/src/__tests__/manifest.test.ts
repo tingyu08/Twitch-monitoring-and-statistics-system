@@ -7,8 +7,12 @@
 import { describe, expect, it } from "vitest";
 
 import { createManifest } from "../../manifest.config";
+import extensionPackageJson from "../../package.json";
+import indexHtml from "../../index.html?raw";
 
 interface ManifestShape {
+  name?: string;
+  version?: string;
   host_permissions?: string[];
   permissions?: string[];
   minimum_chrome_version?: string;
@@ -80,5 +84,18 @@ describe("manifest host_permissions (DH)", () => {
   it("only trusts localhost in development builds", () => {
     expect(build(false).host_permissions).not.toContain("http://localhost:3000/*");
     expect(build(true).host_permissions).toContain("http://localhost:3000/*");
+  });
+  // 第 6 輪審查 AEI（rescore-2 #8）：名稱/版本單一來源在 manifest.config，
+  // 字面值斷言防打錯；package.json 不得再出現 version（第二來源）；
+  // popup title 必須與 manifest 名稱一致。popup footer 讀
+  // chrome.runtime.getManifest().version，不另寫版號。
+  it("keeps name/version single-sourced in the manifest (AEI)", () => {
+    for (const isDev of [false, true]) {
+      const manifest = build(isDev);
+      expect(manifest.name).toBe("Twitch Watch Tracker");
+      expect(manifest.version).toBe("1.0.0");
+    }
+    expect(extensionPackageJson).not.toHaveProperty("version");
+    expect(indexHtml).toContain("<title>Twitch Watch Tracker</title>");
   });
 });

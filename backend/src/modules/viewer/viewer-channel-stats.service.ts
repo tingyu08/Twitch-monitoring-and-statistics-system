@@ -1,7 +1,6 @@
 import { prisma } from "../../db/prisma";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import { CacheTags, MAX_STATS_RANGE_DAYS } from "../../constants";
-import { getOrSetWithOptionalTags } from "./viewer.cache";
 import type {
   ViewerChannelInfo,
   ViewerChannelStatsResponse,
@@ -250,7 +249,7 @@ export async function getChannelStats(
 
   // 使用適應性 TTL 快取
   const ttl = getAdaptiveTTL(CacheTTL.SHORT, cacheManager);
-  return getOrSetWithOptionalTags(
+  return cacheManager.getOrSetWithTags(
     range.cacheKey,
     () => loadChannelStats(viewerId, channelId, range),
     ttl,

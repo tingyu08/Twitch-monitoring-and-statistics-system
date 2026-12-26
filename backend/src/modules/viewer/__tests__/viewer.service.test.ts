@@ -52,7 +52,6 @@ jest.mock("../../../services/twitch-helix.service", () => ({
 
 jest.mock("../../../utils/cache-manager", () => ({
   cacheManager: {
-    getOrSet: jest.fn(async (_key: string, factory: () => Promise<unknown>) => factory()),
     getOrSetWithTags: jest.fn(async (_key: string, factory: () => Promise<unknown>) => factory()),
     delete: jest.fn(),
     invalidateTag: jest.fn().mockResolvedValue(0),
@@ -95,8 +94,7 @@ const twitch = twurpleHelixService as unknown as {
 };
 
 const cache = cacheManager as unknown as {
-  getOrSet: jest.Mock;
-  getOrSetWithTags?: jest.Mock;
+  getOrSetWithTags: jest.Mock;
   delete: jest.Mock;
   invalidateTag: jest.Mock;
 };
@@ -118,12 +116,9 @@ describe("viewer.service", () => {
     resetSummarySyncThrottleForTests();
     (prisma as any).viewerChannelLifetimeStats.findMany.mockResolvedValue([]);
     prisma.viewerChannelDailyStat.groupBy.mockResolvedValue([]);
-    cache.getOrSetWithTags = jest.fn(async (_key: string, factory: () => Promise<unknown>) =>
-      factory()
+    cache.getOrSetWithTags.mockImplementation(
+      async (_key: string, factory: () => Promise<unknown>) => factory()
     );
-    cache.getOrSet.mockImplementation(async (_key: string, factory: () => Promise<unknown>) => {
-      return factory();
-    });
   });
 
   describe("recordConsent", () => {
@@ -179,6 +174,12 @@ describe("viewer.service", () => {
       );
 
       expect(cache.getOrSetWithTags).toHaveBeenCalledTimes(1);
+      // AEI：標題寫 with cache tags，補驗 tags 內容
+      expect(cache.getOrSetWithTags.mock.calls[0][3]).toEqual([
+        "viewer:viewer-1",
+        "channel:c1",
+        "viewer:stats",
+      ]);
       // 日期填補：01-01 到 01-31 共 31 天
       expect(result.dailyStats).toHaveLength(31);
       // 有資料的那天應該正確
@@ -331,14 +332,15 @@ describe("viewer.service", () => {
       expect(result.dailyStats).toHaveLength(366);
     });
 
-    it("falls back to cache getOrSet when tag API is unavailable", async () => {
-      cache.getOrSetWithTags = undefined;
+    // AEI：原 fallback 專測改寫——正式碼不再遷就缺 getOrSetWithTags 的
+    // mock，保留 BE 滾動視窗剛好 7 點的迴歸斷言（全後端僅此處驗證）。
+    it("rolling 7-day window yields exactly 7 daily points (BE)", async () => {
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
       prisma.channel.findUnique.mockResolvedValue(null);
 
       const result = await getChannelStats("viewer-2", "c2", 7);
 
-      expect(cache.getOrSet).toHaveBeenCalledTimes(1);
+      expect(cache.getOrSetWithTags).toHaveBeenCalledTimes(1);
       expect(result.channel).toBeNull();
       // 第 6 輪審查 BE：滾動視窗正規化後剛好 7 天，不再多出第一天 0。
       expect(result.dailyStats).toHaveLength(7);
@@ -432,19 +434,6 @@ describe("viewer.service", () => {
       };
       expect(options.shouldCache(result)).toBe(false);
       expect(options.shouldCache({ ...result, channel: { id: "c1" } })).toBe(true);
-    });
-
-    it("passes the no-cache option to the getOrSet fallback too (review-r6-DR)", async () => {
-      cache.getOrSetWithTags = undefined;
-      prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
-      prisma.channel.findUnique.mockResolvedValue(null);
-
-      const result = await getChannelStats("viewer-x", "missing", 7);
-
-      const options = cache.getOrSet.mock.calls[0][3] as {
-        shouldCache: (value: unknown) => boolean;
-      };
-      expect(options.shouldCache(result)).toBe(false);
     });
 
     it("keeps the days-based cache key for the default rolling window (#14)", async () => {

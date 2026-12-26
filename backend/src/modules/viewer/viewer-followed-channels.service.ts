@@ -3,7 +3,6 @@ import { hashLogId } from "../../utils/log-hash";
 import { prisma } from "../../db/prisma";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import { CacheTags } from "../../constants";
-import { getOrSetWithOptionalTags } from "./viewer.cache";
 import { persistSummaryRows } from "./viewer-summary-persistence.repository";
 import {
   buildFollowedChannelsFromSource,
@@ -20,7 +19,7 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
 
   // P1 Fix: 使用後端快取 + 物化摘要表避免昂貴查詢
   const ttl = getAdaptiveTTL(CacheTTL.MEDIUM, cacheManager);
-  return getOrSetWithOptionalTags(
+  return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
       const startTime = Date.now();

@@ -20,6 +20,11 @@ export function createManifest(apiBaseUrl: string, isDevelopment = false) {
     // 第 6 輪審查 LE：AbortSignal.timeout 需要 Chrome 103+，舊版呼叫會
     // 拋 TypeError 被判 transient、心跳永遠送不出去。
     minimum_chrome_version: "103",
+    // 第 6 輪審查 AEI（rescore-2 #8）：名稱與版本以本檔為單一來源。
+    // popup footer 以 chrome.runtime.getManifest() 讀版本、index.html
+    // title 由 manifest.test 守衛對齊名稱；package.json 刻意不寫 version
+    // （第二來源會漂移，且該檔在 CI 後端變更偵測路徑內，改版號會觸發
+    // 後端重新部署）。改版只動這一行。
     name: "Twitch Watch Tracker",
     version: "1.0.0",
     description: "精準追蹤 Twitch 觀看時數並同步至 Bmad 儀表板",

@@ -7,7 +7,7 @@
  * - viewer-summary-refresh.service：摘要刷新/同步與節流狀態
  * - viewer-summary-read.repository：摘要讀取與來源重建
  * - viewer-summary-persistence.repository：摘要寫入
- * - viewer.types / viewer.cache / viewer-summary.errors：型別、快取輔助、錯誤分類
+ * - viewer.types / viewer-summary.errors：型別、錯誤分類
  * recordConsent 直接留在本檔：既有測試以 jest.spyOn 掛在模組匯出上，
  * re-export 的 getter 不可重設、spyOn 會失敗。
  */

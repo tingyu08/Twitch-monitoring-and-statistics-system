@@ -4,7 +4,6 @@ import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
 import { ChannelSource } from "../../types/db-values";
-import { getOrSetWithOptionalTags } from "./viewer.cache";
 import { isSummarySchemaNotReadyError } from "./viewer-summary.errors";
 import type { FollowedChannelResult, ViewerChannelSummaryRow } from "./viewer.types";
 
@@ -31,7 +30,7 @@ interface DailyWatchAggregateRow {
  */
 async function getDailyWatchAggregate(viewerId: string): Promise<DailyWatchAggregateRow[]> {
   const ttl = getAdaptiveTTL(CacheTTL.MEDIUM, cacheManager);
-  return getOrSetWithOptionalTags(
+  return cacheManager.getOrSetWithTags(
     `viewer:${viewerId}:daily_watch`,
     async () => {
       const rows = await prisma.viewerChannelDailyStat.groupBy({
