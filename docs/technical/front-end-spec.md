@@ -1,3 +1,5 @@
+> 文件現況：歷史／已取代（2026-12-26 標示，第 6 輪審查 ADR）。內容為當時設計紀錄，後續實作已演進；現況以 [`PROJECT-STATUS.md`](../../PROJECT-STATUS.md) 現況摘要、架構文件與程式碼為準。
+
 # Twitch 實況監控與統計平台 UI/UX Specification
 
 > 歷史規劃文件，不代表現況；現況見 `docs/technical/architecture/` 與根目錄 `README.md`。

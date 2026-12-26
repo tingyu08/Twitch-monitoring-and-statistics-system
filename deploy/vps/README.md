@@ -10,6 +10,8 @@
 - `release_tar.sh`：release tar 清單的唯一來源（tar 輸出到 stdout，含 REVISION、
   排除 `backend/exports`）。ci.yml 的 Deploy step 與 `docker-build` job 共用；
   清單變更要同步 ci.yml「Detect backend changes」的 diff 路徑。
+- `docker-compose.example.yml` / `.env.example`：從零建置用的範本
+  （非 VPS 現行檔案副本），見下方「從零建置」。
 - `image_smoke.cjs`：`docker-build` job 在映像內跑的 smoke test（stdin 餵入，
   不進映像），驗 prune 後相依與 ESM 動態載入。
 
@@ -184,3 +186,244 @@ compose 不要加 `user:`（回滾只換映像，舊映像會變成以 1000 執�
 （快照、聚合、清理等）。啟動時若 `BACKEND_INSTANCE_COUNT` 宣告 > 1
 或開了分散式模式，`startAllJobs` 會寫 error/warn log 提醒；
 要水平擴充前必須先為 cron 加 leader lock。
+
+## 從零建置（新 VPS／災後重建）
+
+repo 內只有範本，VPS 現行 `~/twitch/docker-compose.yml`、`.env`、
+`db.env` 不在 repo；以下依 `deploy_entry.sh` 的假設（服務名
+`twitch-backend`、映像 `twitch-backend:latest`、建置來源
+`~/twitch/src`、release 在 `~/twitch-release`）從零建立。
+現行環境若有反向代理、Redis、埠等差異，以 VPS 現況為準，
+不要拿範本直接覆蓋線上檔案。
+
+1. 安裝 Docker 與 compose plugin；建立部署用帳號（範本與入口
+   腳本假設 `ubuntu`，換帳號要同步改 `authorized_keys` 的
+   forced command 路徑）。
+2. 建目錄與設定（密鑰只放 VPS，不進 repo）。範本不在 release
+   tar 內（`release_tar.sh` 不含 `deploy/vps/`），先從 repo
+   checkout 把 `deploy/vps/docker-compose.example.yml` 與
+   `.env.example` 傳到 VPS（例如 `scp` 到 `/tmp`），再：
+
+   ```sh
+   mkdir -p ~/twitch/src ~/bin ~/backups
+   cp /tmp/docker-compose.example.yml ~/twitch/docker-compose.yml
+   cp /tmp/.env.example ~/twitch/.env     # 填入真值，chmod 600
+   # db.env：POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB，
+   # 密碼須與 .env 的 DATABASE_URL 一致，chmod 600
+   ```
+
+3. 取得建置來源：把要部署的 main 提交的 release tar 解到
+   `~/twitch/src`（內容為 Dockerfile、backend/、REVISION 等，
+   清單見 `release_tar.sh`），或先 `git archive` 同一提交。
+4. 起資料庫並初始化 schema。**災後重建且有備份時不要建空
+   schema**：先起 db、依下方「DB 備份與還原」還原備份，再從
+   第 5 步接續；以下空 schema 步驟只適用全新環境。既有正式 DB
+   接 baseline 的步驟見 `backend/prisma/migrations/README.md`，
+   不要對有資料的 DB 直接跑：
+
+   ```sh
+   cd ~/twitch
+   docker compose up -d db
+   docker compose build twitch-backend
+   docker compose run --rm --no-deps -w /src/backend \
+     twitch-backend npx prisma migrate deploy
+   ```
+
+   DB session 時區須為 UTC：範本已設 `TZ/PGTZ=UTC`，仍須照
+   migrations README「時區」確認 app 角色的 session 時區。
+5. 起後端並確認健康：`docker compose up -d twitch-backend`，
+   `curl -fsS http://127.0.0.1:8080/api/health` 應回 200。
+   全新環境此時 `degraded: true` 是預期的：空 DB 沒有
+   Streamer 可填 `TWITCH_CHAT_BOT_STREAMER_ID`。先完成一次
+   實況主登入、查出 `Streamer.id` 填入 `.env`、重建容器，
+   再確認 `degraded: false`。埠與反向代理依現行環境接。
+6. 安裝部署入口（見上方「人工步驟」）並設定 `authorized_keys`
+   forced command；安裝後先 `sha256sum ~/bin/twitch-deploy-entry`
+   與 repo 版比對（此時還沒有部署 log 可看）。
+   **換了 VPS 就還沒接上 CI**：`.github/workflows/ci.yml` 的
+   `deploy-backend` 寫死 `VPS_HOST` 與 `VPS_HOST_KEY`（主機
+   公鑰），repo secret `VPS_DEPLOY_KEY` 是部署私鑰，三者都要
+   更新成新機的值；只改 ci.yml 不在後端變更偵測路徑內，
+   首次部署用 `workflow_dispatch` 手動觸發驗證，之後 push
+   main 才會自動部署。
+7. 設定備份並實際還原演練一次（見下方「DB 備份與還原」）；
+   沒有演練過的備份不要當成可用備份。
+
+## 人工回滾（部署後發現問題）
+
+自動回滾只涵蓋部署當下的健康檢查／觀察期失敗。部署成功後
+才發現問題時，人工回滾到上一版映像（`twitch-backend:previous`
+是上次部署時標記的執行中映像，只保留一版）：
+
+先比對映像 ID：`deploy_entry.sh` 在建置與 migration 檢查
+**之前**就把執行中映像標成 `previous`，只要壞版上線後又有
+一次部署中止（例如 migration 未套），`previous` 就等於壞版
+本身，照下面切換是空操作且 health 照樣 200。
+
+```sh
+cd ~/twitch
+cat REVISION                       # 線上版本，先記錄
+docker inspect -f '{{.Image}}' twitch-backend
+docker image inspect -f '{{.Id}}' twitch-backend:previous
+# 兩者相同 = previous 就是現行壞版，不要切換；改走下方
+# 「previous 已被覆蓋」路徑。不同才繼續：
+docker tag twitch-backend:latest twitch-backend:bad-$(date -u +%Y%m%d%H%M)
+docker tag twitch-backend:previous twitch-backend:latest
+docker compose up -d --no-build --no-deps twitch-backend
+curl -fsS http://127.0.0.1:8080/api/health
+```
+
+注意：
+
+- 回滾只換映像，**不倒回 schema**。若新版已套用 migration，
+  舊碼必須能容忍新 schema；不能容忍時不要硬退，先評估修復
+  新版或走 DB 還原（會遺失還原點後的資料）。
+- 回滾後 `~/twitch/src`、`~/twitch-release` 與 `REVISION`
+  仍指向壞版（下次 CI 部署會以新 release 重建 `src`，不受
+  影響；但在此之前不要人工 `docker compose build`（會重建
+  壞版）、不要無參數跑 `deploy.sh`（會重送壞版），`REVISION`
+  也不能再當線上版本依據）。盡快以 revert 提交推上 main，
+  讓 CI 部署一致的版本，不要長期停在手動回滾狀態。
+- **`previous` 已被覆蓋時**：取舊版提交的 release tar，
+  用 `deploy.sh <舊版目錄>` 餵給入口腳本重新部署
+  （入口會照常做 migration 檢查與健康檢查；舊碼若不能
+  容忍已套用的新 schema，健康檢查會失敗並回滾到壞版，
+  此時只能修復新版或走 DB 還原）。
+- 新版上線後登入／刷新過的 Twitch token 密文帶 `v1:` 前綴，
+  舊版解不了，回滾後該批使用者需重新登入（見部署前檢查清單）。
+- 前端回滾用 Vercel 的 deployment rollback，與後端分開評估；
+  後端需相容回滾後的前端（或反之）。
+
+## DB 備份與還原
+
+**現況待確認**：repo 內無自動備份排程／腳本，VPS 現行備份
+機制（是否存在、頻率、保留期、異地副本）待使用者在 VPS
+確認，文件不假裝已有備份。以下為建議的可執行步驟，
+確認現況後請回寫本節。
+
+備份（手動或排程皆同；`$DB_URL` 為正式連線字串，不要把
+含密碼的指令貼進公開 log）：
+
+```sh
+mkdir -p ~/backups
+BACKUP=~/backups/twitch_$(date -u +%Y%m%dT%H%M%SZ).dump
+pg_dump -Fc -f "$BACKUP" "$DB_URL"
+pg_restore -l "$BACKUP" | head   # 確認備份可讀（不要用萬用字元，
+                                  # 多份備份時會展開成多個參數）
+```
+
+PostgreSQL 在 compose 裡時改用
+`docker compose exec -T db pg_dump -Fc -U <user> <db> > 檔案`。
+destructive migration 前、DB 還原前都先做一份當下備份。
+
+還原分兩種，不要混用：
+
+- **演練**（驗證備份可用，不停機）：只做下面第 2 步還原到
+  `twitch_restore_check` 並驗證，驗完刪掉該 DB；不要停後端、
+  不要切換 `DATABASE_URL`。
+- **真還原**（正式 DB 損壞或資料錯誤）：完整走 1～4 步，
+  期間後端停機。
+
+範本的 db 不對外開埠，以下用 `docker compose exec` 在
+db 容器內執行（`<user>`／`<db>` 換成 `db.env` 的值）；
+DB 在 compose 外時改用 `pg_restore -h <host>` 等對應指令。
+
+```sh
+cd ~/twitch
+# 1.（真還原）停寫入：停後端（聊天監聽與 cron 一併停）
+docker compose stop twitch-backend
+# 2. 還原到新 DB 並驗證（演練到此為止）
+docker compose exec -T db createdb -U <user> twitch_restore_check
+docker compose exec -T db pg_restore --no-owner -U <user> \
+  -d twitch_restore_check < <備份檔>
+docker compose exec -T db psql -U <user> -d twitch_restore_check \
+  -c "SELECT count(*) FROM viewers;" \
+  -c "SELECT migration_name FROM public._prisma_migrations ORDER BY started_at DESC LIMIT 5;"
+# 3.（真還原）對齊 migration：備份比現行映像舊時，
+#    _prisma_migrations 會缺紀錄、health 回 503。切換前先
+#    對還原後的 DB 跑 migrate deploy 補齊（或改用備份當時
+#    的映像版本），不要直接起現行映像硬闖。
+# 4.（真還原）確認無誤後才切換：改 .env 的 DATABASE_URL
+#    指向還原後的 DB（或改名互換），再啟動後端查 health。
+docker compose up -d twitch-backend
+curl -fsS http://127.0.0.1:8080/api/health
+```
+
+還原會遺失備份時間點之後的資料（訊息、觀看時數、token
+刷新等）；切換前先記錄備份時間點與預估遺失範圍。還原後
+refresh token 可能已過期或已被輪換撤銷，使用者重新登入
+屬預期。舊 DB 先保留不要刪，確認新 DB 穩定後再清理。
+
+## 金鑰輪換
+
+輪換前先備份 DB 與現行 `.env`（`cp .env .env.bak-<日期>`，
+`chmod 600`）。`.env` 備份含舊金鑰：舊 DB 備份的 token 密文
+仍需舊金鑰才能解，備份檔要與 DB 備份同等保管、保留到對應
+DB 備份過期為止，不要輪換完成就刪。密鑰不可印出或貼進
+公開 log／issue。
+
+- **`VIEWER_TOKEN_ENCRYPTION_KEY`**（Twitch token 密文）：
+  不可直接換掉重啟，存量密文會解不開。流程（機制見
+  `backend/src/utils/crypto.utils.ts` 與
+  `backend/src/scripts/reencrypt-tokens.ts` 檔頭）：
+  1. `.env` 設新金鑰為 `VIEWER_TOKEN_ENCRYPTION_KEY`、
+     舊金鑰為 `VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS`，
+     `docker compose up -d twitch-backend` 重建容器。
+  2. 容器內先 dry-run：**首次 dry-run 有待重加密列時 exit
+     code 本來就非 0**（印「仍有殘留或失敗列」），這步只看
+     「解密失敗 0 列」；有失敗列先處理，不要 `--apply`。
+     再 `--apply` 重加密存量，最後 dry-run 確認殘留為 0
+     且 exit code 0，才進下一步：
+     `docker compose exec twitch-backend node backend/dist/scripts/reencrypt-tokens.js`
+     與同指令加 `--apply`。
+  3. 移除 `VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS`，重建容器，
+     查 `/api/health` 與登入是否正常。舊金鑰本身保留在
+     `.env` 備份中供舊 DB 備份還原用（見上）。
+  - **金鑰外洩時重加密不夠**：外洩的舊金鑰能解任何已取得
+    的密文，必須另外撤銷 Twitch token 本身（讓使用者重新
+    登入），只換金鑰不能結案。
+- **`APP_JWT_SECRET`**：換掉即所有登入 session 失效
+  （含擴充功能 token；訊息去重金鑰也由它衍生，輪換後
+  短期去重口徑會變），使用者需重新登入；挑離峰、事先
+  預告。改 `.env` 後重建容器。
+- **`TWITCH_CLIENT_SECRET`**：Twitch 後台產生新 secret 時
+  舊的會立即失效（新舊不能並存），所以順序是先備好新值、
+  在後台產生後**立刻**改 `.env` 並重建容器，空窗期 OAuth
+  登入與 token 刷新會失敗，挑離峰做。疑似外洩時優先輪換
+  並檢查後台活動紀錄。
+- **`EVENTSUB_SECRET`**：只改 `.env` 重啟不會重建訂閱——
+  程式啟動會接續遠端既有訂閱，舊 secret 簽的事件將驗證
+  失敗。正確順序：停後端 → 以 Twitch API 刪除遠端既有
+  EventSub 訂閱 → 改 `.env` 新 secret → 啟動後端（會以
+  新 secret 重新訂閱）→ 確認訂閱建立、開台事件有進來。
+- **`EXCHANGE_CLIENT_IP_SECRET`**：VPS 與 Vercel 必須同值，
+  兩邊同批更換；不一致期間 exchange 限流計數會失準。
+- **部署 SSH 金鑰**：新公鑰加進 `authorized_keys`（同樣
+  `restrict,command="sh /home/ubuntu/bin/twitch-deploy-entry"`），
+  更新 GitHub Actions secret 後手動觸發一次部署驗證，
+  成功才移除舊公鑰。
+- **DB 密碼**：先在 DB 改角色密碼，再同步 `.env`／`db.env`
+  並重建後端容器；順序顛倒會讓後端連不上 DB。
+
+## 事故處理
+
+先看證據再動手：`~/twitch-deploy.log`（部署）、
+`docker compose logs --tail 200 twitch-backend`（後端，
+可能含 viewerId 等識別資訊，不要貼公開處）、
+`curl -s http://127.0.0.1:8080/api/health`（200 但
+`degraded: true` 與 503 是不同問題）。
+
+| 症狀 | 先查 | 處理 |
+| ---- | ---- | ---- |
+| health 503 | log 是否有未套用 migration | 依「未套用 migration 會中止部署」套用後重新部署；不要繞過守衛直接 up 新映像 |
+| health 200、`degraded: true` | `TWITCH_CHAT_BOT_STREAMER_ID` 是否設定、聊天 bot token 是否有效、EventSub／背景服務是否啟動失敗 | 補設定或讓該實況主重新登入後重建容器；背景服務失敗看容器 log |
+| 部署失敗、線上未變 | `~/twitch-deploy.log`、入口 sha256 是否與 repo 版一致 | 入口舊版先人工重裝；migration 中止照 log 指令套用；建置失敗看 log 內 docker 輸出 |
+| 容器反覆重啟 | `docker inspect` 的 ExitCode/RestartCount、容器 log 最後 40 行（自動回滾已寫入部署 log） | env 嚴格欄位設錯會啟動失敗，先核對 `.env`；修不好先人工回滾 |
+| DB 連不上 | `docker compose ps`、db 容器 log、磁碟空間 `df -h` | 磁碟滿先清 build cache／舊映像（`docker image prune`，不要刪 `previous`）；DB 損壞走還原流程 |
+| 磁碟空間不足 | `df -h`、`docker system df` | 清 build cache 與舊備份；部署只做 `docker image prune`，不清 build cache |
+| 疑似密鑰外洩 | 外洩範圍（log、repo、截圖） | 依「金鑰輪換」逐項輪換；加密金鑰外洩另須撤銷 Twitch token；舊 log 若含明文 secret，輪換後再評估清除 log 與保留期 |
+| 資料異常（時數／訊息） | 對帳 job log、近期 migration | 不要直接 UPDATE 正式資料；先備份、唯讀盤點，修正方式比照 migrations README 的盤點原則 |
+
+事故後把時間線、根因與處置寫回本檔或 `CHANGELOG.md`；
+需使用者拍板的事項（備份機制、保留期等）標明待確認，
+不要在事故當下自行決定後寫成既定政策。

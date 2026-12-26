@@ -38,6 +38,7 @@
 | **直播熱力圖**   | 視覺化每週各時段的直播頻率分布                      |
 | **訂閱趨勢分析** | 訂閱人數變化與增長率計算                            |
 | **偏好設定**     | 自訂顯示/隱藏區塊，設定自動儲存至 localStorage      |
+| **收益分析**     | 訂閱／Bits 收益統計、綜合報表與匯出（`dashboard/streamer/revenue`） |
 
 ### 👤 觀眾儀表板 (Viewer Dashboard)
 
@@ -54,19 +55,19 @@
 | 功能                 | 說明                                                  |
 | -------------------- | ----------------------------------------------------- |
 | **自動追蹤同步**     | 登入即自動同步 Twitch 追蹤清單，並每小時背景更新      |
-| **即時開台監控**     | 精確監測追蹤頻道的開台狀態、觀眾數與遊戲分類          |
+| **開台監控**         | 輪詢 + EventSub 監測追蹤頻道的開台狀態、觀眾數與遊戲分類 |
+| **擴充功能心跳**     | Chrome 擴充功能每 30 秒心跳回報實測觀看時長（見 `extension/README.md`） |
 | **觀看時間推算**     | 透過聊天室活動智慧推算實際觀看時數（分段計時邏輯）    |
 | **Token 自動刷新**   | 實作 RefreshingAuthProvider，自動維護長期連線         |
 | **EventSub Webhook** | 使用 Twurple EventSubMiddleware 即時接收開台/下播事件 |
 
-### ⚡ WebSocket 即時推送 (New!)
+### ⚡ WebSocket 即時推送
 
 | 功能               | 說明                                                |
 | ------------------ | --------------------------------------------------- |
-| **毫秒級數據更新** | 使用 Socket.IO 實現即時推送，延遲從 3 秒降至 ~200ms |
+| **即時數據更新**   | 使用 Socket.IO 推送開台狀態等即時事件（延遲未做量測宣稱） |
 | **推送為主、輪詢為輔** | Socket.IO 推送即時更新，另有低頻輪詢（20–60 秒）補齊觀眾數等資料 |
 | **智慧重連**       | 網路斷線自動重連，確保持久穩定連線                  |
-| **節省資源**       | 大幅減少 API 請求次數，節省資料庫查詢與雲端免費額度 |
 
 ### 🔐 認證與安全
 
@@ -196,26 +197,30 @@
 | 3.6   | 背景排程與錯誤處理   | ✅   | 2025-12-23 |
 | 3.7   | EventSub Webhook     | ✅   | 2025-12-23 |
 
-### Epic 5: 即時推送與進階功能 🔄 進行中
+### Epic 4～10（與 PROJECT-STATUS.md 對齊）
 
-| Story | 名稱                 | 狀態 | 完成日期   |
-| ----- | -------------------- | ---- | ---------- |
-| 5.1   | WebSocket 即時推送   | ✅   | 2025-12-29 |
-| 5.2   | 即時通知系統 (Toast) | ✅   | 已實作     |
-| 5.3   | 聊天室即時鏡像       | ⏳   | 規劃中     |
+Epic 編號以 `docs/epics/` 各檔標題與
+[`PROJECT-STATUS.md`](./PROJECT-STATUS.md)「已完成 Epic 總覽」為準；
+Epic 文件本身是歷史規劃紀錄（檔內有現況標頭），
+完成狀態以下表與 PROJECT-STATUS.md 為準：
 
-### 未來規劃 (Epic 6~7)
+| Epic | 名稱 | 狀態 |
+| ---- | ---- | ---- |
+| 4 | 實況主快速操作中心（設定模板、收益分析、報表匯出） | ✅ 已完成 |
+| 5 | 即時通知與事件系統（WebSocket 推送、Raid Alert；聊天室即時鏡像未實作） | ✅ 已完成（鏡像除外） |
+| 6 | 進階資料收集與自動化（VOD/Clips 同步等） | ✅ 已完成 |
+| 7 | 社群互動管理 | ⏳ 規劃中（歷史時程已過期，待重新規劃） |
+| 8 | 直播控制與預測 | ⏳ 規劃中（同上） |
+| 9 | 進階自動化與互動圖層 | ⏳ 規劃中（同上） |
+| 10 | 瀏覽器擴充功能（觀看時長追蹤） | ✅ 已完成 |
 
-- **Epic 6**: 使用者體驗優化
-  - 深色/淺色主題切換（已實作）
-  - 行動裝置 RWD 優化
-  - 多語言支援 (i18n)（已實作，next-intl）
-  - PWA：目前僅 manifest，無 service worker，離線支援未實作
-
-- **Epic 7**: 營運監控與維護
-  - 錯誤追蹤與告警整合
-  - Google Analytics 整合（程式已實作，僅在 build 時設定 `NEXT_PUBLIC_GA_ID` 時載入、同意橫幅不控制；是否啟用待使用者決策，若啟用須先修訂隱私政策「僅使用必要的 Cookie」敘述，見 `PROJECT-STATUS.md` 待使用者事項）
-  - 自動備份機制（repo 內無自動備份排程／腳本，VPS 現行備份機制待確認）
+深色/淺色主題與多語言（next-intl）已實作；PWA 目前僅 manifest，
+無 service worker，離線支援未實作。Google Analytics 程式已實作，
+僅在 build 時設定 `NEXT_PUBLIC_GA_ID` 時載入、同意橫幅不控制；
+是否啟用待使用者決策，若啟用須先修訂隱私政策「僅使用必要的
+Cookie」敘述，見 `PROJECT-STATUS.md` 待使用者事項。自動備份：
+repo 內無自動備份排程／腳本，VPS 現行備份機制待確認
+（見 `deploy/vps/README.md`「DB 備份與還原」）。
 
 ---
 
@@ -228,53 +233,46 @@
 ## 📁 專案結構
 
 ```
-Twitch-Analytics/
+Twitch-monitoring-and-statistics-system/
 ├── frontend/                    # Next.js 前端
 │   ├── src/
-│   │   ├── app/                 # App Router 頁面（[locale]/ 下）
-│   │   │   ├── [locale]/dashboard/
-│   │   │   │   ├── streamer/    # 實況主儀表板
-│   │   │   │   └── viewer/      # 觀眾儀表板
-│   │   │   │       ├── [channelId]/   # 頻道詳情
-│   │   │   │       ├── footprint/     # 足跡總覽
-│   │   │   │       └── settings/      # 隱私設定
-│   │   │   ├── auth/            # 登入/錯誤頁
-│   │   │   └── privacy-policy/  # 隱私政策
-│   │   ├── api/                 # Next route handlers（auth 代理等）
-│   │   ├── auth/                # OAuth callback route handler
-│   │   ├── features/            # 功能模組
-│   │   │   ├── auth/、privacy/、socket/、theme/
-│   │   │   ├── streamer-dashboard/
-│   │   │   └── viewer-dashboard/、viewer-settings/
+│   │   ├── app/                 # App Router 頁面
+│   │   │   ├── [locale]/        # dashboard/（streamer、viewer）、
+│   │   │   │                    # auth/、privacy-policy/
+│   │   │   ├── api/             # Next route handlers（auth 代理等）
+│   │   │   └── auth/            # OAuth callback route handler
+│   │   ├── features/            # auth/、privacy/、socket/、theme/、
+│   │   │                        # streamer-dashboard/、viewer-dashboard/、
+│   │   │                        # viewer-settings/
 │   │   ├── components/          # 共用元件
-│   │   └── lib/                 # 工具函式
+│   │   ├── hooks/、lib/         # hooks 與工具（lib/api 為資料層）
+│   │   └── i18n.ts、proxy.ts
 │   ├── e2e/                     # Playwright E2E 測試
 │   └── src/**/__tests__/        # Jest 單元測試（與原始碼同層）
 │
 ├── backend/                     # Express 後端
 │   ├── src/
-│   │   ├── modules/             # 功能模組
-│   │   │   ├── auth/            # 認證 (OAuth/JWT)
-│   │   │   ├── streamer/        # 實況主 API
-│   │   │   ├── viewer/          # 觀眾 API
-│   │   │   ├── admin/           # 管理 API（health/performance/tokens）
-│   │   │   └── extension/       # 瀏覽器擴充功能 API
-│   │   ├── services/            # 服務層
-│   │   │   ├── account-deletion.service.ts
-│   │   │   ├── data-export.service.ts
-│   │   │   ├── privacy-consent.service.ts
-│   │   │   ├── twitch-chat.service.ts
-│   │   │   ├── twitch-helix.service.ts
-│   │   │   └── ...
-│   │   ├── jobs/                # 排程任務
-│   │   └── db/                  # 資料庫連線
-│   └── prisma/                  # Prisma Schema
+│   │   ├── modules/             # auth/、streamer/、viewer/、
+│   │   │                        # admin/、extension/
+│   │   ├── services/            # 服務層（chat、helix、token、
+│   │   │                        # websocket、export、privacy 等）
+│   │   ├── jobs/                # 排程任務（總表見
+│   │   │                        # docs/technical/scheduled-jobs.md）
+│   │   ├── config/、db/、middlewares/、routes/、scripts/、utils/
+│   │   └── server.ts
+│   └── prisma/                  # schema.prisma 與 migrations/
 │
 ├── extension/                   # Chrome 擴充功能（觀看時長追蹤）
-└── docs/                        # 專案文件
-    ├── epics/、planning/        # 規劃文件
-    ├── guides/                  # 使用指南
-    └── technical/               # 技術文件（含 api/openapi.yaml）
+├── deploy/vps/                  # VPS 部署入口、範本與維運文件
+├── scripts/                     # audit 等 repo 層級腳本
+├── docs/
+│   ├── adr/                     # 架構決策紀錄
+│   ├── epics/、planning/        # 歷史規劃文件（檔內有現況標頭）
+│   ├── guides/                  # 使用指南
+│   └── technical/               # 技術文件（含 api/openapi.yaml、
+│                                # data-model.md、scheduled-jobs.md）
+├── CHANGELOG.md、CONTRIBUTING.md、PROJECT-STATUS.md
+└── Dockerfile                   # 後端正式映像（多階段建置）
 ```
 
 ---
@@ -360,31 +358,6 @@ TWITCH_CLIENT_ID=your_twitch_client_id
 > [`backend/prisma/migrations/README.md`](./backend/prisma/migrations/README.md)。
 > 部署流程目前不會自動跑 migration（見 `deploy/vps/deploy_entry.sh` 與 [`deploy/vps/README.md`](./deploy/vps/README.md)）。
 
-> **CI 只部署 main 最新提交（第 6 輪審查 CF）**：`deploy-backend` 遇到非最新提交會略過部署，
-> run 仍顯示成功但帶有「未部署（非 main 最新提交）」warning。若較新提交的 backend CI 失敗，
-> 線上不會更新，需人工處理，步驟見 [`deploy/vps/README.md`](./deploy/vps/README.md)。
-
-> **lifetime 觀看欄位定義調整（第 6 輪審查 CJ）**：`totalSessions`、`avgSessionMinutes`、
-> `firstWatchedAt`、`lastWatchedAt` 改為只算 `watchSeconds > 0` 的觀看日（純聊天日不計），
-> 與頻道頁摘要一致。每日增量 job 不會把舊的偏高值往下修，部署後需手動跑一次
-> 完整重算（受控管理腳本，必須帶確認旗標）：
-> 本機 `npm --workspace backend run db:recompute:lifetime-stats -- --confirm-full-recompute`；
-> 正式容器 `node backend/dist/scripts/recompute-lifetime-stats.js --confirm-full-recompute`。
-> 完整重算會與心跳/訊息 flush
-> 序列化（第 6 輪審查 KT），請在離峰時段手動執行，避免 flush 排隊逾時重排。
-> 第 6 輪審查 DU：聊天訊息 flush 也不再以聊天時間寫 `firstWatchedAt`/`lastWatchedAt`
-> （新列寫 NULL、既有列不更新），既有被聊天時間污染的值同樣要靠部署後跑一次完整重算修正。
-
-> **DB session 時區必須是 UTC（第 3 輪審查 L7）**：schema 的 `DateTime` 欄位是
-> `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`
-> 寫入，轉換依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，兩邊漂移會
-> 變成同一天的兩個 row。部署時手動套用
-> `backend/prisma/legacy-manual-sql/manual_20261211_db_session_timezone_utc.sql`
->（`ALTER ROLE CURRENT_USER SET timezone = 'UTC'`；該檔案不會自動執行）。
-> 套用前先在正式環境跑 `SHOW TimeZone`：若已經是 UTC，這只是一道防護；若不是
-> UTC，先停下來——既有資料可能已經漂移，那是資料遷移問題。後端啟動時也會檢查
-> session 時區，不是 UTC 時寫 error log。
-
 ### 5. 啟動開發伺服器
 
 **啟動後端** (Terminal 1)
@@ -457,6 +430,43 @@ Chrome 擴充功能（觀看時長追蹤）的建置、載入、權限與除錯�
 
 ---
 
+## 🛠️ 正式環境維運（與本機初始化分開）
+
+以下只適用正式 VPS／部署，不屬於上方本機快速開始。
+完整步驟（人工回滾、DB 備份還原、金鑰輪換、事故處理、
+從零建置）見 [`deploy/vps/README.md`](./deploy/vps/README.md)；
+migration 套用與復原見
+[`backend/prisma/migrations/README.md`](./backend/prisma/migrations/README.md)。
+
+> **CI 只部署 main 最新提交（第 6 輪審查 CF）**：`deploy-backend` 遇到非最新提交會略過部署，
+> run 仍顯示成功但帶有「未部署（非 main 最新提交）」warning。若較新提交的 backend CI 失敗，
+> 線上不會更新，需人工處理，步驟見 [`deploy/vps/README.md`](./deploy/vps/README.md)。
+
+> **lifetime 觀看欄位定義調整（第 6 輪審查 CJ）**：`totalSessions`、`avgSessionMinutes`、
+> `firstWatchedAt`、`lastWatchedAt` 改為只算 `watchSeconds > 0` 的觀看日（純聊天日不計），
+> 與頻道頁摘要一致。每日增量 job 不會把舊的偏高值往下修，部署後需手動跑一次
+> 完整重算（受控管理腳本，必須帶確認旗標）：
+> 本機 `npm --workspace backend run db:recompute:lifetime-stats -- --confirm-full-recompute`；
+> 正式容器 `node backend/dist/scripts/recompute-lifetime-stats.js --confirm-full-recompute`。
+> 完整重算會與心跳/訊息 flush
+> 序列化（第 6 輪審查 KT），請在離峰時段手動執行，避免 flush 排隊逾時重排。
+> 第 6 輪審查 DU：聊天訊息 flush 也不再以聊天時間寫 `firstWatchedAt`/`lastWatchedAt`
+> （新列寫 NULL、既有列不更新），既有被聊天時間污染的值同樣要靠部署後跑一次完整重算修正。
+
+> **DB session 時區必須是 UTC（第 3 輪審查 L7）**：schema 的 `DateTime` 欄位是
+> `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`
+> 寫入，轉換依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，兩邊漂移會
+> 變成同一天的兩個 row。部署時手動套用
+> `backend/prisma/legacy-manual-sql/manual_20261211_db_session_timezone_utc.sql`
+>（`ALTER ROLE CURRENT_USER SET timezone = 'UTC'`；該檔案不會自動執行）。
+> 新環境與既有正式 DB 的處理不同（新環境直接設定、既有資料非 UTC
+> 先停下評估漂移），步驟見
+> [`backend/prisma/migrations/README.md`](./backend/prisma/migrations/README.md)
+> 「時區」一節，不要只看本段就動手。後端啟動時也會檢查
+> session 時區，不是 UTC 時寫 error log（只 log，不自動修正）。
+
+---
+
 ## 🔌 API 端點
 
 > 下表為節錄；完整路由清單（method/path/認證）見 [docs/technical/api/openapi.yaml](docs/technical/api/openapi.yaml)，並有測試比對實際路由防過期。
@@ -508,25 +518,32 @@ Chrome 擴充功能（觀看時長追蹤）的建置、載入、權限與除錯�
 
 ### 執行測試
 
+以下指令都在 repo 根目錄執行（用 `--workspace`，可連續貼上）：
+
 ```bash
-# 前端單元測試
-cd frontend
-npm test
+npm --workspace frontend test          # 前端單元測試 (Jest)
+npm --workspace backend test           # 後端單元測試（用 npm test，
+                                       # 不要裸跑 npx jest：script 帶
+                                       # --experimental-vm-modules）
+npm --workspace extension test         # extension 單元測試 (Vitest)
 
-# 後端單元測試
-cd backend
-npm test
-
-# E2E 測試 (Playwright)
-cd frontend
-npm run test:e2e
-
-# E2E 跨瀏覽器測試
-npm run test:e2e:all
+# E2E 測試 (Playwright)：首次先裝瀏覽器
+cd frontend && npx playwright install chromium && cd ..
+                                       # 跨瀏覽器再加 firefox webkit
+npm --workspace frontend run test:e2e:chrome
+                                       # 只跑 chromium（test:e2e 預設
+                                       # 跑三個 project，沒裝齊會失敗）
+npm --workspace frontend run test:e2e:all
+                                       # chromium + firefox + webkit
 
 # 測試覆蓋率報告
-npm test -- --coverage
+npm --workspace backend run test:coverage
+npm --workspace frontend test -- --coverage
 ```
+
+單一測試檔／名稱的範例（名稱須對得到 repo 內實際測試）見
+[`AGENTS.md`](./AGENTS.md)；E2E 清單與 CI 分工見
+[`frontend/e2e/README.md`](./frontend/e2e/README.md)。
 
 ---
 
@@ -566,6 +583,9 @@ chore: 建置/工具相關
 | 進度追蹤     | `PROJECT-STATUS.md`   | 專案狀態報告      |
 | 架構文件     | `/docs/technical/architecture/` | 系統架構說明      |
 | 技術文件     | `/docs/technical/`    | 技術與除錯紀錄    |
+| 架構決策     | `/docs/adr/`          | ADR（含待決策事項） |
+| 變更紀錄     | `CHANGELOG.md`        | 使用者可見變更    |
+| 維運步驟     | `/deploy/vps/README.md` | 回滾、還原、輪換、事故處理 |
 
 ---
 

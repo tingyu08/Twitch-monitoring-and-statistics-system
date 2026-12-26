@@ -113,12 +113,31 @@ cd ~/twitch && docker compose run --rm --no-deps \
 
 ## 時區（手動，不在 baseline 裡）
 
-DB session 時區必須是 UTC，理由與步驟見
+DB session 時區必須是 UTC，理由見
 [`../legacy-manual-sql/manual_20261211_db_session_timezone_utc.sql`](../legacy-manual-sql/manual_20261211_db_session_timezone_utc.sql)。
 這支刻意不併入 `0_init`：正式 DB 的 baseline 是用 resolve 標記、不會執行，
 併入也幫不到正式環境；且 `ALTER ROLE CURRENT_USER` 套用的是執行
-migration 的角色，未必是 app 執行時的角色。套用前先 `SHOW TimeZone`，
-是 UTC 才執行；不是 UTC 先停下（既有資料可能已漂移）。
+migration 的角色，未必是 app 執行時的角色。後端啟動時
+（`backend/src/db/prisma.ts` 的 `checkSessionTimeZone`）只檢查並在
+非 UTC 時寫 error log，**不會自動修正、也不會擋啟動**，所以時區
+必須人工設好，不能靠程式兜底。依環境分兩種處理，不要混用：
+
+- **新環境（尚無資料）**：直接設定，不要「不是 UTC 就停下」。
+  以 app 實際連線的角色執行（角色名換成實際值，不要用
+  `CURRENT_USER` 猜）：
+
+  ```sql
+  ALTER ROLE <app_role> SET timezone = 'UTC';
+  ```
+
+  設定只對**新連線**生效：重啟後端（或重建容器）後，用 app 的
+  連線確認 `SHOW TimeZone` 為 `UTC`／`Etc/UTC`，且啟動 log 無
+  session 時區 error。用 compose 範本建置時 DB 已設 `TZ/PGTZ=UTC`，
+  仍要做這次確認。
+- **既有正式 DB（已有資料）**：先 `SHOW TimeZone`。已是 UTC 才
+  執行 legacy SQL 當防護；不是 UTC 先停下——既有 `timestamp(3)`
+  資料可能已依舊時區漂移，改設定前要先評估資料遷移，
+  直接改會讓新舊資料口徑不一致。
 
 ## 本機開發
 

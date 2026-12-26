@@ -1,6 +1,6 @@
 # Twitch Analytics - 專案狀態報告
 
-**最後更新**: 2026-12-25（現況摘要）；下方 2026-02-14 以前的版本紀錄為歷史紀錄
+**最後更新**: 2026-12-26（現況摘要）；下方 2026-02-14 以前的版本紀錄為歷史紀錄
 
 ---
 
@@ -8,7 +8,7 @@
 
 本專案旨在打造一個深度的 Twitch 數據分析平台，專注於**觀眾個人觀看履歷**、**即時互動通知**以及**社群健康度分析**。
 
-**現況摘要（2026-12-25）**:
+**現況摘要（2026-12-26）**:
 
 - 前端 Next.js 16 / React 19（Vercel）、後端 Express 5 + Prisma 7 +
   PostgreSQL（VPS Docker）、Chrome 擴充功能（30 秒心跳）皆已上線運作。
@@ -41,7 +41,12 @@
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
   `20261225120000_add_refresh_token_families`（上線後舊 refresh token
-  被拒，使用者陸續需重新登入）、`20261225180000_add_watch_time_recalc_queue`。
+  被拒，使用者陸續需重新登入）、`20261225180000_add_watch_time_recalc_queue`、
+  `20261226020000_add_db_value_check_constraints`（9 欄 CHECK，
+  套用前後須依 migrations README 盤點確認約束齊全）、
+  `20261226030000_add_numeric_range_check_constraints`（61 欄數值範圍
+  CHECK，排在前一支之後、離峰套用）。共 6 支，套用順序與復原步驟見
+  `backend/prisma/migrations/README.md`。
 - 下方「最新發布」起至歷史更新紀錄為 2026-02-14 以前的歷史紀錄，
   其中的百分比、時程與功能宣稱不代表現況（已逐處標示更正）。
 

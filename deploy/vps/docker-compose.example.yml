@@ -1,0 +1,80 @@
+# VPS docker compose 範本（第 6 輪審查 ADR，rescore-2 #87）
+#
+# 這是「從零建置」用的範本，不是 VPS 上現行檔案的副本：現行
+# ~/twitch/docker-compose.yml、.env、db.env 只存在 VPS、不在 repo，
+# 本範本依 deploy_entry.sh 的假設（服務名 twitch-backend、映像
+# twitch-backend:latest、建置來源 ~/twitch/src、.env 在 ~/twitch）
+# 與根目錄 Dockerfile（PORT=8080、NODE_ENV=production、TZ=UTC）寫成。
+# 與現行 VPS 設定若有出入（例如反向代理、埠、Redis），以 VPS 現況為準，
+# 不要直接覆蓋線上檔案；差異請回寫本範本。
+#
+# 用法見同目錄 README.md「從零建置」。
+services:
+  twitch-backend:
+    # deploy_entry.sh 會把 release 解到 ~/twitch/src 並
+    # `docker compose build twitch-backend`，context 必須是 ./src。
+    build:
+      context: ./src
+    image: twitch-backend:latest
+    container_name: twitch-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Dockerfile 已固定 PORT=8080 / NODE_ENV=production / TZ=UTC；
+      # 這裡明寫 TZ 是防範 compose environment 覆蓋成別的時區
+      # （Dockerfile 註解有警告）。不要把 TZ 改成 Asia/Taipei：
+      # cron 表達式與 DB session 都假設程序時區 UTC（token 驗證
+      # job 另明示 Asia/Taipei）。
+      TZ: UTC
+      PORT: "8080"
+      NODE_ENV: production
+      # 未啟用 Redis 時待刷新狀態存檔，掛具名 volume 才不會在
+      # 部署重建容器時遺失（見 README「追蹤摘要待刷新狀態」）。
+      FOLLOW_SYNC_STATE_PATH: /data/follow-sync-maintenance-state.json
+      EXPORT_STORAGE_PATH: /data/exports
+    volumes:
+      - follow-sync-state:/data
+    depends_on:
+      - db
+    # 後端只跑單一實例（cron 無 leader lock，見 README
+    # 「後端單實例」），不要加 deploy.replicas 或 scale。
+    # 埠：預設只綁本機，由 VPS 上的反向代理（不在 repo）轉發；
+    # 若現行環境是直接對外開埠，改這裡並同步防火牆設定。
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  db:
+    # CI 用 PostgreSQL 17；正式環境建議比照 Dockerfile 的做法
+    # 釘 tag+digest（docker buildx imagetools inspect postgres:17），
+    # 不要長期浮動 latest。資料庫密碼放 db.env（不在 repo）。
+    image: postgres:17
+    container_name: twitch-db
+    restart: unless-stopped
+    env_file:
+      - db.env
+    environment:
+      # 新環境直接把 DB 預設時區設 UTC，與 app 的 session 時區
+      # 要求一致（見 backend/prisma/migrations/README.md「時區」）；
+      # 既有資料庫不要只改這裡就假設完成，須照該文件確認角色設定。
+      TZ: UTC
+      PGTZ: UTC
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # 不對外開埠：只有同 compose 網路的後端連得上。
+    # 本機除錯用 `docker compose exec db psql -U <user> <db>`。
+
+  # Redis 選用：設定 REDIS_URL 後啟用快取、BullMQ 佇列與
+  # Socket.IO Redis adapter；未設定時退回記憶體佇列與本機快取。
+  # 要用時取消註解，並在 .env 設 REDIS_URL=redis://redis:6379。
+  # redis:
+  #   image: redis:7
+  #   container_name: twitch-redis
+  #   restart: unless-stopped
+  #   volumes:
+  #     - redisdata:/data
+
+volumes:
+  pgdata:
+  follow-sync-state:
+  # redisdata:

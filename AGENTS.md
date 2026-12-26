@@ -38,14 +38,15 @@ Frontend (frontend/)
 - Build: `cd frontend && npm run build`
 - Lint: `cd frontend && npm run lint`
 - Unit tests (Jest): `cd frontend && npm test`
-- E2E (Playwright): `cd frontend && npm run test:e2e`
+- E2E (Playwright, chromium only): `cd frontend && npm run test:e2e:chrome` (`test:e2e` runs all three projects and fails if firefox/webkit are not installed)
 - E2E report: `cd frontend && npm run test:e2e:report`
 
 Frontend single test
 - Jest file: `cd frontend && npm test -- src/app/__tests__/LandingPage.test.tsx`
-- Jest by name: `cd frontend && npx jest -t "Landing page"`
+- Jest by name: `cd frontend && npm test -- -t "LandingPage"` (name must match a real describe/it in the repo; check with grep before inventing one)
+- Playwright needs browsers installed once: `cd frontend && npx playwright install chromium` (add `firefox webkit` for cross-browser; CI uses a preinstalled image instead)
 - Playwright file: `cd frontend && npx playwright test e2e/auth.spec.ts`
-- Playwright by name: `cd frontend && npx playwright test -g "dashboard"`
+- Playwright by name: `cd frontend && npx playwright test -g "should load dashboard after authentication"`
 - Playwright project: `cd frontend && npx playwright test --project=chromium`
 
 Extension (extension/)
@@ -133,7 +134,7 @@ Security and Error Handling
 - Use `HttpOnly` cookies for auth; avoid client-side token storage.
 
 Docs and Stories
-- Current docs live in `docs/technical/architecture` and `docs/guides`; `docs/planning/` (incl. stories) and `docs/epics/` are historical records, not current state.
+- Current docs live in `docs/technical/architecture`, `docs/guides`, `docs/adr`, `docs/technical/data-model.md`, and `docs/technical/scheduled-jobs.md`; `docs/planning/` (incl. stories) and `docs/epics/` are historical records, not current state (each file carries a status header).
 - Follow existing story templates and update related docs when behavior changes.
 
 Cursor / Copilot Rules

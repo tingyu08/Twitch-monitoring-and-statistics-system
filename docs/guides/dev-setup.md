@@ -1,3 +1,5 @@
+> 文件現況：現行（2026-12-26 標示，第 6 輪審查 ADR）；與程式碼不符時以程式碼為準。
+
 # 開發環境與啟動指南（Dev Setup）
 
 > 第 6 輪審查 VL（DOC-2）改寫：舊版是動工前草稿（「預期結構」「三擇一」），
@@ -22,7 +24,7 @@
 ├── frontend/   # Next.js 16 App Router + React 19
 ├── extension/  # Vite + React 19 瀏覽器擴充功能（觀看心跳）
 ├── deploy/vps/ # 後端 VPS 部署（Docker、deploy_entry.sh）
-└── docs/       # epics/、planning/（規劃）、guides/、technical/（含 api/openapi.yaml）
+└── docs/       # adr/、epics/、planning/（歷史規劃）、guides/、technical/（含 api/openapi.yaml、data-model.md、scheduled-jobs.md）
 ```
 
 ## 3. 最短啟動路徑
@@ -46,7 +48,7 @@ cd backend && npx prisma generate   # 套件無 postinstall，漏了後端啟動
 | --------- | ----------------------------------------------------------- |
 | 後端單元  | `npm --workspace backend test`（Jest；真 PG/Redis 整合測試需設 `TEST_POSTGRES_URL` / `TEST_REDIS_URL`，未設會靜默 skip，CI 有 service 並禁止 skip） |
 | 前端單元  | `npm --workspace frontend test`（Jest）                     |
-| E2E       | `npm --workspace frontend run test:e2e`（Playwright）       |
+| E2E       | 先 `cd frontend && npx playwright install chromium`，再 `npm --workspace frontend run test:e2e:chrome`（`test:e2e` 跑三個 project，沒裝齊 firefox/webkit 會失敗） |
 | extension | `npm --workspace extension test`（Vitest）                  |
 | lint      | 各 workspace 的 `npm run lint`                              |
 | 格式      | 根目錄 `npm run format` / `npm run format:check`（Prettier） |
@@ -62,7 +64,9 @@ CI 實際跑什麼以 `.github/workflows/ci.yml` 為準，見
   `backend/src/__tests__/openapi-routes.test.ts` 守住；前端型別
   `frontend/src/lib/api/openapi-types.ts` 由它產生，改 schema 後跑
   `npm --workspace frontend run generate:api-types`）
-- 部署：`deploy/vps/README.md`
+- 部署與維運：`deploy/vps/README.md`（含回滾、還原、輪換、事故處理）
+- 決策紀錄：`docs/adr/`（含待決策事項）；資料模型：`docs/technical/data-model.md`；
+  排程總表：`docs/technical/scheduled-jobs.md`；變更紀錄：根目錄 `CHANGELOG.md`
 - 歷史文件（不代表現況）：`docs/planning/`、`docs/epics/`，以及
   `docs/technical/front-end-spec.md`、`twitch-api-gap-analysis.md`、
   `design/` 兩份（各檔檔頭亦有標示）。

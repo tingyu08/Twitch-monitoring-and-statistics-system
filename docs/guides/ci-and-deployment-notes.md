@@ -1,3 +1,5 @@
+> 文件現況：現行（2026-12-26 標示，第 6 輪審查 ADR）；與程式碼不符時以程式碼為準。
+
 # CI 與部署備忘（CI & Deployment Notes）
 
 > 第 6 輪審查 VL（DOC-2）改寫：舊版是「最小可行 CI 建議」草稿，已依現行
@@ -11,12 +13,12 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 
 | Job              | 內容                                                                 |
 | ---------------- | -------------------------------------------------------------------- |
-| `format`         | Prettier 格式檢查（獨立 job，不擋 deploy 的 needs）                  |
+| `format`         | Prettier 格式檢查 + workflow 釘版守衛（uses 釘 SHA、image 釘 digest、playwright 套件與 image 同版；獨立 job，不擋 deploy 的 needs） |
 | `audit`          | production 相依漏洞掃描（high 以上未豁免變紅；deploy 的 needs）       |
-| `backend`        | 型別檢查、lint（type-aware，floating/misused-promises 為 error；complexity/行數與 type-aware 豁免清單皆已清空，不得新增豁免）、Jest（含真 PostgreSQL/Redis service 整合測試）、覆蓋率（門檻寫在 ci.yml 的 Test 步驟，ratchet 只升不降）；CI 有任何 skipped/todo test 就變紅（防整合測試靜默 skip） |
+| `backend`        | 空 PostgreSQL 驗證全部 migration 可套用、型別檢查（含測試）、lint（type-aware，floating/misused-promises 為 error；complexity/行數與 type-aware 豁免清單皆已清空，不得新增豁免）、Jest（含真 PostgreSQL/Redis service 整合測試）、覆蓋率（門檻寫在 ci.yml 的 Test 步驟，ratchet 只升不降）；CI 有任何 skipped/todo test 就變紅（防整合測試靜默 skip） |
 | `frontend`       | 型別檢查（含 e2e）、OpenAPI 型別 drift 檢查、lint（整個 frontend、warning 0、src/e2e type-aware、complexity/行數門檻同 backend 數值，既有超標檔在 eslint.config.mjs 凍結上限表逐檔列管、只降不升）、Jest + 覆蓋率（門檻在 `frontend/jest.config.mjs`，ratchet 只升不降；同樣不准 skip）、next build、bundle 預算檢查（警報，非部署閘門） |
 | `e2e`            | Playwright 阻擋 spec（chromium；跑 e2e/ 全部含 cross-browser，firefox/webkit 只在本機跑、CI 不驗。各 spec 只 mock 自己斷言的端點，CI 後端為假主機，未 mock 的請求會失敗；security-headers 不 mock，直接驗回應標頭。詳見 `frontend/e2e/README.md`） |
-| `extension`      | 型別檢查、lint（含 complexity/行數門檻 error，同 backend 數值）、Vitest + 覆蓋率（門檻在 `extension/vitest.config.ts`，ratchet 只升不降） |
+| `extension`      | 型別檢查、lint（含 complexity/行數門檻 error，同 backend 數值）、Vitest + 覆蓋率（門檻在 `extension/vitest.config.ts`，ratchet 只升不降）、build |
 | `deploy-scripts` | 部署守衛 shell 測試（latest-main、deploy_entry、部署決策、release tar） |
 | `docker-build`   | 用與 Deploy 相同的 release tar 建置映像（不推送）並跑映像 smoke test；deploy 的 needs |
 | `deploy-backend` | 僅 `main` 的 push / 手動觸發；needs（backend、deploy-scripts、audit、docker-build）全綠才部署後端到 VPS |
@@ -25,10 +27,16 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 `npm --workspace frontend run generate:api-types` 後與版控的
 `frontend/src/lib/api/openapi-types.ts` 比對，`openapi.yaml` 改了沒重產或
 手改產生檔都會變紅；修法是本機重產並提交產物，不要手改產生檔。
-另有 `.github/workflows/audit.yml` 每週排程跑相依套件漏洞掃描（與 ci.yml 的
-`audit` job 同一支腳本；例外走 `.github/audit-allowlist.json` 有期限豁免）。
-確切步驟、Node 版本
-（22）與 service 設定一律看 workflow 本身，不要依本文件推測。
+另有兩個獨立排程 workflow（不併入 ci.yml，避免排程 run 干擾部署
+基準查詢）：`.github/workflows/audit.yml` 每週一 03:17 UTC 跑相依
+套件漏洞掃描（與 ci.yml 的 `audit` job 同一支腳本；例外走
+`.github/audit-allowlist.json` 有期限豁免）；`.github/workflows/pin-check.yml`
+每月 1 日 03:23 UTC 比對 ci.yml 釘住的 image digest 與 registry
+現行值，漂移就變紅並印出應改成的值（更新方式見 ci.yml 檔頭）。
+Node 版本跟執行目標走：backend job 讀 Dockerfile 精確版，
+frontend/e2e/extension 用 22+check-latest，format/audit 用
+runner toolcache 的 22.x。確切步驟與 service 設定一律看
+workflow 本身，不要依本文件推測。
 
 ## 2. 部署現況
 
@@ -47,4 +55,6 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
    不要假設已有備份。
 3. 回滾：前端用 Vercel 版控；後端切回上一版映像；資料層不可逆變更
    靠備份還原。注意新版 token 密文格式與舊版不相容，回滾後需重新登入
-   （見 `deploy/vps/README.md` 部署前檢查清單）。實際操作步驟以該檔為準。
+   （見 `deploy/vps/README.md` 部署前檢查清單）。人工回滾、DB 備份
+   還原、金鑰輪換與事故處理的可執行步驟都在 `deploy/vps/README.md`
+   對應章節，本文件不複製。

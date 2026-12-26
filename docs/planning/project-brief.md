@@ -1,3 +1,5 @@
+> 文件現況：歷史（2026-12-26 標示，第 6 輪審查 ADR）。本檔為規劃期紀錄，不代表現行實作；現況以 [`PROJECT-STATUS.md`](../../PROJECT-STATUS.md) 現況摘要與程式碼為準。
+
 # 專案簡報：Twitch 實況監控與統計平台（暫名）
 
 ## 1. 專案概要（Project Overview）

@@ -1,3 +1,5 @@
+> 文件現況：歷史（2026-12-26 標示，第 6 輪審查 ADR）。本檔為規劃期紀錄，不代表現行實作；現況以 [`PROJECT-STATUS.md`](../../PROJECT-STATUS.md) 現況摘要與程式碼為準。
+
 # Phase 2: Future Expansion Ideas
 
 本文件記錄專案第二階段（Phase

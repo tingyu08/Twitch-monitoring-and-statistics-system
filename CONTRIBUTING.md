@@ -20,17 +20,32 @@ cd frontend && npx tsc --noEmit && npm run lint && npm test
 
 ## 審查票號怎麼查
 
-程式碼註解與 commit 裡的「第 6 輪審查 XX」（XX 為兩字母票號，如 `BQ`、
-`KT`）是歷次 code review 的階段編號，每個票號對應一個 commit：
+程式碼註解與 commit 裡的「第 6 輪審查 XX」是歷次 code review 的
+階段編號，每個票號對應一個 commit。票號格式隨輪次演進：
+
+- 輪內編號：單字母或字母+數字（如 `L7`、`H2`、`Z`），註解寫
+  「第 N 輪審查 L7」；這類編號**沒有對應 commit**，只能靠
+  註解上下文與該輪的修復 commit 群找。
+- 階段票號：第 4 輪後段起為兩字母（如 `review-r4-AF`、
+  `review-r5-AU`、第 6 輪的 `BQ`、`KT`、`UL`），commit 前綴
+  `fix(review-rN-XX): …`；第 6 輪兩字母用完後改三字母
+  （如 `ADI`、`ADR`）。另有帶子編號的（如 `AI-1`）。
+- rescore 扣分項編號（如 `#86`、`DOC-2`、`SEC-4`、`TYP-5`）：
+  評分報告的扣分清單編號，commit 說明會標 `rescore-2 #86` 等；
+  同一扣分項可能跨多個票號逐步修完，不要把 `#86` 當單一 commit 查。
+
+查法（票號換成要找的）：
 
 ```bash
-git log --oneline --grep="review-r6-BQ"   # 找該票號的 commit
+git log --oneline --grep="review-r6-BQ"   # 找該票號的 commit（輪次/三字母同理，如 review-r4-AF、review-r6-ADI）
 git show <commit>                          # 看當時的修法與說明
 grep -rn "審查 BQ" backend/src frontend/src  # 找註解提到的不變式
 ```
 
 註解只保留現行不變式（為什麼這樣寫、改掉會壞什麼），歷史過程以
-git log 為準，不要在註解裡累積流水帳。
+git log 為準，不要在註解裡累積流水帳。重大決策另記
+[`docs/adr/`](./docs/adr/README.md)；使用者可見變更記
+[`CHANGELOG.md`](./CHANGELOG.md)。
 
 ## 其他約定
 
