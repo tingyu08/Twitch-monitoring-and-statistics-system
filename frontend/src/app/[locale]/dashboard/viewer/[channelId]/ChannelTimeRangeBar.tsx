@@ -3,7 +3,7 @@ import {
   type TimeRange,
   type CustomDateRange,
 } from "@/features/viewer-dashboard/components/TimeRangeSelector";
-import { claimPriorityAlertSlot } from "@/features/streamer-dashboard/charts/alertSlot";
+import { claimPriorityAlertSlot } from "@/lib/alertSlot";
 
 // 第 6 輪審查 AAE：自 [channelId]/page.tsx 抽出，JSX 與文案不變。
 export function ChannelTimeRangeBar({

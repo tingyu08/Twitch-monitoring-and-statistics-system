@@ -16,6 +16,7 @@ import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
 
 import { StreamerAuthGate } from "../StreamerAuthGate";
+import { claimAlertSlot } from "@/lib/alertSlot";
 import { ClipCards } from "./ClipCards";
 import { VideoCards } from "./VideoCards";
 import { VideosPagination } from "./VideosPagination";
@@ -54,8 +55,10 @@ function VideosContent() {
   const [loadingClips, setLoadingClips] = useState(true);
 
   // VB：載入失敗與「沒有內容」分開顯示，失敗保留原清單並提供重試
-  const [videosError, setVideosError] = useState(false);
-  const [clipsError, setClipsError] = useState(false);
+  // ACT：error 改失敗計數（0=無錯誤），banner 文字 span 以計數
+  // 為 key，重試再失敗重掛重播（見下方 banner）。
+  const [videosError, setVideosError] = useState(0);
+  const [clipsError, setClipsError] = useState(0);
   const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
@@ -83,7 +86,7 @@ function VideosContent() {
 
           setVideosTotalPages(res.totalPages);
 
-          setVideosError(false);
+          setVideosError(0);
         })
 
         .catch((error: unknown) => {
@@ -91,7 +94,7 @@ function VideosContent() {
 
           handleError(error);
 
-          setVideosError(true);
+          setVideosError((n) => n + 1);
         })
 
         .finally(() => {
@@ -108,7 +111,7 @@ function VideosContent() {
 
           setClipsTotalPages(res.totalPages);
 
-          setClipsError(false);
+          setClipsError(0);
         })
 
         .catch((error: unknown) => {
@@ -116,7 +119,7 @@ function VideosContent() {
 
           handleError(error);
 
-          setClipsError(true);
+          setClipsError((n) => n + 1);
         })
 
         .finally(() => {
@@ -130,6 +133,10 @@ function VideosContent() {
   }, [activeTab, videosPage, clipsPage, retryNonce]);
 
   const handleTabChange = (tab: "videos" | "clips") => {
+    // ACT：切 tab 必重抓，先清目標 tab 舊錯誤，否則 banner 在
+    // 重抓未完成時就播舊錯誤（成功誤播、失敗連播兩次）。同
+    // tab 不清：第 1 頁時不重抓，清了變假空狀態。
+    if (tab !== activeTab) (tab === "videos" ? setVideosError : setClipsError)(0);
     setActiveTab(tab);
 
     if (tab === "videos") setVideosPage(1);
@@ -180,9 +187,14 @@ function VideosContent() {
         ))}
       </div>
 
-      {(activeTab === "videos" ? videosError : clipsError) && (
+      {(activeTab === "videos" ? videosError : clipsError) > 0 && (
         <div className="mb-6 flex items-center gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-          <span>{tv("loadFailed")}</span>
+          {/* ACT：一般 claim 播報；key+ref 放內層文字 span，
+              失敗計數遞增時只重掛文字重播，不重掛外層 div
+              毀掉使用者剛按的重試鈕焦點。 */}
+          <span key={activeTab === "videos" ? videosError : clipsError} ref={claimAlertSlot}>
+            {tv("loadFailed")}
+          </span>
           <button
             type="button"
             onClick={() => setRetryNonce((n) => n + 1)}
@@ -200,11 +212,11 @@ function VideosContent() {
           <VideoCards
             videos={videos}
             loading={loadingVideos}
-            hasError={videosError}
+            hasError={videosError > 0}
             locale={locale}
           />
         ) : (
-          <ClipCards clips={clips} loading={loadingClips} hasError={clipsError} />
+          <ClipCards clips={clips} loading={loadingClips} hasError={clipsError > 0} />
         )}
       </div>
 

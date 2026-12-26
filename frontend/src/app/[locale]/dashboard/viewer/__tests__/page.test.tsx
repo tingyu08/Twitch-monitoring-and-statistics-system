@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import ViewerDashboardPage from "../page";
 import { viewerApi } from "@/lib/api/viewer";
@@ -58,6 +58,8 @@ describe("ViewerDashboardPage", () => {
       defaultOptions: {
         queries: {
           retry: false,
+          // ACT：useChannels 自帶一次重試，retryDelay 歸零免撞 findBy 逾時
+          retryDelay: 0,
         },
       },
     });
@@ -118,5 +120,56 @@ describe("ViewerDashboardPage", () => {
     const header = document.querySelector("header");
     expect(header).not.toBeNull();
     expect(main).not.toContainElement(header as HTMLElement);
+  });
+
+  // ACT：無資料首載失敗後輪詢 refetch（真 QueryClient，mock
+  // useChannels 測不到 RQ 清 error 回 pending）：refetch 進行中
+  // banner 同節點保留 role=alert、不翻整頁 spinner、空狀態保留
+  // loadFailed；再失敗同節點不重掛不重播。拿掉 retained 或
+  // spinner 抑制即紅。
+  it("首載失敗後 refetch 保留錯誤 banner 同節點不重播 (ACT)", async () => {
+    let call = 0;
+    let rejectRefetch: ((e: Error) => void) | null = null;
+    (viewerApi.getFollowedChannels as jest.Mock).mockImplementation(() => {
+      call += 1;
+      // 首載含 useChannels 一次重試共兩次失敗；refetch 首試掛起
+      if (call <= 2) return Promise.reject(new Error("down"));
+      if (call === 3)
+        return new Promise((_, reject) => {
+          rejectRefetch = reject;
+        });
+      return Promise.reject(new Error("down"));
+    });
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: createMockUser(),
+      loading: false,
+    });
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, retryDelay: 0 } },
+    });
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <ViewerDashboardPage />
+      </QueryClientProvider>
+    );
+
+    const banner = await screen.findByRole("alert");
+    expect(screen.getByText("viewer.loadFailed")).toBeInTheDocument();
+
+    // 模擬輪詢 refetch：RQ 清 error 回 pending 的那段期間
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: ["viewer", "channels"] });
+    });
+    await waitFor(() => expect(call).toBe(3));
+    expect(container.querySelector(".animate-spin")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBe(banner);
+    expect(screen.getByText("viewer.loadFailed")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "viewer.retry" })).toBeInTheDocument();
+
+    await act(async () => {
+      rejectRefetch?.(new Error("down"));
+    });
+    await waitFor(() => expect(call).toBeGreaterThanOrEqual(4));
+    expect(screen.getByRole("alert")).toBe(banner);
   });
 });

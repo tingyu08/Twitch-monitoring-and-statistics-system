@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { ChannelVideosSection } from "../ChannelVideosSection";
-import { claimAlertSlot } from "@/features/streamer-dashboard/charts/alertSlot";
+import { claimAlertSlot } from "@/lib/alertSlot";
 
 const mockGetVideos = jest.fn();
 const mockGetClips = jest.fn();

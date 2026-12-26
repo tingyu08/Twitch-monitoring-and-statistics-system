@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { getLifetimeStats, LifetimeStatsResponse } from "@/lib/api/lifetime-stats";
 import { getDashboardLayout, DashboardLayout } from "@/lib/api/dashboard-layout";
 import { useAuthSession } from "@/features/auth/AuthContext";
+import { claimAlertSlot } from "@/lib/alertSlot";
 
 import { isViewer } from "@/lib/api/auth";
 // ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
@@ -52,15 +53,20 @@ export default function ViewerFootprintPage() {
 
   useEffect(() => {
     const fetchData = async () => {
-      if (authLoading) return;
+      // ACT：!user（authUnknown/未登入）不 setLoading(false)。
+      // 原寫法登入恢復那一幀 user 有值、loading=false、stats
+      // 仍 null，會先落入整頁錯誤分支閃一下，加 alert 後更會
+      // 誤播無法載入；保留 loading=true 走 spinner 到 fetch 完成。
+      if (authLoading || !user) return;
 
-      if (!user || !isViewer(user)) {
+      if (!isViewer(user)) {
         setLoading(false);
         return;
       }
 
       try {
         setLoading(true);
+        setError(null);
         const vId = user.viewerId || "me";
         const [statsData, layoutData] = await Promise.all([
           getLifetimeStats(vId, channelId),
@@ -80,6 +86,19 @@ export default function ViewerFootprintPage() {
     void fetchData();
   }, [channelId, user, authLoading, t]);
 
+  // ACT：!user 分支在 spinner 之前（effect 不再為 !user 清
+  // loading，否則未登入會永遠 spinner）；authLoading 中仍走
+  // spinner，不閃登入文案。
+  if (!authLoading && !user) {
+    return (
+      <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
+        <div className="text-purple-300/70">
+          {authUnknown ? t("common.authUnknownRetry") : t("common.login")}
+        </div>
+      </main>
+    );
+  }
+
   // ACQ（ACL 殘餘）：authUnknown 重試成功那一幀，user 已是 viewer
   // 但 effect 還沒跑 setLoading(true)、stats 仍 null，舊條件落入
   // 下方「無資料」閃一幀。衍生 awaitingStats 把這幀併入載入中；
@@ -94,21 +113,18 @@ export default function ViewerFootprintPage() {
     );
   }
 
-  if (!user) {
-    return (
-      <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
-        <div className="text-purple-300/70">
-          {authUnknown ? t("common.authUnknownRetry") : t("common.login")}
-        </div>
-      </main>
-    );
-  }
-
   if (error || !stats) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center theme-text-primary p-8">
         <h1 className="text-2xl font-bold theme-text-secondary mb-2">{t("channel.noData")}</h1>
-        <p className="theme-text-muted mb-4">{error || t("channel.noData")}</p>
+        {/* ACT：整頁錯誤播報走 alert 槽位（一般 claim，整頁取代
+            無同波競爭者；role 放 p 不蓋 main 地標，前一棵樹子
+            節點為 div、p 真重掛不需 key）。無輪詢不重播；登出
+            走上方 !user 分支不誤播；noData（非 viewer）文案即
+            無法載入，一併播報比照 channel 頁。 */}
+        <p ref={claimAlertSlot} className="theme-text-muted mb-4">
+          {error || t("channel.noData")}
+        </p>
         <button
           onClick={() => window.location.reload()}
           className="px-4 py-2 theme-btn-primary rounded-xl transition"

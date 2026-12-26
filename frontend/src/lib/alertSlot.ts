@@ -43,10 +43,16 @@
 // 卡在時間窗內吞掉，搶槽共播兩次與原硬編 role 相同不更吵）、
 // streamer／channel 整頁錯誤（一般 claim，整頁取代無同波競爭
 // 者；role 放內層元素不放 main，避免蓋掉地標）、設定載入錯誤。
-// 刻意排除：StreamHourlyDialog 等使用者主動開啟的 modal 內
-// alert（開啟情境本身即脈絡，維持硬編 role）。本檔仍在
-// streamer-dashboard 目錄下，channel 頁跨 feature import 是
-// 已知債（與平行批次衝突、本批不搬），搬共用位置列殘餘。
+// ACT 再擴大：footprint 整頁錯誤、viewer 清單錯誤 banner（僅無
+// 資料時 claim，有資料時 socket setQueryData 會清 error 使
+// banner 卸載重掛、每輪重播，維持視覺不播報）、streamer
+// videos/clips 錯誤 banner（一般 claim）。
+// 刻意排除：StreamHourlyDialog、GameCategoryField 搜尋失敗等
+// 使用者主動開啟的 modal 內 alert（開啟情境本身即脈絡，維持
+// 硬編 role）。ACT 本檔自 streamer-dashboard/charts 搬到 lib
+// 共用位置，消除 alertSlot 的跨 feature import（viewer 各頁仍
+// 從 streamer-dashboard 引入 ChartStates／ChartChunkBoundary，
+// 那部分債未清）。
 const ALERT_SLOT_TAKEOVER_MS = 2000;
 
 let alertSlotHolder: { el: HTMLElement; claimedAt: number; priority: boolean } | null = null;

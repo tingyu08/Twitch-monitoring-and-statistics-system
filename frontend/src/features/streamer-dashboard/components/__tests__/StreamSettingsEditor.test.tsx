@@ -1519,7 +1519,8 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     await user.clear(gameInput);
     await user.type(gameInput, "elden");
 
-    expect(await screen.findByText("gameSearchFailed")).toBeInTheDocument();
+    // ACT：搜尋失敗硬編 role="alert" 播報（modal 內不納槽位）
+    expect(await screen.findByText("gameSearchFailed")).toHaveAttribute("role", "alert");
   });
 });
 

@@ -9,7 +9,7 @@ import { useTranslations } from "next-intl";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { ChannelVideosSection } from "@/features/viewer-dashboard/components/ChannelVideosSection";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
-import { claimAlertSlot } from "@/features/streamer-dashboard/charts/alertSlot";
+import { claimAlertSlot } from "@/lib/alertSlot";
 
 import { ChannelChatSection, ChannelGameSection, ChannelWatchTrend } from "./ChannelChartSections";
 import { ChannelProfileHeader } from "./ChannelProfileHeader";
@@ -91,7 +91,7 @@ export default function ViewerChannelStatsPage() {
             蓋 main 地標；spinner 子節點是 div，此 p 真重掛。
             channel.noData 文案即「無法載入資料」（paused／缺
             channelId 亦屬失敗），一併播報。輪詢重抓保留此畫面
-            不重掛（見 useChannelDetailRange retainedPageError）。 */}
+            不重掛（見 useRetainedQueryError）。 */}
         <p ref={claimAlertSlot} className="text-red-700 dark:text-red-300 mb-6 text-xl">
           {error || t("channel.noData")}
         </p>

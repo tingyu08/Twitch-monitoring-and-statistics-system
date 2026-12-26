@@ -19,7 +19,7 @@ import { TagsField } from "./TagsField";
 import { SaveTemplateDialog } from "./SaveTemplateDialog";
 import { StreamTitleField } from "./StreamTitleField";
 import { ManageTemplatesDialog } from "./ManageTemplatesDialog";
-import { claimAlertSlot } from "../charts/alertSlot";
+import { claimAlertSlot } from "@/lib/alertSlot";
 
 interface StreamSettingsEditorProps {
   isOpen: boolean;

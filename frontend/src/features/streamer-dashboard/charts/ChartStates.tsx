@@ -5,7 +5,7 @@
  */
 import { useTranslations } from "next-intl";
 
-import { claimAlertSlot } from "./alertSlot";
+import { claimAlertSlot } from "@/lib/alertSlot";
 
 interface ChartLoadingProps {
   message?: string;

@@ -20,7 +20,7 @@ import { StreamSettingsEditor } from "@/features/streamer-dashboard/components/S
 // ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
-import { claimAlertSlot } from "@/features/streamer-dashboard/charts/alertSlot";
+import { claimAlertSlot } from "@/lib/alertSlot";
 
 import { useStreamerAuthGate } from "./useStreamerAuthGate";
 import { useStreamerBootstrap } from "./useStreamerBootstrap";

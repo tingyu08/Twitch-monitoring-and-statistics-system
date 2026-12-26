@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 
-import { claimAlertSlot } from "@/features/streamer-dashboard/charts/alertSlot";
+import { claimAlertSlot } from "@/lib/alertSlot";
 import { ChannelTimeRangeBar } from "../ChannelTimeRangeBar";
 
 jest.mock("@/features/viewer-dashboard/components/TimeRangeSelector", () => ({

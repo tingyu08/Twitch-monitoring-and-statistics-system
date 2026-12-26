@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { viewerApi } from "@/lib/api/viewer";
-import { claimAlertSlot } from "@/features/streamer-dashboard/charts/alertSlot";
+import { claimAlertSlot } from "@/lib/alertSlot";
 import type { PublicChannelVideo, PublicChannelClip } from "@/lib/api/streamer";
 import Image from "next/image";
 

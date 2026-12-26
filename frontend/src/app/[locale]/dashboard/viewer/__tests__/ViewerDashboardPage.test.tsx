@@ -17,6 +17,7 @@ const mockUseChannels = jest.fn();
 const socketHandlers = new Map<string, (...args: any[]) => void>();
 
 let mockAuthLoading = false;
+let mockAuthUnknown = false;
 let mockAuthUser: any = null;
 let mockChannels: any[] = [];
 let mockChannelsLoading = false;
@@ -43,7 +44,12 @@ jest.mock("next-intl", () => ({
 }));
 
 jest.mock("@/features/auth/AuthContext", () => ({
-  useAuthSession: () => ({ user: mockAuthUser, loading: mockAuthLoading, logout: mockLogout }),
+  useAuthSession: () => ({
+    user: mockAuthUser,
+    loading: mockAuthLoading,
+    authUnknown: mockAuthUnknown,
+    logout: mockLogout,
+  }),
 }));
 
 jest.mock("@/lib/api/auth", () => ({
@@ -103,6 +109,9 @@ describe("ViewerDashboardPage", () => {
     mockSetListenChannels.mockResolvedValue({ success: true, message: "ok", listening: [] });
 
     mockAuthLoading = false;
+    mockAuthUnknown = false;
+    // ACT：handleRetry await refetch 結果，mock 須回 QueryObserverResult 形狀
+    mockRefetchChannels.mockResolvedValue({ isError: false });
     mockAuthUser = {
       role: "viewer",
       displayName: "Viewer User",
@@ -629,6 +638,77 @@ describe("ViewerDashboardPage", () => {
       await Promise.resolve();
     });
     expect(mockSetListenChannels).toHaveBeenCalledTimes(2);
+  });
+
+  // ACT：無資料錯誤 banner 走 alert 槽位；手動重試中按鈕有
+  // aria-disabled 載入回饋且不失焦，再失敗 banner 重掛重播。
+  it("手動重試再失敗重掛 banner 播報且按鈕不失焦 (ACT)", async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    mockChannels = undefined as unknown as any[];
+    mockChannelsError = new Error("channels failed");
+    let resolveRefetch: ((v: { isError: boolean }) => void) | null = null;
+    mockRefetchChannels.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRefetch = resolve;
+        })
+    );
+    render(<ViewerDashboardPage />);
+    const banner = screen.getByRole("alert");
+    const retryButton = screen.getByRole("button", { name: "viewer.retry" });
+
+    await user.click(retryButton);
+    expect(retryButton).toHaveAttribute("aria-disabled", "true");
+    expect(retryButton).toHaveTextContent("common.loading");
+    expect(document.activeElement).toBe(retryButton);
+
+    await act(async () => {
+      resolveRefetch?.({ isError: true });
+    });
+    const newBanner = screen.getByRole("alert");
+    expect(newBanner).not.toBe(banner);
+    expect(document.activeElement).toBe(retryButton);
+    expect(retryButton).toHaveTextContent("viewer.retry");
+  });
+
+  // ACT：有資料（data 已定義）時背景失敗 banner 只視覺呈現不
+  // claim——socket setQueryData 清 error 會使 banner 卸載重掛、
+  // 每輪重播。拿掉 channelsData===undefined 條件即紅。
+  it("有資料時錯誤 banner 不帶 alert role (ACT)", () => {
+    mockChannels = [];
+    mockChannelsError = new Error("channels failed");
+    render(<ViewerDashboardPage />);
+    expect(screen.getByText("generic")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  // ACT：authUnknown 期間 query 失敗不記 retained，登入恢復、
+  // 重抓進行中顯示 spinner 而非舊錯誤 banner。拿掉 scope 綁定
+  // （user null 也記錄）即紅。
+  it("登入恢復時不播 authUnknown 期間的舊錯誤 (ACT)", () => {
+    mockAuthUser = null;
+    mockAuthUnknown = true;
+    mockChannels = undefined as unknown as any[];
+    mockChannelsError = new Error("channels failed");
+    const { container, rerender } = render(<ViewerDashboardPage />);
+    expect(screen.getByText("common.authUnknownRetry")).toBeInTheDocument();
+
+    // getMe 成功：AuthContext 先 invalidate 清 error 再 setUser，
+    // 此幀 user 有值、query pending 無 error
+    mockAuthUser = {
+      role: "viewer",
+      displayName: "Viewer User",
+      twitchUserId: "tv-1",
+      viewerId: "viewer-1",
+      avatarUrl: "https://example.com/viewer.png",
+    };
+    mockAuthUnknown = false;
+    mockChannelsError = null;
+    mockChannelsLoading = true;
+    rerender(<ViewerDashboardPage />);
+    expect(container.querySelector(".animate-spin")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("generic")).not.toBeInTheDocument();
   });
 });
 

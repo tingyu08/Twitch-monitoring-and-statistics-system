@@ -11,7 +11,7 @@ import { useTranslations } from "next-intl";
 
 import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
 import { reloadPage } from "@/lib/reload-page";
-import { claimAlertSlot } from "./alertSlot";
+import { claimAlertSlot } from "@/lib/alertSlot";
 
 /**
  * chunk/render 失敗時的局部錯誤卡。className 須與該處 dynamic

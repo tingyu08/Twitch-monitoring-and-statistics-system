@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 
-import { claimAlertSlot } from "./alertSlot";
+import { claimAlertSlot } from "@/lib/alertSlot";
 
 // 第 6 輪審查 ACJ：revenue 三面板（overview/subscriptions/bits）
 // 自身 API 錯誤 UI 原無 role、SR 不播報。抽共用元件走 alert 槽位

@@ -143,6 +143,50 @@ describe("VideosPage error handling (EM/VB)", () => {
     expect(screen.queryByText("loadingClips")).not.toBeInTheDocument();
   });
 
+  // ACT：錯誤 banner 文字 span 走 alert 槽位；重試再失敗只
+  // 重掛文字重播、重試鈕焦點不掉。拿掉計數 key 即紅（同節點）。
+  it("重試再失敗重掛錯誤文字播報且重試鈕不失焦 (ACT)", async () => {
+    mockGetStreamerVideos.mockRejectedValue(new Error("down"));
+    mockGetStreamerClips.mockResolvedValue({ data: [], totalPages: 1 });
+    render(<VideosPage />);
+    const first = await screen.findByRole("alert");
+    expect(first).toHaveTextContent("loadFailed");
+    const retryButton = screen.getByText("retry");
+
+    await userEvent.click(retryButton);
+    await waitFor(() => expect(screen.getByRole("alert")).not.toBe(first));
+    expect(document.activeElement).toBe(retryButton);
+  });
+
+  // ACT：切 tab 先清目標 tab 舊錯誤，重抓未完成時無 alert，
+  // 失敗後才播報（不播舊錯誤、成功不誤播、失敗不連播兩次）。
+  it("切 tab 重抓未完成時不播舊錯誤，失敗後才播報 (ACT)", async () => {
+    mockGetStreamerVideos.mockResolvedValue({ data: [], totalPages: 1 });
+    const clipsFetch = deferred<{ data: never[]; totalPages: number }>();
+    let clipsCall = 0;
+    mockGetStreamerClips.mockImplementation(() => {
+      clipsCall += 1;
+      return clipsCall === 1 ? Promise.reject(new Error("down")) : clipsFetch.promise;
+    });
+    render(<VideosPage />);
+    await screen.findByText(/noVideos/);
+
+    await userEvent.click(screen.getByText("topClips"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("loadFailed");
+
+    await userEvent.click(screen.getByText("latestVods"));
+    await screen.findByText(/noVideos/);
+    await userEvent.click(screen.getByText("topClips"));
+    // 重抓掛起中：舊錯誤已清、無 alert
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("loadFailed")).not.toBeInTheDocument();
+
+    await act(async () => {
+      clipsFetch.reject(new Error("down"));
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("loadFailed");
+  });
+
   // 第 6 輪審查 AAG：分頁鈕選取狀態隨切換更新
   it("exposes tab pressed state that follows switching (AAG)", async () => {
     mockGetStreamerVideos.mockResolvedValue({ data: [], totalPages: 1 });

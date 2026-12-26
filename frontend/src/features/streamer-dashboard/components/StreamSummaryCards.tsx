@@ -6,7 +6,7 @@ import { useStreamerSummary, type ChartRange } from "../hooks/useChartData";
 import { StatCard } from "./StatCard";
 import { DateRangePicker } from "./DateRangePicker";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
-import { claimPriorityAlertSlot } from "../charts/alertSlot";
+import { claimPriorityAlertSlot } from "@/lib/alertSlot";
 
 type DateRange = ChartRange;
 

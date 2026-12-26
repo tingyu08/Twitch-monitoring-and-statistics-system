@@ -80,7 +80,16 @@ export function GameCategoryField({
         </p>
       )}
       {gameSearchFailed && !selectedGame && (
-        <p className="mt-1 text-sm text-red-400">{t("gameSearchFailed")}</p>
+        // ACT：硬編 role="alert" 播報，與上方驗證訊息一致、不納
+        // alert 槽位（modal 內、開啟情境即脈絡，見 alertSlot
+        // 刻意排除；sibling 本就不在槽位內，納槽位也擋不住
+        // 雙播，兩訊息內容與出現時間不同屬各自新資訊，不要改
+        // 成互斥，否則失敗後每打一字驗證訊息重掛重播）。已知
+        // 代價：故障期間每次停頓逾 debounce 都再播，300ms 內
+        // 打字又刪回原 query 會重播舊失敗而無新搜尋。
+        <p role="alert" className="mt-1 text-sm text-red-400">
+          {t("gameSearchFailed")}
+        </p>
       )}
 
       {/* Game search results */}

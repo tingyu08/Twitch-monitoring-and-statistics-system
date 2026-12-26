@@ -8,24 +8,17 @@ import { isViewer } from "@/lib/api/auth";
 import { useSocket } from "@/lib/socket";
 import { DashboardHeader } from "@/components";
 import { useChannels } from "@/hooks/useViewer";
-import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { useQueryClient } from "@tanstack/react-query";
 import { ViewerChannelCard } from "./ViewerChannelCard";
 import { ViewerUserHeader } from "./ViewerUserHeader";
 import { ChannelSearchHeader } from "./ChannelSearchHeader";
-import { ChannelEmptyState } from "./ChannelEmptyState";
+import { ChannelEmptyState, ChannelErrorBanner } from "./ChannelEmptyState";
 import { ChannelPagination } from "./ChannelPagination";
 import { useChannelSocketEvents } from "./useChannelSocketEvents";
 import { useListenChannelsNotification } from "./useListenChannelsNotification";
 import { useSocketRoomMembership } from "./useSocketRoomMembership";
-import {
-  filterAndSortChannels,
-  getCurrentPageChannels,
-  selectSocketRoomChannelIds,
-} from "./viewerDashboard.helpers";
-
-// 每頁顯示的頻道數量
-const CHANNELS_PER_PAGE = 24;
+import { useViewerChannelsError } from "./useViewerChannelsError";
+import { useViewerChannelPaging } from "./useViewerChannelPaging";
 
 // 第 6 輪審查 ZV：原 454 行頁面函式拆分——socket 事件/監聽通知/房間
 // 成員資格抽成同目錄 hooks，使用者 header/搜尋列/空狀態/分頁抽成子元件。
@@ -41,7 +34,7 @@ export default function ViewerDashboardPage() {
   // P1 優化：使用 React Query 管理頻道資料，自動處理快取和去重
   // WB（PERF-1）：socket 連線時清單輪詢放寬 60 秒，斷線維持 20 秒
   const {
-    data: channels = [],
+    data: channelsData,
     isLoading: loading,
     error: queryError,
     refetch: refetchChannels,
@@ -50,12 +43,16 @@ export default function ViewerDashboardPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
-  const apiErrorMessage = useApiErrorMessage();
-  // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化
-  const error = queryError ? apiErrorMessage(queryError) : null;
+  // ACT：錯誤保留/手動重試重播見 useViewerChannelsError
+  const { error, announceKey, retrying, handleRetry } = useViewerChannelsError(
+    queryError,
+    channelsData,
+    user?.twitchUserId,
+    refetchChannels
+  );
   const channelList = useMemo(() => {
-    return Array.isArray(channels) ? channels : [];
-  }, [channels]);
+    return Array.isArray(channelsData) ? channelsData : [];
+  }, [channelsData]);
 
   // 第 6 輪審查 CW：移除 syncSessionCache。整份追蹤清單寫 sessionStorage 從未被讀取，
   // 卻每 600ms stringify 上千筆造成卡頓；資料來源只留 React Query 快取。
@@ -94,29 +91,9 @@ export default function ViewerDashboardPage() {
     };
   }, [user, refetchChannels]);
 
-  const filteredChannels = useMemo(() => {
-    return filterAndSortChannels(channelList, searchQuery);
-  }, [channelList, searchQuery]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery]);
-
-  // 計算分頁
-  const totalPages = Math.ceil(filteredChannels.length / CHANNELS_PER_PAGE);
-  const effectivePage = Math.min(currentPage, Math.max(1, totalPages)); // TJ：清單縮短不越界
-  const currentPageChannels = useMemo(
-    () => getCurrentPageChannels(filteredChannels, effectivePage, CHANNELS_PER_PAGE),
-    [filteredChannels, effectivePage]
-  );
-
-  // 第 6 輪審查 CQ：只訂閱當頁 + 目前開台頻道（合計 <= 50）。用排序後的 key
-  // 讓清單內容不變時（例如只有觀眾數更新）不重跑 diff。
-  // 第 6 輪審查 CV：餘額由其餘追蹤頻道補滿至 50（見 selectSocketRoomChannelIds）。
-  const socketRoomKey = useMemo(
-    () => selectSocketRoomChannelIds(currentPageChannels, channelList).sort().join(","),
-    [currentPageChannels, channelList]
-  );
+  // ACT：篩選/分頁/socket 房間 key 見 useViewerChannelPaging
+  const { filteredChannels, totalPages, effectivePage, currentPageChannels, socketRoomKey } =
+    useViewerChannelPaging(channelList, searchQuery, currentPage, setCurrentPage);
 
   useListenChannelsNotification(channelList);
   useSocketRoomMembership(socketRoomKey, joinChannel, leaveChannel);
@@ -146,7 +123,10 @@ export default function ViewerDashboardPage() {
     );
   }
 
-  if (authLoading || loading) {
+  // ACT：已有保留錯誤時輪詢 refetch 不翻整頁 spinner（banner
+  // 與空狀態節點常駐）；authLoading 獨立保留，query 在 auth
+  // 解析前先失敗也不跳過 auth spinner。
+  if (authLoading || (loading && !error)) {
     return (
       <main className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-purple-400"></div>
@@ -184,9 +164,11 @@ export default function ViewerDashboardPage() {
         />
 
         {error && (
-          <div className="mb-6 p-4 bg-red-50 dark:bg-red-500/20 border border-red-300 dark:border-red-500/30 text-red-800 dark:text-red-300 rounded-xl backdrop-blur-sm">
-            {error}
-          </div>
+          <ChannelErrorBanner
+            error={error}
+            announceKey={announceKey}
+            claim={channelsData === undefined}
+          />
         )}
 
         {/* 頻道列表 */}
@@ -195,7 +177,8 @@ export default function ViewerDashboardPage() {
             t={t}
             error={error}
             searchQuery={searchQuery}
-            onRetry={() => void refetchChannels()}
+            onRetry={() => void handleRetry()}
+            retrying={retrying}
           />
         ) : (
           <>
