@@ -1,3 +1,10 @@
+# SEC-4（第 6 輪審查 ABT）：uses: 釘 commit SHA、行尾只寫 patch 版本
+# （Dependabot 靠它更新，版本後勿加字）；image 釘 digest，Dependabot
+# 不更新 workflow 內的 image，需每月人工查。tag 與 digest 必須一起改：
+# 兩者並存時只有 digest 生效，只改 tag 不會換版也不報錯。
+# 查 SHA：gh api repos/actions/checkout/git/ref/tags/v4.4.0 --jq .object
+# （type 若為 tag 而非 commit，須再解參照）；查 digest：
+# docker buildx imagetools inspect postgres:17（最後查證 2026-12-26）。
 name: CI
 
 on:
@@ -18,8 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Install root dependencies
@@ -34,8 +41,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Test audit allowlist logic
@@ -48,7 +55,7 @@ jobs:
     # stream-metric-retention.pg.test.ts 要真的 PostgreSQL 才驗得到 SQL；沒有它會被略過
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
         env:
           POSTGRES_PASSWORD: test
         ports:
@@ -62,7 +69,7 @@ jobs:
       # （redis-client.redis.test.ts）需要真的 Redis；只在 Test step 設
       # TEST_REDIS_URL，不要在 job 層設 REDIS_URL，否則其他測試行為會變。
       redis:
-        image: redis:7
+        image: redis:7@sha256:19f8c410eb398a34e767a57c9fd37cb9fb6e8c7b34439db8e8b856d861c10669
         ports:
           - 6379:6379
         options: >-
@@ -71,10 +78,10 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # 與正式環境的 Dockerfile（FROM node:22，每次 build 拿最新的 22.x）一致。
       # 不加 check-latest 會用 runner 預先快取的 22.x，不一定是正式環境實際跑的版本
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           check-latest: true
@@ -137,8 +144,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           check-latest: true
@@ -230,11 +237,11 @@ jobs:
     # （apt 系統相依安裝），改用 Playwright 官方 image，瀏覽器與系統相依
     # 都預裝；image 版本必須與 @playwright/test 版本一致，升級時一起改。
     container:
-      image: mcr.microsoft.com/playwright:v1.58.2-noble
+      image: mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
       options: --ipc=host
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           check-latest: true
@@ -251,7 +258,7 @@ jobs:
         run: npx playwright test --project=chromium
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-traces-e2e
           path: frontend/test-results/
@@ -262,8 +269,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           check-latest: true
@@ -293,7 +300,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Test deploy_entry.sh
         run: sh deploy/vps/__tests__/deploy_entry.test.sh
       - name: Test latest-main guard
@@ -317,7 +324,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build image from release tar
         run: |
           sh deploy/vps/release_tar.sh > "$RUNNER_TEMP/release.tar"
@@ -385,7 +392,7 @@ jobs:
       # 主機公鑰不是機密；寫死在這裡，主機被換掉時連線會直接失敗而不是誤連
       VPS_HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAm6Dhi+IKA6ZvewA77kUEDGj0htx4Aq4bH/CNz/+Exn
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       # 第 6 輪審查 CE：只讓 main 最新提交上線。重跑舊 run、或兩個 run 的 deploy job 搶到

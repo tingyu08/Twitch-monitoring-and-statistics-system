@@ -26,9 +26,9 @@ updates:
       interval: monthly
   # SEC-4：Dockerfile 的 base image（node:22）也要有更新 PR，
   # 否則浮動 tag 只會在 build 時默默漂移、沒人審查版本變化。
-  # Actions 釘 commit SHA、base image 釘 digest 尚未做：repo 內沒有
-  # 可查證的 SHA/digest 值，不編造；待能查證官方值時再釘，屆時
-  # dependabot 會自動更新釘住的 SHA/digest。
+  # workflow 的 uses: 已釘 commit SHA，由上面的 github-actions 更新；
+  # workflow 內的 image digest 不在 Dependabot 範圍，需人工更新
+  # （見 ci.yml 檔頭）。Dockerfile 的 node:22 尚未釘 digest（SEC-4 殘餘）。
   - package-ecosystem: docker
     directory: /
     schedule:
