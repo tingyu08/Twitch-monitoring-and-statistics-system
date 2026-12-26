@@ -25,8 +25,10 @@ export function useStreamerAuthGate(t: (key: string) => string) {
       if (authUnknown) return;
       setError(t("dashboardFetchFailed"));
       setLoading(false);
-      setTimeout(() => router.push("/"), 1500);
-      return;
+      // ACQ：gate 重用到 revenue/videos，導頁計時器補 cleanup，
+      // 1.5 秒內離開頁面不再被導回首頁。
+      const timer = setTimeout(() => router.push("/"), 1500);
+      return () => clearTimeout(timer);
     }
 
     if (isStreamer(authUser)) {
@@ -41,7 +43,8 @@ export function useStreamerAuthGate(t: (key: string) => string) {
     });
     setError(t("dashboardNotStreamer"));
     setLoading(false);
-    setTimeout(() => router.push("/"), 1500);
+    const timer = setTimeout(() => router.push("/"), 1500);
+    return () => clearTimeout(timer);
   }, [authLoading, authUser, authUnknown, router, t]);
 
   return { user, loading, error, logout };

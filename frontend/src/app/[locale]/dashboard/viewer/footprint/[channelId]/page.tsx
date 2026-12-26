@@ -80,7 +80,13 @@ export default function ViewerFootprintPage() {
     void fetchData();
   }, [channelId, user, authLoading, t]);
 
-  if (loading || authLoading) {
+  // ACQ（ACL 殘餘）：authUnknown 重試成功那一幀，user 已是 viewer
+  // 但 effect 還沒跑 setLoading(true)、stats 仍 null，舊條件落入
+  // 下方「無資料」閃一幀。衍生 awaitingStats 把這幀併入載入中；
+  // getLifetimeStats 成功必回物件（validate 守衛），失敗進 error，
+  // 不會無限 spinner。非 viewer 維持原「無資料」。
+  const awaitingStats = !!user && isViewer(user) && !stats && !error;
+  if (loading || authLoading || awaitingStats) {
     return (
       <main className="min-h-screen flex items-center justify-center">
         <div className="theme-text-secondary animate-pulse">{t("common.loading")}</div>

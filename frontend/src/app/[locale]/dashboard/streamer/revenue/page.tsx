@@ -15,6 +15,7 @@ import { RevenueExportMenu } from "./RevenueExportMenu";
 // ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
+import { StreamerAuthGate } from "../StreamerAuthGate";
 
 // 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk
 // （比照 streamer/page.tsx 的寫法）；分頁未切到時也不必下載。
@@ -63,7 +64,9 @@ const REVENUE_TABS = [
   ["bits", "bg-orange-600"],
 ] as const;
 
-export default function RevenuePage() {
+// ACQ：內容抽成 RevenueContent 由 StreamerAuthGate 包住，auth 確認
+// 是 streamer 前面板不掛載不抓、sync/export 鈕不存在（見 gate 註解）。
+function RevenueContent() {
   const t = useTranslations("streamer.revenue");
   const tStreamer = useTranslations("streamer");
   const params = useParams();
@@ -239,5 +242,14 @@ export default function RevenuePage() {
         </div>
       </div>
     </main>
+  );
+}
+
+export default function RevenuePage() {
+  return (
+    // ACQ：gate 畫面同本頁寫死深底（ACD），淺色主題不先淺後深閃。
+    <StreamerAuthGate className="dark bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
+      <RevenueContent />
+    </StreamerAuthGate>
   );
 }

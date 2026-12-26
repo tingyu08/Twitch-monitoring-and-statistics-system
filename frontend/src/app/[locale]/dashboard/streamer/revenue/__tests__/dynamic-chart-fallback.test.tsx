@@ -28,7 +28,20 @@ jest.mock("next-intl", () => ({
 }));
 jest.mock("next/navigation", () => ({
   useParams: () => ({ locale: "zh-TW" }),
+  useRouter: () => ({ push: jest.fn() }),
 }));
+// ACQ：頁面經 StreamerAuthGate 讀 auth；session 穩定 ref、預設
+// streamer 讓內容直接掛載（不 mock 會載入真 AuthContext 與
+// queryClient，與本檔 react-query mock 衝突）。
+jest.mock("@/features/auth/AuthContext", () => {
+  const session = {
+    user: { role: "streamer", streamerId: "s1", twitchUserId: "1", displayName: "S" },
+    loading: false,
+    authUnknown: false,
+    logout: jest.fn(),
+  };
+  return { useAuthSession: () => session };
+});
 jest.mock("sonner", () => ({ toast: { success: jest.fn(), error: jest.fn() } }));
 jest.mock("@tanstack/react-query", () => ({
   useMutation: () => ({ mutate: jest.fn(), isPending: false }),

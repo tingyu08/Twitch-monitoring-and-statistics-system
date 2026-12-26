@@ -1,7 +1,7 @@
 import fs from "fs";
 import path from "path";
 import React from "react";
-import { render as rtlRender, screen, waitFor } from "@testing-library/react";
+import { act, render as rtlRender, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -53,8 +53,24 @@ jest.mock("next-intl", () => ({
   },
 }));
 
+const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useParams: () => ({ locale: "zh-TW" }),
+  useRouter: () => ({ push: mockPush }),
+}));
+
+// ACQ：頁面經 StreamerAuthGate 讀 auth。session 物件須穩定 ref
+// （每 render 新物件會讓 gate effect 無限 setState）；預設 streamer，
+// ACQ 案例改寫 mockSession 模擬 authUnknown/未登入後再解析。
+const mockStreamerSession = {
+  user: { role: "streamer", streamerId: "s1", twitchUserId: "1", displayName: "S" },
+  loading: false,
+  authUnknown: false,
+  logout: jest.fn(),
+};
+let mockSession: typeof mockStreamerSession | Record<string, unknown> = mockStreamerSession;
+jest.mock("@/features/auth/AuthContext", () => ({
+  useAuthSession: () => mockSession,
 }));
 
 jest.mock("sonner", () => ({
@@ -121,11 +137,14 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  return rtlRender(<RevenuePage />, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
+  const wrap = () => (
+    <QueryClientProvider client={client}>
+      <RevenuePage />
+    </QueryClientProvider>
+  );
+  const result = rtlRender(wrap());
+  // ACQ：auth 解析前後重 render 用同一 QueryClient
+  return { ...result, rerenderPage: () => result.rerender(wrap()) };
 }
 
 function overviewCallCount() {
@@ -135,6 +154,7 @@ function overviewCallCount() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSession = mockStreamerSession;
   syncBehavior = async () => ({ success: true });
   mockHttpClient.mockImplementation((url: string) => routeHttpClient(url));
   mockFetchWithRefresh.mockResolvedValue({
@@ -468,5 +488,45 @@ describe("RevenuePage 匯出", () => {
 
     resolveSync({ success: true });
     await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("syncSuccess"));
+  });
+});
+
+// ACQ（ACL 殘餘）：auth 未確認前不抓 revenue、sync/export 鈕不存在，
+// 解析成 streamer 後才掛載面板抓資料；未登入顯示 gate 錯誤不抓。
+describe("RevenuePage auth gate (ACQ)", () => {
+  it("authUnknown 期間顯示重試文案、不抓、無 sync 鈕；解析後才抓", async () => {
+    mockSession = { user: null, loading: false, authUnknown: true, logout: jest.fn() };
+    const { rerenderPage } = renderPage();
+
+    expect(screen.getByText("authUnknownRetry")).toBeInTheDocument();
+    expect(mockHttpClient).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "sync" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /export/ })).not.toBeInTheDocument();
+
+    mockSession = mockStreamerSession;
+    rerenderPage();
+    expect(await screen.findByText("$700.00")).toBeInTheDocument();
+    expect(overviewCallCount()).toBeGreaterThan(0);
+  });
+
+  it("未登入顯示 gate 錯誤、不抓；1.5 秒內離開不被導回首頁", () => {
+    jest.useFakeTimers();
+    try {
+      mockSession = { user: null, loading: false, authUnknown: false, logout: jest.fn() };
+      const { unmount } = renderPage();
+
+      expect(screen.getByText("dashboardLoadFailed")).toBeInTheDocument();
+      expect(screen.getByText("dashboardFetchFailed")).toBeInTheDocument();
+      expect(mockHttpClient).not.toHaveBeenCalled();
+
+      // ACQ：導頁計時器 cleanup，卸載後推進時間不得 push
+      unmount();
+      act(() => {
+        jest.advanceTimersByTime(2000);
+      });
+      expect(mockPush).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

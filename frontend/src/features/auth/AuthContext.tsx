@@ -140,9 +140,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (authUnknownRef.current) {
         // ACL：延遲解析期間無 auth gate 的 query（viewer 清單、
-        // channel-detail、revenue）可能已用舊 cookie 把前一位
-        // 使用者的資料抓進快取（key 多數不含身分），別分頁換帳號後
-        // 會續顯舊資料至下次輪詢。inactive 直接移除（重掛重抓），
+        // channel-detail；revenue/videos 已於 ACQ 補 gate）可能
+        // 已用舊 cookie 把前一位使用者的資料抓進快取（key 多數
+        // 不含身分），別分頁換帳號後會續顯舊資料至下次輪詢。
+        // inactive 直接移除（重掛重抓），
         // active 只 invalidate 背景重抓：同帳號續顯不閃 spinner、
         // 不卸載選擇器（resetQueries 會退回 ACI 之前）。
         queryClient.removeQueries({ type: "inactive" });

@@ -40,6 +40,27 @@ jest.mock("@/lib/api/streamer", () => ({
   getStreamerClips: (...args: unknown[]) => mockGetStreamerClips(...args),
 }));
 
+// ACQ：頁面經 StreamerAuthGate 讀 auth。session 物件須穩定 ref
+// （每 render 新物件會讓 gate effect 無限 setState）；預設 streamer，
+// ACQ 案例改寫 mockSession 模擬 authUnknown/未登入後再解析。
+const mockStreamerSession = {
+  user: { role: "streamer", streamerId: "s1", twitchUserId: "1", displayName: "S" },
+  loading: false,
+  authUnknown: false,
+  logout: jest.fn(),
+};
+let mockSession: typeof mockStreamerSession | Record<string, unknown> = mockStreamerSession;
+jest.mock("@/features/auth/AuthContext", () => ({
+  useAuthSession: () => mockSession,
+}));
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
+
+beforeEach(() => {
+  mockSession = mockStreamerSession;
+});
+
 function makeVideo(overrides: Record<string, unknown> = {}) {
   return {
     id: "v1",
@@ -363,5 +384,67 @@ describe("VideosPage cards and pagination (AAQ characterization)", () => {
       "href",
       "https://clips.twitch.tv/clip1"
     );
+  });
+});
+
+// ACQ（ACL 殘餘）：auth 未確認前不抓清單（useState 資料 invalidate
+// 清不到舊身分），解析成 streamer 後才掛載抓取；未登入顯示 gate
+// 錯誤不抓。首幀 loading 初值 true，不閃「沒有影片」。
+describe("VideosPage auth gate (ACQ)", () => {
+  beforeEach(() => {
+    mockGetStreamerVideos.mockReset();
+    mockGetStreamerClips.mockReset();
+  });
+
+  it("authUnknown 期間顯示重試文案、不抓；解析後才抓", async () => {
+    mockGetStreamerVideos.mockResolvedValue({ data: [], totalPages: 1 });
+    mockSession = { user: null, loading: false, authUnknown: true, logout: jest.fn() };
+    const { rerender } = render(<VideosPage />);
+
+    expect(screen.getByText("authUnknownRetry")).toBeInTheDocument();
+    expect(mockGetStreamerVideos).not.toHaveBeenCalled();
+    expect(mockGetStreamerClips).not.toHaveBeenCalled();
+
+    mockSession = mockStreamerSession;
+    rerender(<VideosPage />);
+    expect(await screen.findByText(/noVideos/)).toBeInTheDocument();
+    expect(mockGetStreamerVideos).toHaveBeenCalledTimes(1);
+    expect(mockGetStreamerVideos).toHaveBeenCalledWith(1);
+  });
+
+  it("未登入顯示 gate 錯誤、不抓", () => {
+    mockSession = { user: null, loading: false, authUnknown: false, logout: jest.fn() };
+    render(<VideosPage />);
+
+    expect(screen.getByText("dashboardLoadFailed")).toBeInTheDocument();
+    expect(screen.getByText("dashboardFetchFailed")).toBeInTheDocument();
+    expect(mockGetStreamerVideos).not.toHaveBeenCalled();
+  });
+
+  it("首幀顯示載入中、不閃沒有影片（loading 初值 true）", async () => {
+    const pending = deferred<{ data: unknown[]; totalPages: number }>();
+    mockGetStreamerVideos.mockReturnValue(pending.promise);
+    // RTL render 會 flush effect（setLoadingVideos(true)），事後斷言
+    // 看不到首幀；Profiler onRender 在 commit 時快照 DOM 文字鎖首幀。
+    const snapshots: string[] = [];
+    render(
+      <React.Profiler
+        id="videos"
+        onRender={() => {
+          snapshots.push(document.body.textContent ?? "");
+        }}
+      >
+        <VideosPage />
+      </React.Profiler>
+    );
+
+    expect(screen.getByText("loadingVideos")).toBeInTheDocument();
+    expect(snapshots.some((text) => text.includes("loadingVideos"))).toBe(true);
+    expect(snapshots.filter((text) => text.includes("noVideos"))).toEqual([]);
+
+    await act(async () => {
+      pending.resolve({ data: [], totalPages: 1 });
+    });
+    expect(await screen.findByText(/noVideos/)).toBeInTheDocument();
   });
 });

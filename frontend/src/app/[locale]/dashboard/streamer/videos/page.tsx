@@ -15,11 +15,15 @@ import { ArrowLeft } from "lucide-react";
 
 import Link from "next/link";
 
+import { StreamerAuthGate } from "../StreamerAuthGate";
 import { ClipCards } from "./ClipCards";
 import { VideoCards } from "./VideoCards";
 import { VideosPagination } from "./VideosPagination";
 
-export default function VideosPage() {
+// ACQ：內容抽成 VideosContent 由 StreamerAuthGate 包住，auth 確認
+// 是 streamer 前不掛載不抓（資料存 useState，ACL invalidate 清不到
+// 舊身分清單，見 gate 註解）。
+function VideosContent() {
   const t = useTranslations("streamer");
 
   const tv = useTranslations("streamer.pages.videos");
@@ -35,7 +39,9 @@ export default function VideosPage() {
 
   const [videosTotalPages, setVideosTotalPages] = useState(1);
 
-  const [loadingVideos, setLoadingVideos] = useState(false);
+  // ACQ：初值 true。掛載後 effect 必定開始抓，false 會讓首幀先閃
+  // 「沒有影片」再變載入中（與 footprint 無資料閃爍同類）。
+  const [loadingVideos, setLoadingVideos] = useState(true);
 
   // Clips State
 
@@ -45,7 +51,7 @@ export default function VideosPage() {
 
   const [clipsTotalPages, setClipsTotalPages] = useState(1);
 
-  const [loadingClips, setLoadingClips] = useState(false);
+  const [loadingClips, setLoadingClips] = useState(true);
 
   // VB：載入失敗與「沒有內容」分開顯示，失敗保留原清單並提供重試
   const [videosError, setVideosError] = useState(false);
@@ -215,5 +221,13 @@ export default function VideosPage() {
         }
       />
     </main>
+  );
+}
+
+export default function VideosPage() {
+  return (
+    <StreamerAuthGate>
+      <VideosContent />
+    </StreamerAuthGate>
   );
 }
