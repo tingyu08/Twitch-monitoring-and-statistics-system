@@ -47,7 +47,7 @@ const BUDGETS = {
   defaultRouteFirstLoadKb: 220,
   routeFirstLoadKb: {
     "/[locale]/dashboard/streamer": 230,
-    "/[locale]/dashboard/viewer/[channelId]": 245,
+    "/[locale]/dashboard/viewer/[channelId]": 232,
   },
 };
 

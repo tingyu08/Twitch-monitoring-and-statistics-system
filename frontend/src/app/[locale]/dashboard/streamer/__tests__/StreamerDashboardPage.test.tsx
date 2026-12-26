@@ -344,7 +344,8 @@ describe("StreamerDashboardPage", () => {
     const main = screen.getByRole("main");
     expect(main).toContainElement(screen.getByTestId("dashboard-title"));
     expect(main).not.toContainElement(screen.getByTestId("streamer-header-stub"));
-    expect(main).not.toContainElement(screen.getByTestId("settings-closed"));
+    // 編輯器懶載入且首次開啟才掛載，未開啟前不在 DOM
+    expect(screen.queryByTestId("settings-closed")).not.toBeInTheDocument();
 
     // bootstrap 成功以 setQueryData 預填（含 summary），不 invalidate
     expect(mockSetQueryData).toHaveBeenCalledWith(
@@ -431,8 +432,10 @@ describe("StreamerDashboardPage", () => {
     expect(mockLogout).toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "manage-settings" }));
+    // 編輯器懶載入，首次開啟等 chunk 到達才掛載
+    const closeSettings = await screen.findByRole("button", { name: "close-settings" });
     expect(streamSettingsEditorProps?.isOpen).toBe(true);
-    await user.click(screen.getByRole("button", { name: "close-settings" }));
+    await user.click(closeSettings);
     expect(streamSettingsEditorProps?.isOpen).toBe(false);
     // AAL 特徵：bootstrap 只抓一次（effect 依賴不含 chartRange 等）
     expect(global.fetch).toHaveBeenCalledTimes(1);

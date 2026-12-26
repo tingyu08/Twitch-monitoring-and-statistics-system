@@ -1,5 +1,5 @@
 import { useRouter, usePathname, useParams } from "next/navigation";
-import { locales, type Locale } from "@/i18n";
+import { locales, type Locale } from "@/i18n-locales";
 import { useTransition } from "react";
 import { Globe } from "lucide-react";
 import { useTranslations } from "next-intl";

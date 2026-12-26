@@ -3975,7 +3975,8 @@ components:
         success: { type: boolean, enum: [true] }
         data:
           type: object
-          required: [api, cache, memory, queues, unavailable, redis, jobs, alerts, system, collectedAt]
+          required:
+            [api, cache, memory, queues, unavailable, redis, jobs, alerts, system, collectedAt]
           properties:
             api:
               type: object

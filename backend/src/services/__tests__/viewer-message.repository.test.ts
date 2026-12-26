@@ -396,6 +396,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       emotes: null,
+      badges: null,
       bits: 0,
     });
 
@@ -417,6 +418,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       emotes: null,
+      badges: null,
       bits: 0,
     });
     await jest.advanceTimersByTimeAsync(100);
@@ -650,6 +652,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       emotes: null,
+      badges: null,
       bits: 0,
     });
 
@@ -713,6 +716,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       emotes: null,
+      badges: null,
       bits: 0,
     });
     await jest.advanceTimersByTimeAsync(100);
@@ -854,6 +858,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       emotes: null,
+      badges: null,
       bits: 0,
     });
 
@@ -880,6 +885,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       emotes: null,
+      badges: null,
       bits: 0,
     });
 
@@ -902,6 +908,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       emotes: null,
+      badges: null,
       bits: 0,
     });
 
@@ -955,6 +962,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       emotes: null,
+      badges: null,
       bits: 0,
     });
 
@@ -1384,6 +1392,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       emotes: null,
+      badges: null,
       bits: 0,
     };
 
@@ -1408,7 +1417,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       ).mockResolvedValue(true);
       const resolveLookup = deferLookup(repo);
 
-      const savePromise = repo.saveMessage("demo", chatMessage as any);
+      const savePromise = repo.saveMessage("demo", chatMessage);
       const drainPromise = repo.drainForShutdown(5000);
       let drainDone = false;
       void drainPromise.then(() => {
@@ -1437,7 +1446,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       ).mockResolvedValue(true);
       const resolveLookup = deferLookup(repo);
 
-      const savePromise = repo.saveMessage("demo", chatMessage as any);
+      const savePromise = repo.saveMessage("demo", chatMessage);
       const drainPromise = repo.drainForShutdown(300);
       await jest.advanceTimersByTimeAsync(500);
 
@@ -2010,8 +2019,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
       messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       emotes: null,
+      badges: null,
       bits: 0,
-    } as any);
+    });
 
     expect(repo["messageBuffer"]).toHaveLength(1);
     expect(repo["messageBuffer"][0]!.viewerId).toBe("viewer-parsed");
@@ -2355,8 +2365,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
       messageType: "CHAT" as const,
       timestamp: new Date("2026-02-26T10:00:00.000Z"),
       emotes: null,
+      badges: null,
       bits: 0,
-    } as any);
+    });
     const drainPromise = repo.drainForShutdown(5000);
     // 未推進任何 timer，lookup 已派送
     expect(prisma.viewer.findMany).toHaveBeenCalledTimes(1);

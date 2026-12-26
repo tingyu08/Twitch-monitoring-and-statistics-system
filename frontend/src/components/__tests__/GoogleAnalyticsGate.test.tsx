@@ -7,8 +7,10 @@ import { act, render } from "@testing-library/react";
 
 import { GA_CONSENT_EVENT, GoogleAnalyticsGate, shouldLoadGa } from "../GoogleAnalyticsGate";
 
-jest.mock("@next/third-parties/google", () => ({
-  GoogleAnalytics: ({ gaId }: { gaId: string }) => <div data-testid="ga">{gaId}</div>,
+jest.mock("next/script", () => ({
+  __esModule: true,
+  default: ({ id, src }: { id?: string; src?: string }) =>
+    id === "_next-ga" ? <div data-testid="ga">{src}</div> : null,
 }));
 
 describe("shouldLoadGa (AEY #28)", () => {
@@ -30,7 +32,9 @@ describe("GoogleAnalyticsGate (AEY #28)", () => {
 
   it("renders GA immediately when requireConsent is false (current behavior)", () => {
     const { getByTestId } = render(<GoogleAnalyticsGate gaId="G-TEST" requireConsent={false} />);
-    expect(getByTestId("ga")).toBeInTheDocument();
+    expect(getByTestId("ga")).toHaveTextContent(
+      "https://www.googletagmanager.com/gtag/js?id=G-TEST"
+    );
   });
 
   it("withholds GA until the consent event when requireConsent is true", () => {

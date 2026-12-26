@@ -3,7 +3,6 @@
 import { useRef, type KeyboardEvent } from "react";
 
 import { useTranslations } from "next-intl";
-import { differenceInCalendarDays } from "date-fns";
 import { DateRangePicker } from "./DateRangePicker";
 
 export type TimeRange = "7" | "30" | "90" | "all" | "custom";
@@ -165,6 +164,7 @@ export function getRangeDays(range: TimeRange): number {
 }
 
 export function getCustomRangeDays(range: CustomDateRange): number {
-  // 日曆天數，跨 DST 不多算
-  return Math.abs(differenceInCalendarDays(range.endDate, range.startDate)) + 1;
+  // 日曆天數，跨 DST 不多算（UTC 日期分量相減，不匯入 date-fns 進首載）
+  const utc = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.abs(Math.round((utc(range.endDate) - utc(range.startDate)) / 86_400_000)) + 1;
 }

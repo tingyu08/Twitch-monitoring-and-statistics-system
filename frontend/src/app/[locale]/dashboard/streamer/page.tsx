@@ -16,7 +16,7 @@ import {
 import { useUiPreferences } from "@/features/streamer-dashboard/hooks/useUiPreferences";
 import { DashboardHeader } from "@/components";
 import { QuickActionsPanel } from "@/features/streamer-dashboard/components/QuickActionsPanel";
-import { StreamSettingsEditor } from "@/features/streamer-dashboard/components/StreamSettingsEditor";
+import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
 // 直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
@@ -49,6 +49,29 @@ const GameStatsChart = withChartBoundary(
   ["range"]
 );
 
+// 設定編輯器只在點「管理設定」後才需要，懶載入移出 first-load；
+// 首次開啟才掛載、之後保持掛載（關閉動畫與內部狀態行為不變）。
+// loading 須可見，否則慢網路下點了沒反應；chunk 失敗由局部
+// boundary 接住，不冒泡整頁。
+const StreamSettingsEditor = dynamic(
+  () =>
+    import("@/features/streamer-dashboard/components/StreamSettingsEditor").then(
+      (mod) => mod.StreamSettingsEditor
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        role="status"
+        aria-label="loading"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+      >
+        <div className="h-10 w-10 animate-spin rounded-full border-4 border-purple-200 border-t-purple-600" />
+      </div>
+    ),
+  }
+);
+
 export default function StreamerDashboard() {
   const t = useTranslations("streamer");
   const tCommon = useTranslations("common");
@@ -65,6 +88,7 @@ export default function StreamerDashboard() {
 
   // Epic 4 state
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsMounted, setSettingsMounted] = useState(false);
 
   const canFetch = !!activeUser && bootstrapLoaded;
 
@@ -194,13 +218,22 @@ export default function StreamerDashboard() {
 
           {/* Quick Actions Panel */}
           <div className="h-full">
-            <QuickActionsPanel onManageSettings={() => setIsSettingsOpen(true)} />
+            <QuickActionsPanel
+              onManageSettings={() => {
+                setSettingsMounted(true);
+                setIsSettingsOpen(true);
+              }}
+            />
           </div>
         </div>
       </main>
 
-      {/* Stream Settings Editor */}
-      <StreamSettingsEditor isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+      {/* Stream Settings Editor：首次開啟才掛載懶載入 chunk */}
+      {settingsMounted && (
+        <SectionErrorBoundary section="streamer-settings-editor" fallback={null}>
+          <StreamSettingsEditor isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />
+        </SectionErrorBoundary>
+      )}
     </div>
   );
 }

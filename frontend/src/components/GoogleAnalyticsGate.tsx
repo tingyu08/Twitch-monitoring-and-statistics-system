@@ -16,7 +16,7 @@
  * 永遠不載 GA；自訂設定路徑不寫 ga_consent；撤回同意不清除；
  * 橫幅文案未提 GA。
  */
-import { GoogleAnalytics } from "@next/third-parties/google";
+import Script from "next/script";
 import { useEffect, useState } from "react";
 
 export const GA_CONSENT_STORAGE_KEY = "ga_consent";
@@ -50,5 +50,29 @@ export function GoogleAnalyticsGate({
   }, [requireConsent]);
 
   if (!granted) return null;
-  return <GoogleAnalytics gaId={gaId} nonce={nonce} />;
+  // 不用 @next/third-parties/google：該入口把 Maps/YouTube/GTM 一起
+  // 打包進每頁 first-load，且不開放深層匯入。直接寫兩個 next/script，
+  // id、內容、nonce 與原元件輸出一致，載入時機不變（僅少了原元件
+  // 的 performance.mark 特性用量標記）。
+  return (
+    <>
+      <Script
+        id="_next-ga-init"
+        nonce={nonce}
+        dangerouslySetInnerHTML={{
+          __html: `
+          window['dataLayer'] = window['dataLayer'] || [];
+          function gtag(){window['dataLayer'].push(arguments);}
+          gtag('js', new Date());
+
+          gtag('config', '${gaId}');`,
+        }}
+      />
+      <Script
+        id="_next-ga"
+        src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`}
+        nonce={nonce}
+      />
+    </>
+  );
 }

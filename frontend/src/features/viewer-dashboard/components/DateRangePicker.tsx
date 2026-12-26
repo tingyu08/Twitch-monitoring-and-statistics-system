@@ -11,11 +11,39 @@ import {
   type KeyboardEvent,
   type RefObject,
 } from "react";
-import { DayPicker, type DateRange } from "react-day-picker";
-import { format, subDays, addDays, startOfDay, isBefore, differenceInCalendarDays } from "date-fns";
-import { zhTW, enUS } from "date-fns/locale";
-import { useTranslations, useLocale } from "next-intl";
-import "react-day-picker/dist/style.css";
+import dynamic from "next/dynamic";
+import type { DateRange } from "react-day-picker";
+import { useTranslations } from "next-intl";
+
+import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
+
+// 日曆本體懶載入：觸發鈕/狀態/焦點邏輯留首載，打開彈出層才載
+// DayPicker 與 date-fns locale。loading 固定尺寸避免彈出層跳動；
+// chunk 失敗由局部 boundary 接住（彈出層外殼與 Esc/焦點還原仍在）。
+const DateRangeCalendar = dynamic(
+  () => import("./DateRangeCalendar").then((mod) => mod.DateRangeCalendar),
+  {
+    ssr: false,
+    loading: () => <div role="status" aria-label="loading" className="h-[340px] w-[288px]" />,
+  }
+);
+
+// 首載不匯入 date-fns（format 會拖進預設語系）：以下日期運算
+// 手寫且語意與 date-fns 同名函式一致——日曆天差用 UTC 日期分量
+// 計算，跨 DST 不多算；startOfDay 取本地午夜。
+function startOfDay(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+}
+
+function differenceInCalendarDays(later: Date, earlier: Date): number {
+  const utc = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  return Math.round((utc(later) - utc(earlier)) / 86_400_000);
+}
+
+function formatMonthDay(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${pad(date.getMonth() + 1)}/${pad(date.getDate())}`;
+}
 
 // 自訂範圍上限（含頭尾天數），與後端 MAX_STATS_RANGE_DAYS 一致。
 export const MAX_CUSTOM_RANGE_DAYS = 365;
@@ -33,7 +61,7 @@ export function nextRange(prev: DateRange | undefined, clicked: Date): DateRange
   if (!prev?.from || prev.to) {
     return { from: day, to: undefined };
   }
-  const [from, to] = isBefore(day, prev.from) ? [day, prev.from] : [prev.from, day];
+  const [from, to] = day.getTime() < prev.from.getTime() ? [day, prev.from] : [prev.from, day];
   if (differenceInCalendarDays(to, from) + 1 > MAX_CUSTOM_RANGE_DAYS) {
     return { from: day, to: undefined };
   }
@@ -158,8 +186,6 @@ export function DateRangePicker({
   appliedRange = null,
 }: DateRangePickerProps) {
   const t = useTranslations("datePicker");
-  const localeStr = useLocale();
-  const dateFnsLocale = localeStr === "zh-TW" ? zhTW : enUS;
 
   // trigger 宣告 aria-haspopup=dialog，彈出層須有對應 role 與 id 供
   // aria-controls 指向（useId 避免多實例撞 id）。非 modal（無 trap），
@@ -215,9 +241,6 @@ export function DateRangePicker({
     setRange(undefined);
   }, [resetKey]);
 
-  const today = new Date();
-  const defaultMonth = subDays(today, 30);
-
   // trigger 顯示範圍——內部選取完整時優先（載入中的新目標）；半選
   // （只點起點後 Esc/點外部，range={from,to:undefined} 非 nullish）或已清
   // 時顯示仍生效的 appliedRange，active=false（預設範圍）不顯示。
@@ -248,74 +271,16 @@ export function DateRangePicker({
           tabIndex={-1}
           className="absolute z-50 mt-2 right-0 bg-white dark:bg-[#1a1b26] border border-purple-200 dark:border-white/10 rounded-lg shadow-xl p-4 min-w-[320px] outline-none"
         >
-          {/* 舊樣式用 v8 class 名（.rdp/.rdp-button 等）且 :global 寫在一般
-              style 內，瀏覽器不認得整條丟棄，深色規則從未生效（僅 caption_label
-              淺色規則活著，深色月份標題 #111827 疊深底幾乎看不見）。改 v9 class
-              名＋.dark 後代選擇器，只修深色、淺色靜態外觀不變（淺色紫 accent/36px
-              格子映射列殘餘待同意）。ABO：月份箭頭深淺色補 hover（只寫在 :hover
-              規則內、靜態外觀零變化，不違反淺色不變）；v9 箭頭停用用
-              aria-disabled 而非 disabled（Nav 原始碼核對），排除條件用前者；
-              深色 hover 同時把 accent 調亮，否則紫箭頭疊 #374151 對比不足。 */}
-          <style>
-            {`
-              .rdp-caption_label { color: #111827; font-weight: 600; }
-              .rdp-button_previous:hover:not([aria-disabled="true"]),
-              .rdp-button_next:hover:not([aria-disabled="true"]) {
-                background-color: #f3f4f6;
-                border-radius: 0.375rem;
-              }
-
-              /* 深色模式適配（.dark 在 html 上，後代選擇器有效） */
-              .dark .rdp-root {
-                --rdp-accent-color: #9333ea;
-                --rdp-accent-background-color: rgba(168, 85, 247, 0.2);
-                --rdp-today-color: #c084fc;
-                color: #e5e7eb;
-              }
-              .dark .rdp-caption_label { color: #f3f4f6; }
-              .dark .rdp-weekday { color: #9ca3af; opacity: 1; }
-              .dark .rdp-day:not(.rdp-selected):not(.rdp-disabled) .rdp-day_button:hover {
-                background-color: #374151;
-              }
-              .dark .rdp-button_previous:hover:not([aria-disabled="true"]),
-              .dark .rdp-button_next:hover:not([aria-disabled="true"]) {
-                background-color: #374151;
-                --rdp-accent-color: #c084fc;
-              }
-              /* 只選起點時 v9 無 range_start（需 from+to），selected 只有外框，補紫底白字 */
-              .dark .rdp-selected:not(.rdp-range_middle) .rdp-day_button {
-                background-color: var(--rdp-accent-color);
-                color: white;
-              }
-            `}
-          </style>
-          <DayPicker
-            mode="range"
-            defaultMonth={defaultMonth}
-            selected={range}
-            // 忽略 DayPicker 算好的範圍，只用點擊的日期自己組
-            onSelect={(_next, clicked) => setRange((prev) => nextRange(prev, clicked))}
-            locale={dateFnsLocale}
-            // 選了起點後，前後都只開放上限內的日期
-            disabled={
-              range?.from && !range?.to
-                ? [
-                    {
-                      after: new Date(
-                        Math.min(
-                          today.getTime(),
-                          addDays(range.from, MAX_CUSTOM_RANGE_DAYS - 1).getTime()
-                        )
-                      ),
-                    },
-                    { before: subDays(range.from, MAX_CUSTOM_RANGE_DAYS - 1) },
-                  ]
-                : { after: today }
-            }
-            numberOfMonths={1}
-            showOutsideDays
-            fixedWeeks
-          />
+          <SectionErrorBoundary
+            section="date-range-calendar"
+            fallback={<div className="h-[340px] w-[288px]" />}
+          >
+            <DateRangeCalendar
+              range={range}
+              maxRangeDays={MAX_CUSTOM_RANGE_DAYS}
+              onSelectDate={(clicked) => setRange((prev) => nextRange(prev, clicked))}
+            />
+          </SectionErrorBoundary>
           <DateRangeFooter
             range={range}
             onClear={() => {
@@ -399,8 +364,8 @@ function DateRangeTrigger({
       aria-label={
         range?.from && range?.to
           ? t("selected", {
-              start: format(range.from, "MM/dd"),
-              end: format(range.to, "MM/dd"),
+              start: formatMonthDay(range.from),
+              end: formatMonthDay(range.to),
             })
           : t("selectRange")
       }
@@ -417,7 +382,7 @@ function DateRangeTrigger({
     >
       {range?.from && range?.to ? (
         <>
-          {format(range.from, "MM/dd")} - {format(range.to, "MM/dd")}
+          {formatMonthDay(range.from)} - {formatMonthDay(range.to)}
         </>
       ) : (
         <>

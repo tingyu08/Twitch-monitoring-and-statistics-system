@@ -22,12 +22,13 @@
  *   - stats 路由集合未覆蓋 app-path-routes-manifest.json 的全部
  *     page 路由（僅排除 /_global-error，它不在 stats 內）→ 失敗；
  *   - build-manifest 無 rootMainFiles 或其 chunk 缺失 → 失敗。
- * 預算於 ADW 以 Turbopack 實測一次性校準（量測定義已變更，舊
- * webpack 推導最高 150.6KB、default 預算 175KB 不再適用）：實測
- * total 634.7 / rootMain 130.3 / 路由最高 viewer/[channelId] 229.3、
- * streamer 216.5、其餘最高 207.5，各加約 6–11% 餘裕。之後只降不升；
- * 首次 CI 若因 HEAD 漂移紅燈，看量測值校準一次並註明，不要直接
- * 調高數字求綠。
+ * 預算以 Turbopack 實測校準（量測定義已變更，舊 webpack 推導
+ * 最高 150.6KB、default 預算 175KB 不再適用），之後只降不升；
+ * 紅燈先看量測值找可懶載入/可刪的 chunk，不要直接調高數字求綠。
+ * 最近實測（日曆本體與設定編輯器懶載入、GA 改 next/script、
+ * 語系常數拆模組後）：total 666.7 / rootMain 130.3 /
+ * viewer/[channelId] 222.5、streamer 222.4、viewer 217.9；
+ * channelId 預算隨懶載入由 245 收緊至 232，日曆退回首載會被擋。
  *
  * 用法：node scripts/check-bundle-budget.js [nextDir]
  * 接線（frontend job Build step 之後）：
@@ -46,7 +47,7 @@ const BUDGETS = {
   defaultRouteFirstLoadKb: 220,
   routeFirstLoadKb: {
     "/[locale]/dashboard/streamer": 230,
-    "/[locale]/dashboard/viewer/[channelId]": 245,
+    "/[locale]/dashboard/viewer/[channelId]": 232,
   },
 };
 
