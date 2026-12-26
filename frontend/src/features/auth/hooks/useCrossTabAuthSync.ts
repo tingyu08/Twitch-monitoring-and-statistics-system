@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { getMe, type UserInfo } from "@/lib/api/auth";
 import { HttpClientError } from "@/lib/api/httpClient";
 
@@ -15,7 +15,8 @@ import { HttpClientError } from "@/lib/api/httpClient";
 export function useCrossTabAuthSync(
   user: UserInfo | null,
   setUser: (user: UserInfo | null) => void,
-  setError: (error: string | null) => void
+  setError: (error: string | null) => void,
+  authUnknownRef: RefObject<boolean>
 ) {
   const userRef = useRef<UserInfo | null>(null);
   useEffect(() => {
@@ -30,7 +31,14 @@ export function useCrossTabAuthSync(
     };
 
     const onStorage = (event: StorageEvent) => {
-      if (event.key === "logout_pending" && event.newValue === "true" && userRef.current) {
+      // ACL：authUnknown 期間 user 為 null 但畫面可能續顯前一位使用者
+      // 的內容（ACI），別分頁登出（換帳號的正常路徑第一步）也要離開，
+      // 否則最長約 120 秒仍顯示舊內容。一般未登入（401）不動作。
+      if (
+        event.key === "logout_pending" &&
+        event.newValue === "true" &&
+        (userRef.current || authUnknownRef.current)
+      ) {
         leaveAsLoggedOut();
       }
     };
@@ -71,5 +79,5 @@ export function useCrossTabAuthSync(
       window.removeEventListener("focus", revalidateOnReturn);
       document.removeEventListener("visibilitychange", revalidateOnReturn);
     };
-  }, [setUser, setError]);
+  }, [setUser, setError, authUnknownRef]);
 }

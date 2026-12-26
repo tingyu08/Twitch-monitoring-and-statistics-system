@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { viewerApi } from "@/lib/api/viewer";
@@ -8,7 +8,7 @@ import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 export default function ViewerConsentPage() {
   const router = useRouter();
-  const { user, loading, logout, isViewer } = useAuthSession();
+  const { user, loading, authUnknown, logout, isViewer } = useAuthSession();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const apiErrorMessage = useApiErrorMessage();
@@ -31,16 +31,26 @@ export default function ViewerConsentPage() {
     await logout();
   };
 
-  if (loading) {
+  // ACL：身分暫時無法確認（authUnknown）時比照其他頁顯示重試中，
+  // 不導回首頁；確定未登入/非 viewer 才導頁（移出 render 進 effect）。
+  const shouldRedirectHome = !loading && !authUnknown && (!user || !isViewer);
+  useEffect(() => {
+    if (shouldRedirectHome) {
+      router.push("/");
+    }
+  }, [shouldRedirectHome, router]);
+
+  if (loading || (authUnknown && !user)) {
     return (
       <main className="min-h-screen flex items-center justify-center">
-        <p className="text-gray-600">載入中...</p>
+        <p className="text-gray-600">
+          {authUnknown ? "暫時無法確認登入狀態，重試中…" : "載入中..."}
+        </p>
       </main>
     );
   }
 
   if (!user || !isViewer) {
-    router.push("/");
     return null;
   }
 

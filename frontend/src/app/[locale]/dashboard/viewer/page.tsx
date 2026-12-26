@@ -134,6 +134,18 @@ export default function ViewerDashboardPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  // ACL：authUnknown 分支必須在 query loading 之前。無資料時輪詢
+  // refetch 會讓 isLoading 再翻 true，舊順序下重試文案與整頁
+  // spinner 每輪互換閃爍。只提前 authUnknown，不提前整個 !user
+  //（初載/401 仍走下方 spinner/null）。
+  if (!user && authUnknown) {
+    return (
+      <main className="min-h-screen flex items-center justify-center">
+        <div className="animate-pulse theme-text-secondary">{t("common.authUnknownRetry")}</div>
+      </main>
+    );
+  }
+
   if (authLoading || loading) {
     return (
       <main className="min-h-screen flex items-center justify-center">
@@ -143,12 +155,7 @@ export default function ViewerDashboardPage() {
   }
 
   if (!user) {
-    // SF：authUnknown 顯示重試中而非空白頁
-    return authUnknown ? (
-      <main className="min-h-screen flex items-center justify-center">
-        <div className="animate-pulse theme-text-secondary">{t("common.authUnknownRetry")}</div>
-      </main>
-    ) : null;
+    return null;
   }
 
   const viewerUser = isViewer(user) ? user : null;

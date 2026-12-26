@@ -21,6 +21,7 @@ import {
   isViewer as checkIsViewer,
 } from "@/lib/api/auth";
 import { HttpClientError } from "@/lib/api/httpClient";
+import { queryClient } from "@/lib/queryClient";
 import { useExtensionSync } from "@/hooks/useExtensionSync";
 import { useCrossTabAuthSync } from "./hooks/useCrossTabAuthSync";
 
@@ -108,6 +109,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 的自己（同 useExtensionSync VS），背景重抓改走 ref（layout effect 同步）。
   const fetchUserRef = useRef<(() => Promise<void>) | null>(null);
 
+  // ACL：fetchUser 成功時要知道本次是否為 authUnknown 後的延遲解析，
+  // 跨分頁登出同步也要讀當下值；用 ref 鏡像避免 fetchUser 依賴
+  // authUnknown 而改變 identity（mount effect 會重打、繞過退避）。
+  const authUnknownRef = useRef(false);
+  useEffect(() => {
+    authUnknownRef.current = authUnknown;
+  }, [authUnknown]);
+
   const fetchUser = useCallback(async () => {
     // 防止並發請求
     if (isFetchingRef.current) {
@@ -118,8 +127,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     try {
       isFetchingRef.current = true;
-      setLoading(true);
-      setError(null);
+      // ACL：loading 只代表初載（初始 true、首次 settle 後恆 false）。
+      // 背景重試再翻 true 會讓首頁/viewer/settings/footprint 整頁
+      // 載入中卸載內容（ACI 只修了 channel 頁）；重試期間各頁靠
+      // authUnknown 續顯。error 同理只在成功時清，重試開始不動 state。
 
       const userData = await getMeWithRetry();
 
@@ -127,6 +138,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      if (authUnknownRef.current) {
+        // ACL：延遲解析期間無 auth gate 的 query（viewer 清單、
+        // channel-detail、revenue）可能已用舊 cookie 把前一位
+        // 使用者的資料抓進快取（key 多數不含身分），別分頁換帳號後
+        // 會續顯舊資料至下次輪詢。inactive 直接移除（重掛重抓），
+        // active 只 invalidate 背景重抓：同帳號續顯不閃 spinner、
+        // 不卸載選擇器（resetQueries 會退回 ACI 之前）。
+        queryClient.removeQueries({ type: "inactive" });
+        void queryClient.invalidateQueries();
+      }
+      setError(null);
       setAuthUnknown(false);
       setAuthRateLimited(false);
       setUser(userData);
@@ -202,7 +224,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [fetchUser]);
 
-  useCrossTabAuthSync(user, setUser, setError);
+  useCrossTabAuthSync(user, setUser, setError, authUnknownRef);
 
   const isStreamer = useMemo(() => user !== null && checkIsStreamer(user), [user]);
   const isViewer = useMemo(() => user !== null && checkIsViewer(user), [user]);

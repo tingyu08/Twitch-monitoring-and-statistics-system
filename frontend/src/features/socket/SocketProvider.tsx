@@ -98,10 +98,11 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
   // Connect/disconnect based on user authentication - only when user actually changes
   // 第 3 輪審查 L4：這裡刻意不處理「已登入使用者 A 切換成已登入使用者 B」——
-  // 同一個 SPA 生命週期裡碰不到：fetchUser 只在 mount 時跑一次（AuthContext），
-  // refresh 在正式程式碼裡沒有呼叫端，logout 會整頁跳轉，login 是 OAuth 整頁
-  // 重導；user 只會從 null 變成 A。另一個分頁登入成 B 時，這個分頁的 user
-  // 根本不會變，重連邏輯也修不到那種情況，所以不在這裡加防禦性分支。
+  // 同一個 SPA 生命週期裡碰不到：fetchUser 只在 mount 與 authUnknown 背景
+  // 重試時跑（ACL），refresh 在正式程式碼裡沒有呼叫端，logout 會整頁跳轉，
+  // login 是 OAuth 整頁重導；user 只會從 null 變成某人。authUnknown 期間
+  // 從未連線，延遲解析成 B 時走 null→B 的 connect() 並重取 token，不會
+  // 以舊身分連線，所以不在這裡加防禦性分支。
   useEffect(() => {
     const userChanged = prevUserRef.current !== user;
     const wasLoggedIn = !!prevUserRef.current;

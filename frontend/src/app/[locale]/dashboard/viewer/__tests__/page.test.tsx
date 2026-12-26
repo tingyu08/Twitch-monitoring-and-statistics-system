@@ -81,6 +81,20 @@ describe("ViewerDashboardPage", () => {
     expect(spinner).toBeInTheDocument();
   });
 
+  it("authUnknown 且 query 載入中時顯示重試文案而非 spinner (ACL)", () => {
+    (viewerApi.getFollowedChannels as jest.Mock).mockImplementation(() => new Promise(() => {}));
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: null,
+      loading: false,
+      authUnknown: true,
+    });
+
+    const { container } = renderWithQueryClient(<ViewerDashboardPage />);
+
+    expect(screen.getByText("common.authUnknownRetry")).toBeInTheDocument();
+    expect(container.querySelector(".animate-spin")).not.toBeInTheDocument();
+  });
+
   it("displays empty message when no channels", async () => {
     // Setup API mock first
     (viewerApi.getFollowedChannels as jest.Mock).mockResolvedValue([]);

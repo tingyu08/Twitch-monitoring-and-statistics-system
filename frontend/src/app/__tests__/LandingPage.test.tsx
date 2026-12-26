@@ -90,6 +90,48 @@ describe("LandingPage", () => {
     });
   });
 
+  // ACL：authUnknown 背景重試期間 loading 為 false，首頁續顯內容
+  //（429 時登入鈕仍可用），不再整頁載入中卸載。
+  describe("authUnknown 背景重試狀態", () => {
+    it("429 限流時續顯登入按鈕、不顯示載入中 (ACL)", async () => {
+      mockUseAuthSession.mockReturnValue({
+        user: null,
+        loading: false,
+        error: "rate limited",
+        authUnknown: true,
+        authRateLimited: true,
+        logout: jest.fn(),
+        refresh: jest.fn(),
+        isStreamer: false,
+        isViewer: false,
+      });
+      render(<LandingPage />);
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: "home.loginButton" })).toBeInTheDocument();
+      });
+      expect(screen.queryByText("common.loading")).not.toBeInTheDocument();
+    });
+
+    it("非 429 時顯示重試文案、不顯示載入中 (ACL)", async () => {
+      mockUseAuthSession.mockReturnValue({
+        user: null,
+        loading: false,
+        error: "server error",
+        authUnknown: true,
+        authRateLimited: false,
+        logout: jest.fn(),
+        refresh: jest.fn(),
+        isStreamer: false,
+        isViewer: false,
+      });
+      render(<LandingPage />);
+      await waitFor(() => {
+        expect(screen.getByText("common.authUnknownRetry")).toBeInTheDocument();
+      });
+      expect(screen.queryByText("common.loading")).not.toBeInTheDocument();
+    });
+  });
+
   describe("錯誤狀態", () => {
     beforeEach(() => {
       mockUseAuthSession.mockReturnValue({

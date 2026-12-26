@@ -58,6 +58,14 @@ describe("ViewerConsentPage", () => {
     expect(mockHttpClient).not.toHaveBeenCalled();
   });
 
+  it("authUnknown 時顯示重試中、不導回首頁 (ACL)", () => {
+    setSession({ user: null, isViewer: false, authUnknown: true });
+    render(<ViewerConsentPage />);
+    expect(screen.getByText("暫時無法確認登入狀態，重試中…")).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "同意並繼續" })).not.toBeInTheDocument();
+  });
+
   it("未登入導回首頁且不渲染同意鈕", () => {
     setSession({ user: null, isViewer: false });
     render(<ViewerConsentPage />);

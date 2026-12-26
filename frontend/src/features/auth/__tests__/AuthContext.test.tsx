@@ -1,6 +1,7 @@
 import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { HttpClientError, RequestTimeoutError } from "@/lib/api/httpClient";
+import { queryClient } from "@/lib/queryClient";
 import userEvent from "@testing-library/user-event";
 import {
   AuthProvider,
@@ -1175,5 +1176,136 @@ describe("AuthContext / AuthProvider", () => {
     expect(localStorage.getItem("foo")).toBeNull();
     expect(localStorage.getItem("logout_pending")).toBe("true");
     expect(sessionStorage.getItem("foo")).toBeNull();
+  });
+
+  // ACL：loading 只代表初載。背景重試 pending 期間不得翻 true
+  //（否則首頁等整頁載入中卸載內容），error 也不在重試開始先清。
+  it("背景重試 pending 期間 loading 維持 false、error 不先清 (ACL)", async () => {
+    jest.useFakeTimers();
+    try {
+      let resolveRetry!: (value: unknown) => void;
+      mockGetMe
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              resolveRetry = resolve;
+            })
+        );
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(7000);
+      });
+      expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15000);
+      });
+      expect(mockGetMe).toHaveBeenCalledTimes(5);
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+      expect(screen.getByTestId("error").textContent).toContain("server error");
+      await act(async () => {
+        resolveRetry(makeViewer());
+        await jest.advanceTimersByTimeAsync(0);
+      });
+      expect(screen.getByTestId("user").textContent).toBe("Tab User");
+      expect(screen.getByTestId("error").textContent).toBe("");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  // ACL：authUnknown 延遲解析時，期間無 auth gate 的 query 可能已用
+  // 舊 cookie 抓進前一位使用者的資料；inactive 移除、active invalidate。
+  it("authUnknown 延遲解析移除 inactive 快取並 invalidate (ACL)", async () => {
+    jest.useFakeTimers();
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+    try {
+      queryClient.setQueryData(["acl-inactive"], { stale: true });
+      mockGetMe
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockResolvedValueOnce(makeViewer());
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(7000);
+      });
+      expect(queryClient.getQueryData(["acl-inactive"])).toEqual({ stale: true });
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(15000);
+      });
+      expect(screen.getByTestId("user").textContent).toBe("Tab User");
+      expect(queryClient.getQueryData(["acl-inactive"])).toBeUndefined();
+      expect(invalidateSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      invalidateSpy.mockRestore();
+      queryClient.clear();
+      jest.useRealTimers();
+    }
+  });
+
+  it("一般初載成功不清快取、不 invalidate (ACL)", async () => {
+    const invalidateSpy = jest.spyOn(queryClient, "invalidateQueries");
+    try {
+      queryClient.setQueryData(["acl-inactive"], { stale: true });
+      mockGetMe.mockResolvedValueOnce(makeViewer());
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await waitFor(() => {
+        expect(screen.getByTestId("user").textContent).toBe("Tab User");
+      });
+      expect(queryClient.getQueryData(["acl-inactive"])).toEqual({ stale: true });
+      expect(invalidateSpy).not.toHaveBeenCalled();
+    } finally {
+      invalidateSpy.mockRestore();
+      queryClient.clear();
+    }
+  });
+
+  // ACL：authUnknown 期間畫面可能續顯舊內容，別分頁登出也要離開
+  //（jsdom 不能驗導頁，以 leaveAsLoggedOut 清 error 為觀察點；
+  // 一般 401 未登入不動作由 AAM 測試鎖住）。
+  it("authUnknown 期間 storage 登出事件清 error 離開 (ACL)", async () => {
+    jest.useFakeTimers();
+    try {
+      mockGetMe
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503))
+        .mockRejectedValueOnce(new HttpClientError("server error", 503));
+      render(
+        <AuthProvider>
+          <Consumer />
+        </AuthProvider>
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(7000);
+      });
+      expect(screen.getByTestId("authUnknown").textContent).toBe("true");
+      expect(screen.getByTestId("error").textContent).toContain("server error");
+      await act(async () => {
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: "logout_pending", newValue: "true" })
+        );
+      });
+      expect(screen.getByTestId("error").textContent).toBe("");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

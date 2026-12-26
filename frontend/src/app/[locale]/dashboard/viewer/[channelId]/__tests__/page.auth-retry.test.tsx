@@ -168,12 +168,13 @@ describe("ViewerChannelStatsPage auth-unknown background retry (ACI)", () => {
     days30.focus();
     expect(document.activeElement).toBe(days30);
 
-    // 15 秒後背景重試：loading 翻 true、getMe 第五次 pending
+    // 15 秒後背景重試：getMe 第五次 pending；ACL 後 loading 只代表
+    // 初載、背景重試不再翻 true（根治整頁載入中卸載內容）
     await act(async () => {
       jest.advanceTimersByTime(15000);
     });
     expect(mockGetMe).toHaveBeenCalledTimes(5);
-    expect(probe).toHaveAttribute("data-loading", "true");
+    expect(probe).toHaveAttribute("data-loading", "false");
     expect(probe).toHaveAttribute("data-auth-unknown", "true");
     // 選擇器同一節點未卸載、焦點保留、內容續顯
     expect(screen.getByRole("radiogroup")).toBe(radiogroup);
