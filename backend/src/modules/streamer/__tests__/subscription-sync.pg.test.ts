@@ -1,13 +1,13 @@
 /**
- * subscription-sync 訂閱趨勢舊表 fallback 的真 PostgreSQL 整合測試
- * 。
+ * subscription-sync 訂閱趨勢的真 PostgreSQL 整合測試。
  *
- * revenue-stats.pg.test.ts 已覆蓋 subscription_snapshots 的 LAG delta；
- * 本檔補：視窗內無 snapshot 時退回 channel_daily_stats（subsTotal 非
- * null 才取、cutoff 邊界含當天、排序）、snapshot 在 lagStart 之前不
- * 擋 fallback、snapshot 存在時不讀舊表、無 channel 回空、未知 range
- * 退回 30 天。TEST_POSTGRES_URL 未設時整檔 skip（CI 已設 postgres:17）；
- * 本機 PGlite 須 --runInBand，CI 為準。
+ * 趨勢只讀 subscription_snapshots；channel_daily_stats 舊訂閱列
+ * 已停寫、不再 fallback（歷史列處置待盤點決定，見
+ * prisma/migrations/README.md）。本檔鎖定：只有舊表列時回空且
+ * 不用舊表補缺日（附正向對照證明查詢真的有跑）、snapshot 的
+ * LAG delta 與 lagStart 邊界、無 channel 回空、未知 range 退回
+ * 30 天窗。TEST_POSTGRES_URL 未設時整檔 skip（CI 已設
+ * postgres:17）；本機 PGlite 須 --runInBand，CI 為準。
  */
 
 jest.mock("../../../db/prisma", () =>
@@ -63,7 +63,7 @@ async function seedSnapshot(streamerId: string, daysAgo: number, total: number):
   );
 }
 
-describePg("subscription-sync 趨勢 fallback（PostgreSQL）", () => {
+describePg("subscription-sync 訂閱趨勢（PostgreSQL）", () => {
   beforeAll(async () => {
     await pg.init();
   });
@@ -72,26 +72,26 @@ describePg("subscription-sync 趨勢 fallback（PostgreSQL）", () => {
     await pg.teardown(prisma);
   });
 
-  it("無 snapshot：退回舊表，cutoff 邊界含、subsTotal null 列排除、窗外不取", async () => {
+  it("只有舊表列：回空不 fallback，正向對照證明查詢有跑", async () => {
     const streamerId = "streamer-subsync-legacy";
     const channelId = "channel-subsync-legacy";
     await seedStreamerChannel(streamerId, channelId);
-    // 7d cutoff = 6 天前；snapshot 恰在 lagStart（7 天前）只進內層查詢、
-    // 外層窗外，不擋 fallback（外層條件寫反會讓它擋住或混入）
+    // snapshot 恰在 lagStart（7 天前）只進內層 LAG、外層窗外；
+    // 舊表列在視窗內也不取（fallback 已移除）
     await seedSnapshot(streamerId, 7, 999);
-    await seedDailySubs(channelId, 7, 90, 1);
     await seedDailySubs(channelId, 6, 100, 10);
-    await seedDailySubs(channelId, 5, null, null);
     await seedDailySubs(channelId, 3, 120, null);
     await seedDailySubs(channelId, 0, 130, 10);
 
     const trend = await getSubscriptionTrend(streamerId, "7d");
-    expect(trend.data).toEqual([
-      { date: dayKey(6), subsTotal: 100, subsDelta: 10 },
-      { date: dayKey(3), subsTotal: 120, subsDelta: null },
-      { date: dayKey(0), subsTotal: 130, subsDelta: 10 },
-    ]);
-    expect(trend).toMatchObject({ range: "7d", currentDataDays: 3, availableDays: 3 });
+    expect(trend.data).toEqual([]);
+    expect(trend).toMatchObject({ range: "7d", currentDataDays: 0, availableDays: 0 });
+
+    // 正向對照：補一筆視窗內 snapshot 就查得到（delta 對 lagStart
+    // 那筆算），證明上面的空不是 seed 失效或查詢沒跑
+    await seedSnapshot(streamerId, 6, 1000);
+    const withSnapshot = await getSubscriptionTrend(streamerId, "7d");
+    expect(withSnapshot.data).toEqual([{ date: dayKey(6), subsTotal: 1000, subsDelta: 1 }]);
   });
 
   it("視窗內有 snapshot：只讀 snapshot，不混舊表", async () => {
@@ -100,7 +100,9 @@ describePg("subscription-sync 趨勢 fallback（PostgreSQL）", () => {
     await seedStreamerChannel(streamerId, channelId);
     await seedSnapshot(streamerId, 2, 200);
     await seedSnapshot(streamerId, 1, 210);
+    // 同日舊列不混入；無 snapshot 的日子也不用舊表補
     await seedDailySubs(channelId, 1, 555, 55);
+    await seedDailySubs(channelId, 4, 444, 44);
 
     const trend = await getSubscriptionTrend(streamerId, "7d");
     expect(trend.data).toEqual([
@@ -116,11 +118,14 @@ describePg("subscription-sync 趨勢 fallback（PostgreSQL）", () => {
     const streamerId = "streamer-subsync-range";
     const channelId = "channel-subsync-range";
     await seedStreamerChannel(streamerId, channelId);
-    // 30 天窗 cutoff = 29 天前：29 天前含、30 天前不含
-    await seedDailySubs(channelId, 30, 10, 1);
+    // 30 天窗 cutoff = 29 天前：29 天前含、30 天前只進 LAG 不進
+    // 外層（delta 15 證明 30 天前那列存在、只是被外層排除）；
+    // 舊表列不取。bogus 被當 7d 會少一列、當 90d 會多一列
+    await seedSnapshot(streamerId, 30, 10);
+    await seedSnapshot(streamerId, 29, 25);
     await seedDailySubs(channelId, 29, 20, 2);
     const trend = await getSubscriptionTrend(streamerId, "bogus");
     expect(trend.range).toBe("bogus");
-    expect(trend.data).toEqual([{ date: dayKey(29), subsTotal: 20, subsDelta: 2 }]);
+    expect(trend.data).toEqual([{ date: dayKey(29), subsTotal: 25, subsDelta: 15 }]);
   });
 });

@@ -41,11 +41,11 @@
 
 ## #19 待套 migration 套用（VPS 操作）
 
-- 現況：`PROJECT-STATUS.md`（2026-12-26）列 7 支近期 migration 是否已在
-  VPS 套用待確認。其中後 5 支（`20261225120000` 起）只在未 push 的
+- 現況：`PROJECT-STATUS.md` 列 8 支近期 migration 是否已在
+  VPS 套用待確認。其中後 6 支（`20261225120000` 起）只在未 push 的
   本地 commit 裡（#40）、正常部署不可能已送上 VPS；前 2 支是否已套以
   部署 log 的 `pending migrations:` 為準。注意：用現行舊映像跑
-  `prisma migrate status` 看不到後 5 支，會誤報「無待套用」：
+  `prisma migrate status` 看不到後 6 支，會誤報「無待套用」：
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
   `20261225120000_add_refresh_token_families`、
@@ -54,16 +54,19 @@
   `20261226030000_add_numeric_range_check_constraints`（61 欄數值範圍
   CHECK，排在前一支之後）、`20261226120000_aeq_dead_fields_phase1`
   （只加 `messageText` DEFAULT ''；死欄/死表刪除與日期型別轉換是 phase 2，
-  待本批上線穩定後另一個部署，不可合併）。
+  待本批上線穩定後另一個部署，不可合併）、
+  `20261227010000_fix_message_text_default_and_fk_guards`（修前一支
+  guard 寫死 public 的漏加 DEFAULT 與 FK guard 只比 conname 的漏建，
+  正式環境等同 no-op，排在前一支之後套）。
 - 已備：`deploy/vps/deploy_entry.sh` 不跑 migration、換版前檢查未套用
   migration 並中止；production 健康檢查比對映像內 migrations 目錄與
   `_prisma_migrations`，有未套用時 `/api/health` 回 503 並自動回滾。
   套用/復原步驟見 `backend/prisma/migrations/README.md`（含 CHECK 兩支的
   盤點查詢與 `migrate resolve` 復原、AEQ phase 2 前置盤點）。
-- 待決選項：(a) 離峰一次依序套完 7 支再部署；(b) 分批套（先索引/佇列/
+- 待決選項：(a) 離峰一次依序套完 8 支再部署；(b) 分批套（先索引/佇列/
   family，CHECK 兩支另開離峰窗口）；(c) 延後——但延後等於新碼不能部署
   （新版入口換版前中止；VPS 若還是舊入口則健康檢查擋下並回滾），且
-  #40 的 commit 繼續累積。後 5 支套用做法二選一：手動把新版 git
+  #40 的 commit 繼續累積。後 6 支套用做法二選一：手動把新版 git
   archive 解到 VPS（`~/twitch-release`）再依 migrations README 套用；
   或先 push 讓部署中止、套用後再重新部署。
 - 建議：(a) 或 (b)，套用前先確認 #26 備份可用；CHECK 兩支套用前後依

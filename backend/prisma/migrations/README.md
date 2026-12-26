@@ -391,3 +391,17 @@ FROM cheer_daily_agg WHERE date !~ '^\d{4}-\d{2}-\d{2}$';
    （`::date` 比較/寫入、`date::text`/`MAX(date)::text` 讀取）。
 4. 復原：phase 2 刪欄/刪表不可逆，靠套用前備份還原；不要在未備份、
    未盤點、phase 1 尚未穩定時執行。
+
+## guard 不可假設 schema（20261227010000）
+
+`20261226120000` 的 guard 寫死 `table_schema = 'public'`，非 public
+schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳過
+`messageText` DEFAULT，flush INSERT 整批失敗；另兩支 FK guard 只比
+`pg_constraint.conname`，同名約束在其他 schema 存在時也會靜默跳過
+本 schema 的 FK。`20261227010000_fix_message_text_default_and_fk_guards`
+以無 guard 的 `SET DEFAULT`（冪等、找不到就大聲失敗）與 `conrelid`
+限定檢查補齊，正式環境等同 no-op，排在 `20261226120000` 之後套用。
+之後寫 migration guard：不可寫死 `'public'`，查約束必須以
+`conrelid` 限定本表；能冪等直寫的就不要 guard。防回歸測試：
+`backend/src/types/__tests__/migration-schema-replay.pg.test.ts`
+（第一個 schema 還在時重放第二個）。

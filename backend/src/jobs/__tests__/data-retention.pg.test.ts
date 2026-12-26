@@ -50,7 +50,7 @@ jest.mock("../../utils/job-write-guard", () => {
 import { prisma } from "../../db/prisma";
 import { createPgTestDb, describePg } from "../../../test-helpers/pg-test-db";
 import { DataRetentionJob } from "../data-retention.job";
-import { getJobStatusSnapshot } from "../../utils/job-status";
+import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
 
 const pg = createPgTestDb("retention_msg_pg");
 
@@ -112,6 +112,12 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
     await pg.exec(`DELETE FROM viewer_channel_messages`);
     await pg.exec(`DELETE FROM watch_time_recalc_queue`);
     await pg.exec(`DELETE FROM refresh_token_families`);
+    await pg.exec(`DELETE FROM cheer_events`);
+    await pg.exec(`DELETE FROM privacy_audit_logs`);
+    await pg.exec(`DELETE FROM channel_daily_stats`);
+    await pg.exec(`DELETE FROM channels WHERE id LIKE 'channel-orphan-%'`);
+    await pg.exec(`DELETE FROM streamers WHERE id = 'streamer-retention-pg'`);
+    resetJobStatusForTests();
     mockGuardReturns.length = 0;
   });
 
@@ -211,6 +217,118 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
 
     // runStep 吞步驟錯誤：只看資料在某步壞掉時仍可能綠，job-status 必須全成功
     const status = getJobStatusSnapshot().find((entry) => entry.jobName === "data-retention");
-    expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 6, lastFailed: 0 });
+    expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 7, lastFailed: 0 });
+  });
+
+  it("保留清理步驟：env 未設不動資料，設定後清過期身分/IP 與零參照孤兒頻道", async () => {
+    const now = Date.now();
+    const old = new Date(now - 40 * DAY_MS).toISOString();
+    const recent = new Date(now - DAY_MS).toISOString();
+    await pg.exec(
+      `INSERT INTO streamers (id, "twitchUserId", "displayName", "updatedAt")
+       VALUES ('streamer-retention-pg', 'twitch-streamer-retention', 'RetentionStreamer', CURRENT_TIMESTAMP)`
+    );
+    await pg.exec(
+      `INSERT INTO cheer_events (id, "streamerId", "twitchUserId", "userName", bits, "cheeredAt")
+       VALUES ('cheer-old', 'streamer-retention-pg', 'fan-old', 'FanOld', 100, $1::timestamp),
+              ('cheer-recent', 'streamer-retention-pg', 'fan-recent', 'FanRecent', 50, $2::timestamp)`,
+      [old, recent]
+    );
+    await pg.exec(
+      `INSERT INTO privacy_audit_logs (id, "viewerId", action, details, "ipAddress", "userAgent", "timestamp")
+       VALUES ('audit-old', $1, 'consent_updated', '{}', '203.0.113.1', 'UA-old', $2::timestamp),
+              ('audit-recent', $1, 'consent_updated', '{}', '203.0.113.2', 'UA-recent', $3::timestamp)`,
+      [VIEWER_ID, old, recent]
+    );
+    // 零參照孤兒頻道 vs 有 daily stats 參照的孤兒頻道
+    await pg.exec(
+      `INSERT INTO channels (id, "twitchChannelId", "channelName", source, "isMonitored", "updatedAt")
+       VALUES ('channel-orphan-free', 'twitch-orphan-free', 'orphanfree', 'external', false, CURRENT_TIMESTAMP),
+              ('channel-orphan-ref', 'twitch-orphan-ref', 'orphanref', 'external', false, CURRENT_TIMESTAMP)`
+    );
+    await pg.exec(
+      `INSERT INTO channel_daily_stats (id, "channelId", date, "updatedAt")
+       VALUES ('cds-orphan-ref', 'channel-orphan-ref', $1::timestamp, CURRENT_TIMESTAMP)`,
+      [recent.slice(0, 10) + " 00:00:00"]
+    );
+
+    const envKeys = [
+      "CHEER_IDENTITY_RETENTION_DAYS",
+      "PRIVACY_AUDIT_IP_RETENTION_DAYS",
+      "ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS",
+    ] as const;
+    const saved = envKeys.map((key) => process.env[key]);
+    try {
+      for (const key of envKeys) delete process.env[key];
+      await new DataRetentionJob().execute();
+      // env 未設：三段清理都不發 SQL，資料原封不動；write guard
+      // 只有訊息刪除那批（0 筆）
+      expect(
+        mockGuardReturns
+          .filter(([key]) => key === "data-retention:delete-messages")
+          .map(([, r]) => r)
+      ).toEqual([0]);
+      const cheerBefore = await pg.query<{ id: string; twitchUserId: string | null }>(
+        `SELECT id, "twitchUserId" FROM cheer_events ORDER BY id`
+      );
+      expect(cheerBefore).toEqual([
+        { id: "cheer-old", twitchUserId: "fan-old" },
+        { id: "cheer-recent", twitchUserId: "fan-recent" },
+      ]);
+      expect(
+        await pg.query(`SELECT id FROM channels WHERE id LIKE 'channel-orphan-%'`)
+      ).toHaveLength(2);
+
+      process.env.CHEER_IDENTITY_RETENTION_DAYS = "30";
+      process.env.PRIVACY_AUDIT_IP_RETENTION_DAYS = "30";
+      process.env.ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS = "true";
+      mockGuardReturns.length = 0;
+      resetJobStatusForTests();
+      await new DataRetentionJob().execute();
+
+      // 訊息刪除 0 + 三段清理各 1 筆，證明步驟真的接上
+      expect(
+        mockGuardReturns
+          .filter(([key]) => key === "data-retention:delete-messages")
+          .map(([, r]) => r)
+      ).toEqual([0, 1, 1, 1]);
+      const cheerAfter = await pg.query<{
+        id: string;
+        twitchUserId: string | null;
+        userName: string | null;
+        isAnonymous: boolean;
+        bits: number;
+      }>(
+        `SELECT id, "twitchUserId", "userName", "isAnonymous", bits FROM cheer_events ORDER BY id`
+      );
+      expect(cheerAfter).toEqual([
+        { id: "cheer-old", twitchUserId: null, userName: null, isAnonymous: true, bits: 100 },
+        {
+          id: "cheer-recent",
+          twitchUserId: "fan-recent",
+          userName: "FanRecent",
+          isAnonymous: false,
+          bits: 50,
+        },
+      ]);
+      const auditAfter = await pg.query<{ id: string; ipAddress: string | null }>(
+        `SELECT id, "ipAddress" FROM privacy_audit_logs ORDER BY id`
+      );
+      expect(auditAfter).toEqual([
+        { id: "audit-old", ipAddress: null },
+        { id: "audit-recent", ipAddress: "203.0.113.2" },
+      ]);
+      const orphanAfter = await pg.query<{ id: string }>(
+        `SELECT id FROM channels WHERE id LIKE 'channel-orphan-%'`
+      );
+      expect(orphanAfter).toEqual([{ id: "channel-orphan-ref" }]);
+      const status = getJobStatusSnapshot().find((entry) => entry.jobName === "data-retention");
+      expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 7, lastFailed: 0 });
+    } finally {
+      envKeys.forEach((key, i) => {
+        if (saved[i] === undefined) delete process.env[key];
+        else process.env[key] = saved[i];
+      });
+    }
   });
 });

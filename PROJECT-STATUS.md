@@ -39,7 +39,7 @@
   但不比原 30 秒差；viewer 匯出 zip 下載前端上限 180 秒（client
   兜底，ABZ）同理，Vercel 路由層與 VPS 反向代理會不會提早切斷
   慢速下載待確認（代理先切走既有下載失敗文案、非靜默損壞）。
-- 近期 migration 是否已在 VPS 套用待確認（後 5 支只在未 push 的本地
+- 近期 migration 是否已在 VPS 套用待確認（後 6 支只在未 push 的本地
   commit、正常部署不可能已上 VPS，舊映像跑 `prisma migrate status` 會
   誤報無待套用；前 2 支以部署 log 的 `pending migrations:` 為準；
   未套用部署會中止，詳見 `docs/technical/pending-decisions.md` #19）：
@@ -53,7 +53,10 @@
   CHECK，排在前一支之後、離峰套用）、
   `20261226120000_aeq_dead_fields_phase1`（AEQ #57 phase 1，只加
   `messageText` DEFAULT ''；死欄/死表刪除與日期型別轉換待本批上線
-  穩定後 phase 2 第二次部署）。共 7 支，套用順序與復原步驟見
+  穩定後 phase 2 第二次部署）、
+  `20261227010000_fix_message_text_default_and_fk_guards`（修前一支
+  guard 寫死 public schema 的漏加 DEFAULT，並補 FK guard 只比
+  conname 的漏建；正式環境等同 no-op）。共 8 支，套用順序與復原步驟見
   `backend/prisma/migrations/README.md`。
 - 下方「最新發布」起至歷史更新紀錄為 2026-02-14 以前的歷史紀錄，
   其中的百分比、時程與功能宣稱不代表現況（已逐處標示更正）。

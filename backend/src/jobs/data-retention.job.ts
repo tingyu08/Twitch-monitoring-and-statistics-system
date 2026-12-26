@@ -246,8 +246,8 @@ export class DataRetentionJob {
     this.isRunning = true;
     logger.info("DataRetention", "開始執行資料保留任務...");
 
-    // 4 個步驟各自 try/catch，前一步失敗（例如帳號刪除拋錯）
-    // 不再跳過 90 天訊息清除與降採樣；最後依失敗步驟總結，有失敗記 error。
+    // 各步驟各自 try/catch，前一步失敗（例如帳號刪除拋錯）
+    // 不再跳過後面的清除與降採樣；最後依失敗步驟總結，有失敗記 error。
     const failedSteps: string[] = [];
     let stepCount = 0;
     // 帳號刪除 inner failed>0 讓該步驟算失敗一步（不混
@@ -274,7 +274,7 @@ export class DataRetentionJob {
     // 記目前步驟供 log 定位）
     const disarmWatchdog = armJobStuckWatchdog(JOB_STATUS_NAME, DAILY_JOB_STUCK_MS, () => stage);
     try {
-      // 1. 執行到期的帳號刪除請求
+      // 執行到期的帳號刪除請求
       await runStep("帳號刪除", async () => {
         logger.info("DataRetention", "檢查到期的刪除請求...");
         const deletionResult = await accountDeletionService.executeExpiredDeletions();
@@ -290,7 +290,7 @@ export class DataRetentionJob {
         );
       });
 
-      // 2. 清理過期的匯出檔案
+      // 清理過期的匯出檔案
       await runStep("匯出檔案清理", async () => {
         logger.info("DataRetention", "清理過期的匯出檔案...");
         const { cleaned, failed } = await dataExportService.cleanupExpiredExports();
@@ -306,7 +306,7 @@ export class DataRetentionJob {
         );
       });
 
-      // 3. 清理過期聊天室訊息（保留 90 天，使用分批刪除避免鎖表）
+      // 清理過期聊天室訊息（保留 90 天，使用分批刪除避免鎖表）
       await runStep("過期訊息清除", async () => {
         const ninetyDaysAgo = new Date();
         ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - RAW_MESSAGE_RETENTION_DAYS);
@@ -354,7 +354,7 @@ export class DataRetentionJob {
         await purgeOrphanChannels();
       });
 
-      // 4. stream_metrics 超過保留天數的合併為每場每小時一筆
+      // stream_metrics 超過保留天數的合併為每場每小時一筆
       await runStep("stream_metrics 降採樣", async () => {
         const metricCutoff = new Date(Date.now() - STREAM_METRIC_RAW_RETENTION_DAYS * DAY_MS);
         const { merged: mergedMetricHours, hasRemaining } =
