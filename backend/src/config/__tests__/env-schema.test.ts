@@ -149,10 +149,10 @@ describe("env-schema defaults (WA/WM/XX/YF)", () => {
     ALERT_COOLDOWN_MS: 60 * 60 * 1000,
     ALERT_JOB_CONSECUTIVE_FAILURES: 3,
     EXCHANGE_CLIENT_IP_SECRET_REQUIRED: false,
-    SESSION_ABSOLUTE_MAX_DAYS: undefined,
-    CHEER_IDENTITY_RETENTION_DAYS: undefined,
-    PRIVACY_AUDIT_IP_RETENTION_DAYS: undefined,
-    ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS: false,
+    SESSION_ABSOLUTE_MAX_DAYS: 30,
+    CHEER_IDENTITY_RETENTION_DAYS: 365,
+    PRIVACY_AUDIT_IP_RETENTION_DAYS: 90,
+    ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS: true,
     TWITCH_CLIENT_ID: undefined,
     TWITCH_CLIENT_SECRET: undefined,
     AGGREGATE_DAILY_MESSAGES_CRON: undefined,
@@ -615,5 +615,33 @@ describe("AEX #32 EXCHANGE_CLIENT_IP_SECRET_REQUIRED", () => {
       readEnv("SESSION_ABSOLUTE_MAX_DAYS", { SESSION_ABSOLUTE_MAX_DAYS: "0.5" })
     ).toThrow();
     expect(readEnv("SESSION_ABSOLUTE_MAX_DAYS", { SESSION_ABSOLUTE_MAX_DAYS: "30" })).toBe(30);
+  });
+  it("定案預設：未設即啟用（30/365/90 天、孤兒清除），0/false 停用", () => {
+    expect(readEnv("SESSION_ABSOLUTE_MAX_DAYS", {})).toBe(30);
+    expect(readEnv("CHEER_IDENTITY_RETENTION_DAYS", {})).toBe(365);
+    expect(readEnv("PRIVACY_AUDIT_IP_RETENTION_DAYS", {})).toBe(90);
+    expect(readEnv("ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS", {})).toBe(true);
+    // 0 在 schema 內轉 undefined，消費端不需各自判斷
+    expect(
+      readEnv("SESSION_ABSOLUTE_MAX_DAYS", { SESSION_ABSOLUTE_MAX_DAYS: "0" })
+    ).toBeUndefined();
+    expect(
+      readEnv("CHEER_IDENTITY_RETENTION_DAYS", { CHEER_IDENTITY_RETENTION_DAYS: "0" })
+    ).toBeUndefined();
+    expect(
+      readEnv("PRIVACY_AUDIT_IP_RETENTION_DAYS", { PRIVACY_AUDIT_IP_RETENTION_DAYS: "0" })
+    ).toBeUndefined();
+    expect(
+      readEnv("ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS", {
+        ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS: "false",
+      })
+    ).toBe(false);
+    // 留空等同未設（啟用預設），不是停用
+    expect(readEnv("CHEER_IDENTITY_RETENTION_DAYS", { CHEER_IDENTITY_RETENTION_DAYS: "" })).toBe(
+      365
+    );
+    expect(() =>
+      readEnv("CHEER_IDENTITY_RETENTION_DAYS", { CHEER_IDENTITY_RETENTION_DAYS: "-1" })
+    ).toThrow();
   });
 });

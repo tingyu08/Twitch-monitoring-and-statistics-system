@@ -1,22 +1,23 @@
 /**
- * 保留清理工程準備（預設全不啟用）。
+ * 保留清理（預設啟用，2026-12-27 定案；env 設 0/false 停用）。
  *
- * - CHEER_IDENTITY_RETENTION_DAYS 有設才跑：過期 cheer 明細把
- *   贊助者身分（twitchUserId/userName）清 null 並標匿名，bits 與列
- *   保留（收益彙總不變；但 Top 贊助者排行變成近 N 天，見文件）。
+ * - CHEER_IDENTITY_RETENTION_DAYS（預設 365，0 停用）：過期 cheer
+ *   明細把贊助者身分（twitchUserId/userName）清 null 並標匿名，
+ *   bits 與列保留（收益彙總不變；但 Top 贊助者排行變成近 N 天）。
  *   message 現行寫入已固定 null，不在此處理。
- * - PRIVACY_AUDIT_IP_RETENTION_DAYS 有設才跑：過期稽核列清
- *   ipAddress/userAgent，action/timestamp 稽核本身保留。
- * - ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS=true 才跑：只刪
- *   streamerId IS NULL（刪帳改 external 的線索）且停用、無追蹤、
- *   且全部 14 個關聯皆零參照的 channel 列。參照過濾在取批之前，
- *   每批必為可刪列，不會被有參照的候選擋住後面的孤兒。單句
- *   DELETE 的 NOT EXISTS 與刪除同 statement；但 statement 開始後
- *   才插入的子列不在檢查範圍，仍可能被外鍵 cascade 連帶刪除，
- *   這是已知殘餘（要根治須先鎖候選列再複查）。有參照的殘留列
- *   不動，保留政策待使用者拍板（文件列選項）。
+ * - PRIVACY_AUDIT_IP_RETENTION_DAYS（預設 90，0 停用）：過期稽核
+ *   列清 ipAddress/userAgent，action/timestamp 稽核本身保留。
+ * - ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS（預設啟用，false 關）：
+ *   只刪 streamerId IS NULL（刪帳改 external 的線索）且停用、
+ *   無追蹤、且全部 14 個關聯皆零參照的 channel 列。參照過濾在
+ *   取批之前，每批必為可刪列，不會被有參照的候選擋住後面的孤兒。
+ *   單句 DELETE 的 NOT EXISTS 與刪除同 statement；但 statement
+ *   開始後才插入的子列不在檢查範圍，仍可能被外鍵 cascade 連帶
+ *   刪除，這是已知殘餘（要根治須先鎖候選列再複查）。有參照的
+ *   殘留列不動：開過台的刪帳頻道必有 stream_sessions 等參照，
+ *   頻道名仍會留存，不宣稱刪帳殘留已結案（見文件）。
  * 分批更新的 WHERE 含「欄位仍非 null」，每批必收斂、不無限迴圈。
- * 建議天數與啟用前檢查（備份、影響筆數查詢）見 docs/technical/pending-decisions.md。
+ * 定案記錄與改回方式見 docs/technical/pending-decisions.md。
  */
 import { Prisma } from "@prisma/client";
 
@@ -84,9 +85,11 @@ export async function cleanupPrivacyAuditIpRetention(now = new Date()): Promise<
   );
 }
 
-// 孤兒清除用小批次：部分關聯表沒有 channelId 開頭的索引，每刪一列
+// 孤兒清除用小批次：viewer_channel_daily_stats、
+// extension_heartbeat_dedups、watch_time_recalc_queue、
+// viewer_dashboard_layouts 沒有 channelId 開頭的索引，每刪一列
 // 外鍵 cascade 都要在那些表各找一次；批次太大可能撞 statement
-// timeout 且每天在同一處失敗。啟用前應評估補索引。
+// timeout 且每天在同一處失敗。候選極少、批次 200 足夠，不補索引。
 const ORPHAN_CHANNEL_BATCH_SIZE = 200;
 
 export async function purgeOrphanChannels(): Promise<number> {

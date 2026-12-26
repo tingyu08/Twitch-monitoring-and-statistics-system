@@ -6,6 +6,7 @@ import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { createRateLimitStore } from "../../utils/rate-limit-store";
 import { verifyTokenForRateLimitKey } from "../../utils/jwt.utils";
 import { getStringField } from "../../utils/request-values";
+import { logger } from "../../utils/logger";
 
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 const isDev = process.env.NODE_ENV === "development";
@@ -83,20 +84,56 @@ export const logoutLimiter = rateLimit({
  * 驗簽通過才以客戶端 IP 為 key；未設定密鑰或驗簽失敗退回 req.ip
  * （直打後端/經 rewrite 的請求無法偽造他人 IP 桶）。
  */
+// 驗簽生效狀態 log：後端有 secret 不證明前端有設同值（沒設就沒有
+// header、值不同就驗不過，兩者都默默退回共用桶）。首次驗簽成功記
+// 一次 info 供部署驗證；有 secret 卻驗不過時節流 warn（每小時至多
+// 一筆，附累計數分辨缺 header 與簽章錯），不印 IP 與簽章。
+const EXCHANGE_VERIFY_WARN_INTERVAL_MS = 60 * 60 * 1000;
+const exchangeVerifyStats = { success: 0, missingHeader: 0, badSignature: 0 };
+let exchangeVerifyLogged = false;
+let exchangeVerifyLastWarnAt = 0;
+
+function logExchangeVerifyOutcome(outcome: keyof typeof exchangeVerifyStats): void {
+  exchangeVerifyStats[outcome] += 1;
+  if (process.env.NODE_ENV !== "production") return;
+  if (outcome === "success") {
+    if (!exchangeVerifyLogged) {
+      exchangeVerifyLogged = true;
+      logger.info("AuthRateLimit", "exchange 客戶端 IP 簽章驗證已生效，限流以客戶端 IP 計數");
+    }
+    return;
+  }
+  const now = Date.now();
+  if (now - exchangeVerifyLastWarnAt < EXCHANGE_VERIFY_WARN_INTERVAL_MS) return;
+  exchangeVerifyLastWarnAt = now;
+  logger.warn(
+    "AuthRateLimit",
+    `exchange 客戶端 IP 簽章未驗證通過，限流退回共用來源 IP 計數；` +
+      `累計成功 ${exchangeVerifyStats.success}、缺 header ${exchangeVerifyStats.missingHeader}、` +
+      `簽章不符 ${exchangeVerifyStats.badSignature}。` +
+      `請確認前端與後端 EXCHANGE_CLIENT_IP_SECRET 同值且前端已重新部署。`
+  );
+}
+
 export function getExchangeRateLimitKey(req: Request): string {
   const secret = process.env.EXCHANGE_CLIENT_IP_SECRET;
   const clientIp = req.headers?.["x-exchange-client-ip"];
   const signature = req.headers?.["x-exchange-client-ip-signature"];
-  if (
-    secret &&
-    typeof clientIp === "string" &&
-    isIP(clientIp) &&
-    typeof signature === "string" &&
-    /^[0-9a-f]{64}$/.test(signature)
-  ) {
-    const expected = createHmac("sha256", secret).update(clientIp).digest();
-    if (timingSafeEqual(expected, Buffer.from(signature, "hex"))) {
+  if (secret) {
+    if (typeof clientIp !== "string" || typeof signature !== "string") {
+      logExchangeVerifyOutcome("missingHeader");
+    } else if (
+      isIP(clientIp) &&
+      /^[0-9a-f]{64}$/.test(signature) &&
+      timingSafeEqual(
+        createHmac("sha256", secret).update(clientIp).digest(),
+        Buffer.from(signature, "hex")
+      )
+    ) {
+      logExchangeVerifyOutcome("success");
       return ipKeyGenerator(clientIp);
+    } else {
+      logExchangeVerifyOutcome("badSignature");
     }
   }
   return ipKeyGenerator(req.ip ?? "");

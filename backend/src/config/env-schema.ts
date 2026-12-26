@@ -99,13 +99,30 @@ function optionalNumericField(options: NumericOptions = {}): z.ZodType<number | 
 }
 
 /**
- * 布林欄位：只收 "true"/"false"，未設為 false。
+ * 布林欄位：只收 "true"/"false"，未設回 defaultValue（預設 false）。
  * 不放寬大小寫或 1/yes：server.ts、jobs/index.ts 仍以 === "true" 判斷
  * （本批不能改），放寬會讓兩邊判斷不一致；設錯字直接啟動失敗，
- * 好過悄悄當 false 或悄悄啟用。
+ * 好過悄悄當 false 或悄悄啟用。預設 true 的欄位留空等於啟用，
+ * 要關閉必須明寫 false。
  */
-function booleanField(): z.ZodType<boolean> {
-  return z.union([z.undefined(), z.enum(["true", "false"])]).transform((value) => value === "true");
+function booleanField(defaultValue = false): z.ZodType<boolean> {
+  return z
+    .union([z.undefined(), z.enum(["true", "false"])])
+    .transform((value) => (value === undefined ? defaultValue : value === "true"));
+}
+
+/**
+ * 有預設天數、且可停用的保留期限欄位：未設回 defaultDays，
+ * 設 0 回 undefined（停用）。0 在 schema 內就轉掉，消費端只認
+ * undefined，不必各自判斷——漏判一處，截止點會變成現在而清光資料。
+ * 注意回滾陷阱：舊版 schema 下限為 1 且嚴格，.env 寫了 0 再回滾
+ * 舊容器會起不來；本版穩定前要停用改設上限值（兩版都合法）。
+ */
+function retentionDaysField(defaultDays: number, max: number): z.ZodType<number | undefined> {
+  return z
+    .union([z.undefined(), numericSchema({ min: 0, max })])
+    .pipe(z.union([z.undefined(), z.number().int("必須是整數")]))
+    .transform((value) => (value === undefined ? defaultDays : value === 0 ? undefined : value));
 }
 
 /**
@@ -697,10 +714,11 @@ const FIELDS = {
   // 今天被忽略的無效值就啟動失敗，風險不對稱。NODE_ENV 檢查留呼叫端。
   TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: lenient(booleanField(), BOOLEAN_HINT, false),
 
-  // ── 待使用者拍板項的工程準備。
-  // 全部預設不改變現行行為：告警預設關、session 絕對上限與保留天數
-  // 未設=不啟用、頻道清除預設關、exchange secret 預設不強制。
-  // 決定點與建議值見 docs/technical/pending-decisions.md。
+  // ── 待使用者拍板項的工程準備與已定案預設。
+  // 告警預設關、exchange secret 預設不強制（啟用順序見文件，
+  // 先兩邊設好 secret 才開 REQUIRED）；session 絕對上限 30 天、
+  // 保留天數 365/90 天、孤兒頻道清除預設啟用（2026-12-27 定案，
+  // 設 0 或 false 可關，見 docs/technical/pending-decisions.md）。
   ALERT_ENABLED: strict(booleanField(), BOOLEAN_HINT),
   ALERT_WEBHOOK_URL: strict(z.string().optional(), "https URL 字串"),
   ALERT_EVALUATION_INTERVAL_MS: strict(
@@ -717,25 +735,23 @@ const FIELDS = {
   ),
   EXCHANGE_CLIENT_IP_SECRET_REQUIRED: strict(booleanField(), BOOLEAN_HINT),
   // 進 SQL make_interval(days => …)：必須整數，0.5 會讓登入/換發全失敗。
+  // 未設預設 30 天，0 = 停用（schema 內轉 undefined）。
   SESSION_ABSOLUTE_MAX_DAYS: strict(
-    optionalNumericField({ min: 1, max: 3650 }).pipe(
-      z.union([z.undefined(), z.number().int("必須是整數")])
-    ),
-    "必須是 1–3650 的整數"
+    retentionDaysField(30, 3650),
+    "必須是 0–3650 的整數（0 = 停用）"
   ),
+  // 未設預設 365 天，0 = 停用。
   CHEER_IDENTITY_RETENTION_DAYS: strict(
-    optionalNumericField({ min: 1, max: 36500 }).pipe(
-      z.union([z.undefined(), z.number().int("必須是整數")])
-    ),
-    "必須是 1–36500 的整數"
+    retentionDaysField(365, 36500),
+    "必須是 0–36500 的整數（0 = 停用）"
   ),
+  // 未設預設 90 天，0 = 停用。
   PRIVACY_AUDIT_IP_RETENTION_DAYS: strict(
-    optionalNumericField({ min: 1, max: 36500 }).pipe(
-      z.union([z.undefined(), z.number().int("必須是整數")])
-    ),
-    "必須是 1–36500 的整數"
+    retentionDaysField(90, 36500),
+    "必須是 0–36500 的整數（0 = 停用）"
   ),
-  ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS: strict(booleanField(), BOOLEAN_HINT),
+  // 未設預設啟用，false 關閉。
+  ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS: strict(booleanField(true), BOOLEAN_HINT),
 
   // ── Twitch 憑證與 cron 表達式，字串直通 ──────────────
   // 未設/空/純空白回 undefined，預設與必填語意留呼叫端（cron 預設在

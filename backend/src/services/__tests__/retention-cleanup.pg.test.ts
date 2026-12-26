@@ -202,7 +202,7 @@ describePg("retention cleanup raw SQL（真 PostgreSQL）", () => {
     const serviceSource = readFileSync(join(__dirname, "../retention-cleanup.service.ts"), "utf8");
     const checkedTables = [
       ...serviceSource.matchAll(
-        /NOT EXISTS \(\s*SELECT 1 FROM (\w+) WHERE "channelId" = c2\.id\s*\)/g
+        /NOT EXISTS \(\s*SELECT 1 FROM (\w+) WHERE "channelId" = ch\.id\s*\)/g
       ),
     ]
       .map((match) => match[1])

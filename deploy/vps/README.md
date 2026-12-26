@@ -85,9 +85,12 @@ VPS 上的 `~/twitch/.env`（不在 repo 裡）部署前確認：
 - **env 設錯會偽裝成 migration 問題**：env 嚴格欄位非法時，換版前
   一次性檢查容器會失敗，log 顯示未套用 migration 或檢查失敗，
   真正原因看 `~/twitch-deploy.log` 內的 env 驗證錯誤，先修 env 再部署。
-- `EXCHANGE_CLIENT_IP_SECRET` 若有設，VPS 與 Vercel 必須同值
-  （exchange 限流以客戶端 IP 計數的共用密鑰）；未設時以來源 IP 計數
-  且 production 啟動會 warn。
+- `EXCHANGE_CLIENT_IP_SECRET`：VPS 與 Vercel 必須同值（exchange 限流
+  以客戶端 IP 計數的共用密鑰）；未設時以來源 IP 計數且 production
+  啟動會 warn。啟用強制（`EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true`）
+  的順序：先兩邊設好同值並重新部署前端，登入一次確認後端 log 出現
+  驗簽生效訊息，最後才在 VPS `.env` 開 REQUIRED 並重建容器；
+  詳見 `docs/technical/pending-decisions.md`。
 
 ## 手動重新部署
 
@@ -97,6 +100,13 @@ sh deploy/vps/deploy.sh /path/dir   # 部署指定目錄
 ```
 
 `deploy.sh` 需從 repo checkout 執行（VPS 上的 `~/twitch-release` 不再包含它）。
+
+CI 部署閘門包含 frontend/e2e/e2e-fullstack 且無 bypass；真緊急、
+CI 紅燈一時修不好又必須上線後端時，用個人 SSH 手動餵 tar 給入口：
+本機 `sh deploy/vps/release_tar.sh > /tmp/release.tar`，再
+`ssh ubuntu@<VPS> 'sh ~/bin/twitch-deploy-entry' < /tmp/release.tar`
+（入口的 forced command 與部署鎖照常生效）。事後仍要修好 CI 紅燈，
+否則下一次自動部署繼續被擋。
 
 ## CI 只部署 main 最新提交（第 6 輪審查 CE／CF）
 
@@ -252,7 +262,8 @@ repo 內只有範本，VPS 現行 `~/twitch/docker-compose.yml`、`.env`、
    與 repo 版比對（此時還沒有部署 log 可看）。
    **換了 VPS 就還沒接上 CI**：`.github/workflows/ci.yml` 的
    `deploy-backend` 寫死 `VPS_HOST` 與 `VPS_HOST_KEY`（主機
-   公鑰），repo secret `VPS_DEPLOY_KEY` 是部署私鑰，三者都要
+   公鑰），`vps-production` environment secret `VPS_DEPLOY_KEY`
+   是部署私鑰（不要放 repo secret），三者都要
    更新成新機的值；只改 ci.yml 不在後端變更偵測路徑內，
    首次部署用 `workflow_dispatch` 手動觸發驗證，之後 push
    main 才會自動部署。
@@ -443,11 +454,13 @@ DB 備份過期為止，不要輪換完成就刪。密鑰不可印出或貼進
   EventSub 訂閱 → 改 `.env` 新 secret → 啟動後端（會以
   新 secret 重新訂閱）→ 確認訂閱建立、開台事件有進來。
 - **`EXCHANGE_CLIENT_IP_SECRET`**：VPS 與 Vercel 必須同值，
-  兩邊同批更換；不一致期間 exchange 限流計數會失準。
+  兩邊同批更換；不一致期間 exchange 限流計數會失準，後端 log
+  會節流 warn 並附缺 header／簽章不符累計數。
 - **部署 SSH 金鑰**：新公鑰加進 `authorized_keys`（同樣
   `restrict,command="sh /home/ubuntu/bin/twitch-deploy-entry"`），
-  更新 GitHub Actions secret 後手動觸發一次部署驗證，
-  成功才移除舊公鑰。
+  私鑰只放 `vps-production` environment secret（不要放 repo
+  secret，CI 的 `deploy-key-scope-check` 會警告），手動觸發一次
+  部署並確認「Deploy to VPS」步驟 success 後才移除舊公鑰。
 - **DB 密碼**：先在 DB 改角色密碼，再同步 `.env`／`db.env`
   並重建後端容器；順序顛倒會讓後端連不上 DB。
 

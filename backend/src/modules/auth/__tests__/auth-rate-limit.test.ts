@@ -12,6 +12,10 @@ jest.mock("../../../utils/jwt.utils", () => ({
   verifyTokenForRateLimitKey: jest.fn(),
 }));
 
+jest.mock("../../../utils/logger", () => ({
+  logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
+}));
+
 import type { Request } from "express";
 import { createHmac } from "crypto";
 import {
@@ -119,5 +123,41 @@ describe("exchange rate limit key (VH)", () => {
         })
       )
     ).toBe("ip:203.0.113.10");
+  });
+  it("production 驗簽狀態 log：首次成功記 info，未驗證節流 warn 附累計數", () => {
+    const originalNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "production";
+    process.env.EXCHANGE_CLIENT_IP_SECRET = "test-secret";
+    try {
+      jest.isolateModules(() => {
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const fresh = require("../auth-rate-limit") as typeof import("../auth-rate-limit");
+        const { logger } =
+          // eslint-disable-next-line @typescript-eslint/no-require-imports
+          require("../../../utils/logger") as typeof import("../../../utils/logger");
+        const info = logger.info as jest.Mock;
+        const warn = logger.warn as jest.Mock;
+        info.mockClear();
+        warn.mockClear();
+        // 缺 header（前端未設 secret）先 warn 一筆，節流內不重複
+        fresh.getExchangeRateLimitKey(makeExchangeReq({}));
+        fresh.getExchangeRateLimitKey(makeExchangeReq({}));
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][1]).toContain("缺 header 1");
+        expect(warn.mock.calls[0][1]).not.toContain(clientIp);
+        // 首次驗簽成功記 info，之後不重複
+        const signed = {
+          "x-exchange-client-ip": clientIp,
+          "x-exchange-client-ip-signature": sign(clientIp),
+        };
+        fresh.getExchangeRateLimitKey(makeExchangeReq(signed));
+        fresh.getExchangeRateLimitKey(makeExchangeReq(signed));
+        expect(info).toHaveBeenCalledTimes(1);
+        expect(info.mock.calls[0][1]).toContain("驗證已生效");
+      });
+    } finally {
+      if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = originalNodeEnv;
+    }
   });
 });

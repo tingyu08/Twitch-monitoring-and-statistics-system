@@ -346,11 +346,23 @@ export class DataRetentionJob {
         logger.info("DataRetention", `清理了 ${deleted} 筆過期 refresh family`);
       });
 
-      // 保留清理與孤兒頻道清除（env 未設/關閉時
-      // 函式直接回 0、不發 SQL，預設行為不變）
-      await runStep("保留清理（cheer 身分/稽核 IP/孤兒頻道）", async () => {
+      // 保留清理與孤兒頻道清除（預設啟用：cheer 身分 365 天、
+      // 稽核 IP 90 天、零參照孤兒頻道；env 設 0/false 停用時
+      // 函式直接回 0、不發 SQL）。三段拆開，任一段失敗不連帶
+      // 跳過另外兩段；先印實際生效設定，事後查 log 可確認口徑。
+      logger.info(
+        "DataRetention",
+        `保留清理設定：cheer 身分 ${readEnv("CHEER_IDENTITY_RETENTION_DAYS") ?? "停用"} 天、` +
+          `稽核 IP ${readEnv("PRIVACY_AUDIT_IP_RETENTION_DAYS") ?? "停用"} 天、` +
+          `孤兒頻道清除 ${readEnv("ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS") ? "啟用" : "停用"}`
+      );
+      await runStep("cheer 身分保留清理", async () => {
         await cleanupCheerIdentityRetention();
+      });
+      await runStep("稽核 IP 保留清理", async () => {
         await cleanupPrivacyAuditIpRetention();
+      });
+      await runStep("孤兒頻道清除", async () => {
         await purgeOrphanChannels();
       });
 

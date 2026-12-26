@@ -2,8 +2,10 @@
 
 本文件是「工程已備、決定未做」事項的**單一權威清單**，共 22 項，
 編號沿用評分扣分項編號。每項寫明：現況、已做的工程準備（開關/env
-名與預設）、需使用者決定的選項、建議值、啟用順序與風險。所有機制預設
-不啟用或維持現行行為；未拍板前不要自行切換任何一項。數字與檔名以
+名與預設）、需使用者決定的選項、建議值、啟用順序與風險。未拍板前
+不要自行切換任何一項；2026-12-27 使用者指示 24 項「直接修」，依各節
+建議選項定案實作者，於該節標「已定案」並記錄如何改回，供事後調整。
+數字與檔名以
 2026-12-27 的 repo 實際內容為準，會隨後續批次變動的數字
 （#19、#40）附查法、不要當固定值引用。
 
@@ -18,16 +20,16 @@
 | 24  | OAuth scope 拆分                 | 安全/產品  | bot 專用授權 + 觀眾最小 scope        |
 | 25  | 隱私政策聯絡信箱                 | 法遵       | 定案：用已公開作者信箱（repo 已改）  |
 | 26  | DB 備份機制                      | VPS 操作   | 定案：每日備份腳本已備（待 VPS 啟用）|
-| 27  | 刪帳 channels 殘留               | 產品/隱私  | 先開零參照清除                       |
+| 27  | 刪帳 channels 殘留               | 產品/隱私  | 已定案：零參照清除預設啟用           |
 | 28  | GA 同意閘門                      | 法遵/產品  | 啟用 GA 前先開閘門並補缺口           |
 | 29  | 隱私開關 10 項語意               | 產品/隱私  | 逐項定語意，前端先加隱藏欄位         |
-| 31  | 贊助者姓名/稽核 IP 保留期限      | 隱私       | cheer 365 天、稽核 IP 90 天          |
-| 32  | EXCHANGE secret 強制             | 安全       | 兩邊設好 secret 後開 REQUIRED        |
-| 33  | session 絕對上限                 | 安全       | 30 天                                |
-| 35  | 部署金鑰綁 GitHub Environment    | 安全/操作  | 依三步驟遷移並刪 repo secret         |
+| 31  | 贊助者姓名/稽核 IP 保留期限      | 隱私       | 已定案：預設 365/90 天啟用           |
+| 32  | EXCHANGE secret 強制             | 安全       | 已定案順序，待兩邊設 secret 後開     |
+| 33  | session 絕對上限                 | 安全       | 已定案：預設 30 天啟用               |
+| 35  | 部署金鑰綁 GitHub Environment    | 安全/操作  | 已定案：換新金鑰遷移，待操作         |
 | 37  | git 歷史中的匯出 zip             | 法遵/操作  | 先確認內容性質再決定是否改寫歷史     |
 | 40  | push 後 CI 與部署確認            | 操作       | 兩次 push 結果已記錄，下次 push 再查 |
-| 42  | 前端/e2e 紅燈擋部署              | CI 政策    | 維持或只加 frontend（待選）          |
+| 42  | 前端/e2e 紅燈擋部署              | CI 政策    | 已定案：三 job 全擋部署              |
 | 52  | 觀看時數單一來源                 | 資料模型   | 先 C 後 B，§5 六項逐項拍板           |
 | 63  | 主動告警通道                     | 可觀測性   | 選一個 webhook 通道 + 外部 uptime    |
 | 69  | 登入逾時預算                     | 平台確認   | 先確認 Vercel/代理上限再調前端       |
@@ -206,18 +208,16 @@
 
 ## #27 刪帳 channels 殘留
 
-- 現況：刪帳把 streamer 頻道改 external、streamerId=null；有追蹤者繼續
-  監控，無追蹤者由同步 job 停用但列與歷史殘留。
-- 已備：`ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS=true`（預設關）時，
-  data-retention 只刪 streamerId IS NULL、external、已停用、且全部關聯
-  零參照的 channel 列（不 cascade 刪任何歷史）。有參照的殘留列不動。
-- 待決選項三選一：(1) 保留現行（其他觀眾歷史完整）；(2) 只刪零參照列
-  （已備，開啟即可）；(3) 匿名化頻道名等識別欄位（需另做，影響其他觀眾
-  看到的歷史名稱）。
-- 建議：先開 (2)；(3) 視隱私預期再議。直接刪有參照的列會連帶刪其他
-  觀眾的統計/訊息/摘要，不建議。
-- 風險：(3) 會改動其他使用者看到的歷史名稱；(1) 則刪帳者頻道名長期
-  殘留。
+- **已定案（2026-12-27）**：選項 (2) 零參照清除預設啟用。
+  `ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS` 未設即啟用，設 `false` 關閉；
+  data-retention 每日只刪 streamerId IS NULL、external、已停用、且全部
+  關聯零參照的 channel 列（不 cascade 刪任何歷史）。
+- 殘留明示：開過台的刪帳頻道必有 stream_sessions 等參照，有參照列
+  不動，頻道名仍會留存——本項只清零參照列，不宣稱刪帳殘留結案。
+  選項 (3) 匿名化識別欄位（影響其他觀眾看到的歷史名稱）未採用，
+  日後要做再議；直接刪有參照列會連帶刪其他觀眾統計/訊息，不採用。
+- 改回：VPS `.env` 設 `ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS=false`
+  並重建容器。
 
 ## #28 GA 同意閘門
 
@@ -268,61 +268,73 @@
 
 ## #31 贊助者姓名 / 稽核 IP 保留期限
 
-- 現況：cheer 明細的贊助者身分與 `privacy_audit_logs` 的 IP/User-Agent
-  無保留期限、永久保存。
-- 已備（data-retention 每日步驟，env 未設不發 SQL）：
-  `CHEER_IDENTITY_RETENTION_DAYS` 有設時，過期 cheer 明細清贊助者身分
-  （twitchUserId/userName）並標匿名，bits 與列保留；
-  `PRIVACY_AUDIT_IP_RETENTION_DAYS` 有設時，過期稽核列清
-  ipAddress/userAgent，稽核 action 保留。兩者皆為 1–36500 整數。
-- 待決選項：天數（建議 cheer 身分 365 天、稽核 IP 90 天，保守起點）、
-  是否啟用。
-- 建議：先確認 #26 備份，再查影響筆數（`SELECT count(*) FROM
-cheer_events WHERE "cheeredAt" < now() - interval '365 days' AND
-("twitchUserId" IS NOT NULL OR "userName" IS NOT NULL)`，稽核同理換表
-  與欄位），確認後才設 env。
-- 風險：清除不可逆；Top 贊助者排行由全歷史變近 N 天、本人匯出的 cheer
-  紀錄身分變少。
+- **已定案（2026-12-27）**：預設啟用，cheer 贊助者身分 365 天、
+  稽核 IP/User-Agent 90 天。`CHEER_IDENTITY_RETENTION_DAYS` 未設=365、
+  `PRIVACY_AUDIT_IP_RETENTION_DAYS` 未設=90（1–36500 整數，設 0 停用，
+  schema 內轉停用）；data-retention 每日步驟三段獨立執行，log 印實際
+  生效設定與處理筆數。隱私政策頁已同步揭露兩個期限。
+- 清除內容：過期 cheer 明細清 twitchUserId/userName 並標匿名（bits 與
+  列保留，Top 贊助者排行變成近 365 天）；過期稽核列清 ipAddress/
+  userAgent（action/timestamp 保留）。清除不可逆，部署後第一個台北
+  03:00 的 data-retention 即生效；部署前請先備份 DB，想先看影響筆數：
+  `SELECT count(*) FROM cheer_events WHERE "cheeredAt" < now() - interval '365 days' AND
+("twitchUserId" IS NOT NULL OR "userName" IS NOT NULL)`，稽核同理換表與欄位。
+- 改回：VPS `.env` 設天數或 0 停用。回滾陷阱：舊版 schema 下限為 1，
+  `.env` 寫 0 再回滾舊版容器會起不來；本版穩定前要停用改設 `36500`
+  （兩版都合法），穩定後才用 0。
 
 ## #32 EXCHANGE_CLIENT_IP_SECRET 未設限流共用一桶
 
-- 現況：未設 secret 時 exchange 限流退回共用 IP 一桶；現行只 warn。
-- 已備：`EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true`（預設 false）時
-  production 未設 secret 啟動 fail-fast（在 env-schema `validateEnv`，
-  deploy 換版前預檢載入 db/prisma 時就會擋，不會換掉舊容器才崩）。
-  預設 false 維持現行 warn，現行部署不會無預警全掛。
-- 待決選項：是否開啟 REQUIRED；是否加「已設但驗簽失敗」的節流警告
-  （REQUIRED 只證明後端有 secret；Vercel 沒設或不同值時仍會退回共用
-  IP）。
-- 建議啟用順序（重要）：先在 Vercel 與 VPS 兩邊設好相同 secret 並確認
-  exchange 限流以客戶端 IP 計數生效，最後才開 REQUIRED。
-- 風險：回滾用同一份 .env，順序錯可能連舊版都起不來。
+- **已定案（2026-12-27）**：啟用順序定案，程式預設**不**改強制
+  （`EXCHANGE_CLIENT_IP_SECRET_REQUIRED` 預設 false）。理由：預設強制
+  會弄紅 CI 映像 smoke 與全端 e2e（production 且無 secret）、遮住
+  migration 預檢診斷、舊入口腳本下可能換版後才崩，且證明不了 Vercel
+  端已設同值。新安裝範本 `deploy/vps/.env.example` 已把 secret 與
+  `REQUIRED=true` 成對列出，佔位值含 placeholder 字樣、照抄會被擋。
+- 已備驗證 log：有 secret 時首次驗簽成功記一次 info「驗證已生效」；
+  缺 header 或簽章不符節流 warn（每小時至多一筆，附累計數，不印
+  IP/簽章）。REQUIRED=true 時 production 未設 secret 啟動 fail-fast
+  （env-schema `validateEnv`，換版前預檢就會擋）。
+- 待使用者操作（順序不可顛倒）：(1) `openssl rand -hex 32` 產生密鑰，
+  Vercel Production 設 `EXCHANGE_CLIENT_IP_SECRET` 並重新部署前端；
+  (2) VPS `.env` 設同值（先不設 REQUIRED），部署後端；
+  (3) 登入一次，確認後端 log 出現驗簽生效 info；
+  (4) VPS `.env` 加 `EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true` 並重建容器。
+- 風險：回滾用同一份 .env，順序錯可能連舊版都起不來；兩邊值不同
+  期間限流退回共用桶，靠 warn 累計數分辨缺 header 與簽章不符。
 
 ## #33 session 絕對上限
 
-- 現況：refresh family 滑動 7 天、無絕對上限，理論上可無限續期。
-- 已備：`SESSION_ABSOLUTE_MAX_DAYS` 未設 = 現行行為；有設（1–3650
-  整數）時 refresh family 自登入起超過上限不可再換發，正常到期回
-  invalid 不誤判盜用。
-- 待決選項：天數（建議 30 天待確認）、是否啟用。
-- 建議：30 天；啟用前先公告或選低流量時段。
-- 風險：回溯既有 session，超齡者在 access token 過期（約 1 小時內）後
-  被登出；擴充功能 token 效期 7 天且不綁 family，最多可再活 7 天。
+- **已定案（2026-12-27）**：預設 30 天啟用。`SESSION_ABSOLUTE_MAX_DAYS`
+  未設=30（1–3650 整數，設 0 停用，schema 內轉停用）；refresh family
+  自登入起超過上限不可再換發，正常到期回 invalid 不誤判盜用。
+- 影響：family 表新建未回填，啟用當下無人超齡，最早 30 天後才有人
+  碰到上限，不需公告。擴充功能 token 效期 7 天且不綁 family，
+  最多可再活 7 天。
+- 改回：VPS `.env` 設天數或 0 停用；本版穩定前要停用改設 `3650`
+  （舊版 schema 下限為 1，寫 0 回滾會起不來）。
 
 ## #35 部署金鑰綁 GitHub Environment
 
-- 現況：`VPS_DEPLOY_KEY` 為 repo secret，任何 workflow 都可讀。
-- 已備：`deploy-backend` job 宣告 `environment: vps-production`（避開
-  Vercel 可能建立的 `Production`，名稱不分大小寫）。GitHub 會自動建立
-  環境，repo secrets 仍可用，不擋部署。
-- 待決/使用者後續（順序不可顛倒）：(1) 本宣告合併後，在 GitHub
-  Settings → Environments → `vps-production` 新增 environment secret
-  `VPS_DEPLOY_KEY`（同值）；(2) 驗證一次部署成功；(3) 刪除 repo secret
-  `VPS_DEPLOY_KEY`——不刪就沒有安全收益。
-- 建議：只限制 main 分支、不要設人工核准（每次 push 都要核准，等待
-  job 可能佔部署佇列）。只改文件的 push 也會留下部署紀錄（既有行為的
-  延伸）。
-- 風險：先刪 repo secret 再建 environment secret，部署會因缺金鑰失敗。
+- **已定案（2026-12-27）**：換新金鑰對遷移（不沿用舊值——GitHub 不
+  顯示舊值，且舊鑰匙曾對所有 workflow 開放）。`deploy-backend` 已宣告
+  `environment: vps-production`（避開 Vercel 可能建立的 `Production`，
+  名稱不分大小寫）；環境只限制 main 分支、不要設人工核准（每次 push
+  都要核准，等待 job 可能佔部署佇列）。CI 另有 `deploy-key-scope-check`
+  job（不宣告 environment、只在 main 跑）：repo/organization secret
+  仍有 `VPS_DEPLOY_KEY` 就警告，遷移完成後自動安靜，日後有人加回
+  也會再警告。
+- 待使用者操作（順序不可顛倒）：(1) VPS 產生新金鑰對，公鑰加進
+  `authorized_keys`（保留 `restrict,command=…` 前綴，舊公鑰先留）；
+  (2) GitHub Settings → Environments → `vps-production` 限制只允許
+  main、不設核准者，新增 environment secret `VPS_DEPLOY_KEY`（新私鑰）；
+  (3) 刪除 repo secret `VPS_DEPLOY_KEY`——不刪就沒有安全收益，且 repo
+  secret 在時部署成功證明不了遷移（會被當備援）；
+  (4) 離峰手動觸發 CI（workflow_dispatch），確認「Deploy to VPS」步驟
+  是 success（只改文件的 push 會略過該步驟、job 仍綠，不算驗證）；
+  (5) VPS 移除舊公鑰。
+- 風險：先刪 repo secret 再建 environment secret，部署會因缺金鑰失敗；
+  只改文件的 push 也會留下部署紀錄（既有行為的延伸）。
 
 ## #37 git 歷史中的匯出 zip
 
@@ -388,19 +400,19 @@ cheer_events WHERE "cheeredAt" < now() - interval '365 days' AND
 
 ## #42 前端/e2e 紅燈擋部署
 
-- 現況：`deploy-backend` needs 不含 frontend/e2e，這是既有記錄決定
-  （frontend/e2e 用 check-latest Node、新版 Node 不該擋部署；bundle
-  預算是警報非閘門；e2e 全 mock、紅燈擋合併不擋已合併部署）。工程端
-  **不改 needs**，改了等於替使用者推翻記錄。
-- 已備：無開關，改 CI workflow `needs` 即可（`.github/workflows/ci.yml`
-  註解已指向本文件）。
-- 待決選項：(a) 維持現況；(b) 只加 `frontend`（部署等待變長、e2e
-  flaky 不影響）；(c) 加 `e2e-fullstack`（真後端串接，與後端部署最
-  相關，但耗時最長）；(d) 分支保護 + Vercel checks 擋合併與前端部署。
-- 建議：若要加強，(b) 成本最低；(d) 才是擋前端部署的正確位置。
-- 風險：Vercel 前端部署不等此 workflow——擋住後端反而可能出現新前端配
-  舊後端；要擋前端須在 Vercel 設定（Ignored Build Step / required
-  checks），屬使用者操作。
+- **已定案（2026-12-27）**：`deploy-backend` needs 加入 `frontend`、
+  `e2e`、`e2e-fullstack` 三 job，紅燈擋後端部署（原建議 (b) 只加
+  frontend，定案擴大為三者全擋以結案本項）。三 job 已移除
+  `check-latest`，新版 Node 不擋部署（extension 與 e2e-nightly 保留
+  check-latest 提早預警）；bundle 預算隨 frontend 成為閘門。
+- 代價與殘餘：部署等待變長（e2e-fullstack 最長）、e2e flaky 需
+  re-run failed jobs；Vercel 前端部署不等此 workflow，擋後端反而
+  加大新前端配舊後端的窗口——擋前端部署要在 Vercel 設定（Ignored
+  Build Step / required checks），屬使用者操作，未做。不設 bypass；
+  真緊急時走 `deploy/vps/README.md` 手動 tar 路徑。若日後 flaky 常擋
+  部署，第一個移出的應是 mock e2e，保留 frontend 與 e2e-fullstack。
+- 首次部署前確認三 job 在 main 上都綠過，否則會與待套 migration
+  一起卡住部署。
 
 ## #52 觀看時數單一來源
 

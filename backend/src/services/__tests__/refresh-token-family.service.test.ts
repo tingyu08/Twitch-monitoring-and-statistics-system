@@ -139,4 +139,26 @@ describe("AEX #33 session 絕對上限", () => {
     expect(viewerUpdateMany).not.toHaveBeenCalled();
     expect(executeRaw).not.toHaveBeenCalled();
   });
+  it("未設 env：預設 30 天上限同樣擋下 31 天前的 family", async () => {
+    delete process.env.SESSION_ABSOLUTE_MAX_DAYS;
+    queryRaw.mockResolvedValueOnce([]).mockResolvedValueOnce([
+      diagnostic({
+        generation: 0,
+        createdAt: new Date(NOW.getTime() - 31 * 24 * 3600_000),
+      }),
+    ]);
+    await expect(rotateRefreshTokenFamily({ ...input, gen: 0 })).resolves.toEqual({
+      kind: "invalid",
+    });
+    expect(viewerUpdateMany).not.toHaveBeenCalled();
+  });
+  it("設 0 停用：31 天前的 family 不因絕對上限被擋", async () => {
+    process.env.SESSION_ABSOLUTE_MAX_DAYS = "0";
+    queryRaw
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        diagnostic({ createdAt: new Date(NOW.getTime() - 31 * 24 * 3600_000) }),
+      ]);
+    await expect(rotateRefreshTokenFamily(input)).resolves.toEqual({ kind: "grace", gen: 1 });
+  });
 });

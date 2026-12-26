@@ -19,6 +19,12 @@ jest.mock("../../services/account-deletion.service", () => ({
   },
 }));
 
+jest.mock("../../services/retention-cleanup.service", () => ({
+  cleanupCheerIdentityRetention: jest.fn().mockResolvedValue(0),
+  cleanupPrivacyAuditIpRetention: jest.fn().mockResolvedValue(0),
+  purgeOrphanChannels: jest.fn().mockResolvedValue(0),
+}));
+
 jest.mock("../../services/data-export.service", () => ({
   dataExportService: {
     cleanupExpiredExports: jest.fn(),
@@ -60,6 +66,11 @@ jest.mock("@prisma/client", () => ({
 import { prisma } from "../../db/prisma";
 import { accountDeletionService } from "../../services/account-deletion.service";
 import { dataExportService } from "../../services/data-export.service";
+import {
+  cleanupCheerIdentityRetention,
+  cleanupPrivacyAuditIpRetention,
+  purgeOrphanChannels,
+} from "../../services/retention-cleanup.service";
 import { logger } from "../../utils/logger";
 import { runWithWriteGuard } from "../../utils/job-write-guard";
 import { DataRetentionJob } from "../data-retention.job";
@@ -212,9 +223,9 @@ describe("DataRetentionJob", () => {
         "Job 執行完成，但 1 個步驟失敗: 帳號刪除"
       );
       expect(logger.info).not.toHaveBeenCalledWith("DataRetention", "Job 執行完成");
-      // 一步失敗整輪 partial（7 步，成功 6/7 步）
+      // 一步失敗整輪 partial（9 步，成功 8/9 步）
       expect(jobEntry("data-retention")?.lastOutcome).toBe("partial");
-      expect(jobEntry("data-retention")?.lastSucceeded).toBe(6);
+      expect(jobEntry("data-retention")?.lastSucceeded).toBe(8);
       expect(jobEntry("data-retention")?.lastFailed).toBe(1);
     });
 
@@ -241,7 +252,11 @@ describe("DataRetentionJob", () => {
       expect(logger.error).not.toHaveBeenCalled();
       expect(logger.info).toHaveBeenCalledWith("DataRetention", "Job 執行完成");
       expect(jobEntry("data-retention")?.lastOutcome).toBe("success");
-      expect(jobEntry("data-retention")?.lastSucceeded).toBe(7);
+      expect(jobEntry("data-retention")?.lastSucceeded).toBe(9);
+      // 保留清理三段各為獨立步驟
+      expect(cleanupCheerIdentityRetention).toHaveBeenCalledTimes(1);
+      expect(cleanupPrivacyAuditIpRetention).toHaveBeenCalledTimes(1);
+      expect(purgeOrphanChannels).toHaveBeenCalledTimes(1);
     });
   });
 

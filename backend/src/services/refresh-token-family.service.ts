@@ -30,11 +30,13 @@ export const REFRESH_ROTATION_GRACE_SECONDS = 60;
 const REFRESH_FAMILY_TTL_DAYS = 7;
 
 /**
- * session 絕對上限（工程準備）。SESSION_ABSOLUTE_MAX_DAYS
- * 未設 = 無上限（現行滑動 7 天）；有設時 family 自 createdAt 起
- * 超過上限即不可再換發（expiresAt 取兩者較小值，診斷分支同樣擋，
- * 避免正常到期被誤判重用）。建議值 30 天待使用者確認，見
- * docs/technical/pending-decisions.md。每次呼叫讀 env（與其他 readEnv 一致）。
+ * session 絕對上限（預設 30 天，2026-12-27 定案）。
+ * SESSION_ABSOLUTE_MAX_DAYS 未設 = 30，設 0 = 停用（schema 內轉
+ * undefined，無上限、只剩滑動 7 天）；family 自 createdAt 起超過
+ * 上限即不可再換發（expiresAt 取兩者較小值，診斷分支同樣擋，
+ * 避免正常到期被誤判重用）。family 表新建未回填，啟用當下無人
+ * 超齡。定案記錄見 docs/technical/pending-decisions.md。
+ * 每次呼叫讀 env（與其他 readEnv 一致）。
  */
 function absoluteMaxDays(): number | undefined {
   return readEnv("SESSION_ABSOLUTE_MAX_DAYS");

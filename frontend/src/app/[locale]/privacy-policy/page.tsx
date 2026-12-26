@@ -59,7 +59,8 @@ export default function PrivacyPolicyPage() {
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">互動記錄</h3>
                   <p className="text-sm text-gray-300">
-                    聊天訊息數量、訂閱狀態、Cheer 與 Raid 等互動行為統計。
+                    聊天訊息數量、訂閱狀態、Cheer 與 Raid 等互動行為統計。Cheer
+                    明細中的贊助者身分保留 365 天，逾期後清除身分並以匿名方式保留 Bits 統計。
                   </p>
                 </div>
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
@@ -71,7 +72,8 @@ export default function PrivacyPolicyPage() {
                   <h3 className="font-semibold text-purple-300 mb-2">隱私操作審計記錄</h3>
                   <p className="text-sm text-gray-300">
                     當您變更隱私設定、匯出資料或申請刪除帳號時，我們會記錄操作類型、時間、IP
-                    位址與瀏覽器 User-Agent，用於稽核與帳號安全。這些記錄會包含在資料匯出中。
+                    位址與瀏覽器 User-Agent，用於稽核與帳號安全。這些記錄會包含在資料匯出中；其中 IP
+                    位址與 User-Agent 保留 90 天，逾期後清除，操作類型與時間的稽核記錄本身保留。
                   </p>
                 </div>
                 {/* 揭露瀏覽器擴充功能的收集（先前政策未提及） */}

@@ -29,7 +29,18 @@ describe("retention cleanup", () => {
     process.env = saved;
   });
 
-  it("env unset: no SQL issued (default behavior unchanged)", async () => {
+  it("env unset: defaults enabled (365/90 days, orphan purge)", async () => {
+    executeRaw.mockResolvedValue(0);
+    expect(await cleanupCheerIdentityRetention()).toBe(0);
+    expect(await cleanupPrivacyAuditIpRetention()).toBe(0);
+    expect(await purgeOrphanChannels()).toBe(0);
+    expect(executeRaw).toHaveBeenCalledTimes(3);
+  });
+
+  it("explicitly disabled (0/false): no SQL issued", async () => {
+    process.env.CHEER_IDENTITY_RETENTION_DAYS = "0";
+    process.env.PRIVACY_AUDIT_IP_RETENTION_DAYS = "0";
+    process.env.ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS = "false";
     expect(await cleanupCheerIdentityRetention()).toBe(0);
     expect(await cleanupPrivacyAuditIpRetention()).toBe(0);
     expect(await purgeOrphanChannels()).toBe(0);

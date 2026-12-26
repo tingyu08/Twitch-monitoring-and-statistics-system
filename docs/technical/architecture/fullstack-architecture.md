@@ -37,7 +37,8 @@
   `refresh_token`）；extension token 效期 7 天、Socket.IO token 60 秒，
   各有專用端點。Refresh token 採 family + 代次輪換：每次換發代次遞增，
   重用舊代次依差距分級撤銷（刪 family 或 bump tokenVersion 全裝置撤銷），
-  舊版無 family 的 token 一律拒絕。
+  舊版無 family 的 token 一律拒絕。Session 絕對上限預設 30 天
+  （`SESSION_ABSOLUTE_MAX_DAYS`，設 0 停用），滑動續期不超過上限。
 
 ## 3. 後端模組切分（現況）
 

@@ -217,10 +217,10 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
 
     // runStep 吞步驟錯誤：只看資料在某步壞掉時仍可能綠，job-status 必須全成功
     const status = getJobStatusSnapshot().find((entry) => entry.jobName === "data-retention");
-    expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 7, lastFailed: 0 });
+    expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 9, lastFailed: 0 });
   });
 
-  it("保留清理步驟：env 未設不動資料，設定後清過期身分/IP 與零參照孤兒頻道", async () => {
+  it("保留清理步驟：明確停用不動資料，設定後清過期身分/IP 與零參照孤兒頻道，未設走預設", async () => {
     const now = Date.now();
     const old = new Date(now - 40 * DAY_MS).toISOString();
     const recent = new Date(now - DAY_MS).toISOString();
@@ -259,9 +259,11 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
     ] as const;
     const saved = envKeys.map((key) => process.env[key]);
     try {
-      for (const key of envKeys) delete process.env[key];
+      process.env.CHEER_IDENTITY_RETENTION_DAYS = "0";
+      process.env.PRIVACY_AUDIT_IP_RETENTION_DAYS = "0";
+      process.env.ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS = "false";
       await new DataRetentionJob().execute();
-      // env 未設：三段清理都不發 SQL，資料原封不動；write guard
+      // 明確停用：三段清理都不發 SQL，資料原封不動；write guard
       // 只有訊息刪除那批（0 筆）
       expect(
         mockGuardReturns
@@ -323,7 +325,45 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
       );
       expect(orphanAfter).toEqual([{ id: "channel-orphan-ref" }]);
       const status = getJobStatusSnapshot().find((entry) => entry.jobName === "data-retention");
-      expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 7, lastFailed: 0 });
+      expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 9, lastFailed: 0 });
+
+      // env 未設走定案預設（365/90 天、孤兒清除啟用）
+      await pg.exec(
+        `INSERT INTO cheer_events (id, "streamerId", "twitchUserId", "userName", bits, "cheeredAt")
+         VALUES ('cheer-400d', 'streamer-retention-pg', 'fan-400d', 'Fan400d', 10, $1::timestamp)`,
+        [new Date(now - 400 * DAY_MS).toISOString()]
+      );
+      await pg.exec(
+        `INSERT INTO privacy_audit_logs (id, "viewerId", action, details, "ipAddress", "userAgent", "timestamp")
+         VALUES ('audit-100d', $1, 'consent_updated', '{}', '203.0.113.3', 'UA-100d', $2::timestamp)`,
+        [VIEWER_ID, new Date(now - 100 * DAY_MS).toISOString()]
+      );
+      await pg.exec(
+        `INSERT INTO channels (id, "twitchChannelId", "channelName", source, "isMonitored", "updatedAt")
+         VALUES ('channel-orphan-default', 'twitch-orphan-default', 'orphandefault', 'external', false, CURRENT_TIMESTAMP)`
+      );
+      for (const key of envKeys) delete process.env[key];
+      resetJobStatusForTests();
+      await new DataRetentionJob().execute();
+      const cheerDefault = await pg.query<{ twitchUserId: string | null }>(
+        `SELECT "twitchUserId" FROM cheer_events WHERE id = 'cheer-400d'`
+      );
+      expect(cheerDefault).toEqual([{ twitchUserId: null }]);
+      const auditDefault = await pg.query<{ ipAddress: string | null }>(
+        `SELECT "ipAddress" FROM privacy_audit_logs WHERE id = 'audit-100d'`
+      );
+      expect(auditDefault).toEqual([{ ipAddress: null }]);
+      expect(
+        await pg.query(`SELECT id FROM channels WHERE id = 'channel-orphan-default'`)
+      ).toHaveLength(0);
+      const defaultStatus = getJobStatusSnapshot().find(
+        (entry) => entry.jobName === "data-retention"
+      );
+      expect(defaultStatus).toMatchObject({
+        lastOutcome: "success",
+        lastSucceeded: 9,
+        lastFailed: 0,
+      });
     } finally {
       envKeys.forEach((key, i) => {
         if (saved[i] === undefined) delete process.env[key];

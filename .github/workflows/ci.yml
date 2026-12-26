@@ -6,8 +6,9 @@
 #   playwright image 須與 frontend @playwright/test 同版（Dependabot 已 ignore）：升級須 package+lockfile+image 同批人工做。
 # - runs-on: 釘 ubuntu-26.04，避免 latest 遷移期間同 run 不同 job 落在不同 OS 或無預警弄紅 deploy；
 #   只釘 OS 大版，image 工具仍浮動（backend job 的 Runner image notice 供追查）；label 被 deprecate 時人工升版。
-# - Node 跟執行目標走：backend 讀 Dockerfile 精確版；不進映像的 frontend/e2e/extension 用 22+check-latest 提早暴露新版；
-#   format/audit 純工具（audit 擋部署）用 toolcache 22.x 不加 check-latest，新版 Node 不該擋不跑該版本的部署。
+# - Node 跟執行目標走：backend 讀 Dockerfile 精確版；擋部署的 frontend/e2e/e2e-fullstack
+#   用 toolcache 22.x 不加 check-latest（新版 Node 不該擋不跑該版本的部署）；不擋部署的
+#   extension 用 22+check-latest 提早暴露新版，e2e-nightly 亦然。format/audit 純工具同理。
 #   Node 22 維護至 2027-04-30，升版時 grep 全部 workflow 的 node-version 與 Dockerfile 一併改。
 # - 不用 Renovate：它需 contents+workflows 寫入權，能改 workflow 的 bot 有機會取走 repo 部署金鑰；三個 image 用 pin-check 足夠。
 name: CI
@@ -189,7 +190,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          check-latest: true
           cache: npm
       - name: Install frontend dependencies
         run: npm ci --workspace frontend --include-workspace-root
@@ -257,7 +257,7 @@ jobs:
       # bundle 預算防線：逐路由讀 Turbopack 的 diagnostics/route-bundle-stats.json；
       # stats 缺失、零路由、覆蓋不足或 chunk 對不上時腳本直接失敗，不 warning 跳過。
       # 預算以 Turbopack 實測校準（見腳本檔頭）、只降不升；紅燈先看量測值，不要調高數字求綠。
-      # frontend 不在 deploy needs，本 step 是警報而非部署閘門。
+      # frontend 在 deploy needs，本 step 紅燈會擋後端部署。
       - name: Bundle budget
         working-directory: frontend
         run: node scripts/check-bundle-budget.js
@@ -281,7 +281,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          check-latest: true
           cache: npm
       - name: Install frontend dependencies
         run: npm ci --workspace frontend --include-workspace-root
@@ -320,9 +319,9 @@ jobs:
 
   # 全端 e2e：真 backend（production）+ 真 PostgreSQL/Redis（service container，
   # digest 同 backend job）+ seed + frontend 正式建置，spec 不 mock
-  # （frontend/e2e-fullstack/）。push/PR 都跑；不進 deploy needs（紅燈擋合併不擋已合併部署）。
+  # （frontend/e2e-fullstack/）。push/PR 都跑，進 deploy needs（紅燈擋後端部署）。
   # 在 playwright container 內跑（同 e2e job），service 以 hostname postgres/redis 連、ports 不生效。
-  # Node 用 22+check-latest 而非 Dockerfile 精確版：本 job 驗的是前後端
+  # Node 用 toolcache 22.x 而非 Dockerfile 精確版：本 job 驗的是前後端
   # 串接，正式 Node 版本已由 backend/docker-build job 守（檔頭例外）。
   # 密鑰每次隨機產生寫入 GITHUB_ENV（拋棄式 CI DB，不寫死進 repo）；
   # NODE_ENV/PORT 只放單一 step 或 webServer env，不放 job 層
@@ -356,7 +355,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          check-latest: true
           cache: npm
       - name: Install frontend and backend dependencies
         run: npm ci --workspace frontend --workspace backend --include-workspace-root
@@ -543,27 +541,50 @@ jobs:
               --to-schema prisma/schema.prisma --script)
           printf '%s\n' "$out" | grep -q 'CREATE TABLE'
 
+  # 部署金鑰範圍偵測：本 job 不宣告 environment，只看得到 repo/
+  # organization secrets；VPS_DEPLOY_KEY 若仍在該層（任何 workflow
+  # 都讀得到）就警告，直到遷移至 vps-production environment secret
+  # 並刪除 repo secret 為止。不進 deploy needs、不 checkout、
+  # 無權限，只比對 secret 是否存在，不印值。
+  deploy-key-scope-check:
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Warn if deploy key is still a repo secret
+        env:
+          HAS_REPO_DEPLOY_KEY: ${{ secrets.VPS_DEPLOY_KEY != '' }}
+        run: |
+          if [ "$HAS_REPO_DEPLOY_KEY" = "true" ]; then
+            echo "::warning title=部署金鑰尚未遷移::VPS_DEPLOY_KEY 仍是 repo/organization secret，任何 workflow 都讀得到；請依 docs/technical/pending-decisions.md 換新金鑰放進 vps-production environment secret 後刪除 repo secret。"
+          else
+            echo "VPS_DEPLOY_KEY 不在 repo/organization secrets，部署金鑰已限縮至 environment。"
+          fi
+
   deploy-backend:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     # 部署守衛（latest-main、deploy_entry）的 shell 測試沒過就不部署，
     # 否則改壞守衛的提交仍會用壞守衛上線、重跑舊 run 可能靜默降版。
     # docker-build 也納入，映像建不起來或 smoke 失敗
     # 就不送上 VPS（入口先 build 再換版，舊容器雖不受影響，但白佔部署鎖）。
-    # frontend/e2e 不進 needs 是既有記錄決定
-    # （check-latest 新版 Node 不擋部署、bundle 預算是警報、e2e 紅燈
-    # 擋合併不擋已合併部署；且 Vercel 前端不等此 workflow，擋後端
-    # 反而加大前後端版本落差）。是否改閘門待使用者拍板，選項見
-    # docs/technical/pending-decisions.md，本批不改 needs。
-    needs: [backend, deploy-scripts, audit, docker-build]
+    # frontend/e2e/e2e-fullstack 一併擋部署（2026-12-27 定案，
+    # 見 docs/technical/pending-decisions.md）：三 job 已移除
+    # check-latest，新版 Node 不會擋部署；bundle 預算隨 frontend
+    # 成為閘門。代價是部署等待變長、e2e flaky 需 re-run failed
+    # jobs，且 Vercel 前端不等此 workflow，新前端配舊後端的窗口
+    # 變大（擋前端部署要在 Vercel 設定，屬使用者操作）。不設
+    # bypass；真緊急時走 deploy/vps/README.md 的手動 tar 路徑。
+    needs: [backend, deploy-scripts, audit, docker-build, frontend, e2e, e2e-fullstack]
     runs-on: ubuntu-26.04
     # 部署綁 GitHub Environment。名稱用
     # vps-production 避開 Vercel Git 整合可能建立的 Production
-    # （環境名稱不分大小寫）。宣告先行：GitHub 自動建立環境、
-    # repo secrets 仍可用、不擋部署；使用者後續把 VPS_DEPLOY_KEY
-    # 移到 environment secrets 並刪 repo secret 才有安全收益，
-    # 順序見 docs/technical/pending-decisions.md。不要設人工核准
-    # （每次 push main 都要核准、等待 job 可能佔部署佇列），
-    # 建議只限制 main 分支。
+    # （環境名稱不分大小寫）。定案（2026-12-27）：換新金鑰對，
+    # 私鑰只放 environment secret、刪 repo secret，環境只限
+    # main 分支、不設人工核准（每次 push main 都要核准，等待
+    # job 可能佔部署佇列）；步驟見 docs/technical/pending-decisions.md。
+    # repo secret 未刪前部署仍可用它當備援，deploy-key-scope-check
+    # job 會持續警告。
     environment: vps-production
     # VPS 最壞路徑 = 等部署鎖 30 + 建置 + 健康 3 + 觀察 1.5 + 健康 3
     # + 回滾健康 3 分鐘，40 分會在回滾途中砍掉 ssh。拉到 60；入口腳本也已改成斷線後
@@ -632,7 +653,7 @@ jobs:
           api="https://api.github.com/repos/$GITHUB_REPOSITORY"
           auth="Authorization: Bearer $GH_TOKEN"
           base=""
-          # frontend/extension job 失敗會讓整個 run 是 failure，但後端可能已部署成功；
+          # extension 等非 needs job 失敗會讓整個 run 是 failure，但後端可能已部署成功；
           # 查 completed 再用下面 jq 驗證 Deploy to VPS step，不要漏掉部署基準。
           runs=$(curl -fsSL -H "$auth" "$api/actions/workflows/ci.yml/runs?branch=main&per_page=30" \
             | jq -r '.workflow_runs[] | "\(.id) \(.head_sha)"') || runs=""
