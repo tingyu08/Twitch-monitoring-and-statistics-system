@@ -44,12 +44,16 @@ jest.mock("../logger", () => ({
   },
 }));
 
-import { CacheManager, CacheKeys, CacheTTL, getAdaptiveTTL } from "../cache-manager";
+import { CacheManager, CacheKeys, CacheTTL, cacheManager, getAdaptiveTTL } from "../cache-manager";
 
 // YD：世代 adopt handler 在模組載入時註冊，須在任何 clearAllMocks 前存下
 const generationAdoptedHandler = (
   jest.requireMock("../redis-client").setOnCacheGenerationAdopted as jest.Mock
 ).mock.calls[0][0] as () => void;
+// ADY：模組載入時 handler 註冊次數（clearAllMocks 前存下，拆分後仍須恰好一次）
+const generationHandlerRegistrations = (
+  jest.requireMock("../redis-client").setOnCacheGenerationAdopted as jest.Mock
+).mock.calls.length;
 
 describe("CacheManager", () => {
   let cache: CacheManager;
@@ -1747,6 +1751,215 @@ describe("CacheManager", () => {
     it("invalidateTags with no usable tags is a no-op", async () => {
       await expect(cache.invalidateTags([])).resolves.toBe(0);
       await expect(cache.invalidateTags([""])).resolves.toBe(0);
+    });
+  });
+
+  // ADY 拆分接線：facade 公開匯出、單例上限與同步委派語意，
+  // 拆分前後都必須成立（呼叫端零修改的證據）。
+  describe("facade wiring (ADY split)", () => {
+    it("exports singleton with environment-based cap and constructor default 50MB", () => {
+      // jest 下 NODE_ENV=test（非 production），單例上限寫死 30MB，
+      // 不複製實作的三元式；production 50MB 由同一三元式另一分支保證。
+      expect(process.env.NODE_ENV).not.toBe("production");
+      expect(cacheManager.getMaxMemoryBytes()).toBe(30 * 1024 * 1024);
+      expect(new CacheManager().getMaxMemoryBytes()).toBe(50 * 1024 * 1024);
+      expect(CacheKeys.liveChannels()).toBe("system:live_channels");
+      expect(CacheTTL.SHORT).toBe(30);
+      expect(getAdaptiveTTL(300, cache)).toBe(300);
+    });
+
+    it("registers fill synchronously so a sync explicit set wins over the factory result", async () => {
+      let resolveFactory!: (value: string) => void;
+      const factory = jest.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveFactory = resolve;
+          })
+      );
+      const pending = cache.getOrSet("ady:sync-fill", factory, 60);
+      const merged = cache.getOrSet("ady:sync-fill", factory, 60);
+      // 登記在第一個 await 前同步完成：同 key 合併、factory 只跑一次，
+      // 且同步 explicit set 使進行中的 fill 失效。
+      cache.set("ady:sync-fill", "explicit", 60);
+      resolveFactory("stale");
+
+      await expect(pending).resolves.toBe("explicit");
+      await expect(merged).resolves.toBe("explicit");
+      expect(factory).toHaveBeenCalledTimes(1);
+      expect(cache.get("ady:sync-fill")).toBe("explicit");
+    });
+
+    it("delete removes local entry synchronously while Redis delete is still pending", () => {
+      const redisMock = jest.requireMock("../redis-client");
+      redisMock.isRedisReady.mockReturnValue(true);
+      redisMock.redisSetJson.mockResolvedValue(undefined);
+      redisMock.redisDeleteKey.mockReturnValue(new Promise(() => undefined));
+      try {
+        cache.set("ady:sync-delete", "v", 60);
+        expect(cache.get("ady:sync-delete")).toBe("v");
+        cache.delete("ady:sync-delete");
+        expect(cache.get("ady:sync-delete")).toBeNull();
+      } finally {
+        redisMock.isRedisReady.mockReturnValue(false);
+        redisMock.redisDeleteKey.mockReset();
+        redisMock.redisSetJson.mockReset();
+      }
+    });
+
+    it("keeps tagIndex/prefixIndex Map identity across clear and clearLocal", () => {
+      const internals = cache as unknown as {
+        tagIndex: Map<string, Set<string>>;
+        prefixIndex: Map<string, Set<string>>;
+      };
+      const tagIndex = internals.tagIndex;
+      const prefixIndex = internals.prefixIndex;
+      cache.setWithTags("ady:idx:1", "v", 60, ["ady-tag"]);
+      expect(tagIndex.get("ady-tag")).toEqual(new Set(["ady:idx:1"]));
+
+      cache.clearLocal();
+      expect(internals.tagIndex).toBe(tagIndex);
+      expect(internals.prefixIndex).toBe(prefixIndex);
+      expect(tagIndex.size).toBe(0);
+
+      cache.setWithTags("ady:idx:2", "v", 60, ["ady-tag"]);
+      cache.clear();
+      expect(internals.tagIndex).toBe(tagIndex);
+      expect(internals.prefixIndex).toBe(prefixIndex);
+    });
+
+    it("deletePatternTracked returns sync count with a done promise", async () => {
+      cache.set("ady:pat:1", "a", 60);
+      cache.set("ady:pat:2", "b", 60);
+      const { count, done } = cache.deletePatternTracked("ady:pat:");
+      expect(count).toBe(2);
+      expect(cache.get("ady:pat:1")).toBeNull();
+      await expect(done).resolves.toBeUndefined();
+    });
+
+    it("runtime exports are exactly the five public names and generation handler registered once", async () => {
+      const mod = await import("../cache-manager");
+      // __esModule/default 為 Babel interop 產物，非原始碼匯出
+      expect(
+        Object.keys(mod)
+          .filter((k) => k !== "__esModule" && k !== "default")
+          .sort()
+      ).toEqual(["CacheKeys", "CacheManager", "CacheTTL", "cacheManager", "getAdaptiveTTL"]);
+      expect(generationHandlerRegistrations).toBe(1);
+    });
+
+    it("deletePatternTracked done waits for Redis DEL and second sweep removes backfill", async () => {
+      const redisMock = jest.requireMock("../redis-client");
+      redisMock.isRedisReady.mockReturnValue(true);
+      redisMock.redisSetJson.mockResolvedValue(undefined);
+      let resolveDelete!: () => void;
+      redisMock.redisDeleteByPrefix.mockReturnValue(
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        })
+      );
+      try {
+        cache.set("ady:pat2:1", "a", 60);
+        const { count, done } = cache.deletePatternTracked("ady:pat2:");
+        expect(count).toBe(1);
+        let doneResolved = false;
+        void done.then(() => {
+          doneResolved = true;
+        });
+        // DEL 空窗內回填的同前綴值，DEL 完成後的二次清除必須移除
+        cache.set("ady:pat2:1", "backfilled", 60);
+        await Promise.resolve();
+        expect(doneResolved).toBe(false);
+        resolveDelete();
+        await done;
+        expect(doneResolved).toBe(true);
+        expect(cache.get("ady:pat2:1")).toBeNull();
+      } finally {
+        redisMock.isRedisReady.mockReturnValue(false);
+        redisMock.redisDeleteByPrefix.mockReset();
+        redisMock.redisSetJson.mockReset();
+      }
+    });
+
+    it("invalidateTag registers synchronously: same-tag fill started without await is not cached", async () => {
+      const redisMock = jest.requireMock("../redis-client");
+      redisMock.isRedisReady.mockReturnValue(true);
+      redisMock.redisBumpTagVersion.mockReturnValue(new Promise(() => undefined));
+      redisMock.redisGetTagVersions.mockResolvedValue([0]);
+      redisMock.redisGetJsonWithTtl.mockResolvedValue(null);
+      redisMock.redisAcquireLock.mockResolvedValue({ state: "acquired", lockKey: "lock:ady" });
+      redisMock.redisReleaseLock.mockResolvedValue(undefined);
+      try {
+        void cache.invalidateTag("ady-sync-tag");
+        // 未 await invalidateTag 就開始的 fill：同步前綴已登記失效，
+        // 不登記 pending（pendingRequests 為 0）且結果不寫入快取。
+        const value = await cache.getOrSetWithTags("ady:sync-tag-key", async () => "stale", 60, [
+          "ady-sync-tag",
+        ]);
+        expect(value).toBe("stale");
+        expect(cache.getStats().pendingRequests).toBe(0);
+        expect(cache.get("ady:sync-tag-key")).toBeNull();
+      } finally {
+        redisMock.isRedisReady.mockReturnValue(false);
+        redisMock.redisBumpTagVersion.mockReset();
+        redisMock.redisBumpTagVersion.mockResolvedValue(undefined);
+      }
+    });
+
+    it("localOnly set/getOrSet do not touch Redis while Redis is enabled", async () => {
+      const redisMock = jest.requireMock("../redis-client");
+      redisMock.isRedisReady.mockReturnValue(true);
+      redisMock.redisSetJson.mockClear();
+      redisMock.redisGetJsonWithTtl.mockClear();
+      redisMock.redisAcquireLock.mockClear();
+      try {
+        cache.set("ady:local-only", "v", 60, { localOnly: true });
+        const value = await cache.getOrSet("ady:local-only-fill", async () => "f", 60, {
+          localOnly: true,
+        });
+        expect(value).toBe("f");
+        expect(cache.get("ady:local-only")).toBe("v");
+        expect(redisMock.redisSetJson).not.toHaveBeenCalled();
+        expect(redisMock.redisGetJsonWithTtl).not.toHaveBeenCalled();
+        expect(redisMock.redisAcquireLock).not.toHaveBeenCalled();
+      } finally {
+        redisMock.isRedisReady.mockReturnValue(false);
+      }
+    });
+
+    it("commitFill has no microtask gap: delete queued inside shouldCache wins", async () => {
+      const value = await cache.getOrSet("ady:no-gap", async () => "v", 60, {
+        shouldCache: () => {
+          queueMicrotask(() => cache.delete("ady:no-gap"));
+          return true;
+        },
+      });
+      expect(value).toBe("v");
+      // shouldCache 後若多一個 await 空窗，delete 會先跑、fill 再寫回舊值
+      await Promise.resolve();
+      expect(cache.get("ady:no-gap")).toBeNull();
+    });
+
+    it("Lua versioned write-back does not also call redisSetJson/redisTagAddKeys", async () => {
+      const redisMock = jest.requireMock("../redis-client");
+      redisMock.isRedisReady.mockReturnValue(true);
+      redisMock.redisGetTagVersions.mockResolvedValue([0]);
+      redisMock.redisGetJsonWithTtl.mockResolvedValue(null);
+      redisMock.redisAcquireLock.mockResolvedValue({ state: "acquired", lockKey: "lock:ady" });
+      redisMock.redisReleaseLock.mockResolvedValue(undefined);
+      redisMock.redisSetJsonForFill.mockClear();
+      redisMock.redisSetJsonForFill.mockResolvedValue("written");
+      redisMock.redisSetJson.mockClear();
+      redisMock.redisTagAddKeys.mockClear();
+      try {
+        const value = await cache.getOrSetWithTags("ady:lua-key", async () => "v", 60, ["ady-tag"]);
+        expect(value).toBe("v");
+        expect(cache.get("ady:lua-key")).toBe("v");
+        expect(redisMock.redisSetJsonForFill).toHaveBeenCalledTimes(1);
+        expect(redisMock.redisSetJson).not.toHaveBeenCalled();
+        expect(redisMock.redisTagAddKeys).not.toHaveBeenCalled();
+      } finally {
+        redisMock.isRedisReady.mockReturnValue(false);
+      }
     });
   });
 });
