@@ -222,7 +222,7 @@ function buildHourlyFromSession(
  * 回 null（兩者不區分，避免探測其他頻道的場次）。
  * 快取以 session 為單位；已結束場次可能被重開（斷線重連重用 session），
  * 未結束不進長快取；已結束的快取鍵帶 endedAt 版本，重開後再結束
- * 會換鍵，不會讀到截斷的舊曲線。先以 PK 查 endedAt（不帶 metrics）。
+ * 會換鍵，不會讀到截斷的舊曲線。先以主鍵查 endedAt（不帶 metrics）。
  */
 export async function getPublicStreamHourlyBySession(channelId: string, targetSessionId: string) {
   // 歷史資料使用較長的 TTL（30 分鐘），因為不會再變動

@@ -1,5 +1,5 @@
 /**
- * Tests for runGracefulShutdown (Round 3, stage R: H4).
+ * Tests for runGracefulShutdown .
  *
  * The shutdown sequence is tested with fakes: the order is jobs → chat →
  * HTTP close → WebSocket → drain → queues → Prisma, and a drain that hangs

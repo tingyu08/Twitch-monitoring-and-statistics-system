@@ -161,7 +161,7 @@ describe("StreamerService", () => {
       expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     });
 
-    it("only counts ended sessions so live sessions do not drag down the average (review-r6-CB)", async () => {
+    it("only counts ended sessions so live sessions do not drag down the average", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ totalSeconds: 7200, sessionCount: 2 }]);
 
@@ -292,7 +292,7 @@ describe("StreamerService", () => {
     it("should match weekly rows whose bucketDate comes back as a Date object", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
       // 取一週前的星期一（UTC 算法；一定落在 90 天範圍的週格子裡）。
-      // M3：舊測試用本地 getDay，時區非 UTC 時算出的週一會差一天。
+      // 舊測試用本地 getDay，時區非 UTC 時算出的週一會差一天。
       const ref = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       const d = new Date(ref);
       d.setUTCHours(0, 0, 0, 0);
@@ -315,7 +315,7 @@ describe("StreamerService", () => {
     });
 
     it.each(["day", "week"] as const)(
-      "%s series only counts ended sessions, same as summary (review-r6-CB)",
+      "%s series only counts ended sessions, same as summary ",
       async (granularity) => {
         (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
         (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
@@ -413,7 +413,7 @@ describe("StreamerService", () => {
     });
 
     it("should map weekly aggregate row values when bucketDate matches week key", async () => {
-      // M3：舊測試用 `now - 7d` 配本地 getDay 算 weekKey。新的 cutoff
+      // 舊測試用 `now - 7d` 配本地 getDay 算 weekKey。新的 cutoff
       // 是今天午夜往前 6 天：當天是週日時，`now-7d` 落在上上週日、對應兩週前的
       // 週一，新 cutoff 卻落在上週一，算出的 key 不在 map 裡。改用 fake timers
       // 固定在週日與週一，key 一律用 UTC 算。
@@ -1061,7 +1061,7 @@ describe("StreamerService", () => {
       expect(res).toEqual([]);
     });
 
-    it("excludes live (unended) sessions from game stats (第 6 輪審查 CS)", async () => {
+    it("excludes live (unended) sessions from game stats", async () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
 
       await getChannelGameStats("ch_ended_only", "30d");

@@ -5,7 +5,7 @@ import { useEffect } from "react";
 import { reloadPage } from "@/lib/reload-page";
 import { reportClientError } from "@/lib/report-client-error";
 
-// DW O4：Next.js 只認 app 根目錄的 global-error；原 [locale]/global-error
+// Next.js 只認 app 根目錄的 global-error；原 [locale]/global-error
 // 是死檔，已刪除並把其中的 dev 診斷併到這裡。production 顯示 digest、不顯示 message。
 // production 回報到第一方後端端點；此檔在 i18n provider
 // 之外，比照 auth/error 依 NEXT_LOCALE cookie 選語言（預設 zh-TW）。

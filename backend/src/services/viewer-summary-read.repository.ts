@@ -21,7 +21,7 @@ interface DailyWatchAggregateRow {
  * 只在 viewer 資料變動（extension 上報、訊息 flush、隱私清除、刪帳皆清
  * viewer tag）或 TTL 到期時重算。少數寫入路徑（如 watch-time 心跳）
  * 本來就不清 tag、靠清單 TTL 兜底；加總快取同 TTL，最壞陳舊由約
- * 3 分鐘變約 6 分鐘，時數計算語意不變（UL 單一來源仍待決策）。
+ * 3 分鐘變約 6 分鐘，時數計算語意不變（單一來源仍待決策）。
  * 不用「只算近期頻道」過濾：lifetime 不保證 ≥ daily 加總（chat 上修
  * daily 不同步 lifetime、心跳逐日 floor），跳過舊頻道會讓顯示倒退；
  * 且無 (viewerId, updatedAt) 索引，找近期頻道與全加總同成本。
@@ -97,7 +97,7 @@ export async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelS
         c."channelName",
         COALESCE(s."displayName", vcs."displayName", c."channelName") AS "displayName",
         COALESCE(s."avatarUrl", vcs."avatarUrl", '') AS "avatarUrl",
-        c."currentGameName" AS category, -- AEP #53：直播欄位只讀 channels（vcs 分支因 FK 不可達）
+        c."currentGameName" AS category, -- 直播欄位只讀 channels（vcs 分支因 FK 不可達）
         c."isLive",
         c."currentViewerCount" AS "viewerCount",
         c."currentStreamStartedAt" AS "streamStartedAt",
@@ -114,7 +114,7 @@ export async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelS
       FROM merged_channels mc
       LEFT JOIN viewer_channel_summary vcs
         ON vcs."viewerId" = ${viewerId} AND vcs."channelId" = mc."channelId"
-      JOIN channels c ON c.id = mc."channelId" -- AEP #53：daily 快取可能指向已刪頻道，JOIN 擋掉名稱 null 的列
+      JOIN channels c ON c.id = mc."channelId" --daily 快取可能指向已刪頻道，JOIN 擋掉名稱 null 的列
       LEFT JOIN streamers s ON s.id = c."streamerId"
       LEFT JOIN viewer_channel_lifetime_stats l
         ON l."viewerId" = ${viewerId} AND l."channelId" = mc."channelId"
@@ -236,7 +236,7 @@ export async function buildFollowedChannelsFromSource(
       channelName: row.channelName,
       displayName,
       avatarUrl,
-      category: row.currentGameName || "Uncategorized", // UY
+      category: row.currentGameName || "Uncategorized",
       isLive: Boolean(row.isLive) || Boolean(row.hasActiveSession),
       viewerCount: row.currentViewerCount ?? null,
       streamStartedAt: toIsoStringOrNull(row.currentStreamStartedAt),

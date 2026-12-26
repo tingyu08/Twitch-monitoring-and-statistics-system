@@ -6,7 +6,7 @@ import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 // 新 warning 直接紅、不要調高。
 
 // 錯誤回應統一 { error, code } 的 lint 守門，
-// 比照後端 WX 的 no-restricted-syntax selector，但前端形狀更多樣
+// 比照後端 no-restricted-syntax selector，但前端形狀更多樣
 // （logout 三元運算子、dashboard ERROR_BY_STATUS 對照表、httpClient 合成
 // Response），分兩層（下方區塊，server 層須在 src 層之後整條取代）：
 // 1. src 全域只守回應建構點（.json() 與 new (Next)Response() 的後代物件），
@@ -16,10 +16,10 @@ import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 //    shorthand error），故不採。
 // 2. server 層（route handler、app/api、lib/server、proxy）寬守門：任何
 //    含 error 無 code 的物件字面量都報錯，涵蓋變數組裝與對照表；不限
-//    error 值型別（XI 前 dashboard catch 的 error 是巢狀三元、限制字串
+//    error 值型別（dashboard catch 的 error 是巢狀三元、限制字串
 //    字面量會漏），只排除 console.* 引數的 log 物件。另加一條：
 //    .json(物件或三元, { status: 400 以上字面量或含之三元 }) 卻完全沒有
-//    error/code 欄位也報錯（XI 前 logout 502 只回 { message } 的形狀）；
+//    error/code 欄位也報錯（logout 502 只回 { message } 的形狀）；
 //    第一引數限物件／三元，避免誤擋 json(body, { status: 502 })。
 // 引號 key（{ "error": ... }）與一般 key 同等對待（不靠 Prettier
 // format:check 去引號，lint 在未格式化時也要守得住）；{ ...base, error } 即使 base 帶 code 也報錯，
@@ -41,10 +41,10 @@ const errorCodeProp = (name) =>
   `Property[computed=false]:matches([key.name='${name}'], [key.value='${name}'])`;
 const missingErrorCode = `:has(> ${errorCodeProp("error")}):not(:has(> ${errorCodeProp("code")}))`;
 const errorCodeMessage =
-  "第 6 輪審查 XN：錯誤回應 { error } 必須帶 code（SCREAMING_SNAKE，" +
-  "如 BAD_REQUEST/UNAUTHORIZED/INTERNAL_ERROR/BAD_GATEWAY），見 XI 統一格式。";
+  "錯誤回應 { error } 必須帶 code（SCREAMING_SNAKE，" +
+  "如 BAD_REQUEST/UNAUTHORIZED/INTERNAL_ERROR/BAD_GATEWAY），見統一格式。";
 const errorCodeTestFiles = ["**/__tests__/**", "**/*.test.{ts,tsx}"];
-// XN 第 2 層 server 寬守門（helper 豁免第 3 層時仍套這組，見下方區塊）
+// 第 2 層 server 寬守門（helper 豁免第 3 層時仍套這組，見下方區塊）
 const serverErrorCodeSelectors = [
   {
     selector:
@@ -60,11 +60,10 @@ const serverErrorCodeSelectors = [
       ":not(:has(Property[computed=false]" +
       ":matches([key.name=/^(error|code)$/], [key.value=/^(error|code)$/])))",
     message:
-      "第 6 輪審查 XN：錯誤 status 的 JSON 回應必須是 { error, code }，" +
-      "不可只回 { message }（見 XI 統一格式）。",
+      "錯誤 status 的 JSON 回應必須是 { error, code }，" + "不可只回 { message }（見統一格式）。",
   },
 ];
-// XW 第 3 層：server 層錯誤回應一律走 errorResponse() 型別化 helper。
+// 第 3 層：server 層錯誤回應一律走 errorResponse() 型別化 helper。
 // 主規則看 status：.json() 的 init status 只能是 <400 字面量——錯誤
 // status（字面量 >=400）與變數/三元 status 都擋，涵蓋 殘餘的
 // 「變數 status 配 { message }」與「先組 body 變數再傳入」。
@@ -75,7 +74,7 @@ const serverErrorCodeSelectors = [
 // 仍守不到：init 用變數/spread 傳入、computed key、三元 body 配
 // <400 字面量 status、new NextResponse(字串) 純文字、原樣轉送上游 body。
 const errorHelperMessage =
-  "第 6 輪審查 XW：server 層錯誤回應請改用 lib/server/error-response.ts 的 " +
+  "server 層錯誤回應請改用 lib/server/error-response.ts 的 " +
   "errorResponse(status, code, message)，不要手寫錯誤回應。";
 const statusProp =
   "Property[computed=false]:matches([key.name='status'], [key.value='status'])" +
@@ -118,7 +117,7 @@ const errorHelperSelectors = [
 // 且 selector 失效時 unused directive 會讓 lint 紅）。測試檔沿用既有
 // ignores：斷言保留字面量鎖 wire 值。
 const cacheControlMessage =
-  "第 6 輪審查 YC：NO_STORE Cache-Control 請 import lib/server/cache-control.ts 的 " +
+  "NO_STORE Cache-Control 請 import lib/server/cache-control.ts 的 " +
   "NO_STORE_CACHE_CONTROL，不要再抄一份字面量。";
 // next/dynamic 一律要寫 loading fallback（可為
 // () => null，fixed overlay/dialog 類明寫鎖意圖），避免 chunk 到達前
@@ -128,7 +127,7 @@ const cacheControlMessage =
 // options 用 spread/computed key 組裝（後者無 loading 欄位仍會紅，
 // 屬刻意要求明寫）、引號 key "loading"（會誤紅，改無引號即可）。
 const dynamicLoadingMessage =
-  "第 6 輪審查 ABQ：next/dynamic 必須寫 loading fallback（高度對齊" +
+  "next/dynamic 必須寫 loading fallback（高度對齊" +
   "圖表首次 render 避免 CLS；fixed overlay/dialog 類明寫 () => null）。";
 const dynamicLoadingSelectors = [
   {
@@ -150,14 +149,9 @@ const cacheControlSelectors = [
   },
 ];
 
-// ZV 凍結上限表：[檔案, complexity 上限, 行數上限]，
-// undefined 表示該條不放寬、維持基準（20 / 150）。量測基底 6224b86f
-// 共 26 檔 32 處超標；本批拆 viewer/page.tsx 與 viewerDashboard.helpers.ts、
-// privacy-policy 純文案改單行 disable 後，剩 23 檔 27 處列此表；
-// 逐批移除列後已歸零（0 檔 0 處）：ABB/ABC/ABG 分別移除最後
-// BadgeDisplay/ChannelVideosSection/DateRangePicker、useExportJob、
-// dashboard/callback 兩支 route 列，全部降回基準 20 / 150。
-// 保留空表與展開點：之後若再有超標，先拆分降回基準，不得新增列放寬。
+// 凍結上限表：[檔案, complexity 上限, 行數上限]，目前已清空
+// （0 檔 0 處，全部降回基準 20 / 150）。保留空表與展開點：
+// 之後若再有超標，先拆分降回基準，不得新增列放寬。
 // 路徑含 [locale]/[channelId] 必須跳脫，否則 glob 當字元類別比對不到。
 const frozenComplexityCaps = [].map(([file, complexityCap, linesCap]) => ({
   files: [file],
@@ -193,12 +187,10 @@ const eslintConfig = [
       "@next/next/no-html-link-for-pages": "off",
       "react-hooks/set-state-in-effect": "off",
       "react-hooks/preserve-manual-memoization": "off",
-      // 複雜度與函式長度門檻，比照 backend VJ（QUA-6）
-      // 同數值。既有超標檔案在下方凍結上限表逐檔列管（只放寬超標的那條、
-      // 數值等於現值、只降不升，修好就移除）；新檔案/新函式必須合規，
-      // lint 已 --max-warnings=0，新 warning 直接紅燈。整合平行批次後
-      // 上限表須重量：表內檔案多一行就會紅，這是預期行為，更新數字
-      // 時只能往下調或移除，不得往上放寬。
+      // 複雜度與函式長度門檻，比照 backend
+      // 同數值。凍結上限表已清空（下方空表），不得新增列放寬；
+      // 超標請拆分降回基準。新檔案/新函式必須合規，
+      // lint 已 --max-warnings=0，新 warning 直接紅燈。
       complexity: ["warn", 20],
       "max-lines-per-function": ["warn", { max: 150, skipBlankLines: true, skipComments: true }],
       // 檔案行數門檻 1000，比照 backend。
@@ -276,7 +268,7 @@ const eslintConfig = [
   },
   {
     // e2e 漏 await expect 會假綠，同樣 type-aware。e2e 不在主
-    // tsconfig（WY 獨立 tsconfig.e2e.json），projectService 只認
+    // tsconfig（獨立 tsconfig.e2e.json），projectService 只認
     // tsconfig.json，這裡改指 project。
     files: [
       "e2e/**/*.ts",
@@ -302,7 +294,7 @@ const eslintConfig = [
     },
   },
   {
-    // XN 第 1 層：src 全域回應建構點（見上方說明）。後代選擇子（空格）
+    // 第 1 層：src 全域回應建構點（見上方說明）。後代選擇子（空格）
     // 而非直接子節點，logout 式三元與 JSON.stringify 包裝才抓得到。
     files: ["src/**/*.{ts,tsx}"],
     ignores: errorCodeTestFiles,
@@ -327,7 +319,7 @@ const eslintConfig = [
     },
   },
   {
-    // XN 第 2 層 + XW 第 3 層：server 層寬守門（見上方說明）。flat config
+    // 第 2 層 + 第 3 層：server 層寬守門（見上方說明）。flat config
     // 同名規則整條取代，故須放在第 1 層之後；第 2 層第一條已涵蓋第 1 層。
     files: [
       "src/**/route.{ts,tsx}",
@@ -356,7 +348,7 @@ const eslintConfig = [
       "no-restricted-syntax": ["error", ...serverErrorCodeSelectors, ...cacheControlSelectors],
     },
   },
-  // ZV 凍結上限表展開（須在基準區塊之後；與測試/e2e 豁免區塊無重疊檔案）
+  // 凍結上限表展開（須在基準區塊之後；與測試/e2e 豁免區塊無重疊檔案）
   ...frozenComplexityCaps,
 ];
 

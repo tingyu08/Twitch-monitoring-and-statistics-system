@@ -35,12 +35,12 @@ oauthRouter.post(
 // API 路由（需要認證）
 const apiRouter = Router();
 apiRouter.get("/me", requireAuth(), noCache, getMeHandler); // 身分資料不可進瀏覽器快取
-// M1：登出不掛 requireAuth。access cookie 1 小時過期後 requireAuth
+// 登出不掛 requireAuth。access cookie 1 小時過期後 requireAuth
 // 一律 401，tokenVersion 遞增不了、7 天 extension token 繼續有效。
 // resolveLogoutUser 先試 access、再試 refresh（7 天），任一通過即可登出。
 apiRouter.post("/logout", logoutLimiter, resolveLogoutUser, logoutHandler);
 apiRouter.post("/refresh", refreshLimiter, authController.refresh);
-// H1：WebSocket 專用短效 token（60 秒，每次重連重新取）。
+// WebSocket 專用短效 token（60 秒，每次重連重新取）。
 // 走 /api/auth 掛載點，共用 apiLimiter（100/15min/viewer session）。
 apiRouter.post("/socket-token", requireAuth(), authController.getSocketToken);
 
@@ -73,7 +73,7 @@ export async function getMeHandler(req: AuthRequest, res: Response): Promise<voi
     const { consentedAt, consentVersion } = await resolveViewerConsent(viewerId);
 
     if (viewerId) {
-      // P1 優化：預熱 channels 快取，讓使用者進入 dashboard 時資料已經準備好
+      // 優化：預熱 channels 快取，讓使用者進入 dashboard 時資料已經準備好
       // 使用 Promise 但不等待，讓它在背景執行，不阻塞回應
       getFollowedChannels(viewerId)
         .then(() => {

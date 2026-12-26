@@ -13,7 +13,7 @@
  * guard 內 DB 寫入永不返回時 isRunning 卡住需人工
  * 重啟。卡住的主因是等鎖（持鎖者是孤兒 session／人工交易／DDL），
  * 不是語句執行本身，故設 lock_timeout + idle_in_transaction_session_
- * timeout。ADP再補 statement_timeout 與批次 job
+ * timeout。再補 statement_timeout 與批次 job
  * 獨立池（routed-pool / db-context）：
  * - lock_timeout 20s：大於互動交易 timeout 上限 15s（等待正常交易
  *   不誤殺；Prisma 交易逾時只排 ROLLBACK、不取消執行中語句，持鎖
@@ -24,7 +24,7 @@
  *   合法互動交易先被 Prisma 逾時、輪不到它；只清 app 自己連線的
  *   孤兒閒置交易（client 消失／ROLLBACK 沒送達），清不掉人工 psql
  *   的閒置交易（那要靠 role 預設，見下）。
- * - statement_timeout（取代 YU「量測前不設」）：值由 app 自己
+ * - statement_timeout（取代「量測前不設」）：值由 app 自己
  *   的期限推得，不等量測。主池 60s：互動查詢 app 期限上限約 30s
  *   （withTimeout 5–30s、交易 15s、revenue 25s），超過 60s 的結果
  *   幾乎沒人在等，卻還占連線；例外是 streamer 彙總查詢無 app 逾時，
@@ -80,7 +80,7 @@ export function resolvePoolConfig(env: NodeJS.ProcessEnv = process.env): PoolCon
   return {
     // 正整數驗證與寬鬆退預設在 env-schema，source 沿用注入的 env。
     max: readEnv("DB_POOL_MAX", env),
-    // 夾在 maxWait(6s) 以下，env 設大也不能關掉 RV 防護
+    // 夾在 maxWait(6s) 以下，env 設大也不能關掉防護
     connectionTimeoutMillis: Math.min(readEnv("DB_POOL_TIMEOUT_MS", env), 5000),
     idleTimeoutMillis: POOL_DEFAULTS.idleTimeoutMillis,
     // 上下限與寬鬆退預設在 env-schema（0 合法＝不送參數）

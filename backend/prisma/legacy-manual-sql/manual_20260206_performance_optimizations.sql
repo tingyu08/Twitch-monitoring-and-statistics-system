@@ -1,11 +1,11 @@
--- Performance optimizations (P1/P5/P6)
+-- Performance optimizations (//)
 -- 1) Materialized viewer-channel summary table
 -- 2) Heatmap pre-aggregation table
 -- 3) cheeredDate column + index for revenue queries
 
 PRAGMA foreign_keys = ON;
 
--- P1: viewer_channel_summary
+-- : viewer_channel_summary
 CREATE TABLE IF NOT EXISTS viewer_channel_summary (
   viewerId TEXT NOT NULL,
   channelId TEXT NOT NULL,
@@ -32,7 +32,7 @@ CREATE INDEX IF NOT EXISTS idx_viewer_channel_summary_viewer_live
 CREATE INDEX IF NOT EXISTS idx_viewer_channel_summary_channel
   ON viewer_channel_summary(channelId);
 
--- P6: channel_hourly_stats
+-- : channel_hourly_stats
 CREATE TABLE IF NOT EXISTS channel_hourly_stats (
   channelId TEXT NOT NULL,
   dayOfWeek INTEGER NOT NULL,
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS channel_hourly_stats (
 CREATE INDEX IF NOT EXISTS idx_channel_hourly_stats_channel_range
   ON channel_hourly_stats(channelId, range);
 
--- P5: cheer_events.cheeredDate
+-- : cheer_events.cheeredDate
 ALTER TABLE cheer_events ADD COLUMN cheeredDate DATETIME;
 
 UPDATE cheer_events

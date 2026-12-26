@@ -833,7 +833,7 @@ describe("TwurpleHelixService", () => {
       expect(result[0]!.broadcasterId).toBe("1");
     });
 
-    it("rethrows on snapshots exception so callers count failure (VU ERR-2)", async () => {
+    it("rethrows on snapshots exception so callers count failure", async () => {
       jest
         .spyOn(twurpleHelixService, "getUsersByIdsStrict")
         .mockRejectedValueOnce(new Error("boom"));

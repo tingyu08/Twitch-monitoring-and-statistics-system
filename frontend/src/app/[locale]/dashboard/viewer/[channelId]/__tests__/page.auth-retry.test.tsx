@@ -8,7 +8,7 @@ import { HttpClientError } from "@/lib/api/httpClient";
 
 import ViewerChannelStatsPage from "../page";
 
-// ACI 主鎖：用真 AuthProvider 走真實事故路徑——getMe 連續暫時失敗進
+// 主鎖：用真 AuthProvider 走真實事故路徑——getMe 連續暫時失敗進
 // authUnknown（user=null）後頁面顯示內容，15 秒後背景重試把 loading 翻
 // true，舊早退整頁 spinner 卸載選擇器子樹（焦點/選取狀態遺失）。
 // mock useAuthSession 的測試證明不了這條路徑（曾提案 user 非 null 才

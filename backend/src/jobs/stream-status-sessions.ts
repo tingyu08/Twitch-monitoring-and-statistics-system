@@ -1,5 +1,5 @@
 /**
- * AEG 拆分：stream-status session 建立/更新/結束與快取失效。
+ * 拆分：stream-status session 建立/更新/結束與快取失效。
  * write guard 持有方式、prisma 主池路由皆與拆分前相同；
  * endStreamSessionJob 為原 private endStreamSession，避免與
  * stream-session.service 的 endStreamSession 同名混淆。
@@ -229,7 +229,7 @@ async function invalidateSessionCaches(
   }
 }
 
-/** 回傳本次是否真的結束（已被其他路徑結束時 false，YL 計數用）。 */
+/** 回傳本次是否真的結束（已被其他路徑結束時 false，計數用）。 */
 export async function endStreamSessionJob(
   activeSession: { id: string; startedAt: Date },
   endedAtOverride?: Date,

@@ -423,21 +423,21 @@ describe("streamer-stats.controller", () => {
       expect(getStreamerClips).toHaveBeenCalledWith("streamer-1", 20, 1);
     });
 
-    it("clamps negative page/limit to 1 (第 6 輪審查 BK N2)", async () => {
+    it("clamps negative page/limit to 1", async () => {
       const req = mockAuthReq({ query: { page: "-3", limit: "-1" } });
       const res = mockRes();
       await getClipsHandler(req, res);
       expect(getStreamerClips).toHaveBeenCalledWith("streamer-1", 1, 1);
     });
 
-    it("caps limit at 100 (第 6 輪審查 BK N2)", async () => {
+    it("caps limit at 100", async () => {
       const req = mockAuthReq({ query: { page: "1", limit: "1000" } });
       const res = mockRes();
       await getClipsHandler(req, res);
       expect(getStreamerClips).toHaveBeenCalledWith("streamer-1", 100, 1);
     });
 
-    it("caps huge page at 10000 (第 6 輪審查 EL N1)", async () => {
+    it("caps huge page at 10000", async () => {
       (getStreamerClips as jest.Mock).mockResolvedValueOnce({ data: [], total: 0 });
       const req = mockAuthReq({ query: { page: "99999999999999999999", limit: "50" } });
       const res = mockRes();
@@ -758,7 +758,7 @@ describe("streamer-stats.controller", () => {
         // 公開 viewer-trends 也帶 sessionId
         sessionId: "sess-1",
         title: "Untitled",
-        category: "Uncategorized", // UY
+        category: "Uncategorized",
         avgViewers: 0,
         peakViewers: 0,
         durationHours: 0,
@@ -1006,7 +1006,7 @@ describe("streamer-stats.controller", () => {
     });
 
     // date 分支先查場次 id 再走 session 快取鍵，不再有 date 快取鍵
-    describe("date branch cache normalization (第 6 輪審查 CH N2)", () => {
+    describe("date branch cache normalization", () => {
       const session = {
         id: "s9",
         startedAt: new Date("2026-01-01T18:00:00Z"),

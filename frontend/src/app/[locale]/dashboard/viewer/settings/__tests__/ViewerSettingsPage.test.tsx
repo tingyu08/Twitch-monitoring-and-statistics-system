@@ -112,7 +112,7 @@ describe("ViewerSettingsPage", () => {
       return Promise.resolve({});
     });
     window.open = mockOpen;
-    // RZ 下載改 fetchWithRefresh+blob
+    // 下載改 fetchWithRefresh+blob
     (fetchWithRefresh as jest.Mock).mockResolvedValue({
       ok: true,
       blob: async () => new Blob(["x"]),
@@ -633,9 +633,9 @@ describe("ViewerSettingsPage", () => {
     expect(screen.getAllByText("settings.dataManagement.deleteRequestFailed")).toHaveLength(1);
   });
 
-  // 撤銷成功 DOM 順序（非 SR 播報證明）——成功訊息先進常駐
+  // 撤銷成功 DOM 順序（非螢幕閱讀器播報證明）——成功訊息先進常駐
   // status region、橫幅仍在、焦點仍在撤銷鈕；refresh 完成後橫幅卸載
-  // 移焦 h1，region 與訊息節點不變。真機 SR 是否打斷播報未驗證。
+  // 移焦 h1，region 與訊息節點不變。真機螢幕閱讀器是否打斷播報未驗證。
   it("keeps success message in status region before banner unmount moves focus (ADG DOM order)", async () => {
     const user = userEvent.setup();
     let resolveRefresh: ((value: { hasPendingDeletion: boolean }) => void) | undefined;

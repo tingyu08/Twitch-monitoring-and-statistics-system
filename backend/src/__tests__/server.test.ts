@@ -196,7 +196,7 @@ async function flushTicks(ticks = 20): Promise<void> {
 
 const MIN = 60 * 1000;
 
-describe("server 啟動編排（VZ / TEST-4）", () => {
+describe("server 啟動編排", () => {
   const savedEnv = { ...process.env };
   let exitSpy: jest.SpyInstance;
 
@@ -468,7 +468,7 @@ describe("server 啟動編排（VZ / TEST-4）", () => {
     expect(mockWarmViewerCache).not.toHaveBeenCalled();
   });
 
-  // VZ 真 bug：warmup 進行中關機，clearPendingStartupTasks 執行時後續
+  // 真 bug：warmup 進行中關機，clearPendingStartupTasks 執行時後續
   // timer 還沒建立，warmup 完成後仍會排 Twitch/jobs 啟動。
   it("warmup 進行中關機，warmup 完成後不再排任何背景啟動", async () => {
     let resolveWarmup!: (value: boolean) => void;

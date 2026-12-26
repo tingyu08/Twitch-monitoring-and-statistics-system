@@ -9,7 +9,7 @@ jest.mock("@/lib/reload-page", () => ({
   reloadPage: jest.fn(),
 }));
 
-// DW O4：production 顯示 digest 方便回報，但不顯示 error.message
+// production 顯示 digest 方便回報，但不顯示 error.message
 describe("GlobalError", () => {
   const env = process.env as Record<string, string | undefined>;
   const originalNodeEnv = env.NODE_ENV;

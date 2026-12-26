@@ -1,15 +1,15 @@
 /**
- * Twitch token 刷新落庫與標 INVALID 的唯一實作（WI / QUA-4、AAR）。
+ * Twitch token 刷新落庫與標 INVALID 的唯一實作。
  *
  * 落庫欄位統一：accessToken / refreshToken（有新值才寫，缺失不覆寫）/
  * expiresAt（expiresIn 缺失寫 null——舊到期時間屬於舊 access token）/
  * status=ACTIVE / failureCount=0 / lastValidatedAt=now。updatedAt 由
  * Prisma @updatedAt 自動維護。
  *
- * AAR 跨路徑競態：世代認 refresh token「明文」集合，密文只當 CAS
+ * 跨路徑競態：世代認 refresh token「明文」集合，密文只當 CAS
  * 手段。Twitch 刷新後 refresh 是否沿用同值未查證（註解原寫「可能
  * 沿用」），設計須兩種都安全：沿用時任何路徑刷新都換密文（隨機
- * IV），以密文認世代會讓長駐 provider 常態過時、撤掉正在用的
+ * 初始化向量），以密文認世代會讓長駐 provider 常態過時、撤掉正在用的
  * access；輪替時舊值已死，舊路徑晚到的標 INVALID/persist 不可
  * 蓋掉別路徑剛刷好的列。寫入前先讀列：列消失 missing、手動
  * REVOKED revoked（機器判定可被刷新成功推翻，唯手動 REVOKED
@@ -24,7 +24,7 @@
  * superseded 未寫入也不撤銷——別路徑的 pair 正在用，撤了會打掉
  * 使用中的 access，沒存下的 pair 無外洩面，呼叫端可正常使用
  * 剛拿到的 access。標 INVALID 的 outcome 由呼叫端分類（見各
- * 呼叫端 AAR 註解）。
+ * 呼叫端註解）。
  */
 
 import { prisma } from "../db/prisma";

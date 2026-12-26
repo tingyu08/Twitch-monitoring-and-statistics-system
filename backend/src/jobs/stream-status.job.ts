@@ -4,7 +4,7 @@
  *
  * Story 3.3: 定時資料抓取與 EventSub 整合
  *
- * AEG 拆分：本檔為 facade，保留排程/執行/看門狗/結算與編排；
+ * 拆分：本檔為 facade，保留排程/執行/看門狗/結算與編排；
  * 型別見 stream-status.types、常數見 stream-status-config、
  * 抓取見 stream-status-fetch、session 寫入見 stream-status-sessions、
  * 逐頻道處理見 stream-status-handlers。公開 API 不變。
@@ -118,7 +118,7 @@ export class StreamStatusJob {
     this.timeoutHandle = setTimeout(() => {
       timeoutTriggered = true;
     }, JOB_TIMEOUT_MS);
-    // YL 看門狗：只記 failure 讓卡住看得見，不釋放 isRunning（理由見
+    // 看門狗：只記 failure 讓卡住看得見，不釋放 isRunning（理由見
     // JOB_STUCK_MS 註解）；只是慢時本輪結束的 recordJobRun 會覆寫。
     // succeeded 固定 0——recordJobRun 只有 failed>0 且
     // succeeded=0 才判 failure，health 也只有 failure 才降整體狀態；
@@ -261,7 +261,7 @@ export class StreamStatusJob {
 
     if (truncated) {
       // 補抓中途逾時，未抓到的頻道不可進入離線判斷，已抓到的
-      // 也不再處理（YL 逾時語意：逐頻道檢查本來就會全數跳過），
+      // 也不再處理（逾時語意：逐頻道檢查本來就會全數跳過），
       // 直接結算並省掉 fetchActiveSessions（每 chunk 最多 30 秒，
       // 會越過看門狗、拋錯還把 partial 變 failure）。每頻道恰一
       // 出口：查詢失敗計 skipped，其餘全計 timeoutSkipped，

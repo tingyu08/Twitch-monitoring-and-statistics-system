@@ -9,7 +9,7 @@ import { API_TIMEOUT_MS, withTimeout } from "../../utils/timeout.utils";
  * consent snapshot / 預熱（見 auth.routes getMeHandler）。
  *
  * 輸入用 Pick<JWTPayload> 而非全選填介面：漏傳 twitchUserId 必須編譯
- * 失敗，否則會靜默回 JWT 舊 channelUrl（比照 ZS key 必填）。
+ * 失敗，否則會靜默回 JWT 舊 channelUrl（key 必填）。
  */
 export async function resolveMeProfile(
   user:
@@ -26,11 +26,11 @@ export async function resolveMeProfile(
   // channelUrl 由 channels.channelName 組（改名同步只更新 channelName，
   // channelUrl 欄位本身也會是舊值）。
   if (user?.streamerId) {
-    // 兩支純讀各包 SHORT 有界逾時（PK／twitchChannelId
+    // 兩支純讀各包 SHORT 有界逾時（主鍵／twitchChannelId
     // unique 索引點查），維持並行總界 5 秒而非循序 10 秒——鏈上
     // requireAuth 與 consent snapshot 各已 SHORT，循序會再加 5 秒貼爆
-    // 前端 httpClient 15 秒；不比照 ZW health 循序省一條被放棄連線，
-    // ZY 亦鎖並行。throw 由 getMeHandler 既有 catch 回 500，不退回
+    // 前端 httpClient 15 秒；不比照 health 循序省一條被放棄連線，
+    // 亦鎖並行。throw 由 getMeHandler 既有 catch 回 500，不退回
     // JWT 舊顯示值假裝正常。逾時每次最多放棄 2 條池連線且無同
     // 使用者去重（殘餘）；背景預熱不在此界內。
     const [streamerRecord, ownChannel] = await Promise.all([

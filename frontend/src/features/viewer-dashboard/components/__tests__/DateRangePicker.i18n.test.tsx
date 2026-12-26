@@ -5,8 +5,8 @@ import { DateRangePicker } from "../DateRangePicker";
 import zhMessages from "../../../../../messages/zh-TW.json";
 
 // 拆 DateRangeTrigger 前補特徵測試。既有兩份測試靠
-// jest.setup 全域 key mock（BH/BW/CD 回歸證據，不動）；本檔用真 zh-TW
-// 文案代入，namespace/key/插值參數名寫錯直接 throw（比照 AAW）。
+// jest.setup 全域 key mock（回歸證據，不動）；本檔用真 zh-TW
+// 文案代入，namespace/key/插值參數名寫錯直接 throw。
 const mockMessages = zhMessages as Record<string, unknown>;
 
 jest.mock("next-intl", () => ({
@@ -362,7 +362,7 @@ describe("viewer DateRangePicker focus management (ABU)", () => {
   });
 
   // 載入失敗退回以 resetKey 清選取/去重（取代 key 重掛）；active 全程
-  // true 排除 BW effect 代清，pendingRestore 須存活並在 disabled 解除後還原。
+  // true 排除 effect 代清，pendingRestore 須存活並在 disabled 解除後還原。
   it("resetKey clears selection and dedup while pending restore survives", async () => {
     const user = userEvent.setup();
     const onRangeSelect = jest.fn();

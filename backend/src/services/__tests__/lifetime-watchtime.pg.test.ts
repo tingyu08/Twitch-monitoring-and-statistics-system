@@ -433,7 +433,7 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(recomputedByViewer.get("viewer-pct-low")!.watchTimePercentile).toBeCloseTo(100);
       expect(recomputedByViewer.get("viewer-pct-high")!.watchTimePercentile).toBeCloseTo(200 / 3);
 
-      // YN 刪帳競態：母體少一列、其餘列 updatedAt 沒動也要重算
+      // 刪帳競態：母體少一列、其餘列 updatedAt 沒動也要重算
       // （刪 tie 後 high 240 在 120/240/9999 中為 50）。
       await pg.exec(
         `DELETE FROM viewer_channel_lifetime_stats

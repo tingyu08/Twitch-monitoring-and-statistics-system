@@ -110,8 +110,8 @@ backend/src/services/（Twitch 相關節錄；其餘服務見目錄本身）
 
 完整清單以 `backend/.env.example` 為準；多數調校變數集中宣告於
 `backend/src/config/env-schema.ts` 並在啟動時驗證（嚴格欄位非法
-fail-fast）。secrets、cron 表達式、redirect URI 與 admin 白名單
-刻意不進 schema（理由見該檔檔頭）。
+fail-fast）。cron 表達式已收進 schema 字串直通（語法啟動預檢）；其餘
+secrets、redirect URI 與 admin 白名單刻意不進 schema（理由見該檔檔頭）。
 
 ```bash
 # Twitch OAuth（Twurple 和舊 OAuth 共用）

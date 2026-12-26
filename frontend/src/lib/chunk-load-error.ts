@@ -9,7 +9,7 @@
  * 判斷能否以新資料自動重置（chunk 失敗 remount 只再 throw 模組層
  * 快取的 rejection，重置無效、只能整頁 reload）。
  */
-// ACB 補 Turbopack 的 "Failed to load chunk"（CI production build
+// 補 Turbopack 的 "Failed to load chunk"（CI production build
 // 為 Turbopack，原 regex 的 "loading chunk" 比對不到、只靠 name）、
 // CSS chunk 與 Firefox 的 dynamic import 失敗訊息。
 const CHUNK_LOAD_MESSAGE =

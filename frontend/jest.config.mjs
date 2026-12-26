@@ -27,8 +27,8 @@ const jestConfig = {
     "!src/**/__tests__/**",
     "!src/**/__mocks__/**",
   ],
-  // ratchet 門檻，只升不降。2026-12-25 XO 批次
-  // 依 XL 合併後本機實測調升（基底 0174e9c0）：statements 84.05 /
+  // ratchet 門檻，只升不降。2026-12-25 批次
+  // 依合併後本機實測調升（基底 0174e9c0）：statements 84.05 /
   // branches 81.43 / functions 80.32 / lines 85.02，
   // 門檻 = 無條件捨去後 statements/functions/lines 減 2、branches 減 3
   // （與 backend/extension 同一公式；一次跳 4-5 點是補回先前欠調，

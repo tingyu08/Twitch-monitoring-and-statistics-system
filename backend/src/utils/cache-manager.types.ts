@@ -1,5 +1,5 @@
 /**
- * 快取共用型別與常數（ADY 自 cache-manager 拆出）。
+ * 快取共用型別與常數（自 cache-manager 拆出）。
  * 內部模組共用；公開型別 CacheSetOptions 由 cache-manager facade re-export。
  */
 
@@ -39,7 +39,7 @@ export interface CacheSetOptions {
    * 拒絕快取時仍會呼叫（L1/Redis 皆未寫），呼叫端不可假設已快取。
    */
   onFillCommitted?: (value: unknown) => void;
-  /** 內部用：Redis 命中回填 L1（與 factory 的 localOnly 區分，OV）。 */
+  /** 內部用：Redis 命中回填 L1（與 factory 的 localOnly 區分）。 */
   redisBackfill?: boolean;
 }
 

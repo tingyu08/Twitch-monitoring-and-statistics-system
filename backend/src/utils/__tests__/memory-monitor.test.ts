@@ -40,7 +40,7 @@ describe("MemoryMonitor", () => {
       monitor.stop();
     });
 
-    it("should not create duplicate interval on second start()", () => {
+    it("should not create duplicate interval on second start", () => {
       const monitor = new MemoryMonitor(400, 480);
       mockMemoryUsage(100);
       monitor.start(5000);
@@ -50,7 +50,7 @@ describe("MemoryMonitor", () => {
       monitor.stop();
     });
 
-    it("should clear interval on stop()", () => {
+    it("should clear interval on stop", () => {
       const monitor = new MemoryMonitor(400, 480);
       mockMemoryUsage(100);
       monitor.start(5000);
@@ -58,7 +58,7 @@ describe("MemoryMonitor", () => {
       expect(monitor["monitorInterval"]).toBeNull();
     });
 
-    it("should not throw when stop() called without start()", () => {
+    it("should not throw when stop() called without start", () => {
       const monitor = new MemoryMonitor(400, 480);
       expect(() => monitor.stop()).not.toThrow();
     });
@@ -74,7 +74,7 @@ describe("MemoryMonitor", () => {
     });
   });
 
-  describe("check()", () => {
+  describe("check", () => {
     it("should return memory stats in MB", () => {
       mockMemoryUsage(200);
       const monitor = new MemoryMonitor(400, 480);
@@ -110,7 +110,7 @@ describe("MemoryMonitor", () => {
     });
   });
 
-  describe("getStats()", () => {
+  describe("getStats", () => {
     it("should return formatted string", () => {
       mockMemoryUsage(200);
       const monitor = new MemoryMonitor(400, 480);
@@ -142,7 +142,7 @@ describe("MemoryMonitor", () => {
     });
   });
 
-  describe("tryGC()", () => {
+  describe("tryGC", () => {
     it("should call global.gc when available", () => {
       const originalGc = (global as any).gc;
       const mockGc = jest.fn();
@@ -236,7 +236,7 @@ describe("MemoryMonitor", () => {
     });
   });
 
-  describe("critical handling (review-r6-BZ)", () => {
+  describe("critical handling", () => {
     afterEach(() => {
       delete process.env.MEMORY_WARNING_MB;
       delete process.env.MEMORY_CRITICAL_MB;

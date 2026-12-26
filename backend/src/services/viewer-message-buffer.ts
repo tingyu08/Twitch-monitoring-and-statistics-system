@@ -40,7 +40,7 @@ export class MessageBuffer {
   constructor(private deps: MessageBufferDeps) {}
 
   /**
-   * 關機時把 retry buffer 的項目一次性搬進 messageBuffer（4）：
+   * 關機時把 retry buffer 的項目一次性搬進 messageBuffer：
    * 不等 readyAt——關機後沒有「稍後」。只搬到 MESSAGE_BATCH_MAX_SIZE 為止；
    * 失敗的批次會經正常路徑重排（retryCount +1、新的 readyAt），
    * MESSAGE_BATCH_MAX_RETRIES 封頂，不會無限轉圈。

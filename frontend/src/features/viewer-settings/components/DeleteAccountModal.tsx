@@ -70,7 +70,7 @@ export function DeleteAccountModal({
               </button>
               <button
                 // 送出中 aria-disabled+guard 保焦點（原生 disabled
-                // 掉焦點、AAS 守衛拉回 panel；改後焦點留在確認鈕，
+                // 掉焦點、守衛拉回 panel；改後焦點留在確認鈕，
                 // 長按 Enter repeat 擋 keydown 防完成後重複 POST）。
                 // 取消/Esc 維持可用（送出中關閉、失敗走頁面橫幅）。
                 aria-disabled={deletionActionInFlight || undefined}

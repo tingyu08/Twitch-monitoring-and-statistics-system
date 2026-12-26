@@ -1,5 +1,5 @@
 /**
- * Background service worker tests (Round 3, stage Q: H3 + M2).
+ * Background service worker tests .
  *
  * The module registers listeners and calls initialize() as a side effect of
  * import, so every test imports it fresh via vi.resetModules() after
@@ -409,7 +409,7 @@ describe("background service worker (stage Q)", () => {
       expect(fetchInits.every((init) => init?.signal instanceof AbortSignal)).toBe(true);
     });
 
-    // fetch reject（LE 逾時 TimeoutError）走 transient，session 留 pending
+    // fetch reject（逾時 TimeoutError）走 transient，session 留 pending
     it("fetch timeout rejection keeps session in pending (LE/LJ)", async () => {
       seedViewerA();
       store.set(PENDING_SESSIONS_KEY, [
@@ -513,7 +513,7 @@ describe("background service worker (stage Q)", () => {
     });
   });
 
-  describe("review-r4-AC: pending cap and heartbeat gap", () => {
+  describe("pending cap and heartbeat gap", () => {
     it("retries at most 15 pending sessions per tick", async () => {
       seedViewerA();
       const startTime = new Date().toISOString();
@@ -939,7 +939,7 @@ describe("background service worker (stage Q)", () => {
   // 三個入口都測：切頻道 live 提交、alarm 週期提交、pending 重試迴圈——
   // 同一狀態在不同入口的 fetch 次數與 pending 語意不同（例如 alarm 先存
   // pending 再送，rejected 要靠 removePendingSession 移除）。
-  describe("VZ TEST-6: submit status classification", () => {
+  describe("submit status classification", () => {
     const BASE_TIME = new Date("2026-12-25T12:00:00.000Z").getTime();
 
     beforeEach(() => {
@@ -1077,7 +1077,7 @@ describe("background service worker (stage Q)", () => {
       expect(store.get("bmadViewerId")).toBe(VIEWER_A);
     });
 
-    // VZ 真 bug：alarm 路徑 429 後同一 tick 又跑 pending 重試，等於立刻
+    // 真 bug：alarm 路徑 429 後同一 tick 又跑 pending 重試，等於立刻
     // 再打一次被限流的端點（違反「429 不立即重試」的設計註解）。
     it("alarm submit 429 fetches once per tick and never consumes attempts", async () => {
       seedViewerA();
@@ -1288,7 +1288,7 @@ describe("background service worker (stage Q)", () => {
     });
   });
 
-  describe("VZ TEST-6: 25s heartbeat dedup", () => {
+  describe("25s heartbeat dedup", () => {
     const BASE_TIME = new Date("2026-12-25T12:00:00.000Z").getTime();
 
     beforeEach(() => {
@@ -1381,7 +1381,7 @@ describe("background service worker (stage Q)", () => {
       expect(fetchDurations()).toEqual([30, 30]);
     });
 
-    // VZ 真 bug：系統時鐘回撥時 now-last 為負也 <25000，該頻道會被忽略
+    // 真 bug：系統時鐘回撥時 now-last 為負也 <25000，該頻道會被忽略
     // 到時鐘追上或 worker 重啟為止，觀看時數整段遺失。
     it("clock rollback does not wedge dedup: heartbeat after rollback still counts", async () => {
       seedViewerA();

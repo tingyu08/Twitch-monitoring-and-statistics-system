@@ -1,5 +1,5 @@
 /**
- * redis-client BullMQ 連線選項（AEH 拆分）：只看 REDIS_URL 是否設定，
+ * redis-client BullMQ 連線選項（拆分）：只看 REDIS_URL 是否設定，
  * 不以 redisReady 為門檻（理由見函式內註解）。
  */
 import type { RedisOptions } from "ioredis";

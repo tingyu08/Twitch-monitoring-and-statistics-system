@@ -1355,7 +1355,7 @@ describe("AuthContext / AuthProvider", () => {
 
   // authUnknown 期間畫面可能續顯舊內容，別分頁登出也要離開
   //（jsdom 不能驗導頁，以 leaveAsLoggedOut 清 error 為觀察點；
-  // 一般 401 未登入不動作由 AAM 測試鎖住）。
+  // 一般 401 未登入不動作由測試鎖住）。
   it("authUnknown 期間 storage 登出事件清 error 離開 (ACL)", async () => {
     jest.useFakeTimers();
     try {

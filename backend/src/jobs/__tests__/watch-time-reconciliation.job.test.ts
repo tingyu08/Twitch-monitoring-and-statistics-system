@@ -136,7 +136,7 @@ describe("WatchTimeReconciliationJob", () => {
     const first = job.run();
     const second = await job.run();
     expect(second).toBeNull();
-    // AEK 循序查詢：resolve 第一支後第二支才建立，逐支放行到跑完
+    // 循序查詢：resolve 第一支後第二支才建立，逐支放行到跑完
     let settled = false;
     void first.then(() => {
       settled = true;

@@ -191,7 +191,7 @@ export function DateRangePicker({
 
   // trigger 宣告 aria-haspopup=dialog，彈出層須有對應 role 與 id 供
   // aria-controls 指向（useId 避免多實例撞 id）。非 modal（無 trap），
-  // 不加 aria-modal。ABU：Esc/焦點移入與還原見 useDateRangePopup。
+  // 不加 aria-modal。Esc/焦點移入與還原見 useDateRangePopup。
   const dialogId = useId();
   const [range, setRange] = useState<DateRange | undefined>(undefined);
   const {
@@ -228,7 +228,7 @@ export function DateRangePicker({
 
   // 父層切到預設範圍後，選擇器仍顯示舊範圍，且 lastEmittedRef
   // 去重會讓「再選回同一段」不觸發 callback。active 變 false 時清掉兩者。
-  // 只依賴 active，不碰 callback，不影響上面 BH 的防迴圈。
+  // 只依賴 active，不碰 callback，不影響上面 防迴圈。
   useEffect(() => {
     if (!active) {
       lastEmittedRef.current = null;

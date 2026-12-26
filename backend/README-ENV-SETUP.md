@@ -94,8 +94,9 @@ npm run dev:backend
 
 多數調校變數集中宣告於 `src/config/env-schema.ts` 並在啟動時驗證：
 嚴格欄位非法會 fail-fast（錯誤訊息只列變數名與預期格式），
-寬鬆欄位非法退回預設並警告；secrets、cron 表達式、redirect URI
-與 admin 白名單刻意不進 schema（理由見該檔檔頭）。
+寬鬆欄位非法退回預設並警告；cron 表達式已收進 schema 字串直通
+（語法啟動預檢），其餘 secrets、redirect URI 與 admin 白名單
+刻意不進 schema（理由見該檔檔頭）。
 
 啟動後終端不應出現以下警告：
 - `TWITCH_CLIENT_ID 或 TWITCH_CLIENT_SECRET 尚未設定`

@@ -2,7 +2,7 @@
  * Twitch Token 撤銷（共用模組）
  *
  * 盡力向 Twitch 撤銷 token（best-effort，失敗不擋呼叫端）。
- * M1：登出也要撤銷 Twitch 端 token（不只刪 DB 列），否則
+ *登出也要撤銷 Twitch 端 token（不只刪 DB 列），否則
  * Twitch 刷新 token（confidential client 不過期）殘留在備份等處仍可用。
  * 與帳號刪除共用：原本在 account-deletion.service.ts 的同名函式移過來。
  *
@@ -31,7 +31,7 @@ export async function revokeTwitchTokensBestEffort(encryptedAccessTokens: string
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ client_id: clientId, token: accessToken }),
-        // M1：fetch 沒有逾時，Twitch 端卡住時呼叫端會一直掛著。
+        // fetch 沒有逾時，Twitch 端卡住時呼叫端會一直掛著。
         signal: AbortSignal.timeout(5000),
       });
       if (!response.ok) {
@@ -114,11 +114,11 @@ async function collectExistingTokenValues(
 
 /**
  * 刷新寫回 count=0（列已被重新登入換掉/登出/刪帳）時
- * 撤銷新 token 前，先查擁有者現存的 token 列濾掉同值（LB 情境：Twitch
+ * 撤銷新 token 前，先查擁有者現存的 token 列濾掉同值（情境：Twitch
  * refresh token 可能沿用同值，新登入列若持有同一個 refresh，誤撤會讓
  * 新列失效、使用者被迫再登入）。擁有者未知、查詢失敗或現存列解密失敗
  * （無法確認不同值）時只撤 access（每次刷新核發新 access，refresh 同值
- * 風險無法排除故不撤），與 LD 的 revokeFailedLoginTokens 同原則。
+ * 風險無法排除故不撤），與 revokeFailedLoginTokens 同原則。
  * 本函式不 reject。
  */
 export async function revokeRefreshedTokensAfterRowDeleted(

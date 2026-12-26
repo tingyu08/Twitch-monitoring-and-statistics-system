@@ -471,7 +471,7 @@ describe("useWebSocket reconnection", () => {
     expect(fakeSocket.connect).toHaveBeenCalledTimes(1);
   });
 
-  // ---- AAT 特徵測試：拆分前先鎖住既有語意 ----
+  // ---- 特徵測試：拆分前先鎖住既有語意 ----
   it("autoConnect=false 不建 socket，前景事件不動作，connect() 後才建且 connecting/socket 先就緒", async () => {
     const hook = renderHook(() => useWebSocket({ autoConnect: false }));
     expect(mockIo).not.toHaveBeenCalled();

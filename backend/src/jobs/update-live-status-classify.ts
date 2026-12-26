@@ -105,7 +105,7 @@ function selectChannelsForCheckUpdate<T extends { id: string; twitchChannelId: s
 }
 
 /**
- * 本批要寫 lastLiveCheckAt 的候選（WP 純函式）：首查頻道一律寫入
+ * 本批要寫 lastLiveCheckAt 的候選（純函式）：首查頻道一律寫入
  * （不受輪詢群組與預算限制，否則離線首查頻道停在 NULL、每輪強制查詢）；
  * 其餘受慢速輪詢群組與本輪預算限制。只回傳用掉的預算，由呼叫端扣減，
  * 且必須在寫 DB 前扣（寫入失敗不退預算）。
@@ -136,10 +136,10 @@ export function selectCheckUpdateCandidates(
 }
 
 /**
- * 分類本批頻道（WP）：同步執行，channel.update 在 DB 寫入前推播
+ * 分類本批頻道：同步執行，channel.update 在 DB 寫入前推播
  * （寫入失敗也照推，與拆分前一致）；寬限期跳過的頻道只計數，
  * 不推播、不設 dirty。計數與 dirty 由呼叫端在下一個 await 前提交。
- * fetchedAtMs 是送出 Helix 請求前的時刻（XP 在線觀察時間戳用它，
+ * fetchedAtMs 是送出 Helix 請求前的時刻（在線觀察時間戳用它，
  * 不用回應後時間：請求期間程序凍結時，舊資料不可標成新觀察）。
  */
 export function classifyBatchChannels(

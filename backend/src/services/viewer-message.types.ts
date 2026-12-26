@@ -35,7 +35,7 @@ export type ViewerLookupResult =
 // 微批次 lookup 的單一 id 條目。epoch 在派送（呼叫 findMany）
 // 當下同步記錄、不可由各 waiter 進佇列時各自記：查詢進行中同意/失效後才
 // 併入的 waiter 若記新 epoch，會把舊快照結果當新鮮、寫入 10 分鐘 sentinel
-// 靜默丟棄剛同意者的訊息（GP/GS 舊 bug 的微批次版）。進行中條目只有
+// 靜默丟棄剛同意者的訊息（舊 bug 的微批次版）。進行中條目只有
 // epoch 與目前相同才可合併，否則另排新條目。
 export interface ViewerLookupEntry {
   twitchUserId: string;

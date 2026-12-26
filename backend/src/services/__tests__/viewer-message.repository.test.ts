@@ -64,8 +64,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
   const txExecuteRaw = jest.fn();
   const txQueryRaw = jest.fn();
 
-  // M6：tx 內的 $queryRaw 依 SQL 文字分流。資格查詢回傳 IN 清單裡
-  // 的 id（viewer-paused 除外，見 #8 測試）；INSERT 回傳足夠的 dedup key
+  // tx 內的 $queryRaw 依 SQL 文字分流。資格查詢回傳 IN 清單裡
+  // 的 id（viewer-paused 除外，見測試）；INSERT 回傳足夠的 dedup key
   //（測試批最多 4 則，10 個一定夠，persistedBatch 走整批分支）。
   function collectBareWords(value: unknown, out: string[] = []): string[] {
     if (typeof value === "string") {
@@ -185,10 +185,10 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const ok = await repo["flushBatch"](batch);
 
     expect(ok).toBe(true);
-    // M6：INSERT 移進 tx；第 6 輪 OA 加清除標記查詢，
+    // INSERT 移進 tx；清除標記查詢，
     // tx.$queryRaw 共 3 次（資格檢查 + 清除標記 + INSERT）。
     // tx.$executeRaw 含 advisory lock + 3 個 upsert；
-    // UW 後 2 個 viewer 的鎖合併為單一語句；WN 加 watch-time 重算
+    // 後 2 個 viewer 的鎖合併為單一語句；加 watch-time 重算
     // 待辦 INSERT，共 5 次。
     expect(txQueryRaw).toHaveBeenCalledTimes(3);
     expect(txExecuteRaw).toHaveBeenCalledTimes(5);
@@ -332,7 +332,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       },
     ];
 
-    // M6：INSERT + 聚合在同一個 tx 裡，tx 失敗時什麼都沒落地，
+    // INSERT + 聚合在同一個 tx 裡，tx 失敗時什麼都沒落地，
     // 整批重排（舊的 lifetime 備援重試已刪除，那是另一條繞過資格檢查的寫入路徑）。
     (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("aggregate failed"));
 
@@ -368,7 +368,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       },
     ];
 
-    // M6：INSERT 已移進 tx；只讓 INSERT 失敗（資格檢查走預設 mock）。
+    // INSERT 已移進 tx；只讓 INSERT 失敗（資格檢查走預設 mock）。
     const defaultTxQueryRaw = (txQueryRaw as jest.Mock).getMockImplementation();
     (txQueryRaw as jest.Mock).mockImplementation(async (...args: unknown[]) => {
       if (JSON.stringify(args).includes("INSERT INTO viewer_channel_messages")) {
@@ -386,7 +386,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(webSocketGateway.emitViewerStatsBatch).not.toHaveBeenCalled();
   });
 
-  it("saveMessage drops messages from unknown viewers instead of buffering them (review-r4-Y)", async () => {
+  it("saveMessage drops messages from unknown viewers instead of buffering them", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockImplementation((key: string) =>
       key.startsWith("lookup:viewer") ? "__NULL__" : null
@@ -409,7 +409,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(repo["buffer"].messageBuffer).toHaveLength(0);
   });
 
-  it("saveMessage buffers message when viewer lookup fails, without writing sentinel (review-r4-Y)", async () => {
+  it("saveMessage buffers message when viewer lookup fails, without writing sentinel", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);
     (prisma.viewer.findMany as jest.Mock).mockRejectedValueOnce(new Error("permission denied"));
@@ -462,7 +462,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(ok).toBe(true);
     expect(prisma.viewer.upsert).not.toHaveBeenCalled();
     expect(txQueryRaw).not.toHaveBeenCalled();
-    // review-r4-Y: flush 解析也不能把 collectChatMessages=false 的人解析出來
+    // flush 解析也不能把 collectChatMessages=false 的人解析出來
     expect(prisma.viewer.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -752,7 +752,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
         retryCount: 3,
       },
     ];
-    // M6：INSERT 已移進 tx；只讓 INSERT 失敗（資格檢查走預設 mock）。
+    // INSERT 已移進 tx；只讓 INSERT 失敗（資格檢查走預設 mock）。
     const defaultTxQueryRaw = (txQueryRaw as jest.Mock).getMockImplementation();
     (txQueryRaw as jest.Mock).mockImplementation(async (...args: unknown[]) => {
       if (JSON.stringify(args).includes("INSERT INTO viewer_channel_messages")) {
@@ -1047,8 +1047,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
       },
     ]);
 
-    // M6/AEK：資料已落地，commit 後的 invalidate 失敗
-    // 不觸發重排；AEK 改 allSettled 計數 warn，不再走外層 error。
+    // 資料已落地，commit 後的 invalidate 失敗
+    // 不觸發重排；改 allSettled 計數 warn，不再走外層 error。
     expect(ok).toBe(true);
     expect(repo["buffer"].retryBuffer).toHaveLength(0);
     expect(logger.warn).toHaveBeenCalledWith(
@@ -1329,7 +1329,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     expect(updateViewerWatchTime).toHaveBeenCalledTimes(2);
   });
 
-  // DJ G1：重算拋錯時只記一筆「筆數 + errorCode」，不寫 viewer/channel 原文
+  // 重算拋錯時只記一筆「筆數 + errorCode」，不寫 viewer/channel 原文
   it("logs thrown watch-time recalcs as count + errorCode without viewer/channel ids (DJ G1)", async () => {
     const repo = new ViewerMessageRepository();
     (logger.error as jest.Mock).mockClear();
@@ -2032,7 +2032,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const repo = new ViewerMessageRepository();
     const ts = new Date("2026-02-26T10:00:00.000Z");
 
-    // M6：舊測試測的是「aggregate tx 失敗 → lifetime 備援重試成功」，
+    // 舊測試測的是「aggregate tx 失敗 → lifetime 備援重試成功」，
     // 備援重試已刪除（另一條繞過資格檢查的寫入路徑）；改測成功路徑的聚合。
     const ok = await repo["flushBatch"]([
       {
@@ -2083,7 +2083,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect(ok).toBe(true);
     // 三個 upsert 都在同一個 tx 內（messageAgg + daily + lifetime），
-    // 加上的 1 個 viewer advisory lock 與 WN 的
+    // 加上的 1 個 viewer advisory lock 與
     // watch-time 重算待辦 INSERT。
     expect(txExecuteRaw).toHaveBeenCalledTimes(5);
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:vf1");
@@ -2171,7 +2171,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     });
     const ok = await repo["flushBatch"]([
       mk("c1", "old-cleared-msg", new Date(clearedAt.getTime() - 1000)),
-      mk("c1", "new-after-clear-msg", new Date(clearedAt.getTime() + 11_000)), // QY 容差 10 秒外
+      mk("c1", "new-after-clear-msg", new Date(clearedAt.getTime() + 11_000)), // 容差 10 秒外
       mk("c2", "other-channel-msg", new Date(clearedAt.getTime() - 1000)),
     ]);
     expect(ok).toBe(true);
@@ -2231,7 +2231,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
   });
 
   // 查詢進行中失效（同意）後才進來的同 id 留言不可併入舊
-  // 快照——否則會把未同意結果寫成 10 分鐘 sentinel（GP/GS 舊 bug 微批次版）。
+  // 快照——否則會把未同意結果寫成 10 分鐘 sentinel（舊 bug 微批次版）。
   it("does not merge lookups into an in-flight query after invalidation (WH)", async () => {
     const repo = new ViewerMessageRepository();
     (cacheManager.get as jest.Mock).mockReturnValue(null);

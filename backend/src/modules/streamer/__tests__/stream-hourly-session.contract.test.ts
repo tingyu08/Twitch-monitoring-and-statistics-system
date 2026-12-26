@@ -2,7 +2,7 @@
  * BFF viewerTrends 與 stream-hourly 的契約測試。
  *
  * 舊流程把 ViewerTrendPoint.date（完整 ISO timestamp）原樣傳給 stream-hourly，
- * BK 改為只收 YYYY-MM-DD 後一律 400，時段分析永遠無資料。新契約：BFF 每個點都帶
+ * 改為只收 YYYY-MM-DD 後一律 400，時段分析永遠無資料。新契約：BFF 每個點都帶
  * sessionId，前端以 sessionId 查詢，同日多場也能選到正確那一場。
  */
 
@@ -124,7 +124,7 @@ async function fetchHourly(channelId: string, query: Record<string, string>) {
   return res;
 }
 
-describe("BFF viewerTrends -> stream-hourly contract (第 6 輪審查 BO N1)", () => {
+describe("BFF viewerTrends -> stream-hourly contract", () => {
   beforeEach(() => {
     cacheManager.clear();
   });
@@ -163,7 +163,7 @@ describe("BFF viewerTrends -> stream-hourly contract (第 6 輪審查 BO N1)", (
       ]);
       live!.metrics[0]!.viewerCount = 42;
       const res2 = await fetchHourly("ch-contract", { sessionId: "sess-morning" });
-      // 短 TTL 內回快取值（HM）；長快取鍵不得存在
+      // 短 TTL 內回快取值；長快取鍵不得存在
       expect(res2.json).toHaveBeenCalledWith([
         { timestamp: "2026-03-10T02:00:00.000Z", viewers: 11 },
       ]);

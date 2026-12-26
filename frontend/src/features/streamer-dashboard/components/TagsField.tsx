@@ -13,7 +13,7 @@ interface TagsFieldProps {
   onRemoveTag: (tag: string) => void;
 }
 
-/** 標籤欄位（VX 自 StreamSettingsEditor 拆出，畫面不變）。 */
+/** 標籤欄位（自 StreamSettingsEditor 拆出，畫面不變）。 */
 export function TagsField({
   tags,
   tagInput,

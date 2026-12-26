@@ -113,7 +113,7 @@ describe("ViewerController", () => {
       expect(mockedRecordConsent).not.toHaveBeenCalled();
     });
 
-    it("allows streamer role with viewerId (login JWTs are always streamer, review-r4-X)", async () => {
+    it("allows streamer role with viewerId (login JWTs are always streamer)", async () => {
       mockedRecordConsent.mockResolvedValue({
         id: "viewer-1",
         consentedAt: new Date("2026-01-01T00:00:00.000Z"),

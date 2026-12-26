@@ -1,6 +1,6 @@
 /**
  * Heartbeat buffer、flush 排程/毒丸二分/重排、關機排水與同步入列
- * （ADX 拆分自 heartbeat-ingest.service，buffer 與 flush 狀態由本檔自持）。
+ * （拆分自 heartbeat-ingest.service，buffer 與 flush 狀態由本檔自持）。
  */
 
 import { createHash } from "crypto";
@@ -144,11 +144,11 @@ async function attemptFlushWithBisect(
  * 失敗就會被丟掉）。起 lastWatchedAt 改為實際觀看結束時間，
  * backstop 改看 receivedAt。
  * DB 斷線超過 24h 時可能一次丟掉幾千筆，log 只記筆數與少量樣本 dedupKey 的
- * 截短 hash（G1）。
+ * 截短 hash。
  * bisect 的 failed 與一般整批失敗都走這裡，backstop 兩邊都套用。
  */
 /**
- * G1：dedupKey = viewerId:channelId:timestamp:duration，是個人
+ *dedupKey = viewerId:channelId:timestamp:duration，是個人
  * 觀看明細，不能原文寫進 ERROR log。只留 sha256 前 12 碼，可用於比對同一筆
  * 是否重複出現，但無法還原觀眾/頻道。
  */
@@ -156,7 +156,7 @@ function hashDedupKeyForLog(dedupKey: string): string {
   return createHash("sha256").update(dedupKey).digest("hex").slice(0, 12);
 }
 
-/** G1：errorCode 分佈，例如 "P2003×3, unknown×1"。 */
+/**：errorCode 分佈，例如 "P2003×3, unknown×1"。 */
 function summarizeErrorCodes(codes: Array<string | undefined>): string {
   const counts = new Map<string, number>();
   for (const code of codes) {
@@ -213,7 +213,7 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
 
     const affectedViewerIds = Array.from(new Set(written.map((heartbeat) => heartbeat.viewerId)));
     // 有限並行失效，避免逐一 await 拉長 flush、buffer 累積；
-    // 任一失敗仍重拋進下方重排/二分路徑（AEK 抽共用 helper，語意不變）
+    // 任一失敗仍重拋進下方重排/二分路徑（抽共用 helper，語意不變）
     const invalidations = await mapBoundedParallelSettled(
       affectedViewerIds,
       CACHE_INVALIDATION_CONCURRENCY,
@@ -242,7 +242,7 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
       if (result.dropped.length > 0) {
         logger.error(
           "EXTENSION",
-          // G1：只記筆數 + errorCode 分佈 + 截短 hash，不寫 dedupKey 原文。
+          // 只記筆數 + errorCode 分佈 + 截短 hash，不寫 dedupKey 原文。
           `Heartbeat flush 丟棄 ${result.dropped.length} 筆毒丸資料（errorCode：${summarizeErrorCodes(
             result.dropped.map(({ errorCode }) => errorCode)
           )}；樣本 hash：${result.dropped

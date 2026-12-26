@@ -1,5 +1,5 @@
 /**
- * redis-client 快取讀寫（AEH 拆分）：帶世代的 cache get/set，
+ * redis-client 快取讀寫（拆分）：帶世代的 cache get/set，
  * 以及不帶世代的持久化狀態（raw get、follow-sync 原子合併），
  * 後者跨重啟/世代提升仍讀得回來。狀態與熔斷在 redis-client.core。
  */
@@ -130,7 +130,7 @@ export async function redisMergeFollowSyncState(
     local live = liveSetAt > liveClearedAt
     local list = {}
     for id in pairs(ids) do list[#list + 1] = id end
-    -- NO：cjson 空 table 會編成 {}，手動組 JSON 保證空陣列為 []
+    --cjson 空 table 會編成 {}，手動組 JSON 保證空陣列為 []
     local encodedList = #list == 0 and '[]' or cjson.encode(list)
     local encodedAdded = next(addedAt) == nil and '{}' or cjson.encode(addedAt)
     local payload = '{"pendingSummaryViewerIds":' .. encodedList ..

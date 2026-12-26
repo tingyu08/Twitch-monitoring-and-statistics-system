@@ -1,5 +1,5 @@
 /**
- * Twurple EventSub 生命週期（ADN 自 twurple-eventsub.service 拆出）：
+ * Twurple EventSub 生命週期（自 twurple-eventsub.service 拆出）：
  * middleware 初始化（路由 guard/markAsReady/reconcile timer）與
  * 撤銷/建立失敗 listener 註冊。
  */
@@ -140,7 +140,7 @@ export class EventSubLifecycle {
       // 6. 標記為就緒 (開始接收事件)
       // markAsReady 打網路，暫時失敗要退避重試；
       // isInitialized 只在全部步驟成功後才設，失敗可重新 initialize。
-      // YZ 記錄（刻意不包短逾時 race）：底層
+      // 記錄（刻意不包短逾時 race）：底層
       // _resumeExistingSubscriptions 抓遠端訂閱列表，Twurple
       // ApiClient 無 app 層請求逾時，靠 undici headers/body 約
       // 300 秒切斷（見 twitch-helix.service 註解）；5 attempt 全卡
@@ -223,7 +223,7 @@ export class EventSubLifecycle {
       logger.warn("TwurpleEventSub", `訂閱被撤銷：${hashLogId(broadcasterId)} (${status})`);
       if (!broadcasterId) return;
       // 撤銷後移除該 topic 的訂閱物件。Twurple revoke 不清物件上的
-      // _twitchSubscriptionData，留著會被 QH 活訂閱判斷誤認仍存活、永不補訂
+      // _twitchSubscriptionData，留著會被活訂閱判斷誤認仍存活、永不補訂
       const revokedTopic = topicOf(subscription);
       if (revokedTopic) {
         const list = this.ctx.subscriptionObjects.get(broadcasterId);

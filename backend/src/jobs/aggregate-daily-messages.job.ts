@@ -73,7 +73,7 @@ const JOB_CIRCUIT_BREAKER_NAME = "aggregate-daily-messages";
 const CLOSED_DAY_BUFFER_MS = 60 * 60 * 1000;
 /** 每次執行除了水印之後的日子，也重算最近這麼多個已關閉日 */
 const RECENT_CLOSED_DAYS_TO_RECHECK = 2;
-/** 原始訊息保留天數見 constants（RI 共用） */
+/** 原始訊息保留天數見 constants（共用） */
 /** 單次執行最多處理的天數；其餘留待下次執行（水印逐日推進，不會漏） */
 const MAX_DAYS_PER_RUN = 90;
 /** advisory lock key 基礎值；實際 key 為 base + 自 epoch 起的天數 */
@@ -245,7 +245,7 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
     return 0;
   }
 
-  // INSERT 前先 FOR SHARE 鎖當日訊息的 viewers（M6
+  // INSERT 前先 FOR SHARE 鎖當日訊息的 viewers（
   // invariant），只納入未匿名化者；否則刪帳 tx 在聚合 commit 前完成時，
   // 聚合列會替匿名化 viewer 重建且舊天數不再重算、永久殘留。
   // 鎖序須與清除/刪帳一致（先鎖 viewer、再動 agg），
@@ -270,7 +270,7 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   );
 
   // 動 agg 前依 (viewerId, channelId) 順序 FOR UPDATE 鎖列，與 flush
-  // upsert 排序上鎖一致，避免遲到批次與整日修正互等死鎖；VY 列級修正
+  // upsert 排序上鎖一致，避免遲到批次與整日修正互等死鎖；列級修正
   // 下這步同時保證 EXCLUDED 快照不會蓋掉剛 commit 的 flush 增量
   // （flush 的 upsert 會等我們 commit 後才累加）。
   // 鎖列與刪除限定鎖到的 viewer（含匿名化者）；鎖後才首次出現的
@@ -341,12 +341,12 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
     WHERE timestamp >= ${dayStartStr}::timestamp AND timestamp < ${dayEndStr}::timestamp
       AND "viewerId" = ANY(${eligibleViewerIds}::text[])
     GROUP BY "viewerId", "channelId"
-    -- PV：遲到訊息在鎖定後、INSERT 前由 flush 寫入同日 agg 列時，
+    -- 遲到訊息在鎖定後、INSERT 前由 flush 寫入同日 agg 列時，
     -- 取代語意覆寫而非撞唯一鍵整輪失敗。EXCLUDED 為 INSERT 開始快照，
     -- 可能暫時少算該筆 flush，靠 RECENT_CLOSED_DAYS_TO_RECHECK 的
-    -- diff 重檢補回；PW 註記：重算窗口天數必須大於 flush 最大重試
+    -- diff 重檢補回；註記：重算窗口天數必須大於 flush 最大重試
     -- 延遲，不可調成 1。
-    -- VY：計數完全相同就不更新，updatedAt 不被空更新刷新（lifetime
+    -- 計數完全相同就不更新，updatedAt 不被空更新刷新（lifetime
     -- job 的 updatedAt 增量窗口才不會被每小時重檢灌滿）。
     ON CONFLICT ("viewerId", "channelId", date) DO UPDATE SET
       "totalMessages" = EXCLUDED."totalMessages",
@@ -389,7 +389,7 @@ async function tryAcquireDayLock(tx: AggregationTx, dayStart: Date): Promise<boo
   return rows[0]?.locked === true;
 }
 
-// 單日交易遇死鎖/暫時性錯誤重試一次（QO 排序鎖列降低但不完全消除
+// 單日交易遇死鎖/暫時性錯誤重試一次（排序鎖列降低但不完全消除
 // 與遲到 flush 新鍵插入的互等），不計入熔斷失敗。57014 排除——
 // 本重試零延遲，剛被 statement_timeout 砍掉的整日交易立刻重跑只會
 // 再占一輪逾時；本 job 每小時重跑，未完成日下輪自然重做。

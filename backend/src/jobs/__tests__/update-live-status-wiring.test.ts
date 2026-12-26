@@ -1,5 +1,5 @@
 /**
- * AEC 拆分接線測試：facade（update-live-status.job）re-export 的每個
+ * 拆分接線測試：facade（update-live-status.job）re-export 的每個
  * 公開 API 必須與職責子模組的 export 為同一 reference，避免拆分後
  * 出現兩份狀態（lastObservedLiveAt、MODULE_LOADED_AT_MS）或包裝漂移。
  */

@@ -161,7 +161,7 @@ const SYNC_SUBSCRIPTIONS_CRON = readEnv("SYNC_SUBSCRIPTIONS_CRON") ?? "20 0 * * 
 const CRON_JITTER_MAX_MS = readEnv("SYNC_SUBSCRIPTIONS_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "sync-subscriptions";
 // 卡住看門狗。本 job 無重入守衛，入列迴圈卡住時不
-// record、不排補跑，當天快照靜默遺失。ZF 後 producer 已有
+// record、不排補跑，當天快照靜默遺失。後 producer 已有
 // commandTimeout 與 ready 閘門各 5 秒，單台入列有界；台數多時
 // 序列逾時仍可累加。20 分鐘遠高於合法入列時間；不可取 30 分鐘——
 // 與補跑排程同值會混淆判讀。看門狗只記 failure，補跑仍靠
@@ -297,7 +297,7 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
           code: "ENQUEUE_FAILED",
         })
       );
-      // /HY：30 分鐘後補跑一輪（當天快照還補得回來）
+      // 30 分鐘後補跑一輪（當天快照還補得回來）
       scheduleCatchUp();
     } else {
       recordJobSuccess(JOB_CIRCUIT_BREAKER_NAME);

@@ -99,7 +99,7 @@ describe("Streamer routes（mocked service，非整合）", () => {
       const originalFrontendUrl = process.env.FRONTEND_URL;
       process.env.NODE_ENV = "production";
       // isolateModules reloads config/env, which requires FRONTEND_URL in production
-      // (env.ts frontendUrl: getRequiredEnv, round 2 L4).
+      // (env.ts frontendUrl: getRequiredEnv).
       process.env.FRONTEND_URL = "https://frontend.example.test";
       // production 要求 APP_JWT_SECRET >= 32 字元且非佔位值
       const originalJwtSecret = process.env.APP_JWT_SECRET;

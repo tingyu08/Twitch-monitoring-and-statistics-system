@@ -6,7 +6,7 @@ export const metadata = {
 };
 
 // 純靜態文案 JSX，非邏輯債；只豁免行數，complexity 照管。
-// ACX 對比：寫死深色漸層（slate-900→purple-900→slate-900）不分主題；
+// 對比：寫死深色漸層（slate-900→purple-900→slate-900）不分主題；
 // to-br 的 50% 色線必經每條水平線一點，內文必壓到純 purple-900，
 // 故以最差站實算：gray-400 小字疊卡 white/5 僅 3.33–3.75、編號徽章
 // purple-400 疊 purple-500/20/卡僅 2.92，提亮至 gray-300（≥5.88）/

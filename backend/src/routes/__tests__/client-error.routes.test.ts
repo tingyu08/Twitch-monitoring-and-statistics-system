@@ -16,7 +16,7 @@ const app = express();
 app.use(cookieParser());
 app.use("/api/client-error", clientErrorRoutes);
 
-describe("POST /api/client-error (VV ERR-1)", () => {
+describe("POST /api/client-error", () => {
   let warnSpy: jest.SpyInstance;
 
   beforeEach(() => {

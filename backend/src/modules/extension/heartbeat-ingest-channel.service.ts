@@ -1,6 +1,6 @@
 /**
  * Heartbeat channelName → channelId 快取查詢
- * （ADX 拆分自 heartbeat-ingest.service，cache 狀態由本檔自持）。
+ * （拆分自 heartbeat-ingest.service，cache 狀態由本檔自持）。
  */
 
 import { readEnv } from "../../config/env-schema";

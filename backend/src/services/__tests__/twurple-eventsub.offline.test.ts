@@ -160,7 +160,7 @@ describe("TwurpleEventSubService handleStreamOffline avgViewers (BM N3)", () => 
   });
 });
 
-describe("TwurpleEventSubService handleStreamOffline shared transition record (review-r6-EI)", () => {
+describe("TwurpleEventSubService handleStreamOffline shared transition record", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     resetStreamTransitionTracker();
@@ -222,7 +222,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
   });
 
   // session 模式下停用頻道的 online 事件不可建 session 或寫 isLive
-  it("does not create a session for an unmonitored channel (review-r6-EO)", async () => {
+  it("does not create a session for an unmonitored channel", async () => {
     db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
     db.streamSession.findFirst.mockResolvedValue(null);
 
@@ -241,7 +241,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
       ([t]: [string]) => t === type
     );
 
-  it("does not toast again when Helix already pushed stream.online (review-r6-EJ)", async () => {
+  it("does not toast again when Helix already pushed stream.online", async () => {
     expect(shouldEmitStreamOnline("c1")).toBe(true); // Helix 先推播
     db.streamSession.findFirst.mockResolvedValue(null);
     db.streamSession.create.mockImplementation((args: unknown) => args);
@@ -257,7 +257,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
   });
 
   // 開台被防抖擋下時前端仍須收到狀態事件，否則最久要等 Helix 輪詢才顯示開台
-  it("still sends a state-only stream.online when the debounce blocks it (review-r6-EK)", async () => {
+  it("still sends a state-only stream.online when the debounce blocks it", async () => {
     expect(shouldEmitStreamOnline("c1")).toBe(true); // 窗口內已通知過（假 offline/online 抖動）
     db.streamSession.findFirst.mockResolvedValue(null);
     db.streamSession.create.mockImplementation((args: unknown) => args);
@@ -277,7 +277,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     });
   });
 
-  it("does not push or record a late EventSub offline after Helix (review-r6-EJ)", async () => {
+  it("does not push or record a late EventSub offline after Helix", async () => {
     expect(shouldEmitStreamOffline("c1")).toBe(true); // Helix 先推播
     db.streamSession.findFirst.mockResolvedValue({
       id: "s1",
@@ -295,7 +295,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
 
   // online 處理中頻道被 cleanup 停用（條件寫入 count=0）時
   // 不可建 session、不可推播，避免停用頻道留下殭屍 isLive 與 open session
-  it("does not create a session when the channel is disabled mid-online (review-r6-EU)", async () => {
+  it("does not create a session when the channel is disabled mid-online", async () => {
     db.streamSession.findFirst.mockResolvedValue(null);
     db.channel.updateMany.mockResolvedValue({ count: 0 });
 
@@ -319,7 +319,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
 
   // 停用頻道的 offline 照常關 session，但不推播、不記防抖與
   // EventSub 下播時間（寬限窗口會壓掉重新啟用後的首查開台發現）
-  it("ends the session silently for an unmonitored channel offline (review-r6-EU)", async () => {
+  it("ends the session silently for an unmonitored channel offline", async () => {
     db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
     db.streamSession.findFirst.mockResolvedValue({
       id: "s1",

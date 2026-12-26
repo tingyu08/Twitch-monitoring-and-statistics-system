@@ -32,7 +32,7 @@ case "$1 $2" in
   "inspect -f")
     case "$3" in
       *ExitCode*) echo "137 3"; exit 0 ;;
-      *Image*) echo "sha256:oldimage"; exit 0 ;; # TM
+      *Image*) echo "sha256:oldimage"; exit 0 ;; #
     esac
     n=$(cat "$FAKE_LOG.n" 2>/dev/null || echo 0)
     [ "${FAKE_RESTART:-0}" = 1 ] && n=$((n + 1)) && echo "$n" >"$FAKE_LOG.n"
@@ -112,7 +112,7 @@ check "不健康 stdout 有摘要" 'grep -q "ExitCode RestartCount）：137 3" "
 check "不健康 stdout 指向 VPS log" 'grep -q "詳見 VPS ~/twitch-deploy.log" "$WORK/out"'
 check "不健康 VPS log 檔有容器 log" 'grep -q "viewer-secret-42" "$HOME/twitch-deploy.log"'
 
-# 4. BJ 觀察期間容器重啟：回滾
+# 4. 觀察期間容器重啟：回滾
 setup restart
 export FAKE_RESTART=1
 run_entry

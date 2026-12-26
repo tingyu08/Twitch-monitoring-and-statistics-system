@@ -9,7 +9,7 @@
 npm-debug.log
 
 # Env files
-# L3：規則以 build context 根目錄為錨點，`.env`、`.env.*` 只會
+# 規則以 build context 根目錄為錨點，`.env`、`.env.*` 只會
 # 比對根目錄的檔案；Dockerfile 會 `COPY backend ./backend`，所以 backend/.env
 # 會被打包進映像層。`**/` 會比對任何深度（含根目錄）。後端執行時不會讀範本檔，
 # 所以 `.env.example` 被排除也沒關係，不需要加 `!**/.env.example`。
@@ -33,7 +33,7 @@ backend/exports
 
 # Frontend/extension source not needed for backend image, but their
 # package.json files are required for npm ci to validate the root
-# workspace lockfile (round 6 BB). Exclude contents, then re-include
+# workspace lockfile. Exclude contents, then re-include
 # only the manifests; excluding the parent dirs would block re-inclusion.
 frontend/*
 !frontend/package.json

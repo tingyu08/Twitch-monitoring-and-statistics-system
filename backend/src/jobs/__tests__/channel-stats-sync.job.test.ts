@@ -208,7 +208,7 @@ describe("ChannelStatsSyncJob", () => {
   // ── Failed sync ───────────────────────────────────────────────────────
 
   describe("when syncChannelStats throws", () => {
-    it("counts whole batch as failed when Twitch API is down (VU ERR-2; AEQ daily stats停寫)", async () => {
+    it("counts whole batch as failed when Twitch API is down (daily stats停寫)", async () => {
       const channels = [
         makeChannel({ id: "ch1", channelName: "streamer1", twitchChannelId: "twitch-1" }),
         makeChannel({ id: "ch2", channelName: "streamer2", twitchChannelId: "twitch-2" }),
@@ -220,7 +220,7 @@ describe("ChannelStatsSyncJob", () => {
         new Error("Twitch API error")
       );
 
-      // 一批失敗不中止整輪：整批計 failed、不 throw；AEQ 後不再查 sessions 寫 daily
+      // 一批失敗不中止整輪：整批計 failed、不 throw；後不再查 sessions 寫 daily
       const result = await job.execute();
       expect(result.synced).toBe(0);
       expect(result.failed).toBe(2);
@@ -424,7 +424,7 @@ describe("ChannelStatsSyncJob", () => {
 
   // ── start() ───────────────────────────────────────────────────────────
 
-  describe("start()", () => {
+  describe("start", () => {
     it("should schedule the cron job", async () => {
       job.start();
       expect(cron.schedule).toHaveBeenCalled();

@@ -420,7 +420,7 @@ describe("auth.middleware - requireAdmin", () => {
   });
 });
 
-describe("resolveLogoutUser (第 2 輪審查 M1)", () => {
+describe("resolveLogoutUser", () => {
   const findUniqueMock = prisma.viewer.findUnique as jest.Mock;
 
   let mockReq: Partial<AuthRequest>;

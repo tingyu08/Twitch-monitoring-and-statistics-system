@@ -1,7 +1,7 @@
 /**
  * exportJob 狀態轉移真 PostgreSQL 整合測試。
  *
- * AAB 的 mock 測試只鎖 prisma 參數全文；這支在 TEST_POSTGRES_URL 有
+ * mock 測試只鎖 prisma 參數全文；這支在 TEST_POSTGRES_URL 有
  * 設定時才執行（CI 已設 postgres service、本機可用 PGlite socket
  * --runInBand），用 test-helpers/pg-test-db 在獨立 schema 重放全部
  * migration 後，以真 PrismaClient 驗證 markExportJobEnqueueFailed /

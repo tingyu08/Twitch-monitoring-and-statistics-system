@@ -9,8 +9,8 @@
  * 邊界：prisma/佇列/ingest 結果，被斷言欄位由真程式組裝），錯誤案例
  * 一律同時斷言 status 與 code（Error.code 只是任意字串，只過 schema
  * 幾乎沒有意義）。其餘端點的狀態碼文件化由 openapi-routes.test.ts
- * 靜態鎖定；無 body schema 已由 YJ 以 components/responses 共用
- * 元件根治（ZO+ZP 後 271 個 $ref + 8 個 inline 特殊，含 86 操作 500
+ * 靜態鎖定；無 body schema 已以 components/responses 共用
+ * 元件根治（271 個 $ref + 8 個 inline 特殊，含 86 操作 500
  * 文件化，稽核在
  * test-helpers/openapi-error-audit.ts，401 全掃與非 401 真回應在
  * openapi-unauthorized-scan / openapi-error-real-app 兩檔）。

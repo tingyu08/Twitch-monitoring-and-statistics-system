@@ -28,11 +28,11 @@
  * sendError；需額外欄位的形狀保留手寫只補 code——admin 的
  * { success:false } envelope、health 探針 { status, degraded, ... }、
  * revenue export 的 suggestion、app.ts dev 分支的 message/stack。
- * ZP 已文件化全部 500 形狀（OpenAPI InternalError/AdminInternalError
+ * 已文件化全部 500 形狀（OpenAPI InternalError/AdminInternalError
  * 與 inline 特殊），新增手寫 500 形狀須同步文件與稽核表。
  * 例外（非 JSON API 契約，不帶 code）：twurple-eventsub 純文字
  * "Not OK"（Twitch webhook）、websocket gateway 的 engine.io 403 與
- * connect_error（socket 協定）。XI 已補 monitoring.routes 403 的 code
+ * connect_error（socket 協定）。已補 monitoring.routes 403 的 code
  * 並移除 eslint 例外，OpenAPI Error schema 的 code 亦已改必填。
  */
 

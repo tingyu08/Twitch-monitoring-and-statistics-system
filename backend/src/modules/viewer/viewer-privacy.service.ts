@@ -2,7 +2,7 @@
  * Viewer Privacy Service
  * 同意設定/接受/暫停收集的「設定＋稽核同 tx」交易與資料統計查詢，
  * 自 viewer-privacy.controller 移出。不併入 privacyConsentService：
- * 既有測試整支 mock 它，新方法會是 undefined。IP/UA 由 controller 傳入。
+ * 既有測試整支 mock 它，新方法會是 undefined。IP/User-Agent 由 controller 傳入。
  * exportJob 狀態轉移歸 dataExportService（領域寫入者集中處），不在此。
  */
 
@@ -71,7 +71,7 @@ export async function acceptAllConsentWithAudit(viewerId: string, audit: AuditCo
   });
 }
 
-/** 暫停/恢復收集：設定與稽核同 tx（含 IP/UA，與隱私政策一致）。 */
+/** 暫停/恢復收集：設定與稽核同 tx（含 IP/User-Agent，與隱私政策一致）。 */
 export async function updateCollectionPausedWithAudit(
   viewerId: string,
   pauseCollection: boolean,

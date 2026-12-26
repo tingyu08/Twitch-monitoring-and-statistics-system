@@ -147,7 +147,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(sqlTexts.filter((sql) => sql.includes("INSERT INTO")).length).toBe(2);
     // 不再用 DATE() 從 timestamp 推算日期，也不做 increment 累加
     expect(sqlTexts.join(" ")).not.toContain("DATE(");
-    // Z/AE：日期參數用 ::timestamp，不依賴 session TimeZone
+    // Z：日期參數用 ::timestamp，不依賴 session TimeZone
     expect(sqlTexts.join(" ")).toContain("::timestamp");
     expect(sqlTexts.join(" ")).not.toContain("::timestamptz");
     expect(sqlTexts.join(" ")).not.toContain('viewer_channel_message_daily_aggs."totalMessages" +');

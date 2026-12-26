@@ -102,7 +102,7 @@ export async function getMe(): Promise<UserInfo> {
     throw Object.assign(new Error("Logging out"), { code: "LOGGING_OUT" as const });
   }
 
-  // 使用 httpClient 以獲得超時保護；WJ形狀守衛在 httpClient
+  // 使用 httpClient 以獲得超時保護；形狀守衛在 httpClient
   // 內執行，HTML/壞 JSON 由 httpClient 合成 502（暫時性、不登出）。
   const response = await httpClient<UserInfo | { user: UserInfo }>("/api/auth/me", {
     silentStatuses: [401],
@@ -163,7 +163,7 @@ export async function logout(): Promise<Schemas["MessageResponse"]> {
   authEpoch += 1;
   loggedOut = true;
 
-  // M2：先通知 extension 清掉 token 與待上傳 session，再打後端。
+  // 先通知 extension 清掉 token 與待上傳 session，再打後端。
   // 放在 fetch 之前，後端失敗或超時也不影響。getMe() 的 logout_pending 重試
   // 路徑也會再送一次，無害（使用者本來就是登出狀態）。
   try {
@@ -179,7 +179,7 @@ export async function logout(): Promise<Schemas["MessageResponse"]> {
   const response = await fetch("/api/auth/logout", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    signal: AbortSignal.timeout(10_000), // TA
+    signal: AbortSignal.timeout(10_000),
   });
 
   if (!response.ok) {

@@ -1,5 +1,5 @@
 /**
- * Data Export JSON 檔案生成（AEF 自 data-export.service 拆出）。
+ * Data Export JSON 檔案生成（自 data-export.service 拆出）。
  */
 import { prisma } from "../db/prisma";
 import * as fs from "fs";
@@ -72,7 +72,7 @@ export async function generateAuditLogJson(exportDir: string, viewerId: string):
   );
 }
 
-// 追蹤清單也是個人資料；觀眾與實況主兩種身分的追蹤都納入（AEF #30，
+// 追蹤清單也是個人資料；觀眾與實況主兩種身分的追蹤都納入（
 // 比照刪帳兩型都處理）。streamerId 由 twitchUserId 查，無實況主列時只查觀眾型。
 export async function generateFollowsJson(
   exportDir: string,

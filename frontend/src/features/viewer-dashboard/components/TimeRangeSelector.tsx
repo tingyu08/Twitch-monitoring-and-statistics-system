@@ -21,7 +21,7 @@ export interface TimeRangeSelectorProps {
   onCustomRangeChange: (range: CustomDateRange) => void;
   disabled?: boolean;
   // 載入失敗退回時遞增，傳給 DateRangePicker 清舊選取（取代 key 重掛，
-  // 重掛會遺失 ABU 的 pendingRestore 焦點還原）。
+  // 重掛會遺失 pendingRestore 焦點還原）。
   resetKey?: number;
 }
 
@@ -56,7 +56,7 @@ export function TimeRangeSelector({
   // custom 無已選時第一顆）＋方向鍵移動並選取（selection follows focus）。
   // 起算點是有焦點那顆而非已選顆：失敗退回後焦點≠已選，從已選起算會卡死
   // 到不了更右的選項。修飾鍵不攔截（Alt+← 瀏覽器上一頁）；disabled 鎖定
-  // 時先 preventDefault 防捲頁、但不移焦不選（ACA 焦點保留語意）。
+  // 時先 preventDefault 防捲頁、但不移焦不選（焦點保留語意）。
   const checkedIndex = displayOptions.findIndex((option) => option.value === currentRange);
   const tabStopIndex = checkedIndex >= 0 ? checkedIndex : 0;
   const handleRadioKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {

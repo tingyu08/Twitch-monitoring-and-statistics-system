@@ -1,6 +1,6 @@
 import { assertSeedTargetAllowed } from "../seed-guard";
 
-describe("assertSeedTargetAllowed (review-r4-U)", () => {
+describe("assertSeedTargetAllowed", () => {
   it("allows databases whose name contains a test/dev/local segment", () => {
     expect(assertSeedTargetAllowed("postgresql://u:p@localhost:5432/twitch_test", {})).toEqual({
       host: "localhost",

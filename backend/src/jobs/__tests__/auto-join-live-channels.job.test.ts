@@ -39,7 +39,7 @@ function listenerInfo(channelName: string) {
   return { channelName, isLive: true, lastActivity: new Date(), priority: 10, viewerCount: 0 };
 }
 
-describe("AutoJoinLiveChannelsJob reconciliation (review-r6-EC)", () => {
+describe("AutoJoinLiveChannelsJob reconciliation", () => {
   beforeEach(() => {
     jest.resetAllMocks();
     resetJobStatusForTests();
@@ -77,7 +77,7 @@ describe("AutoJoinLiveChannelsJob reconciliation (review-r6-EC)", () => {
     expect(jobEntry("auto-join-live-channels")?.lastOutcome).toBe("success");
   });
 
-  it("空清單且停止孤兒失敗不可記 success（WV ERR-2）", async () => {
+  it("空清單且停止孤兒失敗不可記 success", async () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
     (chatListenerManager.getChannels as jest.Mock).mockReturnValue([listenerInfo("orphan")]);
     (chatListenerManager.stopListening as jest.Mock).mockRejectedValueOnce(
@@ -113,7 +113,7 @@ describe("AutoJoinLiveChannelsJob reconciliation (review-r6-EC)", () => {
   });
 });
 
-describe("AutoJoinLiveChannelsJob join pacing (review-r6-EG)", () => {
+describe("AutoJoinLiveChannelsJob join pacing", () => {
   beforeEach(() => {
     jest.resetAllMocks();
     resetJobStatusForTests();

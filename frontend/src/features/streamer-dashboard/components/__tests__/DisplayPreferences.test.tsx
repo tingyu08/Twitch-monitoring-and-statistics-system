@@ -161,7 +161,7 @@ describe("DisplayPreferences", () => {
     expect(screen.queryByTestId("display-preferences-panel")).not.toBeInTheDocument();
   });
 
-  // AAU 特徵測試：鎖住 aria 狀態、面板內容與 click-outside 行為
+  // 特徵測試：鎖住 aria 狀態、面板內容與 click-outside 行為
   it("aria-expanded/aria-controls track the panel", async () => {
     const user = userEvent.setup();
 

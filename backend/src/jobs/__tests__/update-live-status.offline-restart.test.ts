@@ -1,12 +1,12 @@
 /**
  * 重啟後 stream.offline 抑制。
  *
- * XG 以 startedAt 抑制重啟前已開台的 stream.online；下播無下播時間，
+ * 以 startedAt 抑制重啟前已開台的 stream.online；下播無下播時間，
  * 停機期間已下播、DB 仍 isLive=true 者首掃會爆下播 toast。共識方案：
  * 前一場 currentStreamStartedAt <= 模組載入時間，且本程序未曾從 Helix
  * 看到該頻道在線（lastObservedLiveAt），才抑制；看到在線（不論
  * metadata 是否變動、DB 寫入是否成功、場次是否載入後才開）之後的
- * 下播在觀察間隔 15 分鐘內照常通知（XP 延長間隔抑制見 observation-gap 檔）。抑制不 seed 共用防抖、不 broadcast（前端
+ * 下播在觀察間隔 15 分鐘內照常通知（延長間隔抑制見 observation-gap 檔）。抑制不 seed 共用防抖、不 broadcast（前端
  * stream.offline 不看 notify），DB 寫入與快取失效照常。
  *
  * 本檔保證全新模組（Jest 每檔獨立 module registry）；lastObservedLiveAt
@@ -177,7 +177,7 @@ beforeEach(() => {
   );
 });
 
-describe("updateLiveStatusFn offline restart suppression (review-r6-XM)", () => {
+describe("updateLiveStatusFn offline restart suppression", () => {
   it("shouldSuppressStaleOffline 邊界：<= 載入抑制，載入後/null/Invalid 不抑制", () => {
     // 等號案例整合測試會先被 3 分鐘寬限擋下，故邊界以純函式鎖定
     expect(shouldSuppressStaleOffline("xm-boundary", new Date(MODULE_LOADED_AT_MS - 1))).toBe(true);

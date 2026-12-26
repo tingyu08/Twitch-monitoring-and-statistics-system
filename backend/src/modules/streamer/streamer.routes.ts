@@ -52,7 +52,7 @@ router.get(
   "/me/time-series",
   requireAuth(),
   noCache, // 私人統計不可進瀏覽器快取
-  validateRequest(timeSeriesQuerySchema), // ZK
+  validateRequest(timeSeriesQuerySchema),
   getTimeSeriesHandler
 );
 
@@ -61,7 +61,7 @@ router.get(
   "/me/heatmap",
   requireAuth(),
   noCache, // 私人統計不可進瀏覽器快取（伺服端仍有 cacheManager 快取）
-  validateRequest(rangeQuerySchema), // ZK
+  validateRequest(rangeQuerySchema),
   getHeatmapHandler
 );
 
@@ -69,8 +69,8 @@ router.get(
 router.get(
   "/me/subscription-trend",
   requireAuth(),
-  noCache, // 私人統計不可進瀏覽器快取（同 DA）
-  validateRequest(rangeQuerySchema), // ZK
+  noCache, // 私人統計不可進瀏覽器快取
+  validateRequest(rangeQuerySchema),
   getSubscriptionTrendHandler
 );
 
@@ -81,7 +81,7 @@ router.get(
   noCache,
   validateRequest(rangeQuerySchema),
   getGameStatsHandler
-); // PL
+);
 
 // GET /api/streamer/me/videos - VOD 列表
 router.get(
@@ -90,7 +90,7 @@ router.get(
   noCache,
   validateRequest(paginationQuerySchema),
   getVideosHandler
-); // PL
+);
 
 // GET /api/streamer/me/clips - Clips 列表
 router.get(
@@ -99,7 +99,7 @@ router.get(
   noCache,
   validateRequest(paginationQuerySchema),
   getClipsHandler
-); // PL
+);
 
 // GET /api/streamer/:streamerId/summary?range=30d - 查詢指定 streamer 的統計（開發模式）
 // ⚠️ 注意：這是開發/測試用的端點，生產環境應加上權限控制
@@ -122,7 +122,7 @@ router.param("streamerId", (req, res, next, value: unknown) => {
 });
 
 // Public Routes (Viewer Dashboard Access)
-// P2 優化：靜態資料使用長時間快取（5 分鐘）
+// 優化：靜態資料使用長時間快取（5 分鐘）
 router.get("/:streamerId/videos", staticDataCache, getPublicVideosHandler);
 router.get("/:streamerId/clips", staticDataCache, getPublicClipsHandler);
 router.get(

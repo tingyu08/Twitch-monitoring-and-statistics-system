@@ -7,10 +7,10 @@
  * - 開台：startedAt <= 模組載入或偵測年齡 > 30 分鐘 → notify:false
  * - 下播：最後證實在線時刻（lastObservedLiveAt 與 previousStartedAt
  *   取較新者）距今 > 15 分鐘 → 不 broadcast；從未觀察且載入前開台
- *   維持 XM 一律抑制。抑制不 seed 共用防抖，DB 寫入/清快取照常。
+ * 維持一律抑制。抑制不 seed 共用防抖，DB 寫入/清快取照常。
  *
- * startedAt 一律設在載入之後（除明示 XG/XM 者），否則擋下的是
- * XG/XM 會假綠。時間以 jest.spyOn(Date, "now") 相對 MODULE_LOADED_AT_MS
+ * startedAt 一律設在載入之後（除明示者），否則擋下的是
+ * 會假綠。時間以 jest.spyOn(Date, "now") 相對 MODULE_LOADED_AT_MS
  * 推進（分鐘為單位）；lastObservedLiveAt 以 resetLastObservedLiveAtForTests
  * 隔離，每個 it 另用不重用的 channel id。
  */
@@ -203,7 +203,7 @@ afterEach(() => {
   nowSpy.mockRestore();
 });
 
-describe("updateLiveStatusFn observation gap suppression (review-r6-XP)", () => {
+describe("updateLiveStatusFn observation gap suppression", () => {
   it("開台年齡邊界：剛好 30 分鐘通知、超過抑制，null/Invalid/未來不抑制", () => {
     const startedAt = new Date(at(60));
     expect(shouldSuppressStaleOnline(startedAt, at(60) + STREAM_ONLINE_STALE_MS)).toBe(false);
@@ -212,7 +212,7 @@ describe("updateLiveStatusFn observation gap suppression (review-r6-XP)", () => 
     expect(shouldSuppressStaleOnline(undefined, at(600))).toBe(false);
     expect(shouldSuppressStaleOnline(new Date(Number.NaN), at(600))).toBe(false);
     expect(shouldSuppressStaleOnline(new Date(at(600)), at(60))).toBe(false);
-    // XG 原語意保留：載入前開台不看年齡一律抑制
+    // 原語意保留：載入前開台不看年齡一律抑制
     expect(shouldSuppressStaleOnline(new Date(MODULE_LOADED_AT_MS - MIN), at(1))).toBe(true);
   });
 
@@ -243,7 +243,7 @@ describe("updateLiveStatusFn observation gap suppression (review-r6-XP)", () => 
     // 從未觀察：startedAt 新不抑制、舊抑制（EventSub 寫入、Helix 未看到）
     expect(shouldSuppressStaleOffline("xp-never", new Date(at(200)), at(210))).toBe(false);
     expect(shouldSuppressStaleOffline("xp-never", new Date(at(30)), at(200))).toBe(true);
-    // 從未觀察且載入前開台：XM 一律抑制，不看距載入多久
+    // 從未觀察且載入前開台：一律抑制，不看距載入多久
     expect(shouldSuppressStaleOffline("xp-never", new Date(MODULE_LOADED_AT_MS - MIN), at(1))).toBe(
       true
     );

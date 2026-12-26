@@ -115,7 +115,7 @@ export function RevenueOverview() {
   const loading = overviewQuery.isPending;
   const apiErrorMessage = useApiErrorMessage();
   // 原硬寫英文，改依 code/status 在地化
-  // 有資料時背景重抓失敗續顯舊資料（對齊 summary UQ），錯誤
+  // 有資料時背景重抓失敗續顯舊資料（對齊 summary），錯誤
   // 卡只在無資料時；續顯時以 status 提示帶原因，重抓期間清空
   // 文字（連續失敗才會再播）。更新失敗優先於 data.stale 徽章
   // （徽章原本就在畫面上，只留它等於藏掉新失敗），共用同一

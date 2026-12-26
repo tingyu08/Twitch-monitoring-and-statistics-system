@@ -46,7 +46,7 @@ export async function getGameStatsHandler(req: AuthRequest, res: Response): Prom
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 同 PS/requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // /requireStreamer
       return;
     }
     const range = getStringWithDefault(req.query.range, "30d");
@@ -102,7 +102,7 @@ export async function getVideosHandler(req: AuthRequest, res: Response): Promise
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 同 PS/requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // /requireStreamer
       return;
     }
     const { page, limit } = parsePagination(req.query.page, req.query.limit);
@@ -123,7 +123,7 @@ export async function getClipsHandler(req: AuthRequest, res: Response): Promise<
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 同 PS/requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // /requireStreamer
       return;
     }
     const { page, limit } = parsePagination(req.query.page, req.query.limit);
@@ -219,8 +219,8 @@ export async function getPublicViewerTrendsHandler(req: Request, res: Response):
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 // 舊前端（含 BFF 舊快取資料沒有 sessionId 時）會把完整 ISO
-// timestamp 傳進 date；BK 只收 YYYY-MM-DD 導致 400。這裡相容 UTC ISO timestamp，
-// 語意同 BK 之前：取「該時間點起 24 小時內」最早一場，也就是該場本身。
+// timestamp 傳進 date；只收 YYYY-MM-DD 導致 400。這裡相容 UTC ISO timestamp，
+// 語意：取「該時間點起 24 小時內」最早一場，也就是該場本身。
 function isValidIsoTimestamp(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(value)) {
     return false;

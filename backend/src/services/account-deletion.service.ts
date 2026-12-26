@@ -492,7 +492,7 @@ export class AccountDeletionService {
   }
 
   // 主 tx 編排。子方法一律 await、不可吞錯，任一失敗整筆 rollback。
-  // viewer UPDATE 直接放在這裡的第一行，M6 invariant 一眼可見。
+  // viewer UPDATE 直接放在這裡的第一行， invariant 一眼可見。
   private async anonymizeInTransaction(
     tx: Prisma.TransactionClient,
     ctx: AnonymizationContext
@@ -563,7 +563,7 @@ export class AccountDeletionService {
     let deletedClips = 0;
     let deletedCheerEvents = 0;
     let deletedCheerDailyAggs = 0;
-    let deletedStreamerChannelIds: string[] = []; // TL
+    let deletedStreamerChannelIds: string[] = [];
     if (ctx.streamerId) {
       await tx.streamer.update({
         where: { id: ctx.streamerId },
@@ -594,7 +594,7 @@ export class AccountDeletionService {
       deletedVideos = (await tx.video.deleteMany({ where: { streamerId: ctx.streamerId } })).count;
       deletedClips = (await tx.clip.deleteMany({ where: { streamerId: ctx.streamerId } })).count;
       // cheer 明細含贊助者身分與留言、daily agg 是收益個資，
-      // streamer 列只匿名化不會 cascade，必須明確刪除（同 EH/GU）
+      // streamer 列只匿名化不會 cascade，必須明確刪除
       deletedCheerEvents = (
         await tx.cheerEvent.deleteMany({ where: { streamerId: ctx.streamerId } })
       ).count;
@@ -736,7 +736,7 @@ export class AccountDeletionService {
       where: { viewerId: ctx.viewerId },
     });
 
-    // OA 清除標記也要刪。viewer 列只匿名化不刪，
+    // 清除標記也要刪。viewer 列只匿名化不刪，
     // FK cascade 不會觸發；標記留著等於保留「在哪些頻道清過訊息」關聯。
     await tx.viewerMessageClearMarker.deleteMany({ where: { viewerId: ctx.viewerId } });
 
@@ -755,7 +755,7 @@ export class AccountDeletionService {
     // 最新版本，RETURNING 拿到新的 downloadPath；更新在 DELETE 之後才
     // 執行：拿到 P2025，由 processExportJob 的既有分支 unlink。表名
     // export_jobs 來自 ExportJob 的 @@map，欄位沒有 @map 所以是駝峰命名。
-    // 這條語句不是 tx 的第一條，不影響 M6 的 invariant（viewer UPDATE
+    // 這條語句不是 tx 的第一條，不影響此 invariant（viewer UPDATE
     // 仍是第一條）。
     // 一併 RETURNING id，commit 後刪掉對應的匯出暫存目錄。
     const deletedExportRows = await tx.$queryRaw<
@@ -782,7 +782,7 @@ export class AccountDeletionService {
       })
       .catch((): null => null); // 可能不存在
 
-    // 審計列保留但清空 IP/UA（個資）
+    // 審計列保留但清空 IP/User-Agent（個資）
     await tx.privacyAuditLog.updateMany({
       where: { viewerId: ctx.viewerId },
       data: { ipAddress: null, userAgent: null },
@@ -869,7 +869,7 @@ export class AccountDeletionService {
         await cacheManager.invalidateTag(`streamer:${ctx.streamerId}`);
       }
       for (const channelId of deletedStreamerChannelIds) {
-        await cacheManager.invalidateTag(`channel:${channelId}`); // TL
+        await cacheManager.invalidateTag(`channel:${channelId}`);
       }
     } catch (error) {
       logger.warn("AccountDeletion", "刪帳後失效個人統計快取失敗", error);

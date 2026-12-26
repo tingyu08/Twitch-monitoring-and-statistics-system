@@ -49,7 +49,7 @@ function setup() {
   });
 }
 
-describe("useStreamSettingsForm applyTemplate (WE/TYP-2)", () => {
+describe("useStreamSettingsForm applyTemplate", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (getStreamSettings as jest.Mock).mockResolvedValue({

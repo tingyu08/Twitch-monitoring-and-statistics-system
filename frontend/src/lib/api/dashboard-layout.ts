@@ -3,7 +3,7 @@ import { isRecord, isRecordArray } from "./response-guards";
 import type { components } from "./openapi-types";
 
 // React Grid Layout 項目。
-// 後端只存 i/x/y/w/h/minW/maxW/minH/maxH；ABY 起路由與
+// 後端只存 i/x/y/w/h/minW/maxW/minH/maxH；起路由與
 // service schema 皆不宣告 static/isDraggable/isResizable，送出即剝掉。
 // 型別改由 openapi.yaml 產生（見 streamer.ts 慣例）。
 type Schemas = components["schemas"];

@@ -32,7 +32,7 @@ const WATCH_TIME_RECALC_CONCURRENCY = 4;
 // 同一配對的最短重算間隔已由上面 60 秒 debounce 保證（timer 不重設、
 // flush 結束才排下一輪），但 pending 佇列本身（不同 viewer×channel×日）沒有上限；
 // 聊天暴增或重算變慢時會無限累積，每筆又要重掃整天留言。滿了把最舊的
-// target 移出記憶體——WN 起待辦在 DB 表裡，移出只是延後，之後補撈
+// target 移出記憶體—— 起待辦在 DB 表裡，移出只是延後，之後補撈
 // 回來重算，不再遺失（最需要持久化的暴增時刻不能反而刪 DB 列）。
 export const WATCH_TIME_PENDING_MAX = readEnv("WATCH_TIME_PENDING_MAX");
 // 補撈只取建立已超過 debounce 窗口的待辦——
@@ -243,7 +243,7 @@ export class WatchTimeRecalcQueue {
               allowOverwrite: true,
             });
           } catch (error) {
-            // G1：不再逐筆寫 viewer/channel（個人觀看明細）與錯誤原文，
+            // 不再逐筆寫 viewer/channel（個人觀看明細）與錯誤原文，
             // 只收集 errorCode，整輪結束後記一筆筆數 + errorCode 分佈。
             transientFailure = isTransientDbError(error);
             thrownErrorCodes.push(errorCodeOf(error) ?? "unknown");
@@ -258,7 +258,7 @@ export class WatchTimeRecalcQueue {
             failed += 1;
             // 失敗有限次放回 pending（最多 3 次），不永久少算
             // 暫時性 DB 錯誤不消耗 attempts，改用 transientAttempts
-            // 上限（AEZ 降為 5，超限延後 DB 待辦而非刪除，見上）。
+            // 上限（降為 5，超限延後 DB 待辦而非刪除，見上）。
             const attempts = transientFailure ? (target.attempts ?? 0) : (target.attempts ?? 0) + 1;
             const transientAttempts = transientFailure
               ? (target.transientAttempts ?? 0) + 1

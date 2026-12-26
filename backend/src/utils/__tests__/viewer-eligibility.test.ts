@@ -1,4 +1,4 @@
-// 刪帳競態資格檢查（M6 invariant）共用 helper
+// 刪帳競態資格檢查（invariant）共用 helper
 import { lockFollowOwnerEligible, lockViewerEligible } from "../viewer-eligibility";
 
 function makeTx(rows: Array<{ id: string }>) {
@@ -7,7 +7,7 @@ function makeTx(rows: Array<{ id: string }>) {
   };
 }
 
-describe("viewer-eligibility (review-r6-EV)", () => {
+describe("viewer-eligibility", () => {
   it("locks the viewer row FOR SHARE and requires not anonymized", async () => {
     const tx = makeTx([{ id: "v1" }]);
     await expect(lockViewerEligible(tx as never, "v1")).resolves.toBe(true);

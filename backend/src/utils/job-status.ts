@@ -51,7 +51,7 @@ export interface JobStatusEntry {
 /**
  * 已接上 job-status 的 job 名稱（有熔斷器者與 JOB_CIRCUIT_BREAKER_NAME
  * 相同字串）。尚未跑過的顯示 unknown，不可當 healthy——重啟後每日
- * job 最久約 24 小時才有第一筆（WV 接齊其餘主要 job）。
+ * job 最久約 24 小時才有第一筆（接齊其餘主要 job）。
  * 新增 job 時把名稱加進來並在結尾呼叫 recordJobRun；jobName 型別
  * 收窄為本清單聯集，拼錯名稱編譯期就擋下。
  */
@@ -108,7 +108,7 @@ function resolveLastError(
 ): JobStatusEntry["lastError"] {
   // 殘餘：成功輪次清除舊 lastError，避免 health 顯示過期錯誤；
   // partial/failure 且未帶 error 時保留上次錯誤供診斷。
-  // YY 例外：JOB_STUCK 是看門狗對「疑似卡住」的暫時判定，慢輪
+  // 例外：JOB_STUCK 是看門狗對「疑似卡住」的暫時判定，慢輪
   // 結束後若是 partial 且沒帶 error，舊判定已不成立，不可殘留。
   if (outcome === "success") {
     return null;
@@ -148,7 +148,7 @@ export function recordJobRun(jobName: JobStatusName, counts: JobRunCounts): JobR
     consecutiveUnsuccessfulRuns:
       outcome === "success" ? 0 : (prev?.consecutiveUnsuccessfulRuns ?? 0) + 1,
     consecutiveFailedRuns: counts.failed > 0 ? (prev?.consecutiveFailedRuns ?? 0) + 1 : 0,
-    // WV 殘餘：成功輪次清除舊 lastError，避免 health 顯示過期錯誤；
+    // 殘餘：成功輪次清除舊 lastError，避免 health 顯示過期錯誤；
     // partial/failure 且未帶 error 時保留上次錯誤供診斷。
     lastError: resolveLastError(outcome, counts.error, prev?.lastError ?? null),
   });
@@ -201,7 +201,7 @@ export const HOURLY_JOB_STUCK_MS = 90 * 60 * 1000;
 export const DAILY_JOB_STUCK_MS = 6 * 60 * 60 * 1000;
 
 /**
- * 卡住看門狗（YL/YR 定案的共用版；stream-status /
+ * 卡住看門狗（定案的共用版；stream-status /
  * update-live-status 帶額外計數、維持各自實作）。
  *
  * 背景：health 只看 lastOutcome、無 staleness 檢查，任一 await

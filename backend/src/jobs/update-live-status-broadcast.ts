@@ -75,7 +75,7 @@ export async function invalidateFollowedChannelsListIfDirty(
 }
 
 /**
- * 推播開/關台（WP）：只有 DB 寫入成功的頻道才推；防抖結果在此刻
+ * 推播開/關台：只有 DB 寫入成功的頻道才推；防抖結果在此刻
  * 才算（不可在分類階段預先算好）。同步執行，自己讀 Date.now()。
  */
 export function broadcastLiveTransitions(
@@ -93,7 +93,7 @@ export function broadcastLiveTransitions(
       continue;
     }
     if (!update.wasLive && update.isLive) {
-      // /EI/EJ：開台已寫入 DB，下一次關台是新的狀態轉換，
+      // 開台已寫入 DB，下一次關台是新的狀態轉換，
       // 重置 offline 防抖與 EventSub 下播記錄（與 EventSub 共用 helper）
       markStreamOnlineTransition(update.channelId);
       // 首次發現（lastLiveCheckAt IS NULL）不是開台事件，
@@ -163,7 +163,7 @@ export function broadcastLiveTransitions(
 }
 
 /**
- * 處理一批頻道（WP）：try/catch 包住整批（不只 Helix 查詢）——
+ * 處理一批頻道：try/catch 包住整批（不只 Helix 查詢）——
  * 無變化批次的檢查時間寫入失敗也只算跳過一批，不可衝到整輪層級
  * 中止剩餘分頁或觸發 circuit breaker。helper 一返回就提交計數，
  * 且在下一個 await 之前，拋錯時不丟已扣預算與已計數。

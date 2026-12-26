@@ -1,7 +1,7 @@
 import tseslint from "@typescript-eslint/eslint-plugin";
 import tsparser from "@typescript-eslint/parser";
 
-// DP/DT/DU/ES：info/warn/error log 不得帶使用者識別碼明文
+// info/warn/error log 不得帶使用者識別碼明文
 // （GDPR：刪帳清不到 log）。只記事件、降為 debug，或用 utils/log-hash 的
 // hashLogId() 包起來；displayName/userName/username、broadcasterId/
 // streamerId 與 *DisplayName 字尾一併禁止（redactCacheKeyForLog 內部已
@@ -16,7 +16,7 @@ const logPiiSelectors = [
       "|displayName|userName|username|broadcasterId|streamerId)$|DisplayName$/]" +
       ":not(CallExpression[callee.name=/^(hashLogId|redactCacheKeyForLog)$/] *)",
     message:
-      "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
+      "info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
       "displayName/userName/username/broadcasterId/streamerId，" +
       "請移除、改用 logger.debug，或以 hashLogId() 包裝。",
   },
@@ -30,18 +30,18 @@ const logPiiSelectors = [
       "|displayName|userName|username|broadcasterId|streamerId)$|DisplayName$/]" +
       ":not(CallExpression[callee.name=/^(hashLogId|redactCacheKeyForLog)$/] *)",
     message:
-      "第 6 輪審查 DP/DT：info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
+      "info/warn/error log 不得帶 viewerId/userId/twitchUserId/" +
       "displayName/userName/username/broadcasterId/streamerId，" +
       "請移除、改用 logger.debug，或以 hashLogId() 包裝。",
   },
 ];
 
-// modules 不得 import jobs 的 pattern。ZY 的預設禁止
+// modules 不得 import jobs 的 pattern。預設禁止
 // 區塊（另禁 db/prisma）因訊息涵蓋 routes/middlewares 而另寫一條，
 // 兩處 group 必須一致，否則 flat config 同名取代會悄悄關掉 jobs 防線。
 const modulesJobsImportPattern = {
   group: ["**/jobs/**"],
-  message: "ARC-2：modules 不得 import jobs，請把共用邏輯下移到 services/utils。",
+  message: "modules 不得 import jobs，請把共用邏輯下移到 services/utils。",
 };
 
 // JSON 錯誤回應必須帶 code（{ error, code,
@@ -55,7 +55,7 @@ const errorCodeSelectors = [
       ":has(> Property[key.name='error'])" +
       ":not(:has(> Property[key.name='code']))",
     message:
-      "第 6 輪審查 WX：錯誤回應 { error } 必須帶 code，請改用 sendError()，" +
+      "錯誤回應 { error } 必須帶 code，請改用 sendError()，" +
       "或在手寫形狀補 code 欄位（見 utils/error-response.ts）。",
   },
   {
@@ -63,7 +63,7 @@ const errorCodeSelectors = [
       "Property[key.name='message'] > ObjectExpression" +
       ":has(> Property[key.name='error'])" +
       ":not(:has(> Property[key.name='code']))",
-    message: "第 6 輪審查 WX：限流 message { error } 必須帶 code，請改用 rateLimitBody()。",
+    message: "限流 message { error } 必須帶 code，請改用 rateLimitBody()。",
   },
 ];
 
@@ -139,7 +139,7 @@ export default [
       "max-lines": "off",
     },
   },
-  // VJ豁免清單已清空（2026-12-25 XR 拆分最後一檔
+  // 豁免清單已清空（2026-12-25 拆分最後一檔
   // revenue.service.ts 後全數合規，豁免區塊整段移除）：complexity>20、
   // 函式>150 行或檔案>1000 行一律受門檻約束，不得新增豁免；
   // 緊急情況可用 disable 註解（指定規則並寫理由；max-lines 報錯在
@@ -147,7 +147,7 @@ export default [
   // 鎖依賴方向。下層（utils/config/db/types/
   // constants）不准 import 上層；services 不准 import modules/jobs；
   // modules 不准 import jobs；jobs 不准 import modules。modules→services、
-  // jobs→services 為允許方向。AEQ（#58）已清完既有 5 處跨層例外
+  // jobs→services 為允許方向。已清完既有 5 處跨層例外
   // （啟動編排移組合根、共用實作下移 services、處理器依賴注入），
   // 不得新增跨層 import 或逐行 disable 放行。
   // 測試檔豁免（mock 路徑與被測模組同層引用屬正常）。
@@ -167,8 +167,7 @@ export default [
           patterns: [
             {
               group: ["**/modules/**", "**/services/**", "**/jobs/**"],
-              message:
-                "ARC-2：下層（utils/config/db/types/constants）不得 import modules/services/jobs。",
+              message: "下層（utils/config/db/types/constants）不得 import modules/services/jobs。",
             },
           ],
         },
@@ -185,8 +184,7 @@ export default [
           patterns: [
             {
               group: ["**/modules/**", "**/jobs/**"],
-              message:
-                "ARC-2：services 不得 import modules/jobs，請把共用邏輯下移到 utils 或 services。",
+              message: "services 不得 import modules/jobs，請把共用邏輯下移到 utils 或 services。",
             },
           ],
         },
@@ -201,12 +199,11 @@ export default [
     },
   },
   {
-    // HTTP 層只做 HTTP、不得直查 DB。ZT 先鎖
-    // controller，ZY 擴為預設禁止：modules/routes/middlewares 內除
+    // HTTP 層只做 HTTP、不得直查 DB。modules/routes/middlewares 內除
     // *.service.ts / *.repository.ts 與測試外，一律禁 import db/prisma
     // （新檔案型別如 *.helpers.ts 自動受管，不必逐一列名）。db/prisma
-    // 直查已清完（viewer-privacy 由 ZX、health 由 AAC、auth.middleware
-    // 的 checkLogoutTokenVersion 由 AAI 抽 service），不得新增逐行
+    // 直查已清完（viewer-privacy、health、auth.middleware 的
+    // checkLogoutTokenVersion 都已抽 service），不得新增逐行
     // disable 放行直查。同名規則
     // 整條取代，必須重列 jobs pattern；src/routes 與 middlewares
     // 原本無此規則，本區塊一併新增 jobs 禁令（現況零違規）。
@@ -221,7 +218,7 @@ export default [
             {
               group: ["**/jobs/**"],
               message:
-                "ARC-2：modules/routes/middlewares 不得 import jobs，請把共用邏輯下移到 services/utils。",
+                "modules/routes/middlewares 不得 import jobs，請把共用邏輯下移到 services/utils。",
             },
             {
               group: ["**/db/prisma"],
@@ -243,7 +240,7 @@ export default [
           patterns: [
             {
               group: ["**/modules/**"],
-              message: "ARC-2：jobs 不得 import modules，請把共用邏輯下移到 services/utils。",
+              message: "jobs 不得 import modules，請把共用邏輯下移到 services/utils。",
             },
           ],
         },
@@ -299,7 +296,7 @@ export default [
       "@typescript-eslint/no-unsafe-argument": "off",
     },
   },
-  // XJ type-aware ratchet 已清空（2026-12-25 XV/XZ/XY 修復最後四檔，
+  // type-aware ratchet 已清空（2026-12-25 修復最後四檔，
   // 豁免區塊整段移除）：floating/misused 全檔一律 error，不得新增豁免。
   {
     ignores: ["dist/**", "node_modules/**", "coverage/**", "**/*.js", "prisma/migrations/**"],

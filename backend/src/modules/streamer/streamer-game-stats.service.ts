@@ -33,7 +33,7 @@ async function getGameStatsByChannelId(
 ): Promise<GameStats[]> {
   const rows = await prisma.$queryRaw<GameStatsRow[]>(Prisma.sql`
     SELECT
-      COALESCE(NULLIF(category, ''), 'Uncategorized') AS "gameName", -- UY：空字串=未分類
+      COALESCE(NULLIF(category, ''), 'Uncategorized') AS "gameName", -- 空字串=未分類
       SUM(COALESCE("durationSeconds", 0)) AS "totalSeconds",
       SUM(COALESCE("avgViewers", 0)::bigint * COALESCE("durationSeconds", 0))::float8 AS "weightedViewersSum",
       MAX(COALESCE("peakViewers", 0))::float8 AS "peakViewers",
@@ -123,7 +123,7 @@ export async function getChannelGameStats(
   range: "7d" | "30d" | "90d" = "30d"
 ): Promise<GameStats[]> {
   const cacheKey = `channel:${channelId}:gameStats:${range}`;
-  // 掛 channel: tag，JC 開台/下播失效能一起清到
+  // 掛 channel: tag，開台/下播失效能一起清到
   return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
@@ -153,7 +153,7 @@ export async function getChannelGameStatsAndViewerTrendsForRange(
   const cacheKey = `channel:${channelId}:gameStatsAndTrends:range:${startDate
     .toISOString()
     .slice(0, 10)}:${endDateExclusive.toISOString().slice(0, 10)}`;
-  // 掛 channel: tag，JC 開台/下播失效能一起清到
+  // 掛 channel: tag，開台/下播失效能一起清到
   return cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {

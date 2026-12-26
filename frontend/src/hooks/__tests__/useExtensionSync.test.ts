@@ -363,7 +363,7 @@ describe("useExtensionSync", () => {
     expect(mockedHttpClient).not.toHaveBeenCalled();
   });
 
-  // AAX 特徵測試：拆分前先鎖住重試/節流/續期行為，拆後不改仍須綠。
+  // 特徵測試：拆分前先鎖住重試/節流/續期行為，拆後不改仍須綠。
   it("retries fetch failures with capped backoff and stops after 5 retries (AAX)", async () => {
     jest.useFakeTimers();
     jest.spyOn(console, "error").mockImplementation(() => {});

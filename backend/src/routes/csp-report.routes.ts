@@ -3,7 +3,7 @@
  *
  * nonce + strict-dynamic 目前只以 Report-Only 送出（frontend/csp.js），
  * 本端點讓線上違規進後端 logger，作為日後評估切換強制版的依據；
- * 是否切換、何時切換仍待使用者拍板，本端點不切換。
+ * 是否切換、何時切換仍待使用者拍板（三選一），本端點不切換。
  * Report-Only 的 report-uri 指向同源 /api/csp-report，經前端 rewrite
  * 進後端（單實例彙總才準；放前端 serverless 每 instance 各算各的）。
  *

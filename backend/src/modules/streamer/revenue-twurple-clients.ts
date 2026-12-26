@@ -58,7 +58,7 @@ export class RevenueTwurpleClients {
     broadcasterId: string,
     tokenData: import("../../types/twitch.types").TwitchTokenData
   ): Promise<ApiClient> {
-    // 使用型別安全的動態 import 載入 ES Module
+    // 使用型別安全的動態 import 載入 ESM
     const { ApiClient } = await importTwurpleApi();
 
     // 直接從環境變數獲取 Twitch 憑證（避免動態載入模組的問題）

@@ -1,6 +1,6 @@
 /**
  * Cache-Control Middleware
- * P2 優化：為不同類型的 API 回應設置適當的快取策略
+ * 優化：為不同類型的 API 回應設置適當的快取策略
  */
 
 import type { Request, Response, NextFunction } from "express";

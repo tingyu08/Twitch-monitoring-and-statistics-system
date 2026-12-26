@@ -181,7 +181,6 @@ describe("StreamerSettingsController", () => {
       expect(logger.error).not.toHaveBeenCalled();
     });
 
-    // CP N2
     it("returns 403 TWITCH_REAUTH_REQUIRED when Twitch token is invalid", async () => {
       (streamerSettingsService.updateChannelInfo as jest.Mock).mockRejectedValue(
         new TwitchReauthRequiredError()

@@ -1,5 +1,5 @@
 /**
- * Twurple EventSub 訂閱管理（ADN 自 twurple-eventsub.service 拆出）：
+ * Twurple EventSub 訂閱管理（自 twurple-eventsub.service 拆出）：
  * 監控頻道訂閱建立（四 topic callback 註冊）、退訂與訂閱物件保存。
  */
 import { logger } from "../utils/logger";
@@ -293,7 +293,7 @@ export class EventSubSubscriptions {
   ): void {
     if (!subscription || typeof subscription.stop !== "function") return;
     const list = this.ctx.subscriptionObjects.get(twitchChannelId) ?? [];
-    list.push({ topic, createdAt: Date.now(), subscription }); // TK
+    list.push({ topic, createdAt: Date.now(), subscription });
     this.ctx.subscriptionObjects.set(twitchChannelId, list);
   }
 

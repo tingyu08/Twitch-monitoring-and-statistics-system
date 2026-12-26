@@ -1,5 +1,5 @@
 /**
- * AEG 拆分：stream-status 資料抓取（監控頻道、開播狀態批次查詢、
+ * 拆分：stream-status 資料抓取（監控頻道、開播狀態批次查詢、
  * 近期快照、active sessions）。
  */
 

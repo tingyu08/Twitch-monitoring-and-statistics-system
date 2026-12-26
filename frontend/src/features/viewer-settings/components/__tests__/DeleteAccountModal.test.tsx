@@ -116,7 +116,7 @@ describe("DeleteAccountModal (AAN)", () => {
   });
 
   // 確認鈕送出中 aria-disabled 保焦點且留在 Tab 循環（原生
-  // disabled 會掉焦點）；取消維持可用（ACU 送出中關閉走頁面橫幅）。
+  // disabled 會掉焦點）；取消維持可用（送出中關閉走頁面橫幅）。
   it("aria-disables confirm in flight, keeps it in Tab order, cancel still closes", async () => {
     const user = userEvent.setup();
     render(<Harness deletionActionInFlight />);
@@ -149,7 +149,7 @@ describe("DeleteAccountModal (AAN)", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
-  // 焦點在確認鈕送出後 aria-disabled，焦點留在原鈕（不再靠 AAS
+  // 焦點在確認鈕送出後 aria-disabled，焦點留在原鈕（不再靠
   // 守衛拉回 panel）；guard 擋重複送出、長按 Enter repeat 擋 keydown，
   // 完成後 repeat 不會重複 POST。
   it("keeps focus on confirm in flight and ignores repeat submission", async () => {

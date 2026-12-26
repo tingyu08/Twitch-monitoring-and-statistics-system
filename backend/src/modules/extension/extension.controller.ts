@@ -3,7 +3,7 @@
  * 心跳領域邏輯（驗證/dedup/buffer/flush 交易/關機排水）已移至
  * heartbeat-ingest.service；本檔只做 auth 檢查與結果 → HTTP 映射。
  *
- * P0 Security: Now uses dedicated JWT authentication instead of raw viewerId
+ * Security: Now uses dedicated JWT authentication instead of raw viewerId
  */
 
 import { sendError } from "../../utils/error-response";
@@ -57,7 +57,7 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
       return;
     }
 
-    // P1 Fix: Generate dedicated extension JWT with tokenVersion (7 天效期，註解）
+    // Generate dedicated extension JWT with tokenVersion (7 天效期，註解）
     const extensionToken = signExtensionToken(payload.viewerId, viewer.tokenVersion);
 
     // 不在正式 log 記 viewerId（使用者行為明細），降 debug 只記事件。
@@ -84,7 +84,7 @@ export async function postHeartbeatHandler(
   res: Response
 ): Promise<void> {
   try {
-    // P0 Security: viewerId is now extracted from JWT by middleware
+    // Security: viewerId is now extracted from JWT by middleware
     const viewerId = req.extensionUser?.viewerId;
     if (!viewerId) {
       sendError(res, 401, "UNAUTHORIZED", "Not authenticated");

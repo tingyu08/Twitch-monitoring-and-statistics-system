@@ -25,7 +25,7 @@ import type { FollowedChannel } from "@/lib/api/viewer";
 // failureReason 為 null 即 fetch 成功、清除，下一輪新失敗再
 // 播；原因改變（500→429）文字變更播一次。scope 變更先清舊
 // notice，登入恢復 invalidate 進行中不播舊錯誤，fetch 結束
-// 才依新結果設定。比照 ACN revenue 續顯＋role=status，但
+// 才依新結果設定。 revenue 續顯＋role=status，但
 // viewer 有自動輪詢，不照抄 revenue 重抓期間清空文字。
 // 首載等待：離線首載 fetchStatus paused、isLoading
 // false、無 error 無資料，原落入「未追蹤」空狀態誤導。
@@ -46,7 +46,7 @@ import type { FollowedChannel } from "@/lib/api/viewer";
 // 正常輪詢 fetching 未曾 paused 不顯；paused 後慢速 fetching
 // 維持到 idle（httpClient 逾時＋一次重試封頂）。不訂閱
 // onlineManager 即時提示：最多早一個輪詢週期（離線後 socket
-// 斷線使輪詢以 20 秒重算，見 WB）、不涵蓋隱藏分頁 retry
+// 斷線使輪詢以 20 秒重算）、不涵蓋隱藏分頁 retry
 // paused、多一個狀態來源；不以 socketConnected 提示：上線時
 // 輪詢 20 秒仍新鮮，且 socket 401 永久停重連會變常駐誤報。
 // data=[] 時 stale 與空狀態並存（真實舊資料，不抑制）。

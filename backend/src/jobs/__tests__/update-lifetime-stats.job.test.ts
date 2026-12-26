@@ -145,7 +145,7 @@ describe("update-lifetime-stats.job", () => {
   // updateLifetimeStatsJob (cron scheduling)
   // -------------------------------------------------------------------------
   describe("updateLifetimeStatsJob", () => {
-    it("schedules at 02:30 Asia/Taipei (ADP rescore-2 #13)", () => {
+    it("schedules at 02:30 Asia/Taipei", () => {
       updateLifetimeStatsJob();
 
       expect(cron.schedule).toHaveBeenCalledTimes(1);
@@ -248,7 +248,7 @@ describe("update-lifetime-stats.job", () => {
       expect(lifetimeStatsAggregator.aggregateStatsBatch).toHaveBeenCalledTimes(1);
     });
 
-    it("continues when one aggregateStatsBatch throws (allSettled, review-r4-AA)", async () => {
+    it("continues when one aggregateStatsBatch throws (allSettled)", async () => {
       const rows = makeRows(3, "inc");
       (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValueOnce(rows);
 
@@ -276,7 +276,7 @@ describe("update-lifetime-stats.job", () => {
       expect(jobEntry("update-lifetime-stats")?.lastFailed).toBe(1);
     });
 
-    it("also processes stale pairs whose streak/activeDays decay over time (review-r4-AA)", async () => {
+    it("also processes stale pairs whose streak/activeDays decay over time", async () => {
       (prisma["$queryRaw"] as jest.Mock).mockResolvedValueOnce([
         { viewerId: "v-stale", channelId: "ch-stale" },
       ]);
@@ -290,7 +290,7 @@ describe("update-lifetime-stats.job", () => {
           preventDecreases: true,
         }
       );
-      // review-r5-AJ: activeDays stale 檢查改為 mismatch 查詢，不再用
+      // activeDays stale 檢查改為 mismatch 查詢，不再用
       // 加寬邊界窗口 groupBy（同一配對會連續多天重算且可能 starvation）。
       expect(prisma["$queryRaw"]).toHaveBeenCalledTimes(1);
       expect((prisma.viewerChannelDailyStat as any).groupBy).not.toHaveBeenCalled();
@@ -298,7 +298,7 @@ describe("update-lifetime-stats.job", () => {
     });
 
     // streak 將斷改看最後活動日（daily_stats ∪ message_daily_aggs），
-    // 不看 lastWatchedAt（CJ 後只計觀看日，純聊天 streak 會被誤判）
+    // 不看 lastWatchedAt（只計觀看日，純聊天 streak 會被誤判）
     it("detects breaking streaks by last activity date, not lastWatchedAt", async () => {
       await run(false);
 
@@ -369,7 +369,7 @@ describe("update-lifetime-stats.job", () => {
       expect(lifetimeStatsAggregator.aggregateStatsBatch).not.toHaveBeenCalled();
     });
 
-    it("processes activeDays mismatch pairs from the raw query (review-r5-AJ)", async () => {
+    it("processes activeDays mismatch pairs from the raw query", async () => {
       (prisma["$queryRaw"] as jest.Mock).mockResolvedValueOnce([
         { viewerId: "v-mismatch", channelId: "ch-mismatch" },
       ]);
@@ -489,7 +489,7 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      // stale activeDays 檢查用 $queryRaw，不用 findMany（review-r5-AJ）
+      // stale activeDays 檢查用 $queryRaw，不用 findMany
       expect(prisma.viewerChannelDailyStat.findMany).toHaveBeenCalledTimes(1);
     });
 
@@ -637,7 +637,7 @@ describe("update-lifetime-stats.job", () => {
   });
 
   // 排名/摘要刷新改 allSettled，失敗摘要交給 pending 佇列重試
-  describe("ranking and summary refresh failures (review-r6-CK)", () => {
+  describe("ranking and summary refresh failures", () => {
     const rows = [
       { id: "1", viewerId: "vA", channelId: "ch1" },
       { id: "2", viewerId: "vB", channelId: "ch2" },
@@ -666,7 +666,7 @@ describe("update-lifetime-stats.job", () => {
       expect(jobEntry("update-lifetime-stats")?.lastFailed).toBe(0);
     });
 
-    it("stale 收集拋錯與檢查點寫入失敗都記 partial（WV ERR-2）", async () => {
+    it("stale 收集拋錯與檢查點寫入失敗都記 partial", async () => {
       (prisma["$queryRaw"] as jest.Mock).mockRejectedValueOnce(new Error("stale down"));
 
       await run(false);
@@ -711,7 +711,7 @@ describe("update-lifetime-stats.job", () => {
   // -------------------------------------------------------------------------
   // 完成檢查點
   // -------------------------------------------------------------------------
-  describe("completion checkpoint (review-r6-WS)", () => {
+  describe("completion checkpoint", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
     const HOUR = 60 * 60 * 1000;
     const findUnique = () => prisma["systemSetting"].findUnique as jest.Mock;
@@ -1031,9 +1031,9 @@ describe("update-lifetime-stats.job", () => {
       );
     });
 
-    // XK 拆分護欄：changedChannels 快照必須在 backfill 之後、stale 之前，
+    // 拆分護欄：changedChannels 快照必須在 backfill 之後、stale 之前，
     // backfill-only 頻道的排名失敗同樣擋推進（快照提早到 backfill 前會漏）。
-    it("backfill-only channel ranking failure blocks advancement (XK guard)", async () => {
+    it("backfill-only channel ranking failure blocks advancement", async () => {
       setCheckpoint(new Date(START.getTime() - 48 * HOUR).toISOString());
       dailyFindMany()
         .mockResolvedValueOnce([]) // fresh
@@ -1047,8 +1047,8 @@ describe("update-lifetime-stats.job", () => {
       expect(upsert()).not.toHaveBeenCalled();
     });
 
-    // XK 拆分護欄：stale 配對失敗計入 job-status failed，但不擋檢查點推進。
-    it("stale pair failure counts as failed but does not block advancement (XK guard)", async () => {
+    // 拆分護欄：stale 配對失敗計入 job-status failed，但不擋檢查點推進。
+    it("stale pair failure counts as failed but does not block advancement", async () => {
       setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
       (prisma["$queryRaw"] as jest.Mock).mockResolvedValueOnce([
         { viewerId: "v-stale", channelId: "ch-stale" },
@@ -1065,8 +1065,8 @@ describe("update-lifetime-stats.job", () => {
       expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("failure");
     });
 
-    // XK 拆分護欄：fullUpdate 成功與拋錯都不記 job-status。
-    it("full update records no job-status on success or error (XK guard)", async () => {
+    // 拆分護欄：fullUpdate 成功與拋錯都不記 job-status。
+    it("full update records no job-status on success or error", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
 
@@ -1092,9 +1092,9 @@ describe("update-lifetime-stats.job", () => {
   });
 
   // -------------------------------------------------------------------------
-  // XK 拆分殘餘護欄
+  // 拆分殘餘護欄
   // -------------------------------------------------------------------------
-  describe("XK split residual guards (review-r6-XU)", () => {
+  describe("split residual guards", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
     const HOUR = 60 * 60 * 1000;
     const findUnique = () => prisma["systemSetting"].findUnique as jest.Mock;
@@ -1126,7 +1126,7 @@ describe("update-lifetime-stats.job", () => {
     // fresh/backfill/stale 三邊重疊只處理一次；B 同時在 backfill 與 stale，
     // 鎖住 stale 刪 backfill 的迴圈（B 若只在 backfill，該迴圈刪掉也不紅）。
     // B 由 messageAgg 供應，順便鎖 backfill 的 agg 來源。
-    it("processes overlapping fresh/backfill/stale pairs exactly once (XU)", async () => {
+    it("processes overlapping fresh/backfill/stale pairs exactly once", async () => {
       setCheckpoint(48);
       const a = { id: "a", viewerId: "v-a", channelId: "ch-a" };
       const b = { id: "b", viewerId: "v-b", channelId: "ch-b" };
@@ -1154,10 +1154,10 @@ describe("update-lifetime-stats.job", () => {
       });
     });
 
-    // backfill 收集拋錯降級續跑（XU 定案）：stale/排名/摘要照跑、檢查點
+    // backfill 收集拋錯降級續跑（定案）：stale/排名/摘要照跑、檢查點
     // 不推進、failed 不混 +1。agg 延遲回 P 驗證 allSettled+clear：部分
     // 收集的 P 不可留在 backfillTargets 被 stale 誤排除，須由 stale 處理。
-    it("backfill collection failure degrades instead of aborting the run (XU)", async () => {
+    it("backfill collection failure degrades instead of aborting the run", async () => {
       setCheckpoint(48);
       const boom = Object.assign(new Error("backfill down"), { code: "P2024" });
       dailyFindMany()
@@ -1205,7 +1205,7 @@ describe("update-lifetime-stats.job", () => {
 
     // importPLimit 在 try 內取得：載入失敗記 failed=1、檢查點未讀未寫，
     // finally 重置 isRunning，下一輪走真 shim 正常跑完。
-    it("importPLimit failure records failed=1 and next run recovers (XU)", async () => {
+    it("importPLimit failure records failed=1 and next run recovers", async () => {
       setCheckpoint(24);
       const boom = new Error("p-limit load boom");
       const spy = jest.spyOn(esmImport, "importPLimit").mockRejectedValueOnce(boom);
@@ -1245,7 +1245,7 @@ describe("update-lifetime-stats.job", () => {
     // 達上限用 20000 列同一配對：Set 去重只處理 1 組、不觸發 timedOut，
     // 才能隔離驗證 limitReached → staleIncomplete（既有達上限測試同時
     // 推進時間，partial 會被 timedOut 掩護）。
-    it("stale limit reached: partial only, checkpoint still advances (XU)", async () => {
+    it("stale limit reached: partial only, checkpoint still advances", async () => {
       setCheckpoint(24);
       queryRaw().mockResolvedValueOnce(
         Array.from({ length: 20000 }, () => ({ viewerId: "v-stale", channelId: "ch-stale" }))
@@ -1258,7 +1258,7 @@ describe("update-lifetime-stats.job", () => {
       expectPartialIncomplete(1);
     });
 
-    it("already past 60% budget entering stale: no query, partial only (XU)", async () => {
+    it("already past 60% budget entering stale: no query, partial only", async () => {
       setCheckpoint(24);
       dailyFindMany().mockImplementationOnce(async () => {
         // fresh 收集推到 +13 分：過 stale 60%（12 分）、未過總時限（20 分）
@@ -1276,7 +1276,7 @@ describe("update-lifetime-stats.job", () => {
       expectPartialIncomplete(1);
     });
 
-    it("stale processing truncated at 60% budget: partial only (XU)", async () => {
+    it("stale processing truncated at 60% budget: partial only", async () => {
       setCheckpoint(24);
       queryRaw().mockResolvedValueOnce(makeRows(51, "stale"));
       (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockImplementation(
@@ -1300,7 +1300,7 @@ describe("update-lifetime-stats.job", () => {
 
     // 檢查點推進必須早於結尾 log（advanceCheckpoint 在 recordJobRun/結尾
     // log 之前）；逾時輪 warn 順序 processTargets → 不推進 → 部分完成。
-    it("checkpoint upsert precedes the completion log on success (XU)", async () => {
+    it("checkpoint upsert precedes the completion log on success", async () => {
       setCheckpoint(24);
       dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
 
@@ -1319,7 +1319,7 @@ describe("update-lifetime-stats.job", () => {
       expect(infoOrder("檢查點已推進至")).toBeLessThan(infoOrder("Lifetime Stats 更新完成")!);
     });
 
-    it("timeout warns run processTargets, checkpoint, partial in order (XU)", async () => {
+    it("timeout warns run processTargets, checkpoint, partial in order", async () => {
       setCheckpoint(24);
       dailyFindMany().mockResolvedValueOnce(makeRows(51, "fresh"));
       (lifetimeStatsAggregator.aggregateStatsBatch as jest.Mock).mockImplementation(
@@ -1350,7 +1350,7 @@ describe("update-lifetime-stats.job", () => {
 
     // backfill 收集/處理逾時原因互相掩護（既有 40% 測試兩者同時觸發）：
     // 各自隔離，漏任一個檢查點都會越過缺口。
-    it("backfill collection timeout alone blocks advancement (XU)", async () => {
+    it("backfill collection timeout alone blocks advancement", async () => {
       setCheckpoint(48);
       dailyFindMany()
         .mockResolvedValueOnce([]) // fresh
@@ -1371,7 +1371,7 @@ describe("update-lifetime-stats.job", () => {
       expect(warnText).not.toContain("backfill 處理逾時截斷");
     });
 
-    it("backfill processing timeout alone blocks advancement (XU)", async () => {
+    it("backfill processing timeout alone blocks advancement", async () => {
       setCheckpoint(48);
       dailyFindMany()
         .mockResolvedValueOnce([]) // fresh
@@ -1399,7 +1399,7 @@ describe("update-lifetime-stats.job", () => {
   // -------------------------------------------------------------------------
   // 摘要刷新逾時剩餘觀眾排入重試佇列
   // -------------------------------------------------------------------------
-  describe("summary refresh timeout remainder queueing (review-r6-YB)", () => {
+  describe("summary refresh timeout remainder queueing", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
     const HOUR = 60 * 60 * 1000;
     const findUnique = () => prisma["systemSetting"].findUnique as jest.Mock;
@@ -1566,9 +1566,9 @@ describe("update-lifetime-stats.job", () => {
       expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
     });
 
-    // YG 改寫 YB：fullUpdate（離線腳本）不受時限，摘要跑到完、
+    // 改寫：fullUpdate（離線腳本）不受時限，摘要跑到完、
     // 不排沒有消費者的佇列；不碰檢查點、不記 job-status。
-    it("full update ignores runtime limit and refreshes all summaries (YG)", async () => {
+    it("full update ignores runtime limit and refreshes all summaries", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockResolvedValueOnce(viewerRows(120));
       expireDuringRefresh();
@@ -1588,7 +1588,7 @@ describe("update-lifetime-stats.job", () => {
   // -------------------------------------------------------------------------
   // 全量不受時限 + outcome 回傳
   // -------------------------------------------------------------------------
-  describe("full update unlimited runtime and outcome (review-r6-YG)", () => {
+  describe("full update unlimited runtime and outcome", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
     const dailyFindMany = () => prisma.viewerChannelDailyStat.findMany as jest.Mock;
     const messageFindMany = () => prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock;
@@ -1609,7 +1609,7 @@ describe("update-lifetime-stats.job", () => {
     // 主測試：第一次收集就跳過時限、滿頁 2000 列 + 第二頁 1 列 +
     // 訊息聚合 1 列、頻道 >50。配對/排名/摘要全數處理才算完成；
     // 只放寬排名/摘要（A 案）或任一階段仍受限都會在這裡紅。
-    it("processes all pairs, rankings and summaries past the limit (YG)", async () => {
+    it("processes all pairs, rankings and summaries past the limit", async () => {
       jest.setSystemTime(START);
       dailyFindMany()
         .mockImplementationOnce(async () => {
@@ -1630,7 +1630,7 @@ describe("update-lifetime-stats.job", () => {
       expect(warnText()).not.toContain("部分完成");
     });
 
-    it("pair failure only is incomplete (YG)", async () => {
+    it("pair failure only is incomplete", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockResolvedValueOnce(viewerRows(10));
       aggregateMock().mockImplementation(async (viewerId: string, channelIds: string[]) => {
@@ -1644,7 +1644,7 @@ describe("update-lifetime-stats.job", () => {
       expect(queueMock()).not.toHaveBeenCalled();
     });
 
-    it("ranking failure only is incomplete (YG)", async () => {
+    it("ranking failure only is incomplete", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockResolvedValueOnce(viewerRows(10));
       rankingMock().mockRejectedValue(new Error("ranking boom"));
@@ -1658,7 +1658,7 @@ describe("update-lifetime-stats.job", () => {
 
     // 全量摘要失敗不排佇列（離線腳本佇列無消費者），以 incomplete
     // 讓腳本 exit 1 並 log 請重跑；增量仍排佇列（既有測試覆蓋）。
-    it("summary failure is incomplete and does not queue (YG)", async () => {
+    it("summary failure is incomplete and does not queue", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockResolvedValueOnce(viewerRows(10));
       refreshMock().mockImplementation(async (viewerId: string) => {
@@ -1672,7 +1672,7 @@ describe("update-lifetime-stats.job", () => {
       expect(warnText()).toContain("請重跑完整重算補齊");
     });
 
-    it("collection error is failed, not swallowed as completed (YG)", async () => {
+    it("collection error is failed, not swallowed as completed", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockRejectedValueOnce(new Error("db down"));
 
@@ -1684,7 +1684,7 @@ describe("update-lifetime-stats.job", () => {
     // 全量暫時性 DB 錯誤（P2028）的整塊重試在 aggregator 內
     // （aggregateStatsBatch 單元測試覆蓋）；job 層 batch 拋錯
     // 只計失敗一次、不重試。
-    it("counts batch failure once without job-level retry (YG)", async () => {
+    it("counts batch failure once without job-level retry", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockResolvedValueOnce(viewerRows(10));
       let v0Attempts = 0;
@@ -1702,7 +1702,7 @@ describe("update-lifetime-stats.job", () => {
       expect(v0Attempts).toBe(1);
     });
 
-    it("retries transient summary errors in full update (YG)", async () => {
+    it("retries transient summary errors in full update", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockResolvedValueOnce(viewerRows(10));
       let v0Attempts = 0;

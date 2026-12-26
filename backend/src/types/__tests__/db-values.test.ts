@@ -131,7 +131,7 @@ describe("db-values / schema.prisma 註解一致性", () => {
     expect(matchedFields).toBe(Object.keys(GROUPS).length + 1);
   });
 
-  it("ExportJobStatus 含 expired（TYP-5 原始漂移）", () => {
+  it("ExportJobStatus 含 expired（原始漂移）", () => {
     expect(Object.values(ExportJobStatus)).toContain("expired");
   });
 
@@ -164,7 +164,7 @@ describe("db-values / migration CHECK 最終定義一致性（ZU + AAD）", () =
     const final = new Map<string, FinalConstraint>();
     // 只認本專案寫法；出現解析不到的 CHECK / DROP 形式由下方計數
     // 斷言抓漏，逼人擴充解析器而不是默默放行。一條 ALTER TABLE 可
-    // 帶多個 DROP/ADD（AAD 同表多欄一次掃描），先切出 ALTER 語句
+    // 帶多個 DROP/ADD（同表多欄一次掃描），先切出 ALTER 語句
     // 再逐項解析（舊解析器只認每條 ALTER 的第一個 DROP）。
     const alterPattern = /ALTER TABLE "([^"]+)"([\s\S]*?);/g;
     const dropPattern = /DROP CONSTRAINT(?: IF EXISTS)? "([^"]+)"/g;

@@ -63,7 +63,7 @@ function VideosContent() {
 
   useEffect(() => {
     // 請求失敗（含後端首頁同步 Twitch 失敗）不再留下 unhandled rejection，
-    // log 只在 dev 輸出。VB：失敗不再冒充空狀態，改顯示錯誤與重試、保留原清單。
+    // log 只在 dev 輸出。失敗不再冒充空狀態，改顯示錯誤與重試、保留原清單。
 
     const handleError = (error: unknown) => {
       if (process.env.NODE_ENV === "development") {
@@ -220,7 +220,7 @@ function VideosContent() {
         )}
       </div>
 
-      {/* Pagination（AAQ 抽 VideosPagination） */}
+      {/* Pagination（抽 VideosPagination） */}
 
       <VideosPagination
         page={activeTab === "videos" ? videosPage : clipsPage}

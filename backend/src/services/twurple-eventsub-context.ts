@@ -1,5 +1,5 @@
 /**
- * Twurple EventSub 共用 context（ADN 自 twurple-eventsub.service 拆出）：
+ * Twurple EventSub 共用 context（自 twurple-eventsub.service 拆出）：
  * 跨元件共享型別/常數、DB 重試與監控頻道查詢、共享狀態與小幫手。
  * 單一元件專屬的型別/欄位放在該元件檔，不進 context。
  */
@@ -107,13 +107,13 @@ export async function withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
 // 啟動 subscribeToMonitoredChannels 與 runReconcile 共用的
 // 監控頻道查詢原本無逾時——語句執行中卡死時啟動永遠到不了
 // isInitialized／reconcile timer，reconcile 的 reconcilePromise
-// 也永不清除、之後每輪全被防重入擋下。AEM：DB 封頂
+// 也永不清除、之後每輪全被防重入擋下。DB 封頂
 // 依呼叫路徑而異——啟動/EventSub 路徑走主池 statement_timeout
 // 預設 60 秒，sync-user-follows 在 runWithBackgroundDb 內觸發
 // reconcile 的路徑走 job 池預設 9 分鐘（ALS context 一路傳下
 // 去）；30 秒 app 逾時在兩者都先到，env 設 0 且 role 無預設或
 // 網路停滯時無 DB 封頂。唯讀查詢在 retry 內層包 30 秒逾時
-// （比照 YL/YR）：TimeoutError 非 transient，逾時不重試、直接
+// TimeoutError 非 transient，逾時不重試、直接
 // 拋給兩呼叫端既有 catch（啟動照常完成、60 秒後補訂；
 // reconcile 本輪放棄、下輪再來）。等鎖者由 lock_timeout 20 秒
 // 先回 55P03 並經 retry（共 5 次嘗試，約 106 秒）——那是等鎖
@@ -233,7 +233,7 @@ export class EventSubContext {
     middleware?._dropTwitchSubscription?.(remoteId);
   }
 
-  // 遠端呼叫 30 秒逾時（比照 YA 列表查詢）。逾時不代表操作
+  // 遠端呼叫 30 秒逾時（列表查詢）。逾時不代表操作
   // 失敗（刪除可能仍在背景完成），呼叫端既有失敗語意照走，下輪
   // 遠端列已消失或 404 自然收斂。本輪逾時達 3 次熔斷，後續呼叫
   // 直接拋錯不打 API，避免大量壞列逐筆各等 30 秒拖住 reconcile

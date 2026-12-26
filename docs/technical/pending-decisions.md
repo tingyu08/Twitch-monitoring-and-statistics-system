@@ -1,12 +1,11 @@
-# 待使用者拍板事項：工程準備與決定點（第 6 輪審查 rescore-2）
+# 待使用者拍板事項：工程準備與決定點
 
-本文件是「工程已備、決定未做」事項的**單一權威清單**（AFA 合併 AEX 與 AEY
-兩份重疊清單，舊的 docs 根目錄副本已刪除）。共 22 項，
-編號為 rescore-2 扣分項編號。每項寫明：現況、已做的工程準備（開關/env
+本文件是「工程已備、決定未做」事項的**單一權威清單**，共 22 項，
+編號沿用評分扣分項編號。每項寫明：現況、已做的工程準備（開關/env
 名與預設）、需使用者決定的選項、建議值、啟用順序與風險。所有機制預設
 不啟用或維持現行行為；未拍板前不要自行切換任何一項。數字與檔名以
-2026-12-26 base `6947a990` 的 repo 實際內容為準，會隨後續批次變動的
-數字（#19、#40）附查法、不要當固定值引用。
+2026-12-27 的 repo 實際內容為準，會隨後續批次變動的數字
+（#19、#40）附查法、不要當固定值引用。
 
 ## 總覽
 
@@ -27,7 +26,7 @@
 | 33  | session 絕對上限                 | 安全       | 30 天                                |
 | 35  | 部署金鑰綁 GitHub Environment    | 安全/操作  | 依三步驟遷移並刪 repo secret         |
 | 37  | git 歷史中的匯出 zip             | 法遵/操作  | 先確認內容性質再決定是否改寫歷史     |
-| 40  | 本地 commit 未 push              | 操作       | migration/env 核對後 push 並盯 CI    |
+| 40  | push 後 CI 與部署確認            | 操作       | 查 CI 結果、REVISION 與 migration    |
 | 42  | 前端/e2e 紅燈擋部署              | CI 政策    | 維持或只加 frontend（待選）          |
 | 52  | 觀看時數單一來源                 | 資料模型   | 先 C 後 B，§5 六項逐項拍板           |
 | 63  | 主動告警通道                     | 可觀測性   | 選一個 webhook 通道 + 外部 uptime    |
@@ -35,17 +34,20 @@
 | 96  | LICENSE 條款                     | 法務       | 依公開意圖選 MIT/Apache/保留權利     |
 | 97  | GDPR/隱私文件宣稱與現況對齊      | 法遵/文件  | 文案先誠實標示，拍板後同步修訂       |
 
-跨項順序提醒：#26 備份是 #19、#31 的前置；#19 套用是 #40 push 部署的
-前置；#37 若要改寫歷史，應在 #40 大批 push 前後擇一規劃（見各節）；
+跨項順序提醒：#26 備份是 #19、#31 的前置；#19 套用是 #40 部署確認的
+前置；#37 若要改寫歷史，應與後續 push 時機一併規劃（見各節）；
 #21、#28、#29、#25 拍板後要同步 #97 的文件宣稱。
 
 ## #19 待套 migration 套用（VPS 操作）
 
-- 現況：`PROJECT-STATUS.md` 列 8 支近期 migration 是否已在
-  VPS 套用待確認。其中後 6 支（`20261225120000` 起）只在未 push 的
-  本地 commit 裡（#40）、正常部署不可能已送上 VPS；前 2 支是否已套以
-  部署 log 的 `pending migrations:` 為準。注意：用現行舊映像跑
-  `prisma migrate status` 看不到後 6 支，會誤報「無待套用」：
+- 現況：`PROJECT-STATUS.md`（2026-12-27）列 8 支近期 migration 是否已在
+  VPS 套用待確認。前 7 支已隨審查 commit push 至 origin/main
+  （#40），但 CI/部署結果未確認前，不可假設已送上 VPS；第 8 支
+  `20261227010000` 只在未 push 的本地 commit 裡。是否已套以部署
+  log 的 `pending migrations:` 與 VPS `~/twitch/REVISION` 為準；
+  health 回 200 只代表執行中映像自洽，部署中止時舊容器照樣回
+  200。注意：用舊映像跑 `prisma migrate status` 看不到映像之後
+  新增的 migration（支數依映像版本而定），會誤報「無待套用」：
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
   `20261225120000_add_refresh_token_families`、
@@ -62,11 +64,11 @@
   migration 並中止；production 健康檢查比對映像內 migrations 目錄與
   `_prisma_migrations`，有未套用時 `/api/health` 回 503 並自動回滾。
   套用/復原步驟見 `backend/prisma/migrations/README.md`（含 CHECK 兩支的
-  盤點查詢與 `migrate resolve` 復原、AEQ phase 2 前置盤點）。
+  盤點查詢與 `migrate resolve` 復原、死欄位 phase 2 前置盤點）。
 - 待決選項：(a) 離峰一次依序套完 8 支再部署；(b) 分批套（先索引/佇列/
   family，CHECK 兩支另開離峰窗口）；(c) 延後——但延後等於新碼不能部署
   （新版入口換版前中止；VPS 若還是舊入口則健康檢查擋下並回滾），且
-  #40 的 commit 繼續累積。後 6 支套用做法二選一：手動把新版 git
+  #40 的 commit 繼續累積。套用做法二選一：手動把新版 git
   archive 解到 VPS（`~/twitch-release`）再依 migrations README 套用；
   或先 push 讓部署中止、套用後再重新部署。
 - 建議：(a) 或 (b)，套用前先確認 #26 備份可用；CHECK 兩支套用前後依
@@ -314,23 +316,28 @@ cheer_events WHERE "cheeredAt" < now() - interval '365 days' AND
 - 風險：force-push 改寫公開歷史，fork 與快取中的副本清不掉；不處理則
   疑似個資持續公開。
 
-## #40 本地 commit 未 push
+## #40 push 後 CI 與部署確認
 
-- 現況：審查 commit 累積在本地、未 push（push 只依使用者當次指示）。
-  快照：2026-12-26 base `6947a990` 時 `git rev-list --count
-origin/main..HEAD` = 239（origin/main = `3144a469`）；此數字隨批次
-  增加，引用時以指令當下結果為準。
-- 已備：無開關；push main 會觸發 CI，`deploy-backend` 會部署後端
+- 現況：審查 commit 已 push 至 origin/main（2026-12-27 查證時本地
+  HEAD 與 origin/main 同步）。之後本地是否又有未 push commit 以
+  `git rev-list --count origin/main..HEAD` 當下結果為準，不要引用
+  固定數字；是否 push 依使用者當次指示，不要自行 push。push main
+  會觸發 CI，`deploy-backend` 在 needs 全綠時部署後端到 VPS
   （backend/ 文件與 root package.json 變更也會觸發後端重部署）。
-- 待決選項：(a) 一次全 push；(b) 分批 push；(c) 繼續累積到審查結案。
-- 建議順序：先套 #19 migration、核對 VPS `.env` 與 env-schema 新增
-  strict 欄位（非法值會 fail-fast 中止部署）、確認 deploy_entry.sh 是否
-  需人工重裝（CI 不會自動更新入口），再 push 並盯 CI（audit、e2e、
-  deploy-backend）結果；#35 的 environment secret 遷移若要做，排在
-  push 驗證部署成功之後。
-- 風險：大批一次 push，CI 紅燈定位成本高；migration 未套先部署，新版
-  入口換版前中止（舊入口則健康檢查擋下並回滾）；env 非法值會讓新版
-  起不來。
+  已知該次 CI 有 8 支 backend pg 測試失敗，修復在未 push 的本地
+  commit；`deploy-backend` needs 含 backend，該次應未部署。
+- 待確認：該次 push 其餘 CI 結果（audit、e2e、deploy-backend 是否
+  如預期被擋下）、
+  VPS `~/twitch/REVISION` 是否已更新為新版、#19 的 8 支 migration
+  是否已套用、VPS `.env` 與 env-schema 新增 strict 欄位是否相容
+  （非法值會 fail-fast 中止部署）、deploy_entry.sh 是否需人工重裝
+  （CI 不會自動更新入口）。health 回 200 不可單獨當部署成功證據
+  （部署中止時舊容器仍回 200）。
+- 建議順序：先查 CI run 結果；若 deploy 因 pending migration 中止，
+  依 #19 套用後重新部署；確認 REVISION 更新與 health 正常後，
+  再進行 #35 的 environment secret 遷移。
+- 風險：migration 未套先部署，新版入口換版前中止（舊入口則健康
+  檢查擋下並回滾）；env 非法值會讓新版起不來。
 
 ## #42 前端/e2e 紅燈擋部署
 

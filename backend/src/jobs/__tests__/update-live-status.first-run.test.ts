@@ -1,11 +1,11 @@
 /**
  * 重啟後 stream.online 抑制。
  *
- * XE 原鎖「熔斷略過不翻 isFirstRun、首輪真跑 notify:false、下一輪
- * notify:true」；XG 指出該旗標仍有缺口：DB 未就緒、groupBy 失敗、
+ * 原鎖「熔斷略過不翻 isFirstRun、首輪真跑 notify:false、下一輪
+ * notify:true」；指出該旗標仍有缺口：DB 未就緒、groupBy 失敗、
  * 空清單、processedCount=0 等沒真掃描的輪次在 finally 也翻旗，且
  * 首輪只掃一個慢速輪詢組，其他組停機期間開台的頻道後幾輪仍補發
- * 通知。XG 改以場次 startedAt 與模組載入時間（約程序啟動）判定：
+ * 通知。改以場次 startedAt 與模組載入時間（約程序啟動）判定：
  * 啟動前已開台只推狀態不通知（終身有效、不 seed 防抖），啟動後
  * 開台即使晚幾輪才掃到也照常通知。
  *
@@ -17,7 +17,7 @@
  * 隔離內的實例，且動態 import twitch-helix 走哪個 registry 不確定）。
  *
  * 誠實註記：熔斷狀態只存在行程記憶體、只有本 job 的 catch 會累計，
- * 正式環境「首輪就熔斷」走不到；第 1 輪是鎖住「略過不查 DB、不推
+ * 正式環境「首輪就熔斷」走不到；第 1 次執行是鎖住「略過不查 DB、不推
  * 播、不記成功/失敗」的契約，其餘失敗輪次與慢速組分輪掃才是實際
  * 會發生的重啟抑制缺口。
  */
@@ -127,7 +127,7 @@ import { getJobStatusSnapshot } from "../../utils/job-status";
 import { resetStreamTransitionTracker } from "../../utils/stream-transition-tracker";
 import { webSocketGateway } from "../../services/websocket.gateway";
 
-describe("updateLiveStatusFn restart suppression by startedAt (review-r6-XG)", () => {
+describe("updateLiveStatusFn restart suppression by startedAt", () => {
   it("isStreamStartedBeforeModuleLoad 邊界：<= 載入時間抑制，null/Invalid 不抑制", () => {
     expect(isStreamStartedBeforeModuleLoad(new Date(MODULE_LOADED_AT_MS - 1))).toBe(true);
     expect(isStreamStartedBeforeModuleLoad(new Date(MODULE_LOADED_AT_MS))).toBe(true);
@@ -178,7 +178,7 @@ describe("updateLiveStatusFn restart suppression by startedAt (review-r6-XG)", (
       }
     };
 
-    // 第 1 輪：熔斷略過——不查 DB、不推播、不記成功/失敗
+    // 第 1 次執行：熔斷略過——不查 DB、不推播、不記成功/失敗
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValueOnce(true);
     await updateLiveStatusFn();
     expect(prisma.channel.groupBy).not.toHaveBeenCalled();
@@ -189,7 +189,7 @@ describe("updateLiveStatusFn restart suppression by startedAt (review-r6-XG)", (
       getJobStatusSnapshot().find((j) => j.jobName === "update-live-status")?.lastOutcome
     ).toBe("unknown");
 
-    // 第 2 輪：DB 未就緒且預熱失敗——沒掃描就 return（舊旗標在此翻掉）
+    // 第 2 次執行：DB 未就緒且預熱失敗——沒掃描就 return（舊旗標在此翻掉）
     (isConnectionReady as jest.Mock).mockReturnValueOnce(false);
     await updateLiveStatusFn();
     expect(prisma.channel.groupBy).not.toHaveBeenCalled();
@@ -198,18 +198,18 @@ describe("updateLiveStatusFn restart suppression by startedAt (review-r6-XG)", (
       getJobStatusSnapshot().find((j) => j.jobName === "update-live-status")?.lastError?.code
     ).toBe("DB_NOT_READY");
 
-    // 第 3 輪：groupBy 失敗進 catch（舊旗標在此翻掉）
+    // 第 3 次執行：groupBy 失敗進 catch（舊旗標在此翻掉）
     (prisma.channel.groupBy as jest.Mock).mockRejectedValueOnce(new Error("DB down"));
     await updateLiveStatusFn();
     expect(onlinePayloads()).toHaveLength(0);
     expect(recordJobFailure).toHaveBeenCalledTimes(1);
 
-    // 第 4 輪：scannedCount=0 空清單 return（舊旗標在此翻掉）
+    // 第 4 次執行：scannedCount=0 空清單 return（舊旗標在此翻掉）
     (prisma.channel.groupBy as jest.Mock).mockResolvedValueOnce([]);
     await updateLiveStatusFn();
     expect(onlinePayloads()).toHaveLength(0);
 
-    // 第 5 輪：processedCount=0（空分頁；慢速組未命中走同一 return，
+    // 第 5 次執行：processedCount=0（空分頁；慢速組未命中走同一 return，
     // 舊旗標在此翻掉）
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([]);
     await updateLiveStatusFn();

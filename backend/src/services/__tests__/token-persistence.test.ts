@@ -49,7 +49,7 @@ const findUnique = prisma.twitchToken.findUnique as jest.Mock;
 const updateMany = prisma.twitchToken.updateMany as jest.Mock;
 const row = (status: string, refreshToken: string | null) => ({ status, refreshToken });
 
-describe("persistRefreshedToken (WI/QUA-4 + AAR)", () => {
+describe("persistRefreshedToken", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRetry.mockImplementation((fn: () => Promise<unknown>) => fn());
@@ -297,7 +297,7 @@ describe("markTokenInvalidIfCurrent (AAR)", () => {
   });
 });
 
-describe("createRefreshingAuthProvider (WI/QUA-4 + AAR)", () => {
+describe("createRefreshingAuthProvider", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockRetry.mockImplementation((fn: () => Promise<unknown>) => fn());

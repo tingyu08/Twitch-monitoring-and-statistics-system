@@ -263,7 +263,7 @@ describe("health.routes", () => {
       );
     });
 
-    // DB 先完成時逾時計時器須被清掉（PQ 防回歸）
+    // DB 先完成時逾時計時器須被清掉（防回歸）
     it("clears DB check timeout timer when check succeeds first", async () => {
       jest.useFakeTimers();
       const origNow = Date.now;
@@ -513,7 +513,7 @@ describe("health.routes", () => {
           }
         ).stack.find((l) => l.route?.path === "/detailed");
         // stack 最後一個才是 handler（前面是 requireAuth/requireAdmin/noCache）
-        // 不用 .at(-1)（tsconfig.test 的 lib 不含 ES2022），比照 ZA
+        // 不用 .at(-1)（tsconfig.test 的 lib 不含 ES2022），
         const stack = layer?.route?.stack;
         const handler = stack?.[stack.length - 1]?.handle as
           ((req: Request, res: Response) => Promise<void>) | undefined;
@@ -611,7 +611,7 @@ describe("health.routes", () => {
       expect(res.body.status).toBe("error");
     });
 
-    it("does not leak error message when detailed route throws (VU ERR-3)", async () => {
+    it("does not leak error message when detailed route throws", async () => {
       (chatListenerManager.getStats as jest.Mock).mockImplementation(() => {
         throw new Error("db.internal:5432 secret");
       });
@@ -622,7 +622,7 @@ describe("health.routes", () => {
       expect(JSON.stringify(res.body)).not.toContain("db.internal");
     });
 
-    it("includes job status in detailed components (VU ERR-2)", async () => {
+    it("includes job status in detailed components", async () => {
       resetJobStatusForTests();
       recordJobRun("sync-videos", { succeeded: 0, failed: 3 });
       const res = await request(app).get("/api/health/detailed");
@@ -640,7 +640,7 @@ describe("health.routes", () => {
         (j: { jobName: string }) => j.jobName === "channel-stats-sync"
       );
       expect(unknown.lastOutcome).toBe("unknown");
-      // WV/ZF/ZL：16 個 job 全列出，每日 job 未跑過顯示 unknown
+      // 16 個 job 全列出，每日 job 未跑過顯示 unknown
       expect(res.body.components.jobs.runs).toHaveLength(16);
       const daily = res.body.components.jobs.runs.find(
         (j: { jobName: string }) => j.jobName === "data-retention"
@@ -650,7 +650,7 @@ describe("health.routes", () => {
       resetJobStatusForTests();
     });
 
-    it("unknown jobs do not degrade overall health (WV ERR-2)", async () => {
+    it("unknown jobs do not degrade overall health", async () => {
       resetJobStatusForTests();
       const res = await request(app).get("/api/health/detailed");
       expect(res.status).toBe(200);

@@ -37,7 +37,7 @@ async function runCacheStampedePressure(): Promise<{
 }
 
 async function main(): Promise<void> {
-  console.log("\n[Pressure] MEM-10 cache stampede test");
+  console.log("\n[Pressure] cache stampede test");
   const cacheResult = await runCacheStampedePressure();
   console.log(
     `- requests=${cacheResult.requestCount}, factoryRuns=${cacheResult.factoryRuns}, passed=${cacheResult.passed}`

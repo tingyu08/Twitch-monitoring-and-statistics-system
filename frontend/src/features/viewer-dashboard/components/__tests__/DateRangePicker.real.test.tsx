@@ -116,7 +116,7 @@ describe("viewer DateRangePicker (real DayPicker)", () => {
         (rule) => (rule as CSSStyleRule).selectorText
       );
       // :global 規則會被 CSS parser 丟棄、進不了 cssRules，條數不足即紅
-      // （ABO 加淺/深箭頭 hover 各一條，6→8 條）
+      // （加淺/深箭頭 hover 各一條，6→8 條）
       expect(selectors.length).toBeGreaterThanOrEqual(8);
       for (const selector of selectors) {
         // 逗號 selector 拆開逐個 probe，兩箭頭共用一條規則時

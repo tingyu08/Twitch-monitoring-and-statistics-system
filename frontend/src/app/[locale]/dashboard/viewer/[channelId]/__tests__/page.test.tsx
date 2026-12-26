@@ -268,7 +268,7 @@ describe("ViewerChannelStatsPage range errors", () => {
   });
 
   // custom 退回 custom——resetKey 只在此路徑有作用（退回 preset 時
-  // BW active effect 已代清），且 pendingRestore 須跨失敗退回存活還原焦點。
+  // active effect 已代清），且 pendingRestore 須跨失敗退回存活還原焦點。
   it("reverts a failed custom range, restores trigger focus and allows reselecting it", async () => {
     const user = userEvent.setup();
     let failedRangeCalls = 0;

@@ -18,7 +18,7 @@ export function getApiUrl(endpoint: string): string {
   // 確保 endpoint 以 / 開頭
   const path = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
 
-  // P1 Fix: 開發環境直連後端（避免 rewrites 延遲），生產環境瀏覽器走相對路徑以保留同源 cookie
+  // 開發環境直連後端（避免 rewrites 延遲），生產環境瀏覽器走相對路徑以保留同源 cookie
   if (typeof window !== "undefined" && process.env.NODE_ENV === "production") {
     return path;
   }

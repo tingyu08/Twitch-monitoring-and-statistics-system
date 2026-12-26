@@ -1,5 +1,5 @@
 /**
- * Tests for the viewer Zod schemas (Round 3 review, H1).
+ * Tests for the viewer Zod schemas (1).
  * The schemas must match the controllers and the frontend field names exactly;
  * Zod strips unlisted fields by default, so a mismatch silently empties req.body.
  */
@@ -138,7 +138,7 @@ describe("clearAllMessagesSchema (VF)", () => {
   });
 });
 
-// ZG 守門：consent/pref/privacy 改狀態端點 body strict 的
+// 守門：consent/pref/privacy 改狀態端點 body strict 的
 // schema，query 也必須 strict——參數放錯到 query（?enabled=false、
 // ?consentVersion=2、?before=...）以前靜默忽略、照樣執行反向操作。
 // 名單恰 9 個，新增同類 schema 須同步加入，避免空集合假綠。

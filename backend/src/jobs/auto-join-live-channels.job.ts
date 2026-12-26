@@ -11,7 +11,7 @@ import { TimeoutError, withTimeout, API_TIMEOUT_MS } from "../utils/timeout.util
 
 const JOB_STATUS_NAME = "auto-join-live-channels";
 
-// 卡住看門狗。5 分鐘 cron 的 2.5 個週期（比照 YR 比例）；
+// 卡住看門狗。5 分鐘 cron 的 2.5 個週期（比例）；
 // 合法慢輪主因是 IRC 不回應時逐台串行等 join 逾時 15 秒，
 // 約 50 台才到 12.5 分。CHECK_LIVE_CRON 調慢時須一併放大。
 const JOB_STUCK_MS = 12.5 * 60 * 1000;
@@ -69,7 +69,7 @@ export class AutoJoinLiveChannelsJob {
       // update-live-status.job 每分鐘已維護此狀態，無需重複呼叫 Twitch API
       // 唯讀查詢加逾時讓該輪自己結束（寫入/IRC 操作不可 race 不包，
       // 卡住交看門狗）。被放棄的查詢仍占連線池至主池
-      // statement_timeout 預設 60 秒封頂（AEM/ADP；逾時未生效或
+      // statement_timeout 預設 60 秒封頂（逾時未生效或
       // 網路停滯時不受限，見 pool-config）。
       const monitoredChannels = await withTimeout(
         prisma.channel.findMany({

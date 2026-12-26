@@ -66,7 +66,7 @@ export type CreateStreamTemplatePayload = Omit<CreateTemplateRequest, "tags" | "
  */
 /**
  * 四守衛逐筆/欄位加深（原只驗頂層，壞筆進圖表
- * reduce/split 才爆，且 bootstrap 首載未驗直接寫快取）。分級比照 ACY：
+ * reduce/split 才爆，且 bootstrap 首載未驗直接寫快取）。分級：
  * 圖表/卡片裸讀會 throw 或印 NaN/undefined 者必填；缺席只少標籤者
  * 存在才驗（isEstimated）；UI 未讀不驗。後端四端點全欄必回。
  */
@@ -145,7 +145,7 @@ export function isSubscriptionTrendResponse(data: unknown): data is Subscription
 
 function isGameStatsItem(item: Record<string, unknown>): boolean {
   // GameStatsChart 只裸讀 gameName（軸）/totalHours（Bar）；
-  // 其餘欄位 UI 未讀，存在才驗。ADS 一併逐筆驗（原只驗頂層陣列）。
+  // 其餘欄位 UI 未讀，存在才驗。一併逐筆驗（原只驗頂層陣列）。
   return (
     typeof item.gameName === "string" &&
     typeof item.totalHours === "number" &&

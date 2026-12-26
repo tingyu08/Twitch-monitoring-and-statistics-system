@@ -12,10 +12,10 @@ const HEAT_COOLDOWN_MS = 30000; // 冷卻時間 30秒
 const HEAT_CLEANUP_INTERVAL_MS = 30000; // 每 30 秒清理一次過期熱度資料
 const HEAT_STALE_THRESHOLD_MS = 30000; // 超過 30 秒沒活動即視為過期
 
-// P1 Fix: channelIdCache 大小限制（避免無限增長）
+// channelIdCache 大小限制（避免無限增長）
 const MAX_CHANNEL_ID_CACHE_SIZE = 500;
 
-// P0 Memory Safety: 時間戳數組最大長度限制（避免高流量頻道記憶體洩漏）
+// Memory Safety: 時間戳數組最大長度限制（避免高流量頻道記憶體洩漏）
 const MAX_TIMESTAMPS_PER_CHANNEL = 1000;
 
 export class ChatHeatTracker {
@@ -25,9 +25,9 @@ export class ChatHeatTracker {
   heatWindowStartIndex: Map<string, number> = new Map();
   // 熱度冷卻：channelName -> lastAlertTime
   lastHeatAlert: Map<string, number> = new Map();
-  // P1 Memory: Cleanup interval reference
+  // Memory: Cleanup interval reference
   cleanupInterval: NodeJS.Timeout | null = null;
-  // P1 Optimization: channelName -> channelId cache for room-based broadcasting
+  // Optimization: channelName -> channelId cache for room-based broadcasting
   channelIdCache: Map<string, string> = new Map();
   // 查無頻道的負快取（channelName -> 到期 epoch ms）與
   // in-flight 查詢合併。bot 殘留在 DB 已無 Channel 列的聊天室時，熱度
@@ -62,7 +62,7 @@ export class ChatHeatTracker {
   }
 
   /**
-   * P1 Memory: Periodic cleanup of stale heat tracking data
+   * Memory: Periodic cleanup of stale heat tracking data
    * Prevents messageTimestamps and lastHeatAlert Maps from growing unbounded
    */
   startCleanupInterval(): void {
@@ -77,7 +77,7 @@ export class ChatHeatTracker {
   }
 
   /**
-   * P1 Memory: Clean up heat tracking data for inactive channels
+   * Memory: Clean up heat tracking data for inactive channels
    */
   cleanupStaleHeatData(): void {
     const now = Date.now();
@@ -122,8 +122,8 @@ export class ChatHeatTracker {
   }
 
   /**
-   * P1 Optimization: Get channelId from cache or database
-   * P1 Fix: Implements LRU-like eviction when cache exceeds MAX_CHANNEL_ID_CACHE_SIZE
+   * Optimization: Get channelId from cache or database
+   * Implements LRU-like eviction when cache exceeds MAX_CHANNEL_ID_CACHE_SIZE
    */
   async getChannelId(channelName: string): Promise<string | null> {
     const normalizedName = channelName.toLowerCase();
@@ -155,7 +155,7 @@ export class ChatHeatTracker {
 
         if (channelId) {
           this.channelIdNegativeCache.delete(normalizedName);
-          // P1 Fix: Evict oldest entries if cache is full (LRU eviction)
+          // Evict oldest entries if cache is full (LRU eviction)
           if (this.channelIdCache.size >= MAX_CHANNEL_ID_CACHE_SIZE) {
             const oldestKey = this.channelIdCache.keys().next().value;
             if (oldestKey) {
@@ -195,7 +195,7 @@ export class ChatHeatTracker {
 
   /**
    * 檢測聊天室熱度
-   * P1 Optimization: Now uses room-based broadcasting with channelId
+   * Optimization: Now uses room-based broadcasting with channelId
    */
   // 訊息內容不再進入熱度推播（僅計數），保留參數以維持呼叫端簽章
   async checkChatHeat(channelName: string, _text: string): Promise<void> {
@@ -211,7 +211,7 @@ export class ChatHeatTracker {
     // 加入當前訊息時間
     timestamps.push(now);
 
-    // P0 Memory Safety: 限制數組大小，避免高流量頻道記憶體洩漏
+    // Memory Safety: 限制數組大小，避免高流量頻道記憶體洩漏
     if (timestamps.length > MAX_TIMESTAMPS_PER_CHANNEL) {
       const overflowCount = timestamps.length - MAX_TIMESTAMPS_PER_CHANNEL;
       if (overflowCount > 0) {

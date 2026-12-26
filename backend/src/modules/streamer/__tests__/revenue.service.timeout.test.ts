@@ -45,7 +45,7 @@ function never<T>(): Promise<T> {
   return new Promise<T>(() => undefined);
 }
 
-describe("RevenueService query timeout (第 6 輪審查 BU)", () => {
+describe("RevenueService query timeout", () => {
   let service: RevenueService;
 
   beforeEach(() => {
@@ -142,7 +142,7 @@ describe("RevenueService query timeout (第 6 輪審查 BU)", () => {
   });
 
   // 日聚合重算卡住時也要在 20 秒逾時，不能讓請求無限掛著
-  describe("bits daily agg refresh hang (第 6 輪審查 DM)", () => {
+  describe("bits daily agg refresh hang", () => {
     beforeEach(() => {
       (service["bitsAgg"].ensureBitsDailyAggFresh as jest.Mock).mockRestore();
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([{ latest: null }]);

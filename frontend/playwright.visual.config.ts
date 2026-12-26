@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 /**
  * 視覺回歸獨立設定。
  *
- * 與 playwright.config.ts 分開：AEB 正在改 e2e/CI 設定，本批不碰它；
+ * 與 playwright.config.ts 分開：視覺回歸的建置與執行方式不同，設定互不干擾；
  * 視覺測試由 .github/workflows/quality-extras.yml 執行。用正式建置
  * （next build + next start）而非 dev server（辯論共識：dev 的字型/
  * HMR 注入會讓截圖不穩，且 Next 16 同目錄不能開第二個 dev server）。

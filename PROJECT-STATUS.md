@@ -1,6 +1,6 @@
 # Twitch Analytics - 專案狀態報告
 
-**最後更新**: 2026-12-26（現況摘要）；下方 2026-02-14 以前的版本紀錄為歷史紀錄
+**最後更新**: 2026-12-27（現況摘要）；下方 2026-02-14 以前的版本紀錄為歷史紀錄
 
 ---
 
@@ -8,7 +8,7 @@
 
 本專案旨在打造一個深度的 Twitch 數據分析平台，專注於**觀眾個人觀看履歷**、**即時互動通知**以及**社群健康度分析**。
 
-**現況摘要（2026-12-26）**:
+**現況摘要（2026-12-27）**:
 
 - 前端 Next.js 16 / React 19（Vercel）、後端 Express 5 + Prisma 7 +
   PostgreSQL（VPS Docker）、Chrome 擴充功能（30 秒心跳）皆已上線運作。
@@ -16,7 +16,9 @@
   `fix(review-r6-*)`），含安全（CSP、限流）、文件與 OpenAPI 合約、
   真 PostgreSQL/Redis 整合測試、覆蓋率門檻、阻擋 e2e job 與 OpenAPI 型別 drift 檢查；
   另含錯誤格式統一 `{ error, code }`、env 集中宣告與啟動驗證
-  （`backend/src/config/env-schema.ts`，secrets/cron 等刻意不進 schema）、
+  （`backend/src/config/env-schema.ts`；cron 表達式已收進 schema
+  字串直通、語法由 jobs/index 啟動預檢，其餘 secrets/redirect URI/
+  admin 白名單刻意不進 schema）、
   前後端 type-aware lint 與 eslint 豁免清空、監控併入 admin
   （舊 `/api/monitoring` 僅轉址）、CSP nonce Report-Only。
 - 待使用者事項（文件不假裝已解決）：DB 備份機制待查 VPS、LICENSE
@@ -25,24 +27,34 @@
   `docs/technical/pending-decisions.md`）、容器非 root 待確認 volume 權限、
   隱私政策聯絡信箱仍為 `example.com` 佔位地址、GA 是否啟用待確認、
   觀看時數單一來源 §5 決策待拍板（見 `docs/technical/watch-time-single-source.md`）、
-  CSP nonce 何時由 Report-Only 轉強制待決策（AEY 已備 report-uri
-  收集端點）、OAuth callback 前端逾時預設 75 秒
+  CSP nonce 何時由 Report-Only 轉強制待決策（report-uri 收集端點
+  已備）、OAuth callback 前端逾時預設 75 秒
   （`AUTH_EXCHANGE_TIMEOUT_MS`）是否被 Vercel 函式上限與 VPS 反向
-  代理逾時容許待確認（AEY 已把後端登入 OAuth 總預算壓到 35 秒）、
+  代理逾時容許待確認（後端登入 OAuth 總預算已壓到 35 秒）、
   上述與 GA 同意閘門、scope 拆分、部署 environment、CI 閘門等
   待拍板項（共 22 項）的工程準備與決定點同見該文件、收益
   overview／subscriptions／bits／top-supporters／CSV 與 PDF 匯出
   查詢上限 25 秒（寫死）與 sync 預設 25 秒（`REVENUE_SYNC_TIMEOUT`
   可調）是否短於 Vercel rewrite 與 VPS 反向代理逾時待確認；串流
-  設定讀寫前端逾時 90 秒（ABW，後端最壞約 81.2 秒）同樣待確認
+  設定讀寫前端逾時 90 秒（後端最壞約 81.2 秒）同樣待確認
   Vercel rewrite 與 VPS 反向代理是否容許，先被切斷時效果打折
   但不比原 30 秒差；viewer 匯出 zip 下載前端上限 180 秒（client
-  兜底，ABZ）同理，Vercel 路由層與 VPS 反向代理會不會提早切斷
+  兜底）同理，Vercel 路由層與 VPS 反向代理會不會提早切斷
   慢速下載待確認（代理先切走既有下載失敗文案、非靜默損壞）。
-- 近期 migration 是否已在 VPS 套用待確認（後 6 支只在未 push 的本地
-  commit、正常部署不可能已上 VPS，舊映像跑 `prisma migrate status` 會
-  誤報無待套用；前 2 支以部署 log 的 `pending migrations:` 為準；
-  未套用部署會中止，詳見 `docs/technical/pending-decisions.md` #19）：
+- 審查 commit 已 push 至 origin/main（2026-12-27 查證時與本地
+  HEAD 同步；之後是否又有新 commit 以 `git rev-list --count
+  origin/main..HEAD` 當下結果為準）。已知該次 CI 有 8 支 backend
+  pg 測試失敗（修復在未 push 的本地 commit），`deploy-backend`
+  needs 含 backend、該次應未部署；其餘 CI 結果與 VPS 部署/migration
+  套用狀態待確認：以 GitHub Actions run 結果、部署 log 的
+  `pending migrations:` 與 VPS `~/twitch/REVISION` 是否為新版
+  為準（health 回 200 只代表執行中映像自洽，部署中止時舊容器
+  照樣回 200，不可單獨當證據）。近期 8 支 migration 是否已在
+  VPS 套用待確認（前 7 支已隨 push 送出、第 8 支
+  `20261227010000` 只在未 push 的本地 commit；舊映像跑
+  `prisma migrate status` 看不到映像之後新增的 migration、
+  支數依映像版本而定，會誤報無待套用），未套用
+  部署會中止，詳見 `docs/technical/pending-decisions.md` #19/#40：
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
   `20261225120000_add_refresh_token_families`（上線後舊 refresh token
@@ -51,7 +63,7 @@
   套用前後須依 migrations README 盤點確認約束齊全）、
   `20261226030000_add_numeric_range_check_constraints`（61 欄數值範圍
   CHECK，排在前一支之後、離峰套用）、
-  `20261226120000_aeq_dead_fields_phase1`（AEQ #57 phase 1，只加
+  `20261226120000_aeq_dead_fields_phase1`（死欄位 phase 1，只加
   `messageText` DEFAULT ''；死欄/死表刪除與日期型別轉換待本批上線
   穩定後 phase 2 第二次部署）、
   `20261227010000_fix_message_text_default_and_fk_guards`（修前一支

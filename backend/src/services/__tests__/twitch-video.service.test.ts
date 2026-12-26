@@ -580,7 +580,7 @@ describe("TwurpleVideoService", () => {
       );
     });
 
-    it("logs and rethrows errors so the job counts failure (VU ERR-2)", async () => {
+    it("logs and rethrows errors so the job counts failure", async () => {
       mockGetVideosByUser.mockRejectedValueOnce(new Error("SDK failure"));
 
       await expect(service.syncViewerVideos("channel-1", "twitch-user-1")).rejects.toThrow(
@@ -893,7 +893,7 @@ describe("TwurpleVideoService", () => {
       );
     });
 
-    it("logs and rethrows errors so the job counts failure (VU ERR-2)", async () => {
+    it("logs and rethrows errors so the job counts failure", async () => {
       mockGetClipsForBroadcaster.mockRejectedValueOnce(new Error("SDK clips failure"));
 
       await expect(service.syncViewerClips("channel-1", "twitch-user-1")).rejects.toThrow(

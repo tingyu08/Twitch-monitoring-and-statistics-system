@@ -13,7 +13,7 @@
 // - 剪輯縮圖（clips thumbnail_url）：clips-media-assets2.twitch.tv
 //   （現行格式 /<id>/...-preview-*.jpg）；clips-media-assets.twitch.tv
 //   為 Twitch 官方 Get Clips 文件範例的舊格式，未經實際資料證實，
-//   因漏加代價是靜默壞圖而一併放行。AAV 前兩者皆缺，剪輯縮圖被
+// 因漏加代價是靜默壞圖而一併放行。缺這兩個 host 時剪輯縮圖會被
 //   optimizer 擋下。
 // - 無頭像 fallback：ui-avatars.com/api/?name=...（前後端字面量皆此路徑）
 // Twitch 各 host 路徑含不可預測 id 段，pathname 維持 /**（收緊會重演

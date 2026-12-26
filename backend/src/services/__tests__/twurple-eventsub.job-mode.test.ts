@@ -85,7 +85,7 @@ const broadcasts = (type: string) =>
     ([t]: [string]) => t === type
   );
 
-describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () => {
+describe("TwurpleEventSubService job mode shared debounce", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     resetStreamTransitionTracker();
@@ -115,7 +115,7 @@ describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () =>
   });
 
   // 停用監控後殘留訂閱的 online 事件不可寫回 isLive=true
-  it("ignores stream.online for an unmonitored channel (review-r6-EO)", async () => {
+  it("ignores stream.online for an unmonitored channel", async () => {
     db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
 
     await service.handleStreamOnline("t1", { displayName: "Demo", startedAt: new Date() });
@@ -125,7 +125,7 @@ describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () =>
     expect(broadcasts("stream.online")).toHaveLength(0);
   });
 
-  it("does not push when the channel is disabled between read and write (review-r6-EO)", async () => {
+  it("does not push when the channel is disabled between read and write", async () => {
     // 條件含 isMonitored=true，讀取後才被停用時 count=0
     db.channel.updateMany.mockResolvedValue({ count: 0 });
 
@@ -187,7 +187,7 @@ describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () =>
   });
 
   // 停用頻道 offline 照常校正 isLive，但不推播、不記寬限時間
-  it("corrects isLive silently for an unmonitored channel offline (review-r6-EU)", async () => {
+  it("corrects isLive silently for an unmonitored channel offline", async () => {
     db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
     db.channel.updateMany.mockResolvedValue({ count: 1 });
 

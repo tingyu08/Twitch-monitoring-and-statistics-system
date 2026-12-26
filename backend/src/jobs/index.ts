@@ -88,7 +88,8 @@ function startChannelStatsSyncWithMemoryGuard(attempt: number = 1): void {
  * 宣告多實例（BACKEND_INSTANCE_COUNT > 1）時明確拒絕啟動 cron
  * （回傳 false、不排任何排程），不再只印 log 照常啟動——重複執行
  * 快照/聚合/清理的傷害大於停擺，且 health 會 degraded 可見。
- * 例外：auto-join-live-channels 由 unified-twitch.service 啟動、
+ * 例外：auto-join-live-channels 不經 startAllJobs 啟動，由
+ * server.ts 在 Twitch 初始化後呼叫 startAutoJoinLiveChannelsJob，
  * 維護各程序自己的監聽（分散式模式有鎖協調），不在拒絕範圍。
  * 本守衛只靠宣告：沒宣告的第二個實例偵測不到，部署仍須只跑一個。
  * ENABLE_DISTRIBUTED_MODE 單獨開啟維持 warn（誤開的單實例不該
@@ -124,7 +125,7 @@ function shouldRefuseCronForMultiInstance(): boolean {
  * 清單靜態列出（防退化測試禁止動態 key 讀取），新增 cron env
  * 必須同步加進來。cron 字串已收進 env-schema 統一
  * readEnv 讀法（語法仍由此處預檢，schema 只 import zod 驗不了）；
- * 空/純空白視同未設用各 job 預設（刻意反轉 XX 的空白擋啟動，
+ * 空/純空白視同未設用各 job 預設（刻意反轉 空白擋啟動，
  * 與其他欄位一致），預檢與使用端同走 readEnv、語意一致。
  */
 function validateCronExpressions(): void {
@@ -251,9 +252,10 @@ export function startAllJobs(): boolean {
 }
 
 /**
- * auto-join 啟動入口。原由 unified-twitch.service.initialize()
- * 啟動（services import jobs 的跨層例外）；改由 server.ts 在 initialize
- * 完成後呼叫，時機不變。stop 由 stopAllJobs 一併處理。
+ * auto-join 啟動入口。由 server.ts 在 unified-twitch 初始化完成後
+ * 呼叫（jobs 不得被 services import，啟動編排在組合根）；task 有
+ * 登記進 scheduledTasks，stopAllJobs 另外呼叫 stop() 清 job 自己
+ * 的 handle。
  */
 export function startAutoJoinLiveChannelsJob(): void {
   registerTask(autoJoinLiveChannelsJob.start());
@@ -271,7 +273,8 @@ export function stopAllJobs(): void {
   }
   scheduledTasks.length = 0;
 
-  // auto-join 由 server.ts 在 Twitch 初始化後顯式啟動，不在 registry 裡，另外停
+  // auto-join 不經 startAllJobs 啟動、task 有登記；另外 stop() 清
+  // job 自己的 handle（scheduledTasks 只停 cron task 本身）
   autoJoinLiveChannelsJob.stop();
 
   for (const timeoutHandle of startupTimeoutHandles) {

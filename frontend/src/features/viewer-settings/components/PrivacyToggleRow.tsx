@@ -9,7 +9,7 @@ interface PrivacyToggleRowProps {
   /** 未載入／尚未生效：維持原生 disabled，不進 tab 序。 */
   disabled: boolean;
   /**
-   * 儲存中（暫時狀態）改 aria-disabled+guard，比照 ACP 匯出鈕——
+   * 儲存中（暫時狀態）改 aria-disabled+guard，匯出鈕——
    * 原生 disabled 會讓被聚焦的開關掉焦點到 body 且無還原；aria-disabled
    * 保留焦點與 tab 位置，onClick guard 擋重複送出（hook ref 為第二層）。
    */
@@ -30,7 +30,7 @@ export function PrivacyToggleRow({
   children,
 }: PrivacyToggleRowProps) {
   // 說明與提示（Impact 警告等）程式化關聯到 switch，
-  // 聚焦時 SR 會一併播報，不必靠 browse mode 逐行找。
+  // 聚焦時螢幕閱讀器會一併播報，不必靠 browse mode 逐行找。
   const descriptionId = useId();
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between p-3 bg-white dark:bg-black/20 rounded-lg border border-purple-100 dark:border-white/5 shadow-sm gap-3">

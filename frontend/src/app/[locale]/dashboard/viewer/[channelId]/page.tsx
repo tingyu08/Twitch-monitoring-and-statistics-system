@@ -21,7 +21,7 @@ import { useStreamDialogs } from "./useStreamDialogs";
 
 // 自本檔抽出 useChannelDetailRange/useStreamDialogs 與
 // 同目錄子元件（JSX/文案/effect 順序不變），移出 eslint 凍結上限表。
-// 地標結構維持 ZZ：外層 div、麵包屑 header 在 main 外、內容區為唯一 main。
+// 地標結構維持：外層 div、麵包屑 header 在 main 外、內容區為唯一 main。
 export default function ViewerChannelStatsPage() {
   const t = useTranslations();
   const params = useParams<{ channelId: string }>();
@@ -73,7 +73,7 @@ export default function ViewerChannelStatsPage() {
   // authUnknown 後的背景重試（user 仍 null、loading 翻 true），舊早退整頁
   // spinner 卸載子樹、焦點與 DateRangePicker 狀態遺失。改以身分封鎖判斷：
   // 未登入且非 authUnknown（初載/登出/401）才 spinner 擋內容（登出導頁前
-  // 也不再閃舊資料）；authUnknown 重試中續顯內容（比照 ACA reverting 續顯）。
+  // 也不再閃舊資料）；authUnknown 重試中續顯內容（reverting 續顯）。
   const authBlocked = !user && !authUnknown;
   if (authBlocked || showSpinner) {
     return (

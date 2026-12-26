@@ -50,7 +50,7 @@ async function applyLifetimeCounts(
     const lt = lifetimeByChannel.get(row.channelId);
     row.messageCount = lt?.totalMessages ?? 0;
     if (lt && Number.isFinite(lt.totalWatchTimeMinutes))
-      row.totalWatchMin = Math.max(lt.totalWatchTimeMinutes, 0); // SV
+      row.totalWatchMin = Math.max(lt.totalWatchTimeMinutes, 0);
   }
 }
 
@@ -69,7 +69,7 @@ function planSummaryWrites(
       !nextRows.has(existing.channelId) &&
       (!existing.updatedAt || existing.updatedAt < snapshotAt)
     ) {
-      deletes.push(existing.channelId); // TB
+      deletes.push(existing.channelId);
     }
   }
 
@@ -236,7 +236,7 @@ export async function persistSummaryRows(
 
     await prisma.$transaction(
       async (tx) => {
-        await lockViewerWrites(tx, [viewerId]); // SV
+        await lockViewerWrites(tx, [viewerId]);
         const eligible = await lockViewerEligible(tx, viewerId);
         if (!eligible) {
           return;

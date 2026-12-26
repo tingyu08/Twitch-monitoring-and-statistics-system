@@ -209,7 +209,7 @@ describe("mergeFollowedChannels", () => {
     expect(merged[0]).toEqual(fresh[0]);
   });
 
-  // AAX 特徵測試：拆分前先鎖住邊界行為，拆後不改仍須綠。
+  // 特徵測試：拆分前先鎖住邊界行為，拆後不改仍須綠。
   it("falls back per-field when only some fresh socket fields are missing (AAX)", () => {
     const previous = [
       createChannel({
@@ -267,7 +267,7 @@ describe("mergeFollowedChannels", () => {
     }
   });
 
-  // 場次 key 必須用 channel 算、不能用 fallback 後的 merged（AAX 辯論反例）
+  // 場次 key 必須用 channel 算、不能用 fallback 後的 merged（辯論反例）
   it("compares stream key from fresh channel, not fallback-merged fields (AAX)", () => {
     const previous = [
       createChannel({
@@ -425,7 +425,7 @@ describe("mergeFollowedChannels", () => {
 describe("viewer hooks", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    resetChannelsRateLimitForTests(); // TV
+    resetChannelsRateLimitForTests();
   });
 
   it("useChannels uses fresh numeric values over existing cache (KW)", async () => {

@@ -29,7 +29,7 @@ jest.mock("../../db/prisma", () => ({
     $queryRaw: jest.fn(),
   },
   isConnectionReady: jest.fn().mockReturnValue(true),
-  // M8：守衛失敗時自己重試預熱，mock 也要有它。
+  // 守衛失敗時自己重試預熱，mock 也要有它。
   warmupConnection: jest.fn().mockResolvedValue(false),
 }));
 
@@ -175,7 +175,7 @@ beforeEach(() => {
 // ── Tests ────────────────────────────────────────────────────────────────────
 
 describe("updateLiveStatusJob", () => {
-  it("does not schedule on import; startUpdateLiveStatusJob registers the cron (review-r4-AB)", () => {
+  it("does not schedule on import; startUpdateLiveStatusJob registers the cron", () => {
     const mockSchedule = cron.schedule as jest.Mock;
     expect(mockSchedule).not.toHaveBeenCalled();
 
@@ -186,7 +186,7 @@ describe("updateLiveStatusJob", () => {
     expect(typeof mockSchedule.mock.calls[0][1]).toBe("function");
   });
 
-  it("cron callback 先 await 抖動再執行本輪（AEM rescore-2 #5）", async () => {
+  it("cron callback 先 await 抖動再執行本輪", async () => {
     jest.useFakeTimers();
     try {
       // CRON_JITTER_MAX_MS 預設 3000，random 0.999 → 睡 2997ms
@@ -268,7 +268,7 @@ describe("updateLiveStatusFn", () => {
     expect(logger.warn).toHaveBeenCalledWith("Jobs", expect.stringContaining("circuit breaker"));
   });
 
-  // ── DB connection guard (M8) ─────────────────────────────────────────────
+  // ── DB connection guard  ─────────────────────────────────────────────
 
   describe("DB connection guard (M8)", () => {
     it("skips before the first DB query when not ready and warmup fails", async () => {
@@ -385,7 +385,7 @@ describe("buildChangedChannelUpdateQuery", () => {
     expect(queryText).toContain('"currentGameName" IS DISTINCT FROM updates."gameNameValue"::text');
   });
 
-  it("only updates monitored channels (review-r6-EO)", () => {
+  it("only updates monitored channels", () => {
     // Helix 查詢期間被停用的頻道不可被寫回 isLive=true
     const values = [
       ["t1", true, 100, "Title", "Game", new Date("2026-03-11T00:00:00.000Z"), new Date()],
@@ -395,7 +395,7 @@ describe("buildChangedChannelUpdateQuery", () => {
   });
 });
 
-describe("affectsFollowedChannelsList (review-r6-BL)", () => {
+describe("affectsFollowedChannelsList", () => {
   const startedAt = new Date("2026-12-01T10:00:00.000Z");
   const liveChannel = {
     isLive: true,
@@ -437,7 +437,7 @@ describe("affectsFollowedChannelsList (review-r6-BL)", () => {
   });
 });
 
-describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
+describe("updateLiveStatusFn channels_list invalidation", () => {
   const startedAt = new Date("2026-12-01T10:00:00.000Z");
 
   function channelRow(id: string, overrides: Record<string, unknown> = {}) {
@@ -552,7 +552,7 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
     );
   });
 
-  it("整批查詢失敗記 failure，processed=0 輪次不掩蓋（WV ERR-2）", async () => {
+  it("整批查詢失敗記 failure，processed=0 輪次不掩蓋", async () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([channelRow("a")]);
     mockGetStreamsByUserIdsStrict.mockRejectedValueOnce(new Error("helix down"));
 
@@ -569,7 +569,7 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
   });
 });
 
-describe("updateLiveStatusFn stream status push only after DB write (review-r6-CZ)", () => {
+describe("updateLiveStatusFn stream status push only after DB write", () => {
   const startedAt = new Date("2026-12-01T10:00:00.000Z");
   const broadcast = () => webSocketGateway.broadcastStreamStatus as jest.Mock;
 
@@ -709,7 +709,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     );
   });
 
-  it("checks never-checked channels this round and does not toast on first discovery (review-r6-EC)", async () => {
+  it("checks never-checked channels this round and does not toast on first discovery", async () => {
     // lastLiveCheckAt IS NULL 的頻道不受慢速輪詢分組限制，本輪必查；
     // 首次發現在播只寫 DB、推 channel.update，不推 stream.online。
     const ids = ["fc0", "fc1", "fc2", "fc3", "fc4", "fc5", "fc6"];
@@ -723,7 +723,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     expect(mockGetStreamsByUserIdsStrict).toHaveBeenLastCalledWith(ids.map((id) => `tw-${id}`));
     expect(prisma.$executeRaw).toHaveBeenCalled();
     // 分類階段的 channel.update 推播在 DB 寫入
-    // ($executeRaw) 之前（WP 拆分語意，寫入失敗也照推 channel.update）
+    // ($executeRaw) 之前（拆分語意，寫入失敗也照推 channel.update）
     const channelUpdateOrders = broadcast()
       .mock.calls.map((c, i) =>
         c[0] === "channel.update" ? (broadcast().mock.invocationCallOrder[i] ?? -1) : -1
@@ -739,7 +739,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     }
   });
 
-  it("writes check time for never-checked offline channels regardless of poll group (review-r6-EC)", async () => {
+  it("writes check time for never-checked offline channels regardless of poll group", async () => {
     const ids = ["fo0", "fo1", "fo2", "fo3", "fo4", "fo5", "fo6"];
     const rows = ids.map((id) => ({ ...channelRow(id, false), lastLiveCheckAt: null }));
     await runOnce(rows, []);
@@ -752,7 +752,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     });
   });
 
-  it("does not toast stream.offline on the first check after re-enabling (review-r6-EO)", async () => {
+  it("does not toast stream.offline on the first check after re-enabling", async () => {
     // 停用期間殘留 isLive=true 的頻道重新啟用（lastLiveCheckAt=null）後，
     // 首查發現離線只寫 DB 校正，不推下播 toast。
     const rows = [{ ...channelRow("reen1", true), lastLiveCheckAt: null }];
@@ -762,7 +762,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     expect(emittedFor("stream.offline", "reen1")).toHaveLength(0);
   });
 
-  it("still pushes stream.online for an already-checked channel going live (review-r6-EC)", async () => {
+  it("still pushes stream.online for an already-checked channel going live", async () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([channelRow("seen1", false)]);
     mockGetStreamsByUserIdsStrict.mockResolvedValue([stream("seen1")]);
     for (let i = 0; i < 12 && emittedFor("stream.online", "seen1").length === 0; i++) {
@@ -781,7 +781,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     expect(emittedFor("stream.offline", "off2")).toHaveLength(1);
   });
 
-  it("does not swallow a real offline after a successful online write (review-r6-DD)", async () => {
+  it("does not swallow a real offline after a successful online write", async () => {
     // 關台 → 開台（寫入成功）→ 再關台，即使在 offline 窗口內也要推第二次
     // 先暖身看到在線，否則第一次關台被重啟抑制
     await runOnce([channelRow("flip1", true)], [stream("flip1")]);
@@ -803,7 +803,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
   });
 });
 
-describe("isHelixTransitionWithinGrace (review-r6-EI)", () => {
+describe("isHelixTransitionWithinGrace", () => {
   const nowMs = Date.parse("2026-12-12T12:00:00.000Z");
   const MIN = 60 * 1000;
 
@@ -848,7 +848,7 @@ describe("isHelixTransitionWithinGrace (review-r6-EI)", () => {
   });
 });
 
-describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
+describe("updateLiveStatusFn vs EventSub races", () => {
   const broadcast = () => webSocketGateway.broadcastStreamStatus as jest.Mock;
   const oldStart = new Date(Date.now() - 2 * 60 * 60 * 1000);
 
@@ -979,9 +979,9 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
   });
 });
 
-// ── WP：QUA-1 拆出的純函式 ────────────────────────────────────────────────
+// ──：拆出的純函式 ────────────────────────────────────────────────
 
-describe("mergeChannelUpdates (review-r6-WP)", () => {
+describe("mergeChannelUpdates", () => {
   const startedAt = new Date("2026-12-25T00:00:00Z");
 
   it("keeps changed first, live overwrites metadata but not isLive", () => {
@@ -1014,7 +1014,7 @@ describe("mergeChannelUpdates (review-r6-WP)", () => {
   });
 });
 
-describe("hasStreamMetadataChanged (review-r6-WP)", () => {
+describe("hasStreamMetadataChanged", () => {
   const startedAt = new Date("2026-12-25T00:00:00Z");
   const channel = {
     currentViewerCount: 10,
@@ -1038,7 +1038,7 @@ describe("hasStreamMetadataChanged (review-r6-WP)", () => {
   });
 });
 
-describe("selectCheckUpdateCandidates (review-r6-WP)", () => {
+describe("selectCheckUpdateCandidates", () => {
   const now = new Date("2026-12-25T01:00:00Z");
   const row = (id: string, lastLiveCheckAt: Date | null) =>
     ({
@@ -1080,7 +1080,7 @@ describe("selectCheckUpdateCandidates (review-r6-WP)", () => {
   });
 });
 
-describe("getApiBatchSize (review-r6-WP)", () => {
+describe("getApiBatchSize", () => {
   it.each([
     [1000, 100],
     [1001, 80],
@@ -1091,7 +1091,7 @@ describe("getApiBatchSize (review-r6-WP)", () => {
   });
 });
 
-describe("updateLiveStatusFn circuit-breaker recording (review-r6-WP)", () => {
+describe("updateLiveStatusFn circuit-breaker recording", () => {
   it("records neither success nor failure when no monitored channels", async () => {
     (prisma.channel.groupBy as jest.Mock).mockResolvedValue([]);
     await updateLiveStatusFn();
@@ -1107,9 +1107,9 @@ describe("updateLiveStatusFn circuit-breaker recording (review-r6-WP)", () => {
   });
 });
 
-// ── XB：WZ/WP 殘餘測試缺口 ────────────────────────────────────────────────
+// ──：殘餘測試缺口 ────────────────────────────────────────────────
 
-describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)", () => {
+describe("updateLiveStatusFn pagination/budget/dirty/outer-catch", () => {
   const xbStartedAt = new Date("2026-12-01T10:00:00.000Z");
 
   function xbRow(id: string, overrides: Record<string, unknown> = {}) {

@@ -138,7 +138,7 @@ export class ViewerController {
         return sendError(res, 400, "BAD_REQUEST", "Date range must not exceed 365 days");
       }
     } else {
-      // 與 revenue QL 一致的純數字嚴格驗證（1e3/7.9/30abc 不夾值）
+      // 與 revenue 一致的純數字嚴格驗證（1e3/7.9/30abc 不夾值）
       const daysRaw = getStringWithDefault(req.query.days, "30");
       days = /^\d+$/.test(daysRaw) ? parseInt(daysRaw, 10) : NaN;
       if (isNaN(days) || days < 1 || days > MAX_STATS_RANGE_DAYS) {
@@ -188,7 +188,7 @@ export class ViewerController {
   };
 
   /**
-   * P0 BFF Endpoint: 聚合詳細頁所需的所有資料
+   * BFF Endpoint: 聚合詳細頁所需的所有資料
    * 一次 API 呼叫返回：channelStats + messageStats + gameStats + viewerTrends
    */
   public getChannelDetailAll = async (req: AuthRequest, res: Response) => {

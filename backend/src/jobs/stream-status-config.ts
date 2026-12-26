@@ -1,5 +1,5 @@
 /**
- * AEG 拆分：stream-status 常數與模組載入時求值的設定（原 stream-status.job.ts）。
+ * 拆分：stream-status 常數與模組載入時求值的設定（原 stream-status.job.ts）。
  * 求值時序與拆分前相同：facade import 本檔時讀 env / authority。
  */
 

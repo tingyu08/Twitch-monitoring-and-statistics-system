@@ -26,7 +26,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const handleConnect = useCallback((socket: AppSocket) => {
     console.log("[SocketProvider] Connected:", socket.id);
 
-    // H1：viewer 房間已由伺服器端在連線時依驗證過的 socket
+    // viewer 房間已由伺服器端在連線時依驗證過的 socket
     // token 直接加入，不再由 client 發 join-viewer（舊事件已成 no-op）。
 
     // Re-join any previously joined channels
@@ -102,7 +102,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   );
 
   // Connect/disconnect based on user authentication - only when user actually changes
-  // L4：這裡刻意不處理「已登入使用者 A 切換成已登入使用者 B」——
+  // 這裡刻意不處理「已登入使用者 A 切換成已登入使用者 B」——
   // 同一個 SPA 生命週期裡碰不到：fetchUser 只在 mount 與 authUnknown 背景
   // 重試時跑，refresh 在正式程式碼裡沒有呼叫端，logout 會整頁跳轉，
   // login 是 OAuth 整頁重導；user 只會從 null 變成某人。authUnknown 期間
@@ -134,7 +134,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
     const warnMalformed = (event: string) =>
       console.warn(`[SocketProvider] Ignoring malformed ${event} payload`);
-    // 監聽直播事件。ADS：handler 先收 unknown 過 runtime 守衛，
+    // 監聽直播事件。handler 先收 unknown 過 runtime 守衛，
     // startedAt 為 string | null（舊宣告必填 string 與後端漂移）；
     // toast 需要 channelName，缺席或形狀錯誤忽略並 warn，不靜默。
     const handleStreamOnline = (raw: unknown) => {
@@ -160,7 +160,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       toast.info(`${data.channelName} ${t("streamOffline")}`);
     };
 
-    // P1 Optimization: channel.update removed - now handled by React Query refetchInterval
+    // Optimization: channel.update removed - now handled by React Query refetchInterval
 
     // 監聯聊天室熱度
     // payload 不再含聊天訊息，toast 不顯示 description

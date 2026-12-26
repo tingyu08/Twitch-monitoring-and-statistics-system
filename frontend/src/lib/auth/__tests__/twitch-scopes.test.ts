@@ -1,8 +1,8 @@
 /**
- * H3：釘住前端登入時請求的 Twitch scope 清單。
- * 後端第 1 輪已縮減成 7 個，但前端登入路由曾經還在要 13 個舊 scope；
- * 這份清單必須與後端 TWITCH_LOGIN_SCOPES（twitch-oauth.client.ts）一致，
- * 改動時兩邊要一起改。
+ * 釘住前端登入時請求的 Twitch scope 清單（共 6 個）。
+ * 必須與後端 TWITCH_LOGIN_SCOPES
+ * （backend/src/utils/twitch-oauth.client.ts）一致，改動時兩邊
+ * 要一起改。
  */
 import {
   TWITCH_BOT_SCOPES,

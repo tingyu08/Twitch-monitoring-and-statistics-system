@@ -53,7 +53,7 @@ export class BadgeService {
       name: "傳奇支持者",
       category: "watch-time",
       thresholdMinutes: 500 * 60,
-    }, // AC says > 500, I'll use 1000 for legendary or stick to AC.
+    }, // >500 hours is Legendary; threshold is 500*60 minutes.
     // 100-500 is Iron, >500 is Legendary. So threshold 500*60 for Legendary.
 
     // 留言活躍

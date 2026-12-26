@@ -42,7 +42,7 @@ import { AccountType, ChannelSource, TokenStatus, type AccountTypeValue } from "
 
 type TransactionClient = Prisma.TransactionClient;
 
-// P1 Fix: 每小時第 30 分鐘執行（錯開 channelStatsSyncJob 的第 10 分鐘執行）
+// 每小時第 50 分鐘執行（錯開 channelStatsSyncJob 的第 35 分鐘執行）
 const SYNC_FOLLOWS_CRON = readEnv("SYNC_FOLLOWS_CRON") ?? "50 * * * *";
 
 // 並發控制：同時最多處理 5 個使用者
@@ -85,7 +85,7 @@ function emptySyncUserFollowsResult(): SyncUserFollowsResult {
 export class SyncUserFollowsJob {
   private isRunning = false;
   // 上次 force 摘要刷新的時間（記憶體即可：重啟首輪 force 一次，
-  // 成本上限回到 VY 前每小時全刷；持久化會被維護狀態 Lua 丟欄位）。
+  // 成本上限等同每小時全刷；持久化會被維護狀態 Lua 丟欄位）。
   private lastForceSummaryRefreshAt: number | null = null;
 
   private async withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
@@ -311,7 +311,7 @@ export class SyncUserFollowsJob {
     let streamerCursorId: string | undefined;
     while (true) {
       // 唯讀分頁查詢在 retry 內層加逾時（TimeoutError 非 transient
-      // 不重試，比照 YR）；寫入路徑不包，卡住交看門狗。
+      // 不重試）；寫入路徑不包，卡住交看門狗。
       const streamerTokens = await this.withDbRetry(() =>
         withTimeout(
           prisma.twitchToken.findMany({
@@ -439,7 +439,7 @@ export class SyncUserFollowsJob {
       ownerId: user.id,
       ownerType: user.userType,
       twitchUserId: user.twitchUserId,
-      // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch（OJ 順序）
+      // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch（順序）
       fetchFollows: () =>
         twurpleHelixService.getFollowedChannels(
           user.twitchUserId,
@@ -490,7 +490,7 @@ export class SyncUserFollowsJob {
 
     // 使用 updateMany 批次更新（修復 N+1 問題）
     const orphanedIds = orphanedChannels.map((c: { id: string }) => c.id);
-    // DS 移除列表請求的 Helix 校正後，停止監控的頻道不會再被
+    // 移除列表請求的 Helix 校正後，停止監控的頻道不會再被
     // stream-status job 掃到，isLive 會永遠停在 true。停用時一併重設直播快取欄位，
     // 並在同一 transaction 關閉仍開著的 session（只關本次真的被停用的頻道）。
     const updated = await this.withDbRetry(() =>

@@ -215,7 +215,7 @@ async function waitFor(check: () => Promise<boolean>, timeoutMs = 10000): Promis
   throw new Error("waitFor 逾時");
 }
 
-describePg("HTTP → 真 PostgreSQL 整合（TEST-9）", () => {
+describePg("HTTP → 真 PostgreSQL 整合", () => {
   beforeAll(async () => {
     installTwitchNetworkMocks();
     await pg.init();

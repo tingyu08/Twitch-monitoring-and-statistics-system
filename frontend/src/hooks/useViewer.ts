@@ -1,6 +1,6 @@
 /**
  * React Query Hooks for Viewer API
- * P1 優化：統一管理 Viewer 相關的資料請求，自動處理快取和去重
+ * 優化：統一管理 Viewer 相關的資料請求，自動處理快取和去重
  */
 
 import { keepPreviousData, useQuery, UseQueryResult, useQueryClient } from "@tanstack/react-query";
@@ -42,7 +42,7 @@ function applyFreshPushViewerCount(
   // 後端清單快取 TTL 180 秒，輪詢值可能比 socket 推播舊；
   // 同場直播且推播未滿 180 秒時保留推播觀眾數，避免每分鐘跳回舊值。
   // 場次 key 用 channel 算、不用 fallback 後的 merged，否則 fresh 缺
-  // currentStreamStartedAt 時會誤判同場（AAX 特徵測試鎖住）。
+  // currentStreamStartedAt 時會誤判同場（特徵測試鎖住）。
   const pushFresh =
     previous.viewerCountAt !== undefined && Date.now() - previous.viewerCountAt < 180_000;
   const sameStream =
@@ -200,7 +200,7 @@ function getRateLimitedUntil(error: unknown, errorUpdatedAt: number): number | n
 
 /**
  * 取得追蹤的頻道列表
- * P1 Optimization: 使用 refetchInterval 自動更新觀眾數
+ * Optimization: 使用 refetchInterval 自動更新觀眾數
  * 取代原本的 WebSocket channel.update 和 stats-update 事件
  *
  * 遇 429 暫停輪詢，依 Retry-After 退避後再恢復輪詢（連線 60 秒／斷線 20 秒）；
@@ -306,7 +306,7 @@ export function useChannelDetail(
     ],
     queryFn: async () => {
       const data = await viewerApi.getChannelDetailAll(channelId, days, customRange);
-      if (data && data.channelStats === null) throw new Error("Channel stats unavailable"); // TK
+      if (data && data.channelStats === null) throw new Error("Channel stats unavailable");
       return data;
     },
     staleTime: 60 * 1000, // 1 分鐘內視為新鮮（詳細頁資料變化較慢）

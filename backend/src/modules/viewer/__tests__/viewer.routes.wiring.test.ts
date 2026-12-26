@@ -149,7 +149,7 @@ describe("viewer.routes wiring", () => {
       }));
       // listen-channels.service.ts (imported by viewer.routes for /listen-channels) imports
       // prisma; without this mock the real db/prisma.ts loads and calls logger.info at
-      // module load (prisma.ts:31).
+      // module load (prisma.ts).
       jest.doMock("../../../db/prisma", () => ({
         prisma: { userFollow: { findMany: jest.fn() } },
       }));
@@ -259,7 +259,7 @@ describe("viewer.routes wiring", () => {
         viewerController.getChannels
       );
 
-      // 私人 GET 端點皆須掛 noCache（同 PL）
+      // 私人 GET 端點皆須掛 noCache
       for (const path of ["/pref/status", "/privacy/deletion-status"]) {
         expect(get).toHaveBeenCalledWith(path, authMiddleware, noCache, expect.any(Function));
       }

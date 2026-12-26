@@ -1,6 +1,6 @@
 /**
  * Logout Service
- * 登出交易邏輯自 auth.routes 的 logoutHandler 移出，比照 WG 把心跳/
+ * 登出交易邏輯自 auth.routes 的 logoutHandler 移出，比照心跳/
  * 清訊息/CSV 抽到 modules/* service 的先例。只做 DB 交易，不清 cookie、
  * 不斷 socket、不撤銷 Twitch token——呼叫端義務：
  * - commit 後、回應前：失效 viewer auth snapshot 並斷開 viewer socket

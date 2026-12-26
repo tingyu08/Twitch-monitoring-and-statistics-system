@@ -34,7 +34,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   // 讀 headers() 使全站動態、無法靜態快取；
   // [locale] 已補 setRequestLocale 移除第二個動態來源，實測拿掉本行
   // 後 [locale] 幾乎全數可 SSG，但靜態 HTML 無法帶 per-request nonce，
-  // 與強制 CSP nonce 路線根本衝突。取捨併入待使用者決策 #22（見
+  // 與強制 CSP nonce 路線根本衝突。取捨併入待使用者決策 （見
   // csp.js 檔頭），本批不預判、不自行切換。
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (

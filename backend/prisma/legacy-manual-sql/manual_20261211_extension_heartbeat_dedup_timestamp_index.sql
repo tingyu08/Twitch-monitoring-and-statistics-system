@@ -1,4 +1,4 @@
--- 第 1 輪審查 #6：heartbeat dedup 區間聯集查詢用
+--heartbeat dedup 區間聯集查詢用
 -- flushHeartbeatBuffer 在 transaction 內查既有 dedup 區間：
 -- WHERE ("viewerId","channelId") IN (...) AND "heartbeatTimestamp" 在重疊範圍內。
 -- 舊索引 (viewerId, channelId) 是新索引的前綴，改成三欄後舊索引多餘，直接取代。

@@ -23,7 +23,7 @@ export function RevenueExportMenu({
     onExport(format);
   };
 
-  // ACX 對比：白字小字疊 green-600 僅 3.22、hover green-500 僅 2.22，
+  // 對比：白字小字疊 green-600 僅 3.22、hover green-500 僅 2.22，
   // 改 700/800 階（4.94/7.09），與同頁作用中分頁 green-700 一致。
   return (
     <div className="relative">

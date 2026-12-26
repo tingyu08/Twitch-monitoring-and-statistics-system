@@ -106,7 +106,7 @@ describe("JWT Utils", () => {
       expect(decoded?.gen).toBe(0);
     });
 
-    it("access token 不帶 fid/gen（WF SEC-2）", () => {
+    it("access token 不帶 fid/gen", () => {
       const token = signAccessToken({
         ...mockPayload,
         fid: "family-1",

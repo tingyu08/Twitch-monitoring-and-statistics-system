@@ -1,12 +1,12 @@
 /**
- * Fill 登記表（ADY 自 cache-manager 拆出）：pending 合併、in-flight fill
+ * Fill 登記表（自 cache-manager 拆出）：pending 合併、in-flight fill
  * token、進行中 tag 失效計數。完全不碰 L1 資料/索引/記憶體量，
  * 由 context（set/delete/clearLocal）、fill、invalidation 共用同一實例。
  */
 import type { FillToken } from "./cache-manager.types";
 
 export class CacheFillRegistry {
-  // P1 Fix: 防止快取擊穿 (Cache Stampede) 的等待隊列
+  // 防止快取擊穿 (Cache Stampede) 的等待隊列
   readonly pendingPromises = new Map<string, Promise<unknown>>();
   // fill 期間若有 explicit set/delete/invalidate，舊 factory
   // 結果不得再寫回快取；pending 也要同步移除，失效後的新呼叫者不能合併到舊 fill。

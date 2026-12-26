@@ -147,7 +147,7 @@ describe("DataRetentionJob", () => {
   });
 
   describe("啟動", () => {
-    it("第 6 輪審查 CC：start() 時清一次逾時的匯出暫存目錄", async () => {
+    it("start() 時清一次逾時的匯出暫存目錄", async () => {
       const cron = jest.requireMock("node-cron") as { schedule: jest.Mock };
       cron.schedule.mockReturnValue({ stop: jest.fn() });
       (dataExportService.sweepStaleExportTempDirs as jest.Mock).mockRejectedValueOnce(
@@ -181,7 +181,7 @@ describe("DataRetentionJob", () => {
       expectDateNear(messageQuery!.values[0], new Date().getTime() - 90 * DAY_MS);
     });
 
-    it("第 6 輪審查 CU：帳號刪除步驟失敗時仍執行訊息清除與降採樣，並以 error 總結", async () => {
+    it("帳號刪除步驟失敗時仍執行訊息清除與降採樣，並以 error 總結", async () => {
       (accountDeletionService.executeExpiredDeletions as jest.Mock).mockRejectedValueOnce(
         new Error("deletion down")
       );
@@ -200,7 +200,7 @@ describe("DataRetentionJob", () => {
         expect.objectContaining({ message: "deletion down" })
       );
       expect(dataExportService.cleanupExpiredExports).toHaveBeenCalledTimes(1);
-      // 7 天前 OA 清除標記全表清理
+      // 7 天前清除標記全表清理
       expect(prisma.viewerMessageClearMarker.deleteMany).toHaveBeenCalledWith({
         where: { clearedAt: { lt: expect.any(Date) } },
       });
@@ -233,7 +233,7 @@ describe("DataRetentionJob", () => {
       expect(jobEntry("data-retention")?.lastError?.code).toBe("ACCOUNT_DELETION_FAILED");
     });
 
-    it("第 6 輪審查 CU：全部步驟成功時以 info 總結，不記 error", async () => {
+    it("全部步驟成功時以 info 總結，不記 error", async () => {
       mockExecuteRaw([0]);
 
       await new DataRetentionJob().execute();
@@ -266,7 +266,7 @@ describe("DataRetentionJob", () => {
       expect(watermarkWrites()).toEqual([new Date(CUTOFF_HOUR_MS).toISOString()]);
     });
 
-    it("第 6 輪審查 OX：視窗仍有未合併區段時不推進水印", async () => {
+    it("視窗仍有未合併區段時不推進水印", async () => {
       mockExecuteRaw([0]);
       queryRawMock.mockResolvedValueOnce([{ remaining: true }]);
 
@@ -278,7 +278,7 @@ describe("DataRetentionJob", () => {
       expect(jobEntry("data-retention")?.lastError?.code).toBe("DOWNSAMPLE_INCOMPLETE");
     });
 
-    it("第 6 輪審查 BT：水印已到截止整點時完全不掃 stream_metrics", async () => {
+    it("水印已到截止整點時完全不掃 stream_metrics", async () => {
       mockWatermark(new Date(CUTOFF_HOUR_MS).toISOString());
       mockExecuteRaw([]);
 
@@ -289,7 +289,7 @@ describe("DataRetentionJob", () => {
       expect(upsertSettingMock).not.toHaveBeenCalled();
     });
 
-    it("第 6 輪審查 BT：沒有水印時從最舊一筆所在整點開始，按天補完積壓", async () => {
+    it("沒有水印時從最舊一筆所在整點開始，按天補完積壓", async () => {
       mockWatermark(null);
       findFirstMetricMock.mockResolvedValue({
         timestamp: new Date(CUTOFF_HOUR_MS - 2 * DAY_MS - 30 * 60 * 1000 + 7 * 60 * 1000),
@@ -319,7 +319,7 @@ describe("DataRetentionJob", () => {
       );
     });
 
-    it("第 6 輪審查 BT：表是空的時直接把水印設到截止整點", async () => {
+    it("表是空的時直接把水印設到截止整點", async () => {
       mockWatermark(null);
       mockExecuteRaw([]);
 
@@ -329,7 +329,7 @@ describe("DataRetentionJob", () => {
       expect(watermarkWrites()).toEqual([new Date(CUTOFF_HOUR_MS).toISOString()]);
     });
 
-    it("第 6 輪審查 BT：視窗中途失敗不推進水印，下次從同一視窗重跑", async () => {
+    it("視窗中途失敗不推進水印，下次從同一視窗重跑", async () => {
       mockExecuteRaw([2000, new Error("deadlock")]);
       const job = new DataRetentionJob();
 

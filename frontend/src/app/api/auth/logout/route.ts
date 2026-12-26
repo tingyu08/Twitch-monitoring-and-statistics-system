@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
     clearTimeout(timeoutId);
   }
 
-  // 502 失敗統一 { error, code }（XW 改走 errorResponse），
+  // 502 失敗統一 { error, code }（改走 errorResponse），
   // 前端只看 status、不讀 message；成功維持 { message }。
   const response = backendRevoked
     ? NextResponse.json(

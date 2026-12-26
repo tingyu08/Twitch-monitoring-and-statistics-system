@@ -145,7 +145,7 @@ export function attachRedisStateLogging(
 }
 
 /**
- * P1 Memory: Optimized WebSocket Gateway with room-based broadcasting
+ * Memory: Optimized WebSocket Gateway with room-based broadcasting
  * - Uses Socket.IO rooms to reduce O(n×m) traffic to O(n)
  * - Only sends updates to clients subscribed to specific channels
  */
@@ -367,7 +367,7 @@ export class WebSocketGateway {
     // 斷線時若有被拒才以 debug 帶出總數；避免部署重連風暴時逐筆 WARN 洗版。
     let roomLimitRejected = 0;
 
-    // P1 Memory: Join channel-specific rooms for targeted broadcasting
+    // Memory: Join channel-specific rooms for targeted broadcasting
     // 契約宣告 string，但 client 輸入不可信，維持 unknown + parseChannelId。
     socket.on("join-channel", (payload: unknown) => {
       const channelId = parseChannelId(payload);
@@ -397,7 +397,7 @@ export class WebSocketGateway {
       void socket.join(`channel:${channelId}`);
     });
 
-    // P1 Memory: Leave channel room when no longer needed
+    // Memory: Leave channel room when no longer needed
     socket.on("leave-channel", (payload: unknown) => {
       // 與 join-channel 同樣驗證格式。
       const channelId = parseChannelId(payload);
@@ -406,7 +406,7 @@ export class WebSocketGateway {
       }
     });
 
-    // P1 Memory: Join viewer-specific room for personal updates
+    // Memory: Join viewer-specific room for personal updates
     // no-op。viewer 房間已在連線時由伺服器端依驗證過的
     // token 加入；保留這個 handler 只是為了讓舊版前端 bundle 不會壞，
     // 傳來的 viewerId 一律忽略。
@@ -445,7 +445,7 @@ export class WebSocketGateway {
   }
 
   /**
-   * P1 Memory: Broadcast stream status updates ONLY to interested clients
+   * Memory: Broadcast stream status updates ONLY to interested clients
    * Replaces global emit for stream.online/offline/update events
    */
   public broadcastStreamStatus(...[event, channelData]: StreamStatusBroadcast) {
@@ -527,7 +527,7 @@ export class WebSocketGateway {
 
   /**
    * Broadcast Chat Heat alerts to channel subscribers (room-based)
-   * P1 Optimization: Only send to clients subscribed to this channel
+   * Optimization: Only send to clients subscribed to this channel
    */
   public broadcastChatHeat(data: ChatHeatPayload) {
     if (!this.io) return;
@@ -545,7 +545,7 @@ export class WebSocketGateway {
 
   /**
    * Broadcast Raid events to channel subscribers (room-based)
-   * P1 Optimization: Only send to clients subscribed to this channel
+   * Optimization: Only send to clients subscribed to this channel
    */
   public broadcastRaid(data: StreamRaidPayload) {
     if (!this.io) return;

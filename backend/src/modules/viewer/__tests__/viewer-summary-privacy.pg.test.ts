@@ -5,7 +5,7 @@
  * 單元測試 mock 掉 prisma，persistSummaryRows 的 insert/update/delete 分流、
  * fetchSummaryRows 的來源聯集、clearMessageData 的衍生統計歸零、
  * executeAnonymization 的整批刪除/匿名化 SQL 都驗不到語意；刪帳與 flush
- * 的 FOR SHARE / UPDATE viewers 互斥（M6 invariant）更需要兩條真連線。
+ * 的 FOR SHARE / UPDATE viewers 互斥（invariant）更需要兩條真連線。
  * 這支在 TEST_POSTGRES_URL 有設定時才執行（CI 已設 postgres:17 service），
  * 在獨立 schema 重放 migrations 建表，走公開入口
  * refreshViewerChannelSummaryForViewer / syncSummaryStatsFromLifetime /
@@ -464,7 +464,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
         `SELECT "channelId" FROM viewer_message_clear_markers WHERE "viewerId" = $1`,
         [VIEWER]
       );
-      // 預刪前短 tx（SE）與主 tx各寫一筆同頻道標記
+      // 預刪前短 tx與主 tx各寫一筆同頻道標記
       expect(markers).toEqual([{ channelId: CH_A }, { channelId: CH_A }]);
       const exportJob = await pg.query<{ status: string }>(
         `SELECT status FROM export_jobs WHERE id = 'export-clear'`

@@ -1,5 +1,5 @@
 /**
- * redis-client 分散式鎖（AEH 拆分）：鎖 key 帶世代，
+ * redis-client 分散式鎖（拆分）：鎖 key 帶世代，
  * 解鎖用取得時回傳的完整 lockKey，不重新計算世代。
  */
 import { redactCacheKeyForLog } from "./log-hash";

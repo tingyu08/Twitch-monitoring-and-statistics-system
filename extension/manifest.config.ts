@@ -1,6 +1,6 @@
 import { defineManifest } from "@crxjs/vite-plugin";
 
-// #7：manifest 改由程式產生，host_permissions 從同一個
+// manifest 改由程式產生，host_permissions 從同一個
 // VITE_API_BASE_URL 帶入（與 background fetch 目標同一來源，不會不一致）。
 // vite.config.ts 只解析一次 URL 後傳進來；不要在這裡讀 import.meta.env，
 // 這個檔案是在 Node 端執行的。

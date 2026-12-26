@@ -1,5 +1,5 @@
 /**
- * AEG 拆分接線測試：facade（stream-status.job）公開 API 不變、config
+ * 拆分接線測試：facade（stream-status.job）公開 API 不變、config
  * 常數實值不漂移、session 寫入確實經 write guard（拿掉 guard 會紅）。
  */
 

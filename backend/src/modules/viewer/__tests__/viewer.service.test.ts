@@ -141,7 +141,7 @@ describe("viewer.service", () => {
       });
     });
 
-    it("invalidates the chat viewer lookup sentinel after consent (review-r6-BL)", async () => {
+    it("invalidates the chat viewer lookup sentinel after consent", async () => {
       prisma.viewer.update.mockResolvedValue({ id: "viewer-1", twitchUserId: "tu-1" });
 
       await recordConsent("viewer-1");
@@ -259,7 +259,7 @@ describe("viewer.service", () => {
       expect(result.summary.totalMessages).toBe(12);
     });
 
-    it("builds summary from raw watchSeconds, not the zero-padded rounded series (review-r6-CB)", async () => {
+    it("builds summary from raw watchSeconds, not the zero-padded rounded series", async () => {
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue([
         // 120 秒：逐日四捨五入成 0.0h，舊做法不計次
         {
@@ -308,7 +308,7 @@ describe("viewer.service", () => {
       });
     });
 
-    it("summary uses raw seconds without per-day rounding drift (review-r6-CB)", async () => {
+    it("summary uses raw seconds without per-day rounding drift", async () => {
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue(
         [10, 11, 12].map((d) => ({
           date: new Date(`2026-01-${d}T00:00:00.000Z`),
@@ -331,7 +331,7 @@ describe("viewer.service", () => {
       expect(result.summary.totalWatchHours).toBe(0.8);
     });
 
-    it("summary has empty first/last dates when there is no watch data (review-r6-CB)", async () => {
+    it("summary has empty first/last dates when there is no watch data", async () => {
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
       prisma.channel.findUnique.mockResolvedValue(null);
 
@@ -381,7 +381,7 @@ describe("viewer.service", () => {
     });
 
     // 原 fallback 專測改寫——正式碼不再遷就缺 getOrSetWithTags 的
-    // mock，保留 BE 滾動視窗剛好 7 點的迴歸斷言（全後端僅此處驗證）。
+    // mock，保留滾動視窗剛好 7 點的迴歸斷言（全後端僅此處驗證）。
     it("rolling 7-day window yields exactly 7 daily points (BE)", async () => {
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
       prisma.channel.findUnique.mockResolvedValue(null);
@@ -470,7 +470,7 @@ describe("viewer.service", () => {
     });
 
     // 頻道不存在時不寫快取與 tag（controller 回 404）。
-    it("does not cache results for a non-existent channel (review-r6-DR)", async () => {
+    it("does not cache results for a non-existent channel", async () => {
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
       prisma.channel.findUnique.mockResolvedValue(null);
 
@@ -807,7 +807,7 @@ describe("viewer.service", () => {
       );
     });
 
-    it("falls back when summary table is not ready (42P01) and persists deletes/inserts/updates (rescore-2 #15)", async () => {
+    it("falls back when summary table is not ready (42P01) and persists deletes/inserts/updates", async () => {
       // Prisma 7 raw query 真實形狀：P2010 + SQLSTATE 在
       // meta.driverAdapterError.cause.originalCode
       const notReady = Object.assign(
@@ -929,7 +929,7 @@ describe("viewer.service", () => {
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(4);
     });
 
-    it("falls back when summary column is not ready (42703) (rescore-2 #15)", async () => {
+    it("falls back when summary column is not ready (42703)", async () => {
       const notReady = Object.assign(new Error('column "totalWatchMin" does not exist'), {
         code: "P2010",
         meta: {
@@ -949,7 +949,7 @@ describe("viewer.service", () => {
       );
     });
 
-    it("does not fall back to rebuild on summary query connection failure (rescore-2 #15)", async () => {
+    it("does not fall back to rebuild on summary query connection failure", async () => {
       const unreachable = Object.assign(new Error("Can't reach database server"), {
         code: "P2010",
         meta: { driverAdapterError: { cause: { kind: "DatabaseNotReachable" } } },
@@ -967,7 +967,7 @@ describe("viewer.service", () => {
       expect(log.error).toHaveBeenCalledWith("ViewerService", "取得追蹤頻道列表失敗", unreachable);
     });
 
-    it("does not fall back when daily aggregate fails before summary query (rescore-2 #15)", async () => {
+    it("does not fall back when daily aggregate fails before summary query", async () => {
       const unreachable = Object.assign(new Error("Can't reach database server"), {
         code: "P1001",
       });
@@ -978,7 +978,7 @@ describe("viewer.service", () => {
       expect(log.error).toHaveBeenCalledWith("ViewerService", "取得追蹤頻道列表失敗", unreachable);
     });
 
-    it("does not fall back on unknown summary query errors (rescore-2 #15)", async () => {
+    it("does not fall back on unknown summary query errors", async () => {
       const unknown = new Error("no summary table");
       prisma.$queryRaw.mockRejectedValueOnce(unknown);
 
@@ -1626,7 +1626,7 @@ describe("viewer.service", () => {
       expect(queryText).toContain('OR "totalWatchMin" IS DISTINCT FROM GREATEST(');
     });
 
-    it("syncSummaryStatsFromLifetime no longer sums daily_stats history (第 6 輪審查 DZ)", async () => {
+    it("syncSummaryStatsFromLifetime no longer sums daily_stats history", async () => {
       prisma.$executeRaw.mockResolvedValueOnce(1);
 
       await syncSummaryStatsFromLifetime("viewer-1");
@@ -1638,7 +1638,7 @@ describe("viewer.service", () => {
       expect(queryText).toContain('l."totalWatchTimeMinutes"');
     });
 
-    it("fetchSummaryRows still merges daily_stats via GREATEST (第 6 輪審查 DZ/WB)", async () => {
+    it("fetchSummaryRows still merges daily_stats via GREATEST", async () => {
       prisma.$queryRaw.mockResolvedValueOnce([]);
       prisma.$queryRaw.mockResolvedValueOnce([]);
       prisma.viewerChannelSummary.findMany.mockResolvedValue([]);
@@ -1661,7 +1661,7 @@ describe("viewer.service", () => {
 
     // daily 加總快取只掛 viewer tag，
     // VIEWER_CHANNELS 被直播狀態變動清掉時不重跑全歷史加總
-    it("daily watch aggregate cache is tagged only with viewer (第 6 輪審查 WB)", async () => {
+    it("daily watch aggregate cache is tagged only with viewer", async () => {
       prisma.viewerChannelDailyStat.groupBy.mockResolvedValue([
         {
           channelId: "wb-ch",
@@ -1708,7 +1708,7 @@ describe("viewer.service", () => {
 
     // 已有 summary 的觀眾新觀看/留言頻道只在來源表，
     // 讀取查詢須聯集 lifetime/daily/follows 補齊，不能只讀 summary。
-    it("fetchSummaryRows unions source channels missing from summary (第 6 輪審查 VC)", async () => {
+    it("fetchSummaryRows unions source channels missing from summary", async () => {
       prisma.$queryRaw.mockResolvedValueOnce([
         {
           viewerId: "viewer-vc",
@@ -1744,7 +1744,7 @@ describe("viewer.service", () => {
       expect(summarySql).toContain("FROM user_follows");
     });
 
-    it("throttles background summary sync per viewer (第 6 輪審查 DZ)", async () => {
+    it("throttles background summary sync per viewer", async () => {
       const nowSpy = jest.spyOn(Date, "now");
       try {
         const summaryRow = {
@@ -1798,7 +1798,7 @@ describe("viewer.service", () => {
       }
     });
 
-    it("refreshViewerChannelSummaryForViewer floors daily minutes and writes totalWatchMin as integer (第 6 輪審查 CS)", async () => {
+    it("refreshViewerChannelSummaryForViewer floors daily minutes and writes totalWatchMin as integer", async () => {
       prisma.$queryRaw.mockResolvedValueOnce([
         {
           id: "floor-ch",
@@ -2030,7 +2030,7 @@ describe("viewer.service", () => {
       );
     });
   });
-  // ========== YD：XC 拆分殘餘缺口（summary persist 邊界） ==========
+  // ==========：拆分殘餘缺口（summary persist 邊界） ==========
 
   describe("YD summary persist gaps", () => {
     const sourceRow = {

@@ -36,8 +36,8 @@ export function resetClientErrorReportsForTests(): void {
 /**
  * 去重用正規化。只併「獨立」數字（\b 界定），屬性名內嵌
  * 數字（tier1Count vs tier2Count）不併；引號內字串不動（屬性名
- * 是分辨根因的資訊）。Minified React error 整句跳過：#31 與
- * #185 是不同根因，且 args[] 是唯一分辨資訊，變動重複由區段
+ * 是分辨根因的資訊）。Minified React error 整句跳過：錯誤碼 31 與
+ * 185 是不同根因，且 args[] 是唯一分辨資訊，變動重複由區段
  * 配額兜底。
  */
 function normalizeMessageForDedupe(message: string): string {

@@ -382,7 +382,7 @@ describe("FootprintDashboard", () => {
     expect(mockSaveDashboardLayout).toHaveBeenCalledTimes(1);
   });
 
-  it("logs save failures and toasts (VK ERR-6)", async () => {
+  it("logs save failures and toasts", async () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
     mockSaveDashboardLayout.mockRejectedValueOnce(new Error("save failed"));
 
@@ -434,7 +434,7 @@ describe("FootprintDashboard", () => {
     expect(mockDebounceFlush).toHaveBeenCalledTimes(1);
   });
 
-  // AAY 特徵測試：拆分前先鎖住卡片 props 對應（fixture 各值互異，對調會紅）
+  // 特徵測試：拆分前先鎖住卡片 props 對應（fixture 各值互異，對調會紅）
   it("passes distinct stats fields to each card", () => {
     const stats: LifetimeStatsResponse = {
       ...mockStats,

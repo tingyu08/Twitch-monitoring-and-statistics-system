@@ -1,5 +1,5 @@
 /**
- * Data Export 任務生命週期（AEF 自 data-export.service 拆出）：
+ * Data Export 任務生命週期（自 data-export.service 拆出）：
  * 建立、處理、入列失敗/檔案遺失標記、狀態查詢。
  */
 import { prisma } from "../db/prisma";
@@ -93,7 +93,7 @@ export async function createExportJob(viewerId: string): Promise<ExportJobResult
       }
       // 部署重建容器後 DB 仍是 completed、檔案卻消失，
       // 不能再把使用者擋在「已有可用任務」；標 expired 後建立新任務。
-      // 刻意維持 update（AAB 與 Claude 辯論）：並行刪帳刪列時 P2025
+      // 刻意維持 update（與 Claude 辯論）：並行刪帳刪列時 P2025
       // 中止交易，避免替已刪除的 viewer 再建新匯出；勿改 updateMany。
       await tx.exportJob.update({
         where: { id: existingJob.id },
@@ -252,7 +252,7 @@ export async function processExportJob(
 
 /**
  * 入列失敗（佇列滿或連線錯誤）時把匯出標 failed，不能留 processing
- * 讓使用者一直等（ZX 自 viewer-privacy.controller 移入；AAB 補狀態
+ * 讓使用者一直等（自 viewer-privacy.controller 移入；補狀態
  * 條件與原因文案）。updateMany 只認 processing（queued=true 只來自
  * 新建的 processing，pending 無寫入處不納入）：並行寫入的
  * completed（入列其實成功且已完成）/expired（清除訊息）/failed
@@ -283,7 +283,7 @@ export async function markExportJobEnqueueFailed(input: {
 
 /**
 
- * viewer-privacy.controller 移入；AAB 補狀態條件）。updateMany 帶
+ * viewer-privacy.controller 移入；補狀態條件）。updateMany 帶
  * 擁有者與 completed 條件（呼叫端已驗 completed+downloadPath，
  * 不需再加 downloadPath 條件）：並行清除訊息/清理已標 expired 時
  * 不覆寫其 errorMessage，刪帳 tx 並行刪列時 count=0 不丟 P2025、

@@ -159,7 +159,7 @@ describe("image-hosts remotePatterns (AAV)", () => {
     };
     walk(srcDir);
     // unsupported 不可登記：改回純 default import + JSX 直用，
-    // 或明確擴充 scanNextImage 並補合成案例（登記一次就永久失明，ABF 辯論否決）
+    // 或明確擴充 scanNextImage 並補合成案例（登記一次就永久失明，辯論否決）
     expect(unsupported).toEqual([]);
     expect(found).toEqual(NEXT_IMAGE_INVENTORY);
   });
@@ -193,7 +193,7 @@ const NEXT_IMAGE_SPECIFIER = /^next\/(?:[^/]+\/)*image$/;
 type NextImageScan = { srcs: string[]; unsupported: string[] };
 
 /**
- * ABF 偵測器（fail-closed，兩條守恆規則）：
+ * 偵測器（fail-closed，兩條守恆規則）：
  * 1. 模組引用（import/export-from/dynamic import/require/import-equals）的
  *    specifier 符合 next/.../image 時，只接受 import type 與
  *    `import X from "next/image"` 純 default import（X 可改名）；

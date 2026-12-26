@@ -4,14 +4,14 @@
  * client-error 400/413/415/429（413 由全域 error handler 產生，
  * 必須真 app）、stream-hourly 400、pref/opt-all 400、revenue
  * export 400 各分支（PDF 超限帶 suggestion、未知參數帶 details，
- * ZO 改 Error/RevenueExportErrorResponse anyOf 兩形狀）。
- * YV 再加 settings/templates/games、revenue 五 GET、admin tokens
+ * 改 Error/RevenueExportErrorResponse anyOf 兩形狀）。
+ * 再加 settings/templates/games、revenue 五 GET、admin tokens
  * 新文件化 26 筆的真回應（403 用不帶 streamerId 的合法 token、
  * 404/502/504 在 service 邊界 spy，其餘 handler 真跑）。
- * ZD 再加 viewer 23、streamer/me 12、公開 streamer 7 共 42 筆
+ * 再加 viewer 23、streamer/me 12、公開 streamer 7 共 42 筆
  * （viewer token 帶 viewerId 不帶 tokenVersion 不查 DB；404/503
  * 在 prisma/service 邊界 spy，轉換與組裝走真程式）。
- * ZO 再加 strict 驗證新文件化 400 九筆（me videos/clips、templates
+ * 再加 strict 驗證新文件化 400 九筆（me videos/clips、templates
  * DELETE、revenue sync、queues/failed、performance/monitoring
  * reset、tokens 批次兩操作）真回應；未知參數在 handler/limiter
  * 前被擋，不吃額度、不執行操作。
@@ -188,7 +188,7 @@ describe("+json body 不得繞過 strict 空物件 schema（ZC）", () => {
 // 參數放錯到 query 以前靜默忽略照樣執行（opt-all?enabled=false 全同意、
 // delete-account?confirm=false 照排刪帳、cancel-deletion 原本連 body
 // 都不驗）。真 app 鎖定回 400 VALIDATION_ERROR 不進 handler（400 已
-// 於 ZD 文件化，ZO 改回 expectResponseMatchesSchema 驗真回應）。
+// 於文件化，改回 expectResponseMatchesSchema 驗真回應）。
 // handler 自己也會回 400 BAD_REQUEST，故必須斷言 code。
 describe("誤用 query 不得靜默忽略（ZG）", () => {
   const expectValidationError = (method: string, pathName: string, body: unknown) => {

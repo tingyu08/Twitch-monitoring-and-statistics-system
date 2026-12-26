@@ -7,7 +7,7 @@ import {
   toUtcDateKey,
 } from "../iso-date";
 
-describe("iso-date（第 6 輪審查 EX）", () => {
+describe("iso-date", () => {
   describe("isValidIsoDate", () => {
     it("accepts a real YYYY-MM-DD date", () => {
       expect(isValidIsoDate("2026-01-31")).toBe(true);

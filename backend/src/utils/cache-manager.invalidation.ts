@@ -1,5 +1,5 @@
 /**
- * 快取失效（ADY 自 cache-manager 拆出）：delete/clear/deletePattern/
+ * 快取失效（自 cache-manager 拆出）：delete/clear/deletePattern/
  * deleteRevenueCache/invalidateTag(s)。本機效果同步發生，Redis 刪除
  * fire-and-forget 且完成後再清一次本機，擋空窗回填的舊值。
  */

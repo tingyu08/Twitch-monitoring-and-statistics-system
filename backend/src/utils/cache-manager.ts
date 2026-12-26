@@ -8,7 +8,7 @@
  * - 記憶體限制保護（建構預設 50MB；單例 production 50MB、非 production 30MB）
  * - TTL 支援
  *
- * ADY 拆分：實作依職責分至同目錄模組，本檔為薄 facade，
+ * 拆分：實作依職責分至同目錄模組，本檔為薄 facade，
  * 公開 API 與行為不變、呼叫端零修改；內部模組不得 import 本檔（避免循環）。
  * - cache-manager.context：共享狀態與本機原語（L1/索引/統計/fill 登記）
  * - cache-manager.fill：getOrSetWithTags 防擊穿與 tag version 寫回

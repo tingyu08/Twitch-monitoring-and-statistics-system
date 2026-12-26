@@ -194,7 +194,7 @@ describe("viewer-auth-snapshot.service", () => {
     });
   });
 
-  describe("refreshViewerAuthSnapshot（第 6 輪 AW）", () => {
+  describe("refreshViewerAuthSnapshot", () => {
     it("同步刪除 by-id、numeric 與所有 twitch key，不再讀 DB 寫回 snapshot", () => {
       refreshViewerAuthSnapshot("viewer1", ["twitch-123", "DELETED_USER_12345678"]);
 

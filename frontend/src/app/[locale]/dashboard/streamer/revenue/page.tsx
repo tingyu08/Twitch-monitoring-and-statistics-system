@@ -209,7 +209,7 @@ function RevenueContent() {
               {t("sync")}
             </button>
 
-            {/* 匯出按鈕下拉選單（AAQ 抽 RevenueExportMenu） */}
+            {/* 匯出按鈕下拉選單（抽 RevenueExportMenu） */}
             <RevenueExportMenu exporting={exporting} onExport={handleExport} />
           </div>
         </div>

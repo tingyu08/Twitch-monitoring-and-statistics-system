@@ -50,7 +50,7 @@ describe("getViewerTokenVersion timeout (ZW)", () => {
   });
 });
 
-// ById/ByTwitch 同 ZW 模式——factory 內 SHORT 逾時，throw
+// ById/ByTwitch 模式——factory 內 SHORT 逾時，throw
 // 不回 null，pending 清除後下次重新查詢。尺寸鎖兩側（timeoutMs），
 // 只推進滿額時間抓不到 SHORT 被改小。
 describe("viewer auth snapshot timeout (AAA)", () => {

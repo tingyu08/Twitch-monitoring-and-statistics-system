@@ -1,6 +1,6 @@
 import { readEnv } from "../config/env-schema";
 
-// P0 Optimization: 只在必要時更新 lastLiveCheckAt，減少 80% 資料庫寫入
+// Optimization: 只在必要時更新 lastLiveCheckAt，減少 80% 資料庫寫入
 export const LAST_CHECK_UPDATE_INTERVAL_MS = 5 * 60 * 1000; // 5 分鐘
 
 // 每分鐘第 30 秒執行（不是每 30 秒）。
@@ -10,7 +10,7 @@ export const CRON_JITTER_MAX_MS = readEnv("UPDATE_LIVE_STATUS_CRON_JITTER_MAX_MS
 export const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 
 // 本 job 每分鐘觸發、沒有整輪逾時旗標，任一 await 永不返回時
-// isRunning 永久卡住、後續 cron 靜默略過。比照 stream-status YL
+// isRunning 永久卡住、後續 cron 靜默略過。比照 stream-status
 // 定案：唯讀 await（warmupConnection、groupBy、findMany 分頁）加
 // withTimeout 讓該輪自己結束；寫入不可 race（write guard 串行下
 // 新輪第一次寫入照樣卡、舊輪復活可能以舊快照寫入並推播），卡住
@@ -23,7 +23,7 @@ export const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 // lock_timeout 預設 20 秒（DB_LOCK_TIMEOUT_MS，每次取鎖分開計時、
 // 多列語句可累加）以 55P03 回錯，55P03 是 transient，guard 內
 // retryDatabaseOperation 共 4 次嘗試，每個寫入子批約 84 秒才放棄
-// 並續跑下一批；整表被鎖時一個 API 批（≤100 頻道，AEK 起整批
+// 並續跑下一批；整表被鎖時一個 API 批（≤100 頻道，起整批
 // 一句 UPDATE、基礎設施錯誤不二分）約 84 秒，看門狗仍會觸發，
 // 但鎖不釋放也會自行結束、不需重啟。
 // 唯讀等鎖同理：55P03 先於 30 秒 withTimeout 回來並重試，約 84 秒。

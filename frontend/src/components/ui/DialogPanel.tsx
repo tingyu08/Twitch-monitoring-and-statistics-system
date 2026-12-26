@@ -1,6 +1,6 @@
 "use client";
 
-// AAG 新增、AAN 搬至 components/ui 並套用至全部對話框的
+// 新增、搬至 components/ui 並套用至全部對話框的
 // 共用 dialog panel。語意（role/aria-modal/aria-label）之外補齊鍵盤行為：
 // 開啟時焦點進 panel（或 initialFocusRef）、關閉時焦點回到開啟者
 // （巢狀關閉後外層 Esc 才收得到事件）、Esc 關閉（輸入法組字中與
@@ -80,7 +80,7 @@ export function DialogPanel({
     onCloseRef.current = onClose;
   });
 
-  // AAS 焦點守衛一：焦點不在 panel 內時，Esc/Tab 由 document capture 接。
+  // 焦點守衛一：焦點不在 panel 內時，Esc/Tab 由 document capture 接。
   // 焦點在 panel 內時不動作，交給下方 React onKeyDown（內層 stopPropagation
   // 的 Esc 如遊戲搜尋收結果，行為不變）。
   useEffect(() => {
@@ -104,7 +104,7 @@ export function DialogPanel({
     return () => document.removeEventListener("keydown", handleDocumentKeyDown, true);
   }, []);
 
-  // AAS 焦點守衛二：disabled/移除都伴隨 rerender，render 後焦點若掉到
+  // 焦點守衛二：disabled/移除都伴隨 rerender，render 後焦點若掉到
   // body 或停在已 disabled 元素，拉回 panel 本身（不拉到按鈕防 repeat
   // 誤觸）。只認 body/disabled，不搶背景其他元素的焦點；非最上層不動作。
   useEffect(() => {

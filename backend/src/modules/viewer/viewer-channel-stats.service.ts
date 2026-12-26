@@ -83,7 +83,7 @@ type DailyStatAggregate = Map<
 // flush increment 永不修正，修正過的日子同頁兩數不一致。不 fallback
 // daily_stats.messageCount（混源會重現不一致）；無 agg 列的日子留言數為 0。
 // 歷史日 aggs 可能含舊雙寫翻倍值（原始訊息已逾保留期無法重建），盤點
-// SQL 見 prisma/migrations/README.md AEQ 節，修正方向待使用者決定。
+// SQL 見 prisma/migrations/README.md「留言數來源盤點」節，修正方向待使用者決定。
 function aggregateStatsByDate(
   stats: Array<{ date: Date; watchSeconds: number; emoteCount: number }>,
   messageAggs: Array<{ date: Date; totalMessages: number }>

@@ -488,7 +488,7 @@ async function runSyncVideosJob(): Promise<void> {
   }
 
   const startTime = Date.now();
-  // XC 拆分：計數 state 在 try 外建立、就地修改；phase 中途拋錯時
+  // 拆分：計數 state 在 try 外建立、就地修改；phase 中途拋錯時
   // 已成功數量保留，partial 不會誤判 failure。
   let timeoutTriggered = false;
   const state: SyncVideosRunState = {

@@ -28,7 +28,7 @@ describe("hashLogId", () => {
   });
 });
 
-// DW G1：cache key/tag 進 log 只留前綴類別，id 片段 hash
+// cache key/tag 進 log 只留前綴類別，id 片段 hash
 describe("redactCacheKeyForLog", () => {
   it("keeps only the category prefix and hashes viewer/channel id segments", () => {
     const redacted = redactCacheKeyForLog("viewer:v-123456:channel:c-987654:stats:7d");

@@ -20,7 +20,7 @@ export type LifetimeStatsResponse = Schemas["LifetimeStatsResponse"];
 
 /**
  * 守衛加深（原只驗 lifetimeStats 是物件，
- * 巢狀欄位壞掉在 FootprintDashboard render 才爆）。分級比照 ACY：
+ * 巢狀欄位壞掉在 FootprintDashboard render 才爆）。分級：
  * 卡片裸讀會印 NaN/undefined 者必填；缺席只印空白或 "-" 者存在才驗
  * （loyalty 三欄、avgSessionMinutes、firstWatchedAt/mostActiveMonth
  * 可 null）；UI 未讀不驗（channelId 用網址參數、badge name/category、

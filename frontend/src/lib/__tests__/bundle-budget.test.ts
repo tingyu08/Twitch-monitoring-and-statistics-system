@@ -55,7 +55,7 @@ const BUDGETS = {
   },
 };
 
-describe("evaluateBundle (VY PERF-4 / ADW)", () => {
+describe("evaluateBundle", () => {
   it("passes when all metrics are within budget", () => {
     expect(
       evaluateBundle(

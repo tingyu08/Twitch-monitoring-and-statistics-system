@@ -713,7 +713,7 @@ describe("CacheManager", () => {
     });
   });
 
-  // ========== N2：容量計入 key 與固定開銷、lookup 不建索引 ==========
+  // ==========：容量計入 key 與固定開銷、lookup 不建索引 ==========
 
   describe("entry overhead accounting (round 6 DS N2)", () => {
     it("counts key length and fixed per-entry overhead, not only value size", () => {
@@ -827,7 +827,7 @@ describe("CacheManager", () => {
       redisCache.clear();
     });
 
-    // DW G1：Redis 失敗 WARN 不得寫出 key/tag/pattern 裡的 viewerId、channelId
+    // Redis 失敗 WARN 不得寫出 key/tag/pattern 裡的 viewerId、channelId
     it("does not log raw viewer/channel ids when Redis writes fail", async () => {
       const { logger } = jest.requireMock("../logger");
       const warn = logger.warn as jest.Mock;
@@ -1055,7 +1055,7 @@ describe("CacheManager", () => {
       redisMock.redisBumpTagVersion.mockClear();
       await redisCache.invalidateTag("viewer:v1");
       expect(redisMock.redisBumpTagVersion).toHaveBeenCalledTimes(2);
-      // PF 失效進行中計數 begin/end 順序不可交換或遺漏
+      // 失效進行中計數 begin/end 順序不可交換或遺漏
       expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(
         1,
         "viewer:v1",
@@ -1091,7 +1091,7 @@ describe("CacheManager", () => {
       expect(onFillCommitted).toHaveBeenCalledWith("fresh");
     });
 
-    // RW error 分支——version 相符短 TTL 只寫 L1 且
+    // error 分支——version 相符短 TTL 只寫 L1 且
     // 不呼叫 onFillCommitted；version 已變不寫
     it("RW error branch writes L1 only when versions still match (SH)", async () => {
       const onFillCommitted = jest.fn();
@@ -1200,7 +1200,7 @@ describe("CacheManager", () => {
       expect(redisMock.redisDeleteKeys).toHaveBeenCalledWith(["clear-key"]);
     });
 
-    it("clearLocal drops L1 entries without touching Redis (review-r6-BZ)", () => {
+    it("clearLocal drops L1 entries without touching Redis", () => {
       redisCache.set("local-only-key", "v");
       redisMock.redisDeleteKeys.mockClear();
       redisMock.redisDeleteByPrefix.mockClear();
@@ -1211,7 +1211,7 @@ describe("CacheManager", () => {
       expect(redisMock.redisDeleteByPrefix).not.toHaveBeenCalled();
     });
 
-    it("does not write a non-cacheable factory result to Redis (review-r6-BL)", async () => {
+    it("does not write a non-cacheable factory result to Redis", async () => {
       const factory = jest.fn().mockResolvedValue("partial");
       const result = await redisCache.getOrSetWithTags("bff-redis", factory, 60, ["t"], {
         shouldCache: () => false,
@@ -1220,7 +1220,7 @@ describe("CacheManager", () => {
       expect(result).toBe("partial");
       expect(redisMock.redisSetJson).not.toHaveBeenCalledWith("bff-redis", "partial", 60);
       expect(redisMock.redisTagAddKeys).not.toHaveBeenCalledWith("t", ["bff-redis"], 60);
-      // OB 後帶 tag fill 走 redisSetJsonForFill，一併斷言未呼叫
+      // 後帶 tag fill 走 redisSetJsonForFill，一併斷言未呼叫
       expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalled();
       expect(redisMock.redisReleaseLock).toHaveBeenCalled();
     });
@@ -1595,7 +1595,7 @@ describe("CacheManager", () => {
       expect(redisMock.redisGetJsonWithTtl).not.toHaveBeenCalled();
       expect(redisMock.redisSetJson).not.toHaveBeenCalled();
       expect(redisMock.redisTagAddKeys).not.toHaveBeenCalled();
-      // localOnly 也不得碰 OB 的 version 讀寫
+      // localOnly 也不得碰 version 讀寫
       expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalled();
       expect(redisMock.redisGetTagVersions).not.toHaveBeenCalled();
       expect(redisMock.redisAcquireLock).not.toHaveBeenCalled();
@@ -1618,7 +1618,7 @@ describe("CacheManager", () => {
       expect(redisMock.redisSetJson).not.toHaveBeenCalled();
     });
   });
-  // ========== YD：XC 拆分殘餘缺口（降級/競態/世代/cleanup） ==========
+  // ==========：拆分殘餘缺口（降級/競態/世代/cleanup） ==========
 
   describe("YD residual gaps", () => {
     const redisMock = jest.requireMock("../redis-client");
@@ -1754,7 +1754,7 @@ describe("CacheManager", () => {
     });
   });
 
-  // ADY 拆分接線：facade 公開匯出、單例上限與同步委派語意，
+  // 拆分接線：facade 公開匯出、單例上限與同步委派語意，
   // 拆分前後都必須成立（呼叫端零修改的證據）。
   describe("facade wiring (ADY split)", () => {
     it("exports singleton with environment-based cap and constructor default 50MB", () => {

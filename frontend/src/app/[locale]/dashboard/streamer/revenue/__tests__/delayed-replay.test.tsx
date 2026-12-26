@@ -17,7 +17,7 @@ import { HttpClientError } from "@/lib/api/httpClient";
  * 兩種錯誤路徑各一段：
  * - 產線路徑：mock httpClient 套用 options.validate（比照真
  *   httpClient finalizeResult，失敗丟 INVALID_RESPONSE），數字
- *   date 被 ACO 守衛擋下走 RevenueErrorState；切 days 先 spinner
+ * date 被守衛擋下走 RevenueErrorState；切 days 先 spinner
  *   收卡、再壞卡重掛重播（使用者觸發、ACK 結論不做寬限）。
  * - 機制段：mock 不套 validate 讓數字 date 直達元件，模擬守衛
  *   未預見的未來 render throw；尺寸到達前無錯誤卡（延遲）、
@@ -46,7 +46,7 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 
-// ACQ gate（ACO 新增本檔後平行合入）讀 auth，補 streamer
+// gate（新增本檔後平行合入）讀 auth，補 streamer
 // session 讓真 gate 掛載內容；user 物件須穩定 ref，否則 gate
 // effect 每 render setUser 新物件不收斂。只 mock auth/router
 // 邊界，validate 守衛與 recharts 真路徑不斷言外掛。

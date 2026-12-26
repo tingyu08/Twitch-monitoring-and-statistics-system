@@ -25,8 +25,8 @@ export default defineConfig({
   testDir: "./e2e",
   // CI 跑 e2e/ 下全部 spec（以前 ci.yml 逐一列檔名，
   // 新增 spec 不會跑也沒提示、改名會無聲消失）。cross-browser 曾因 mock
-  // 缺 contentType 讓儀表板卡載入而被 testIgnore 排除，ZR 修好 mock 與
-  // 假綠斷言後移除排除，chromium 進 CI 阻擋 job；AEB 起 firefox/webkit
+  // 缺 contentType 讓儀表板卡載入而被 testIgnore 排除，修好 mock 與
+  // 假綠斷言後移除排除，chromium 進 CI 阻擋 job；起 firefox/webkit
   // 由 e2e-nightly.yml 每日全跑（PR 只在 e2e 相關路徑變更時跑）。
   fullyParallel: true,
   forbidOnly: !!process.env.CI,

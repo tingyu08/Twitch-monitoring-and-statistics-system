@@ -2,7 +2,7 @@
  * errors.ts 單元測試
  *
  * 測試範圍：
- * - AppError 子類別的建構與屬性（HT 後僅剩實際使用的類別）
+ * - AppError 子類別的建構與屬性（僅剩實際使用的類別）
  */
 
 import { AppError, BadRequestError, ForbiddenError, NotFoundError } from "../errors";

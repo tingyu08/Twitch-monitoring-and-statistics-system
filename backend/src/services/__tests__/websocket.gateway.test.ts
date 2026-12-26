@@ -305,10 +305,10 @@ describe("WebSocketGateway", () => {
     const handlers: Record<string, (...args: unknown[]) => void> = {};
     const socket = {
       id: "sock-1",
-      // Since e4efefb (H1) the io.use auth middleware stores the verified viewerId in
-      // socket.data and handleConnection reads it (websocket.gateway.ts:139).
+      // Since e4efefb  the io.use auth middleware stores the verified viewerId in
+      // socket.data and handleConnection reads it (websocket.gateway.ts).
       data: { viewerId: "v1", tokenVersion: 1 },
-      // H1 room-flood limit reads socket.rooms (websocket.gateway.ts:149-150).
+      // room-flood limit reads socket.rooms (websocket.gateway.ts).
       rooms: new Set<string>(),
       on: jest.fn((event: string, cb: (...args: unknown[]) => void) => {
         handlers[event] = cb;

@@ -4,7 +4,7 @@
  * 以 --stdin 把探針原始碼餵給真 eslint.config.mjs，確認 no-restricted-syntax
  * selector 真的會觸發、也不誤擋合法寫法。
  *
- * ZA 修復 XJ type-aware 整合後探針全滅：探針是虛擬檔名（src/__*_probe__.ts），
+ * 修復 type-aware 整合後探針全滅：探針是虛擬檔名（src/__*_probe__.ts），
  * 不在 tsconfig.test.json 的 TS program 內，type-aware parser 直接報
  * ruleId=null 的 fatal 錯誤，selector 從未被驗證（flags 全紅、allows 空過），
  * 且每案 spawn eslint 重建 program 耗時數百秒。故 CLI 只覆寫 type-aware

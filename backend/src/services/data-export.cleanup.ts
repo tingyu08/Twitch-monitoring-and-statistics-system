@@ -1,5 +1,5 @@
 /**
- * Data Export 過期/孤兒檔案清理（AEF 自 data-export.service 拆出）。
+ * Data Export 過期/孤兒檔案清理（自 data-export.service 拆出）。
  */
 import { prisma } from "../db/prisma";
 import * as fs from "fs";

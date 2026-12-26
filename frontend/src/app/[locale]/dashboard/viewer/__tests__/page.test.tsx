@@ -124,7 +124,7 @@ describe("ViewerDashboardPage", () => {
   });
 
   // 無資料首載失敗後輪詢 refetch（真 QueryClient，mock
-  // useChannels 測不到 RQ 清 error 回 pending）：refetch 進行中
+  // useChannels 測不到清 error 回 pending）：refetch 進行中
   // banner 同節點保留 role=alert、不翻整頁 spinner、空狀態保留
   // loadFailed；再失敗同節點不重掛不重播。拿掉 retained 或
   // spinner 抑制即紅。
@@ -157,7 +157,7 @@ describe("ViewerDashboardPage", () => {
     const banner = await screen.findByRole("alert");
     expect(screen.getByText("viewer.loadFailed")).toBeInTheDocument();
 
-    // 模擬輪詢 refetch：RQ 清 error 回 pending 的那段期間
+    // 模擬輪詢 refetch：清 error 回 pending 的那段期間
     act(() => {
       void queryClient.invalidateQueries({ queryKey: ["viewer", "channels"] });
     });
@@ -258,7 +258,7 @@ describe("ViewerDashboardPage", () => {
       loading: false,
     });
     resetChannelsRateLimitForTests();
-    // RQ 通知排程走 queueMicrotask，全假會卡首載 spinner
+    // 通知排程走 queueMicrotask，全假會卡首載 spinner
     jest.useFakeTimers({ doNotFake: ["queueMicrotask", "nextTick"] });
     try {
       renderWithQueryClient(<ViewerDashboardPage />);

@@ -38,7 +38,7 @@ jest.mock("../../utils/logger", () => ({
 }));
 
 // mock 帶真重試語意（可重試錯誤重跑 operation），
-// 否則 cheer create 改回包重試也測不出來（FS regression 防護）
+// 否則 cheer create 改回包重試也測不出來（regression 防護）
 jest.mock("../../utils/db-retry", () => ({
   retryDatabaseOperation: async (operation: () => Promise<unknown>) => {
     try {
@@ -244,7 +244,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
     }
   });
 
-  // 已進入交易 callback 後的暫時性錯誤不重試（FS，COMMIT 結果不明）
+  // 已進入交易 callback 後的暫時性錯誤不重試（COMMIT 結果不明）
   it("does not retry cheer after entering the transaction (VB/FS)", async () => {
     const transient = Object.assign(new Error("can't reach database server"), { code: "P1001" });
     db.cheerEvent.create.mockRejectedValue(transient);
@@ -260,7 +260,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
   });
 
   // $transaction 在 callback 進入前失敗（取連線逾時）原本 mock 一律
-  // 直接執行 callback 從未發生；SE 內層重試後應只寫入一次。
+  // 直接執行 callback 從未發生；內層重試後應只寫入一次。
   it("retries cheer when $transaction fails before entering callback (VE)", async () => {
     jest.useFakeTimers();
     try {
@@ -589,7 +589,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     await service.subscribeToChannel("b1", "b1");
     const oldOnline = created.find((c) => c.topic === "stream.online")!.sub;
     const oldOffline = created.find((c) => c.topic === "stream.offline")!.sub;
-    expect(service.subscriptionObjects.get("b1")).toHaveLength(3); // WL job 模式不訂 channel.update
+    expect(service.subscriptionObjects.get("b1")).toHaveLength(3); // job 模式不訂 channel.update
 
     await service.subscribeToChannel("b1", undefined, new Set(["stream.online"]));
 
@@ -655,7 +655,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
   });
 
   // 無 bits:read 授權證據的外部頻道只訂核心 topic，不打必定 403 的
-  // cheer；有 active bits:read token 的頻道多訂 cheer（WL job 模式不訂 channel.update）
+  // cheer；有 active bits:read token 的頻道多訂 cheer（job 模式不訂 channel.update）
   it("skips cheer for channels without bits:read authorization (VG)", async () => {
     db.channel.findMany.mockResolvedValue([
       { twitchChannelId: "ext1", channelName: "ext1", streamer: null },
@@ -735,7 +735,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.cheerForbiddenAt.has("b1")).toBe(false);
   });
 
-  // XF 拆分前補覆蓋：遠端回空陣列（非抓取失敗）且 entry 已逾 10 分鐘，
+  // 拆分前補覆蓋：遠端回空陣列（非抓取失敗）且 entry 已逾 10 分鐘，
   // 同頻道多個 topic 遺失要全部補訂，移除 entry 不可把先移除的寫回
   it("resubscribes all topics when remote list is empty (XF)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -2215,7 +2215,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
     }
   });
 
-  // TQ webhook 入口守衛與 callbackUrlPrefix 組字要有真 express 測試，
+  // webhook 入口守衛與 callbackUrlPrefix 組字要有真 express 測試，
   // 否則兩個 app.post 全刪測試仍綠（匿名刪訂閱/無簽名大 body 防護失效無人知）
   it("guards webhook entry points and builds callbackUrlPrefix (UU)", async () => {
     const { importTwurpleApi, importTwurpleEventSub } = jest.requireMock(

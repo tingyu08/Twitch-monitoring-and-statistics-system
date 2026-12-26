@@ -1,5 +1,5 @@
 /**
- * Heartbeat 區間聯集與純聚合（ADX 拆分自 heartbeat-ingest.service）。
+ * Heartbeat 區間聯集與純聚合（拆分自 heartbeat-ingest.service）。
  * 時數裁剪/聚合語意逐字搬移、未做任何調整（合併規則待拍板）。
  */
 

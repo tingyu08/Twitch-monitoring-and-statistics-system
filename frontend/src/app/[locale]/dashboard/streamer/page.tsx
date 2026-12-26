@@ -79,7 +79,7 @@ export default function StreamerDashboard() {
   const tRoot = useTranslations();
   const { preferences, togglePreference, isLoaded, visibleCount } = useUiPreferences();
   const { user, loading, error, logout, authUnknown } = useStreamerAuthGate(t);
-  // gate 轉錯誤（登出/身分不符）後 user 刻意不清（ACN alert
+  // gate 轉錯誤（登出/身分不符）後 user 刻意不清（alert
   // 判斷），但 bootstrap 與圖表 query 要停抓，比照 revenue/videos
   // 內容卸載；alert 判斷與 profile header 續用原 user。
   const activeUser = error ? null : user;

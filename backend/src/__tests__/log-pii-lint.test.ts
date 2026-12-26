@@ -5,7 +5,7 @@
  */
 import { lintProbe } from "../../test-helpers/lint-probe";
 
-describe("log PII lint rule (DP)", () => {
+describe("log PII lint rule", () => {
   jest.setTimeout(30000);
 
   it.each([
@@ -32,7 +32,7 @@ describe("log PII lint rule (DP)", () => {
       userDisplayName: string;\n${call}\n`;
     const messages = lintProbe("src/__dp_probe__.ts", source);
     expect(messages.length).toBeGreaterThan(0);
-    expect(messages[0]!.message).toContain("DP");
+    expect(messages[0]!.message).toContain("不得帶 viewerId");
   });
 
   it.each([
@@ -43,7 +43,6 @@ describe("log PII lint rule (DP)", () => {
     // 啟動快取預熱的寫法
     ["hashed indexed batch[index]", 'logger.warn("A", `x ${hashLogId(batch[index])}`);'],
     ["hashed string-indexed", 'logger.warn("A", `x ${hashLogId(row["viewerId"])}`);'],
-    // ES
     ["hashed broadcasterId", 'logger.info("A", `x ${hashLogId(event.broadcasterId)}`);'],
     ["debug broadcasterDisplayName", 'logger.debug("A", `x ${event.broadcasterDisplayName}`);'],
   ])("allows %s", (_name, call) => {

@@ -389,7 +389,7 @@ describe("StreamerDashboardPage", () => {
       "https://twitch.tv/test"
     );
 
-    // AAL 特徵：帳號資訊標籤與值同列配對、avatar 與 welcome 名稱
+    // 特徵：帳號資訊標籤與值同列配對、avatar 與 welcome 名稱
     expect(screen.getByText("displayName").parentElement).toHaveTextContent("Test Streamer");
     expect(screen.getByText("twitchId").parentElement).toHaveTextContent("123");
     expect(screen.getByText("systemId").parentElement).toHaveTextContent("abc");
@@ -402,7 +402,7 @@ describe("StreamerDashboardPage", () => {
     );
     expect(screen.getByTestId("user-avatar")).toHaveAttribute("alt", "Profile");
     expect(screen.getByText('welcome:{"name":"Test Streamer"}')).toBeInTheDocument();
-    // AAL 特徵：DisplayPreferences 收到 uiPrefs、toggle 傳遞（compact prop 已刪）
+    // 特徵：DisplayPreferences 收到 uiPrefs、toggle 傳遞（compact prop 已刪）
     expect(displayPreferencesProps.preferences).toEqual({
       showSummaryCards: true,
       showTimeSeriesChart: true,
@@ -437,7 +437,7 @@ describe("StreamerDashboardPage", () => {
     expect(streamSettingsEditorProps?.isOpen).toBe(true);
     await user.click(closeSettings);
     expect(streamSettingsEditorProps?.isOpen).toBe(false);
-    // AAL 特徵：bootstrap 只抓一次（effect 依賴不含 chartRange 等）
+    // 特徵：bootstrap 只抓一次（effect 依賴不含 chartRange 等）
     expect(global.fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -713,7 +713,7 @@ describe("StreamerDashboardPage", () => {
     expect(mockInvalidateQueries).not.toHaveBeenCalled();
   });
 
-  // AAL 特徵：authUnknown 時不導頁、不顯示錯誤、維持載入；
+  // 特徵：authUnknown 時不導頁、不顯示錯誤、維持載入；
   // 比照 wrapper/settings/footprint 顯示重試文案而非無字 spinner
   it("does not redirect or show an error while auth is unknown", async () => {
     mockAuthUser = null;
@@ -743,7 +743,7 @@ describe("StreamerDashboardPage", () => {
   });
 
   // gate 轉錯誤（登出）後圖表 query 停用，比照 revenue/videos
-  // 內容卸載停抓；gate user 不清（ACN alert 判斷不受影響）
+  // 內容卸載停抓；gate user 不清（alert 判斷不受影響）
   it("disables chart queries after logout flips the gate to error", async () => {
     const { rerender } = render(<StreamerDashboard />);
     await waitFor(() => {
@@ -785,7 +785,7 @@ describe("StreamerDashboardPage", () => {
     expect(chartEnabledCalls).not.toContain(true);
   });
 
-  // AAL 特徵：bootstrap 未完成且圖表無資料時顯示 loading，完成後才顯示空狀態
+  // 特徵：bootstrap 未完成且圖表無資料時顯示 loading，完成後才顯示空狀態
   it("shows chart loading until bootstrap settles, then empty states", async () => {
     let resolveBootstrap: ((value: unknown) => void) | undefined;
     (global.fetch as jest.Mock).mockImplementationOnce(
@@ -837,7 +837,7 @@ describe("StreamerDashboardPage", () => {
     expect(screen.getByText("summary-enabled")).toBeInTheDocument();
   });
 
-  // AAL 特徵：limited banner 只在 0 < current < min 時顯示
+  // 特徵：limited banner 只在 0 < current < min 時顯示
   it("shows the data-limited banner only between zero and the minimum", async () => {
     mockSubscriptionTrend = { ...mockSubscriptionTrend, currentDataDays: 7, minDataDays: 7 };
     const { rerender } = render(<StreamerDashboard />);
@@ -855,7 +855,7 @@ describe("StreamerDashboardPage", () => {
     expect(screen.getByText("limited:6/7")).toBeInTheDocument();
   });
 
-  // AAL 特徵：圖表 error 的 retry 點擊呼叫各自的 refresh
+  // 特徵：圖表 error 的 retry 點擊呼叫各自的 refresh
   it("wires chart error retry buttons to each query refresh", async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     const timeRefresh = jest.fn();
@@ -893,7 +893,7 @@ describe("StreamerDashboardPage", () => {
     expect(subRefresh).toHaveBeenCalledTimes(1);
   });
 
-  // AAL 特徵：granularity 狀態在頁面，隱藏再顯示時序區塊不重置
+  // 特徵：granularity 狀態在頁面，隱藏再顯示時序區塊不重置
   it("keeps granularity when the time series section is hidden and shown again", async () => {
     const { rerender } = render(<StreamerDashboard />);
     await waitFor(() => {
@@ -927,7 +927,7 @@ describe("StreamerDashboardPage", () => {
     await waitFor(() => {
       expect(mockWarn).toHaveBeenCalledWith("Dashboard role mismatch", { userId: null });
     });
-    // AAL 特徵：角色不符也要導回首頁（不能只靠前一案的 push 斷言）
+    // 特徵：角色不符也要導回首頁（不能只靠前一案的 push 斷言）
     expect(mockPush).toHaveBeenCalledWith("/");
   });
 });

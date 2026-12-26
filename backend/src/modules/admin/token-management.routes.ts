@@ -80,7 +80,7 @@ router.post(
  * POST /api/admin/tokens/recover-invalid
  * 一次性修復被誤標為 invalid 的 Token
  * 對有 refreshToken 的 invalid token 逐筆試刷新，成功就改回 active。
- * 不放進每日排程，只手動觸發；進行中重複觸發接回同一輪（AAO 防重入），
+ * 不放進每日排程，只手動觸發；進行中重複觸發接回同一輪（防重入），
  * 逾時／基礎設施 DB 錯誤中止整輪回 500，已恢復者重跑不會再撈到。
  */
 router.post(

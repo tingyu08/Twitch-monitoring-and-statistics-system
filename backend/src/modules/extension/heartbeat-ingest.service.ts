@@ -5,9 +5,9 @@
  * extension.controller；server.ts 關機排水直接 import 本檔，
  * 不再經 controller。
  *
- * P0 Security: viewerId 由 JWT 驗證而來（middleware），不信任 client 自報。
+ * Security: viewerId 由 JWT 驗證而來（middleware），不信任 client 自報。
  *
- * ADX 拆分：本檔保留入站編排（resolve/ingest/reset）並 re-export
+ * 拆分：本檔保留入站編排（resolve/ingest/reset）並 re-export
  * 公開 API，實作依職責分至 heartbeat-ingest.types（型別）、
  * -config（常數）、-aggregation（區間聯集/純聚合）、
  * -channel.service（channelId 快取）、-dedup（記憶體 dedup）、

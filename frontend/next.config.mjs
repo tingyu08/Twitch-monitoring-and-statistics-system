@@ -55,7 +55,7 @@ const nextConfig = {
   },
   // 防點擊劫持（X-Frame-Options + frame-ancestors）。
   // 完整靜態 CSP（見 csp.js 盤點註解）；後端 origin 走
-  // AER 統一公開順序（與 socket 一致，改 env 需重新 build 才生效）。
+  // 統一公開順序（與 socket 一致，改 env 需重新 build 才生效）。
   // nosniff / Referrer-Policy / Permissions-Policy
   // 一併由 csp.js 的 buildSecurityHeaders 產生，測試驗同一份清單。
   // nonce 版 CSP 以 Report-Only 由 src/proxy.ts

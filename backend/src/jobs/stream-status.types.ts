@@ -94,7 +94,7 @@ export interface LiveStreamInfo {
 /** createStreamSession 結果，呼叫端據此計數（見 handleLiveChannel）。 */
 export type CreateSessionOutcome = "created" | "reopened" | "alreadyOpen" | "aborted";
 
-/** XC 拆分：逐頻道處理共用狀態，result/runStats 一律就地修改（並行計數）。 */
+/** 拆分：逐頻道處理共用狀態，result/runStats 一律就地修改（並行計數）。 */
 export interface ChannelProcessContext {
   result: StreamStatusResult;
   runStats: StreamStatusRunStats;

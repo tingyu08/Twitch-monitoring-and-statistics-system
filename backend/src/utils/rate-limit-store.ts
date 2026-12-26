@@ -129,7 +129,7 @@ export function createRateLimitStore(prefix: string): LazyRateLimitStore {
   return new LazyRateLimitStore(prefix);
 }
 
-// #7：apiLimiter 是掛在 "/api" 之下的（app.use("/api", apiLimiter)），
+// apiLimiter 是掛在 "/api" 之下的（app.use("/api", apiLimiter)），
 // 所以 skip 裡的 req.path 已經被剝掉 "/api" 前綴（例如 "/extension/heartbeat"、
 // "/health"）。舊寫法 req.path.startsWith("/api/health") 永遠比對不到，是既有 bug。
 // extension 路由（/extension、/sync）有自己專屬的 limiter，要跳過共用 limiter。
@@ -143,7 +143,7 @@ export function shouldSkipApiRateLimit(path: string): boolean {
   if (path === "/health" || path === "/health/ping") {
     return true;
   }
-  // AI-1：refresh 有專屬 viewer-session limiter；若再疊共用
+  // refresh 有專屬 viewer-session limiter；若再疊共用
   // apiLimiter，Vercel egress IP 共用額度仍會讓使用者被登出。
   if (path === "/auth/refresh" || path === "/auth/logout") {
     // 登出不可被共用額度擋下撤銷

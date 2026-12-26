@@ -336,10 +336,10 @@ describe("viewerDashboard.helpers", () => {
         currentViewerCount: 0,
         currentStreamStartedAt: undefined,
       });
-      expect(typeof applyStreamOfflineUpdate(channel).liveStatusAt).toBe("number"); // UP
+      expect(typeof applyStreamOfflineUpdate(channel).liveStatusAt).toBe("number");
       expect(typeof applyStreamOnlineUpdate({ ...channel, isLive: false }, {}).liveStatusAt).toBe(
         "number"
-      ); // UP
+      );
     });
 
     it("returns updated object when offline but currentViewerCount is non-zero", () => {

@@ -5,7 +5,7 @@
  * - EventSubSubscription._twitchSubscriptionData（有值 = Twitch 端訂閱存在）
  * - EventSubSubscription.verified
  * - EventSubBase._dropTwitchSubscription（清本機訂閱索引）
- * - EventSubBase._twitchSubscriptions（YM adopt 健康列填入 resume 快取）
+ * - EventSubBase._twitchSubscriptions（adopt 健康列填入 resume 快取）
  * - HelixEventSubSubscription._transport（callback 後綴比對）
  * 小版更名會讓存活判斷誤判全部失效，所以 backend/package.json
  * 鎖定確切版本，升級時本測試先對真實安裝的套件驗證成員還在。

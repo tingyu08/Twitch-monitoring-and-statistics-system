@@ -1,6 +1,6 @@
 /**
  * Extension Authentication Middleware
- * P0 Security: Use dedicated JWT instead of raw viewerId
+ * Security: Use dedicated JWT instead of raw viewerId
  */
 
 import { sendError } from "../../utils/error-response";
@@ -17,7 +17,7 @@ export interface ExtensionAuthRequest<
 > extends Request<import("express-serve-static-core").ParamsDictionary, unknown, ReqBody> {
   extensionUser?: {
     viewerId: string;
-    // #8：middleware 已查過 snapshot，直接掛上來，handler 不用再查一次
+    // middleware 已查過 snapshot，直接掛上來，handler 不用再查一次
     collectionPaused?: boolean;
   };
 }
@@ -52,7 +52,7 @@ export async function extensionAuthMiddleware(
       return;
     }
 
-    // P1 Fix: Validate that viewer exists and tokenVersion matches
+    // Validate that viewer exists and tokenVersion matches
     const viewer = await getViewerAuthSnapshotById(payload.viewerId);
 
     if (!viewer) {
@@ -60,7 +60,7 @@ export async function extensionAuthMiddleware(
       return;
     }
 
-    // P1 Fix: 驗證 tokenVersion，確保登出後舊 token 失效
+    // 驗證 tokenVersion，確保登出後舊 token 失效
     if (payload.tokenVersion !== viewer.tokenVersion) {
       sendError(res, 401, "AUTH_TOKEN_INVALIDATED", "Token has been invalidated");
       return;

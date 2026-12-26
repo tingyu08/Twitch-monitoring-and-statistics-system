@@ -15,7 +15,7 @@ import { useStreamerAuthGate } from "./useStreamerAuthGate";
 // 抓取延後到 getMe 解析（站內導覽 auth 已解析、只多一幀）。
 // authUnknown 顯示重試文案（比照首頁/viewer/settings/footprint），
 // 不用無字 spinner 掛到後端恢復。className 供寫死深底的 revenue
-// 頁讓 gate 畫面同底色（ACD 的 dark 一併傳入）。
+// 頁讓 gate 畫面同底色（dark 一併傳入）。
 export function StreamerAuthGate({
   children,
   className = "",

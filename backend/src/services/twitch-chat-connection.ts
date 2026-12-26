@@ -66,7 +66,7 @@ export class ChatConnectionManager {
   // 記錄。實例層跨 initialize 存活（登入後 30 秒的 initialize
   // 可能早於 5 分鐘背景重試，區域集合會被清空誤標）；disconnect
   // 不清——晚到回應不因斷線消失。CHAT_RETRY_DELAY_MS 內同 token
-  // 的 auth 錯誤不當失效證據（比照 ABS），期滿後單純 auth 照標。
+  // 的 auth 錯誤不當失效證據，期滿後單純 auth 照標。
   lastAmbiguousInit: { tokenId: string; at: number } | null = null;
 
   constructor(
@@ -76,7 +76,7 @@ export class ChatConnectionManager {
 
   // initialize 抽出。查詢失敗照原樣往外拋（不加 catch）。
   // 唯讀查詢包 30 秒逾時——語句執行中卡死時 initializing
-  // 永遠 true、重登入與背景重試全空轉。AEM：主池
+  // 永遠 true、重登入與背景重試全空轉。主池
   // statement_timeout 預設 60 秒封頂，但 30 秒 app 逾時先釋放
   // initializing；env 設 0 且 role 無預設或網路停滯時無 DB 封頂。
   // 逾時比照既有 DB 錯誤往外拋（此路徑不排重試、
@@ -204,7 +204,7 @@ export class ChatConnectionManager {
           return; // 成功則直接返回
         } catch (error) {
           // 逾時歧義期間的 auth 錯誤可能是自己第一次請求
-          // 輪替掉舊 refresh 的結果（列上仍舊值，AAR 守衛擋不住），
+          // 輪替掉舊 refresh 的結果（列上仍舊值，守衛擋不住），
           // 不標 INVALID、走既有退避重試；下一圈 pick 重讀列，
           // 晚到 onRefresh 已落庫就拿到新 pair。auth 錯誤不刷新
           // 歧義時刻，否則永不收斂。
@@ -281,7 +281,7 @@ export class ChatConnectionManager {
     // 只在換上新 client 時才換（見 initializeInternal），
     // 否則重試會被「已連線且新 token active」守衛擋下永不重建。
     // 歧義 auth 的原始 Error 可能帶 token 端點 URL
-    // （refresh 明文），收尾只記分類（比照 DK）。
+    // （refresh 明文），收尾只記分類。
     logger.error(
       "Twurple Chat",
       "連接 Twitch Chat 失敗",
@@ -346,7 +346,7 @@ export class ChatConnectionManager {
       // 寫入包 30 秒逾時——auth 失敗換 token 迴圈 await
       // 這裡，卡住擋 initialize 且 initializing 不清；逾時走
       // 既有 catch 只 log（本輪 triedTokenIds 已排除該 token，
-      // 下輪可能再挑到、再標）。AAR：世代守衛寫入，逾時後晚到
+      // 下輪可能再挑到、再標）。世代守衛寫入，逾時後晚到
       // 的寫入也只在列上 refresh 仍是已知值且非 REVOKED 時生效，
       // 不蓋別路徑新 pair/手動狀態；重新登入刪舊列建新 id，
       // 晚到打不到新 token。列消失 outcome=missing 不再 P2025。
@@ -400,7 +400,7 @@ export class ChatConnectionManager {
     const refreshToken = decryptToken(tokenRecord.refreshToken);
 
     // onRefresh 落庫統一走工廠（欄位見 token-persistence）
-    // 刷新失敗回調經工廠註冊（AAR 附世代集合）：之前 provider
+    // 刷新失敗回調經工廠註冊（附世代集合）：之前 provider
     // 沒有註冊這個，刷新失敗時只會靜默斷線、DB 狀態不更新。
     const authProvider = await createRefreshingAuthProvider({
       clientId,
@@ -491,7 +491,7 @@ export class ChatConnectionManager {
     error: Error,
     knownRefreshTokens: ReadonlySet<string | null>
   ): Promise<void> {
-    // 舊 client 的 authProvider 失敗不能斷掉新 client（AM handler 身分檢查）
+    // 舊 client 的 authProvider 失敗不能斷掉新 client（handler 身分檢查）
     if (this.state.currentTokenId !== tokenId) return;
     // 原始 Error 會帶 client_secret/refresh_token，只記 name/statusCode
     logger.error("Twurple Chat", "Token 刷新失敗", describeTwitchError(error));
@@ -506,7 +506,7 @@ export class ChatConnectionManager {
   }
 
   /**
-   * IRC 驗證失敗的處理（5）：把目前這筆 token 標 INVALID、
+   * IRC 驗證失敗的處理：把目前這筆 token 標 INVALID、
    * 停掉 Twurple 自己的重試迴圈、排背景重選。可能連續觸發多次，只處理第一次。
    */
   async handleAuthenticationFailure(
@@ -523,7 +523,7 @@ export class ChatConnectionManager {
       // await 期間若已換 token，不可斷新 client / 標新 token
       if (tokenId !== this.state.currentTokenId) return;
       if (tokenId) {
-        // 先嘗試 refresh，只有 refresh token 確定失效才標 INVALID（H2 原則）
+        // 先嘗試 refresh，只有 refresh token 確定失效才標 INVALID（原則）
         let attemptedRefreshCipher: string | null = null;
         try {
           // 唯讀查詢包 30 秒逾時——卡住時 handlingAuthFailure
@@ -578,7 +578,7 @@ export class ChatConnectionManager {
     }
     this.state.currentTokenId = null;
 
-    // P1 Memory: Clear cleanup interval
+    // Memory: Clear cleanup interval
     this.deps.stopCleanupInterval();
 
     if (this.state.chatClient) {
@@ -593,7 +593,7 @@ export class ChatConnectionManager {
       this.state.reconnectInFlight = false;
       this.state.pendingJoins.clear();
       this.state.channels.clear();
-      // P1 Memory: Clear heat tracking Maps on disconnect
+      // Memory: Clear heat tracking Maps on disconnect
       this.deps.clearHeatData();
       try {
         client.quit();

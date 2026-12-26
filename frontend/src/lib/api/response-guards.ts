@@ -1,12 +1,12 @@
 /**
  * httpClient 回應守衛的共用原語。
  *
- * WJ 先在 auth/隱私端點以手寫守衛先行（6/41 處呼叫），其餘消費回應
+ * 先在 auth/隱私端點以手寫守衛先行（6/41 處呼叫），其餘消費回應
  * 的呼叫形狀錯誤時會靜默變成空清單/空表單/render 錯誤。本檔提供
  * 寧寬勿嚴的原語：只驗 UI 依賴的錨點欄位與「存在才驗型別」的
  * optional 欄位，允許額外欄位與子集回應（e2e mock、後端變體）；
  * 形狀全錯（HTML、{}、陣列/物件互換）仍擋得住。frontend 無 zod，
- * 不為此加相依（同 WJ 理由）。
+ * 不為此加相依（理由）。
  */
 export function isRecord(data: unknown): data is Record<string, unknown> {
   return !!data && typeof data === "object" && !Array.isArray(data);

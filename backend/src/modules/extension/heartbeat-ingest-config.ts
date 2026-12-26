@@ -1,5 +1,5 @@
 /**
- * Heartbeat ingest 常數（ADX 拆分自 heartbeat-ingest.service）。
+ * Heartbeat ingest 常數（拆分自 heartbeat-ingest.service）。
  * 模組頂層 readEnv 讀取，時機與拆分前相同（不可改延遲讀取，
  * env-example-coverage 以 regex 掃 readEnv 字面寫法）。
  */
@@ -34,5 +34,5 @@ export const HEARTBEAT_DAILY_VIEWER_CAP_SECONDS = readEnv("HEARTBEAT_DAILY_VIEWE
 export const HEARTBEAT_BUFFER_MAX_SIZE = readEnv("HEARTBEAT_BUFFER_MAX_SIZE");
 // 連續失敗這麼多次後，二分拆批重試以隔離毒丸（見 attemptFlushWithBisect）。
 export const HEARTBEAT_FLUSH_POISON_BISECT_AFTER = 5;
-// advisory lock 見 utils/viewer-write-lock（KT 起與訊息 flush、lifetime
+// advisory lock 見 utils/viewer-write-lock（與訊息 flush、lifetime
 // 完整重算共用同一把 per-viewer 鎖）。

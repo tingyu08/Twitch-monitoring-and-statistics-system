@@ -168,7 +168,7 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
     ]);
   });
 
-  it("第 6 輪審查 BT：下界之前的資料完全不動（由水印保證已處理過）", async () => {
+  it("下界之前的資料完全不動（由水印保證已處理過）", async () => {
     await insertMetric("old-1", "session-old", "2026-09-10T10:00:00", 10);
     await insertMetric("old-2", "session-old", "2026-09-10T10:30:00", 30);
     await insertMetric("in-1", "session-in", "2026-09-20T10:00:00", 10);
@@ -179,7 +179,7 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
     expect((await rowsOf("session-in")).map((r) => r.viewerCount)).toEqual([20]);
   });
 
-  it("第 6 輪審查 BT：範圍查詢可走 timestamp 索引", async () => {
+  it("範圍查詢可走 timestamp 索引", async () => {
     await client.query(`CREATE INDEX ON stream_metrics ("timestamp")`);
     await client.query(`SET enable_seqscan = off`);
     try {

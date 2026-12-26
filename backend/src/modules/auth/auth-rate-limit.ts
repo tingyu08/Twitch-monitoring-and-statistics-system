@@ -28,7 +28,7 @@ function viewerSessionKey(
 }
 
 /**
- * AI-1：前端經 Vercel rewrite / route handler 打後端時，
+ *前端經 Vercel rewrite / route handler 打後端時，
  * 後端看到的來源 IP 可能是共用 egress IP。已登入 API 改以驗證過的
  * viewer session 為限流 key；匿名或偽造 token 仍回到 IP key。
  */

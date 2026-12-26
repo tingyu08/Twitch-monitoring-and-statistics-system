@@ -2,7 +2,7 @@
  * Display Preferences Component
  *
  * 顯示設定面板，讓用戶控制儀表板各區塊的顯示/隱藏
- * Story 1.5: 實況主儀表板 UX 偏好設定
+ * Story 1.5: 實況主儀表板偏好設定
  */
 
 "use client";
@@ -58,7 +58,7 @@ function Toggle({
   icon: string;
   id: string;
 }) {
-  // aria-describedby 指可見說明（比照 PrivacyToggleRow ADB）；
+  // aria-describedby 指可見說明（PrivacyToggleRow）；
   // 原 sr-only「Enabled/Disabled {label}」硬編碼英文且與 checkbox
   // 原生 checked 播報重複，刪除而非翻譯，說明改由 describedby 播報。
   return (
@@ -170,7 +170,7 @@ export function DisplayPreferences({ preferences, onToggle }: DisplayPreferences
   const visibleCount = PREFERENCE_ITEMS.filter((item) => preferences[item.key]).length;
   const totalCount = PREFERENCE_ITEMS.length;
 
-  // 版面抽成同檔子元件（行數上限）；ADF 刪非 compact 後僅剩此版面。
+  // 版面抽成同檔子元件（行數上限）；刪非 compact 後僅剩此版面。
   return (
     <DisplayPreferencesPanel
       translatedItems={translatedItems}
@@ -203,7 +203,7 @@ interface DisplayPreferencesPanelProps {
 }
 
 // 自 DisplayPreferences 抽出（行數上限），JSX 逐字搬移；
-// t 在子元件各自取，不經 props 傳遞。ADF：原 Compact 版面，
+// t 在子元件各自取，不經 props 傳遞。原 Compact 版面，
 // 非 compact 刪除後改名 Panel。
 function DisplayPreferencesPanel({
   translatedItems,

@@ -33,7 +33,7 @@ const TARGET_FLUSH_SIZE = 5000;
 // 的隔天優先，不會 starvation。常數即可：這是記憶體安全閥，不是運維調參。
 const STALE_TARGET_LIMIT = 20000;
 
-// P0 Fix: 限制並行度，避免同時發送過多 DB 查詢
+// 限制並行度，避免同時發送過多 DB 查詢
 const CONCURRENCY_LIMIT = 5;
 // 只管每日增量 cron：全量（fullUpdate）是離線腳本人工確認後執行，
 // 不受時限截斷（見 runLifetimeStatsUpdate）。
@@ -59,7 +59,7 @@ const CHECKPOINT_OVERLAP_MS = 60 * 60 * 1000;
 const BACKFILL_BUDGET_RATIO = 0.4;
 const STALE_BUDGET_RATIO = 0.6;
 
-// P2 Fix: 防止重疊執行（封裝為 object，避免模組級可變原始值）
+// 防止重疊執行（封裝為 object，避免模組級可變原始值）
 const lifetimeStatsState = { isRunning: false };
 
 function appendPairTarget(targets: Set<string>, viewerId: string, channelId: string): void {
@@ -153,7 +153,7 @@ async function collectTargetsFromMessageAgg(
  * 的欄位：viewer 停看之後沒有新資料，這些值永遠不會下降。
  * - streak 將斷：currentStreakDays > 0 且最後活動日（daily_stats ∪ message_daily_aggs
  *   的最大 date）早於昨天 UTC 午夜（或沒有活動）。重算後 streak 歸零就自然離開集合。
- *   以前用 lastWatchedAt 判斷，但 CJ 之後 lastWatchedAt 只計觀看日，
+ * 以前用 lastWatchedAt 判斷，但之後 lastWatchedAt 只計觀看日，
  *   streak 卻是「任何活動日」，純聊天的連續天數會被每天誤判 stale；改用與 aggregator
  *   streak 相同的 active_dates 定義。
  * - activeDays 不一致：直接用與 aggregator 相同定義重算最近 90 天的
@@ -203,7 +203,7 @@ async function collectStaleTargets(
         ON c."viewerId" = ls."viewerId" AND c."channelId" = ls."channelId"
       WHERE COALESCE(c.cnt30, 0) <> ls."activeDaysLast30"
          OR COALESCE(c.cnt90, 0) <> ls."activeDaysLast90"
-         -- 第 6 輪審查 DU：streak 將斷 = 最後活動日早於昨天（90 天內無活動時 c 為 NULL）
+         -- streak 將斷 = 最後活動日早於昨天（90 天內無活動時 c 為 NULL）
          OR (
            ls."currentStreakDays" > 0
            AND (c.last_d IS NULL OR c.last_d::date < ${yesterdayUtcMidnight}::date)
@@ -306,7 +306,7 @@ export const updateLifetimeStatsJob = (): ScheduledTask => {
 // 豁免移除）。跨階段可變狀態封裝為 state（每輪新建、建在 try 外供 catch
 // 讀計數）；limit 在 try 內 importPLimit 後以參數傳入，不可移出 try
 // （載入失敗時 isRunning 須能重置、failed 須 +1）。集合欄位 readonly，
-// 防 DO 的同參照清空被換參照回退。各階段 log/await 順序逐字搬移。
+// 防 同參照清空被換參照回退。各階段 log/await 順序逐字搬移。
 interface LifetimeRunState {
   readonly fullUpdate: boolean;
   readonly startTime: number;
@@ -319,7 +319,7 @@ interface LifetimeRunState {
   // 檢查點不推進的原因（僅增量模式使用）。fresh/backfill
   // 收集或處理截斷、配對失敗、changed 頻道排名失敗/截斷都會擋推進；
   // stale（值仍不一致、隔天 mismatch query 會再選中）與摘要（失敗或
-  // 逾時未處理者皆已排 follow-sync 重試佇列，YB）不擋。排名無重試
+  // 逾時未處理者皆已排 follow-sync 重試佇列）不擋。排名無重試
   // 佇列所以擋，摘要有佇列所以不擋：擋推進只會讓 backfill 逐日累積
   // 到 4 天上限丟缺口，且 stale-only 觀眾不會因擋推進被再選中。
   readonly checkpointBlockReasons: string[];
@@ -592,7 +592,7 @@ async function runStalePhase(
   targets: Set<string>,
   backfillTargets: Set<string>
 ): Promise<void> {
-  // AA/AF + 第 5 輪 AJ：stale 配對（streak/activeDays
+  // stale 配對（streak/activeDays
   // 隨時間下降）在 changed 配對之後處理，但只用總時間上限的 60%：
   // 排名與摘要刷新共用同一個 shouldStop，stale 把時間吃完會害
   // changed 配對的排名/摘要也被截斷。stale 沒處理完的部分值仍
@@ -659,7 +659,7 @@ async function runIncrementalUpdate(state: LifetimeRunState, limit: LimitRunner)
 
 async function updateRankings(state: LifetimeRunState, limit: LimitRunner): Promise<void> {
   // 批次更新受影響頻道的 Ranking
-  // P0 Fix: 使用 p-limit 限制並行度
+  // 使用 p-limit 限制並行度
   logger.info("CronJob", `正在更新 ${state.affectedChannels.size} 個頻道的排名...`);
   const channelArray = Array.from(state.affectedChannels);
 
@@ -704,7 +704,7 @@ async function updateRankings(state: LifetimeRunState, limit: LimitRunner): Prom
       );
     }
 
-    // P0 Fix: 批次間延遲
+    // 批次間延遲
     if (i + BATCH_SIZE < channelArray.length) {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
@@ -886,7 +886,7 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false): Promise<Lifeti
 
   try {
     // 批次並行處理 Stats（修復 N+1 問題）
-    // P0 Fix: 使用 p-limit 限制並行度
+    // 使用 p-limit 限制並行度
     const { default: pLimit } = await importPLimit();
     const limit = pLimit(CONCURRENCY_LIMIT);
 

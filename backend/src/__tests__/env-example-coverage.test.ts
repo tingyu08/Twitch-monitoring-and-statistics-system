@@ -53,7 +53,7 @@ function varsInExample(examplePath: string): Set<string> {
   return vars;
 }
 
-describe("env example coverage (DOC-5)", () => {
+describe("env example coverage", () => {
   it("backend/.env.example covers every var the backend reads, with no stale entries", () => {
     const files = [
       ...collectSourceFiles(path.join(BACKEND_ROOT, "src")),
@@ -83,9 +83,9 @@ describe("env example coverage (DOC-5)", () => {
   });
 });
 
-// WA/WM/XX/YF防退化：已集中宣告的變數不得再被直接讀取，
+// 防退化：已集中宣告的變數不得再被直接讀取，
 // schema 的每個 key 都要有人讀，動態 key 讀取只允許 env.ts 本身。
-// XX 收尾後直讀殘餘全部分類列入下方清單：新增未分類直讀會失敗，
+// 收尾後直讀殘餘全部分類列入下方清單：新增未分類直讀會失敗，
 // 逼新增 env 先決定遷移或刻意保留（理由見 config/env-schema.ts 檔頭）。
 describe("env schema migration guard (WA/WM/XX/YF)", () => {
   function backendSourceFiles(): string[] {
@@ -150,14 +150,14 @@ describe("env schema migration guard (WA/WM/XX/YF)", () => {
     expect(violations).toEqual([]);
   });
 
-  // XX 盤點結論：刻意保留直讀（雙向檢查——新增未列入或清單過期都失敗）。
+  // 盤點結論：刻意保留直讀（雙向檢查——新增未列入或清單過期都失敗）。
   // 以變數名為單位，平行批次搬移檔案位置不會誤紅。
   const RETAINED_DIRECT_READS = new Set([
     // framework：strict enum 會擋 staging 等合法部署（env.ts 只警告打錯字）
     "NODE_ENV",
     "JEST_WORKER_ID",
     // secrets/identity：只驗存在/格式，env.ts 已有 production 檢查
-    // （TWITCH_CLIENT_* 已於 AER 收進 env-schema，不在此清單）
+    // （TWITCH_CLIENT_* 已收進 env-schema，不在此清單）
     "APP_JWT_SECRET",
     "VIEWER_TOKEN_ENCRYPTION_KEY",
     "VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS",
@@ -165,18 +165,18 @@ describe("env schema migration guard (WA/WM/XX/YF)", () => {
     "EXCHANGE_CLIENT_IP_SECRET",
     "LOG_ID_HASH_KEY",
     "DATABASE_URL",
-    // redirect/admin：空值語意已安全處理，遷移會改變留空行為（XX 辯論）
+    // redirect/admin：空值語意已安全處理，遷移會改變留空行為（辯論）
     "TWITCH_REDIRECT_URI",
     "TWITCH_VIEWER_REDIRECT_URI",
     "ADMIN_TWITCH_USER_IDS",
     "TWITCH_ALLOWED_REDIRECT_URIS",
-    // cron 表達式已於 AER 收進 env-schema（語法仍由 jobs/index 預檢）
+    // cron 表達式已收進 env-schema（語法仍由 jobs/index 預檢）
     // 一次性驗證 script（src/scripts，update-lifetime 鄰近）
     "LIFETIME_RANKING_VERIFY_CHANNELS",
     "LIFETIME_RANKING_MAX_DELTA_MB",
   ]);
 
-  // YF 已遷移最後 5 個待遷移直讀（REVENUE_TWURPLE_* 3 個、
+  // 已遷移最後 5 個待遷移直讀（REVENUE_TWURPLE_* 3 個、
   // TWITCH_CHAT_BOT_* 2 個），待遷移清單清空移除；剩餘直讀全為
   // 上方刻意保留，新增未分類直讀即失敗。
   it("every remaining direct read is classified retained", () => {

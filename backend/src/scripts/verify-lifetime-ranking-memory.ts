@@ -33,7 +33,7 @@ async function main(): Promise<void> {
   const sampleChannels = Number(process.env.LIFETIME_RANKING_VERIFY_CHANNELS || 3);
   const maxAllowedDeltaMb = Number(process.env.LIFETIME_RANKING_MAX_DELTA_MB || 80);
 
-  console.log("\n[MEM-02] lifetime ranking memory verification\n");
+  console.log("\nlifetime ranking memory verification\n");
   const channels = await getTopChannels(sampleChannels);
 
   if (channels.length === 0) {

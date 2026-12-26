@@ -26,7 +26,7 @@ if (typeof (jest as any).unstable_mockModule === "function") {
 
 import { main } from "../recompute-lifetime-stats";
 
-describe("recompute-lifetime-stats main (review-r6-YG)", () => {
+describe("recompute-lifetime-stats main", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.spyOn(console, "log").mockImplementation(() => undefined);
@@ -37,7 +37,7 @@ describe("recompute-lifetime-stats main (review-r6-YG)", () => {
     jest.restoreAllMocks();
   });
 
-  it("缺確認旗標回 2 且不執行重算、不連 DB (YG)", async () => {
+  it("缺確認旗標回 2 且不執行重算、不連 DB", async () => {
     await expect(main(["node", "recompute-lifetime-stats.js"])).resolves.toBe(2);
     expect(runMock).not.toHaveBeenCalled();
     expect(disconnectMock).not.toHaveBeenCalled();
@@ -48,7 +48,7 @@ describe("recompute-lifetime-stats main (review-r6-YG)", () => {
     ["incomplete", 1],
     ["failed", 1],
     ["skipped", 1],
-  ])("outcome=%s 對映 exit code %i 且以 fullUpdate=true 執行 (YG)", async (outcome, code) => {
+  ])("outcome=%s 對映 exit code %i 且以 fullUpdate=true 執行", async (outcome, code) => {
     runMock.mockResolvedValue({ outcome, processed: 10, pairFailed: 0 });
 
     await expect(main(["node", "x", "--confirm-full-recompute"])).resolves.toBe(code);
@@ -56,7 +56,7 @@ describe("recompute-lifetime-stats main (review-r6-YG)", () => {
     expect(disconnectMock).toHaveBeenCalledTimes(1);
   });
 
-  it("job 拋錯仍 disconnect 並往上拋給入口設 exit code (YG)", async () => {
+  it("job 拋錯仍 disconnect 並往上拋給入口設 exit code", async () => {
     runMock.mockRejectedValue(new Error("boom"));
 
     await expect(main(["node", "x", "--confirm-full-recompute"])).rejects.toThrow("boom");

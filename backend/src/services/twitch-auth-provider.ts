@@ -1,5 +1,5 @@
 /**
- * Twurple RefreshingAuthProvider 共用工廠（WI / QUA-4、AAR）。
+ * Twurple RefreshingAuthProvider 共用工廠。
  *
  * 工廠統一 onRefresh 落庫與錯誤吞噬（Twurple 不 await 回調，DB
  * 失敗不可變 unhandledRejection）；onRefreshFailure 語意各異
@@ -7,7 +7,7 @@
  * 呼叫端傳入，工廠負責註冊並附上當下世代集合。
  * addUserForToken 的 scope/逾時/錯誤映射亦各異，留呼叫端。
  *
- * AAR 世代集合：工廠持有「上次成功落庫後持有過的 refresh 明文
+ * 世代集合：工廠持有「上次成功落庫後持有過的 refresh 明文
  * 集合」。onRefresh 同步加入新值（同一 provider 可能並行觸發
  * 兩次 onRefresh，401 路徑無去重；先加集合才不會讓第二次把
  * 第一次的新 pair 當 superseded），落庫 applied 且期間無更新

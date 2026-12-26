@@ -4,14 +4,14 @@
  * 用途：判斷一筆寫入失敗是「資料本身有問題（毒丸，可以丟棄）」還是
  * 「連線／暫時性問題（絕對不能丟，只能重排）」。
  *
- * 注意：專案用 Prisma 7 + `@prisma/adapter-pg`，driver adapter 路徑下的 raw
- * query 錯誤格式未在本環境以真實 PostgreSQL 驗證過。已知兩種可能形狀都支援：
- * (1) 舊引擎形狀：code=P2010 + meta.code=SQLSTATE；
+ * 注意：專案用 Prisma 7 + `@prisma/adapter-pg`。已知兩種錯誤形狀
+ * 都支援：(1) 舊引擎形狀：code=P2010 + meta.code=SQLSTATE；
  * (2) adapter 形狀：SQLSTATE 藏在 meta.driverAdapterError.cause.code，
  * 或直接映射成 P2002 等代碼。
- * 部署前請以真實 PostgreSQL 觸發 23505／22003／23503 與一次連線中斷，
- * 把 error.constructor.name、code、meta 記下來，確認實際格式後再調整。
- * 單元測試用手寫的 { code, meta: { code } } 寫不出這個差異，測不出來。
+ * 真 PostgreSQL 整合測試已覆蓋 lock_timeout（55P03）經 adapter
+ * 包裝後的分類結果（pool-timeout.pg.test.ts）；但 23505／22003／
+ * 23503／57014 與連線中斷的 adapter 形狀仍只以單元測試手寫形狀
+ * 驗證，未以真 PostgreSQL 觸發確認，改分類邏輯時不可宣稱全驗證。
  */
 
 /** 明確屬於資料錯誤的 Prisma 代碼（SQLSTATE 22／23 類）。 */
@@ -31,7 +31,7 @@ const DATA_ERROR_CODES = new Set([
   "P2023", // 資料不一致
 ]);
 
-/** 從錯誤物件裡挖出 SQLSTATE（含 adapter-pg 7.7 實際形狀）。ADU 起 export 供 viewer 摘要錯誤分類共用。 */
+/** 從錯誤物件裡挖出 SQLSTATE（含 adapter-pg 7.7 實際形狀）。起 export 供 viewer 摘要錯誤分類共用。 */
 export function sqlStateCode(error: unknown): string | null {
   const e = error as {
     meta?: unknown;
@@ -57,8 +57,8 @@ export function sqlStateCode(error: unknown): string | null {
 /**
  * 是否為資料類錯誤（可據此認定毒丸）。
  * P2010（raw query 失敗）只有在 SQLSTATE 是 22（data exception）／23
- * （integrity constraint violation）類時才算資料錯誤；舊寫法看到 P20
- * 開頭就當資料錯誤，但 raw query 的失敗一律是 P2010、真正的 SQLSTATE 藏在
+ * （integrity constraint violation）類時才算資料錯誤；舊寫法看到
+ * P20xx 類代碼就當資料錯誤，但 raw query 的失敗一律是 P2010、真正的 SQLSTATE 藏在
  * meta.code，所以死鎖、statement timeout、管理員關機、連線數爆掉都會被誤判。
  * 其餘一律視為 transient：P1xxx、P2024（連線池逾時）、P2028（transaction
  * 逾時）、P2034（寫入衝突）、非 Prisma 錯誤（pg ECONNREFUSED、RangeError、
@@ -165,8 +165,8 @@ const TRANSIENT_ERROR_CODES = new Set([
   "P2034", // 寫入衝突/死鎖（Prisma 映射）
   "40001", // serialization_failure
   "40P01", // deadlock_detected
-  "55P03", // lock_not_available（YU lock_timeout；該句確定未寫入，重試安全同死鎖）
-  "57014", // query_canceled（ADP statement_timeout；可重排不可立即重試，見上）
+  "55P03", // lock_not_available（lock_timeout；該句確定未寫入，重試安全同死鎖）
+  "57014", // query_canceled（statement_timeout；可重排不可立即重試，見上）
   "57P03", // cannot_connect_now（DB 啟動/關機中）
   "57P01", // admin_shutdown
   "53300", // too_many_connections

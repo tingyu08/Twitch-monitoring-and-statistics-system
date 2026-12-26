@@ -94,7 +94,7 @@ describe("RevenueOverview", () => {
     mockHttpClient.mockReset();
   });
 
-  // AAW 特徵測試（拆分前先鎖，拆後不改仍綠）。數值刻意 >= 1000：
+  // 特徵測試（拆分前先鎖，拆後不改仍綠）。數值刻意 >= 1000：
   // 只有 bits.totalBits 有千分位，current/tier/eventCount 沒有。
   it("renders total, both source cards with paired rows, and pie props", async () => {
     mockHttpClient.mockResolvedValue({

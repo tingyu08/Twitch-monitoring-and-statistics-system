@@ -26,10 +26,10 @@ import {
 import { armJobStuckWatchdog, HOURLY_JOB_STUCK_MS, recordJobRun } from "../utils/job-status";
 import { withTimeout, API_TIMEOUT_MS } from "../utils/timeout.utils";
 
-// P1 Fix: 每小時第 10 分鐘執行（錯開 syncUserFollowsJob 的整點執行）
+// 每小時第 35 分鐘執行（錯開其他每小時 job）
 const CHANNEL_STATS_CRON = readEnv("CHANNEL_STATS_CRON") ?? "35 * * * *";
 
-// P0 Fix: 加入批次處理配置
+// 加入批次處理配置
 const BATCH_SIZE = 20;
 const BATCH_DELAY_MS = 500; // 每批次間隔 500ms
 const CRON_JITTER_MAX_MS = readEnv("CHANNEL_STATS_CRON_JITTER_MAX_MS");
@@ -131,7 +131,7 @@ export class ChannelStatsSyncJob {
       }
 
       stage = "批次同步頻道統計";
-      // P0 Fix: 使用批次處理同步頻道統計
+      // 使用批次處理同步頻道統計
       for (let i = 0; i < channels.length; i += BATCH_SIZE) {
         const batch = channels.slice(i, i + BATCH_SIZE);
         // 每批獨立 try/catch。getChannelInfoByIds 現在會在
@@ -178,7 +178,7 @@ export class ChannelStatsSyncJob {
         result.notFound += batchResults.filter((r) => r.outcome === "notFound").length;
         result.failed += batchResults.filter((r) => r.outcome === "failed").length;
 
-        // P0 Fix: 批次間延遲，避免壓垮資料庫和 API
+        // 批次間延遲，避免壓垮資料庫和 API
         if (i + BATCH_SIZE < channels.length) {
           await new Promise((resolve) => setTimeout(resolve, BATCH_DELAY_MS));
         }
@@ -228,7 +228,7 @@ export class ChannelStatsSyncJob {
 
   /**
    * 同步單一頻道的統計
-   * P0 Fix: 加入 activeSessionMap 參數，避免 N+1 查詢
+   * 加入 activeSessionMap 參數，避免 N+1 查詢
    */
   private async syncChannelStats(
     channel: {
@@ -311,7 +311,7 @@ export class ChannelStatsSyncJob {
         await cacheManager
           .invalidateTag(`streamer:${streamer.id}`)
           .catch((): undefined => undefined);
-        await cacheManager.invalidateTag(`channel:${channel.id}`).catch((): undefined => undefined); // TL
+        await cacheManager.invalidateTag(`channel:${channel.id}`).catch((): undefined => undefined);
       }
     }
 

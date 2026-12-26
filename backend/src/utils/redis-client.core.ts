@@ -1,5 +1,5 @@
 /**
- * redis-client 核心（AEH 拆分）：連線生命週期、熔斷器與 cache 世代的
+ * redis-client 核心（拆分）：連線生命週期、熔斷器與 cache 世代的
  * 唯一狀態擁有者。職責子模組（cache/invalidation/tags/lock/bullmq）
  * 只 import 本檔的 helper，core 不 import 子模組，避免循環與兩份狀態。
  * 外部呼叫端一律 import facade（redis-client.ts），不得直接 import 子模組，
@@ -10,7 +10,7 @@ import { logger } from "./logger";
 import { createThrottledWarn } from "./throttled-warn";
 import { readEnv } from "../config/env-schema";
 
-// G1：WARN log 的 key/tag/pattern 一律經 redactCacheKeyForLog，不寫出 viewerId 等 id
+// WARN log 的 key/tag/pattern 一律經 redactCacheKeyForLog，不寫出 viewerId 等 id
 
 export const CACHE_PREFIX = "bmad:cache:";
 
@@ -252,7 +252,7 @@ export async function initRedis(): Promise<boolean> {
 
       // 連線狀態只在狀態轉換時寫 log。以前 error handler
       // 每次重試都 warn 一次，Redis 掛掉期間每約 2 秒洗一條 log。
-      // O3：只記 debug 時 production 看不到斷線原因；改成節流 warn
+      // 只記 debug 時 production 看不到斷線原因；改成節流 warn
       // （每 60 秒最多一筆並附抑制次數），兼顧可觀測性與不洗版。
       const warnClientError = createThrottledWarn("Redis", "Redis client error");
       client.on("error", (error: unknown) => {

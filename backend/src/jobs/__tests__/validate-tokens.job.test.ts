@@ -74,7 +74,7 @@ describe("validateTokensJob", () => {
     expect(jobEntry("validate-tokens")?.lastNotFound).toBe(2);
   });
 
-  it("全部 errored（解密/DB 拋錯）記 failure，不可假成功（WV ERR-2）", async () => {
+  it("全部 errored（解密/DB 拋錯）記 failure，不可假成功", async () => {
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
       total: 3,
       valid: 0,
@@ -94,7 +94,7 @@ describe("validateTokensJob", () => {
     expect(JSON.stringify(jobEntry("validate-tokens"))).not.toContain("t1");
   });
 
-  it("全部 transient 記 failure（WV ERR-2）", async () => {
+  it("全部 transient 記 failure", async () => {
     (tokenValidationService.validateAllActiveTokens as jest.Mock).mockResolvedValue({
       total: 2,
       valid: 0,

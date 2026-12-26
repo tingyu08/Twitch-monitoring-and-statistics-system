@@ -62,7 +62,7 @@ function isTransientAuthError(err: unknown): boolean {
   return err instanceof HttpClientError
     ? err.status >= 500 || err.status === 429
     : err instanceof TypeError ||
-        // VV/逾時只認 code，不再比對 message 文案
+        // /逾時只認 code，不再比對 message 文案
         // （不用 instanceof：多支測試 automock httpClient 未匯出該類別）。
         (err as { code?: unknown })?.code === "REQUEST_TIMEOUT";
 }
@@ -112,12 +112,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const loggingOutRef = useRef(false);
   const loggingOutResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // P0 Fix: 防止重複初始化
+  // 防止重複初始化
   const isInitializedRef = useRef(false);
   const isFetchingRef = useRef(false);
 
   // react-hooks/immutability 禁止 useCallback 內遞迴引用尚未宣告完成
-  // 的自己（同 useExtensionSync VS），背景重抓改走 ref（layout effect 同步）。
+  // 的自己（useExtensionSync），背景重抓改走 ref（layout effect 同步）。
   const fetchUserRef = useRef<(() => Promise<void>) | null>(null);
   // 背景重抓計時器單鏈化（防禦性）：保存 ref，fetchUser 開頭
   // 清待觸發計時器（手動 refresh 與計時器自觸發收斂成一條鏈、成功
@@ -160,7 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isFetchingRef.current = true;
       // loading 只代表初載（初始 true、首次 settle 後恆 false）。
       // 背景重試再翻 true 會讓首頁/viewer/settings/footprint 整頁
-      // 載入中卸載內容（ACI 只修了 channel 頁）；重試期間各頁靠
+      // 載入中卸載內容（只修了 channel 頁）；重試期間各頁靠
       // authUnknown 續顯。error 同理只在成功時清，重試開始不動 state。
 
       const userData = await getMeWithRetry();
@@ -171,12 +171,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (authUnknownRef.current) {
         // 延遲解析期間無 auth gate 的 query（viewer 清單、
-        // channel-detail；revenue/videos 已於 ACQ 補 gate）可能
+        // channel-detail；revenue/videos 已補 gate）可能
         // 已用舊 cookie 把前一位使用者的資料抓進快取（key 多數
         // 不含身分），別分頁換帳號後會續顯舊資料至下次輪詢。
         // inactive 直接移除（重掛重抓），
         // active 只 invalidate 背景重抓：同帳號續顯不閃 spinner、
-        // 不卸載選擇器（resetQueries 會退回 ACI 之前）。
+        // 不卸載選擇器（resetQueries 會退回整頁載入中）。
         queryClient.removeQueries({ type: "inactive" });
         void queryClient.invalidateQueries();
       }
@@ -215,7 +215,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 卻無重試的矛盾組合（成功路徑先前漏清、catch 只清 authUnknown
       // 殘留 authRateLimited/error）。集中 finally 免再漏分支；清旗標
       // 後同文件若再 fetch 成功會跳過 ACL 快取清理，但失效後無計時器、
-      // refresh 無正式呼叫端、登出整頁跳轉，SF 原本即同性質。
+      // refresh 無正式呼叫端、登出整頁跳轉，原本即同性質。
       if (!isAuthStillCurrent(authEpochAtFetchStart)) {
         setAuthUnknown(false);
         setAuthRateLimited(false);
@@ -238,7 +238,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoggingOut(true);
     // 先執行本地清理，確保 UI 立即響應。authUnknown/
     // authRateLimited 一併清（原殘留到整頁跳轉為止，期間顯示「重試
-    // 中」文案；目前 authUnknown 時無登出鈕可點，屬防禦性對齊 ACZ
+    // 中」文案；目前 authUnknown 時無登出鈕可點，屬防禦性對齊
     // 不變量），背景重抓計時器一併停（登出途中觸發會打 getMe 見
     // logout_pending 再補送一次登出；已在退避中的 getMeWithRetry
     // 停不掉，該補送無害）。清旗標不影響 ACL 快取清理：apiLogout
@@ -289,7 +289,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }, 10000);
   };
 
-  // P0 Fix: 只在首次掛載時執行一次
+  // 只在首次掛載時執行一次
   useEffect(() => {
     /* istanbul ignore next -- guard against React strict-mode double-invoke */
     if (shouldInitializeAuth(isInitializedRef.current, isFetchingRef.current)) {

@@ -199,7 +199,7 @@ describe("auth.routes", () => {
     );
     expect(apiRouter.post).toHaveBeenCalledWith(
       "/logout",
-      expect.any(Function), // SW logoutLimiter
+      expect.any(Function), // logoutLimiter
       resolveLogoutUserMock,
       routesModule.logoutHandler
     );
@@ -254,7 +254,7 @@ describe("auth.routes", () => {
     expect(JSON.stringify(loggerMock.info.mock.calls)).not.toContain("viewer-1");
   });
 
-  it("getMeHandler works for streamer role with viewerId and string consentedAt from Redis cache (review-r4-X)", async () => {
+  it("getMeHandler works for streamer role with viewerId and string consentedAt from Redis cache", async () => {
     const req = mockReq({
       user: {
         role: "streamer",
@@ -539,7 +539,7 @@ describe("auth.routes", () => {
 
     const pending = routesModule.getMeHandler(req, res);
     await Promise.resolve();
-    // streamer 查詢懸住時 channel 已被呼叫（並行），snapshot 尚未（XA 依序）
+    // streamer 查詢懸住時 channel 已被呼叫（並行），snapshot 尚未（依序）
     expect(prismaMock.channel.findFirst).toHaveBeenCalledTimes(1);
     expect(snapshotServiceMock.getViewerAuthSnapshotById).not.toHaveBeenCalled();
 
@@ -642,7 +642,7 @@ describe("auth.routes", () => {
       where: { id: "viewer-4", tokenVersion: 3 },
       data: { tokenVersion: { increment: 1 } },
     });
-    // 第 6 輪 AW：DB 遞增後同步刪除三個 auth key，讓登出前 fill 失效
+    // DB 遞增後同步刪除三個 auth key，讓登出前 fill 失效
     expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-4", [
       "tw-updated",
     ]);
@@ -689,11 +689,11 @@ describe("auth.routes", () => {
       where: { id: "viewer-5", tokenVersion: 3 },
       data: { tokenVersion: { increment: 1 } },
     });
-    // 第 6 輪 AW：DB 遞增後同步刪除三個 auth key，讓登出前 fill 失效
+    // DB 遞增後同步刪除三個 auth key，讓登出前 fill 失效
     expect(snapshotServiceMock.refreshViewerAuthSnapshot).toHaveBeenCalledWith("viewer-5", [
       "tw-updated",
     ]);
-    // 第 6 輪 AY：token 刪除不依 role，viewerId OR streamerId 一次刪
+    // token 刪除不依 role，viewerId OR streamerId 一次刪
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prismaMock.$queryRaw).toHaveBeenCalledWith(
       expect.objectContaining({ values: ["viewer-5", "streamer-2"] })
@@ -739,7 +739,7 @@ describe("auth.routes", () => {
       expect.objectContaining({ values: ["viewer-4"] })
     );
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
-    expect(revokeMock).toHaveBeenCalledWith(["enc-1", "enc-r1", "enc-2"]); // GI/GE
+    expect(revokeMock).toHaveBeenCalledWith(["enc-1", "enc-r1", "enc-2"]);
   });
 
   it("logoutHandler still returns 200 when the Twitch revoke fails (M1)", async () => {

@@ -48,7 +48,7 @@ export class TwurpleChatService {
       stopCleanupInterval: () => this.heat.stopCleanupInterval(),
       clearHeatData: () => this.heat.clearHeatData(),
     });
-    // P1 Memory: Start periodic cleanup to prevent unbounded Map growth
+    // Memory: Start periodic cleanup to prevent unbounded Map growth
     this.heat.startCleanupInterval();
   }
 

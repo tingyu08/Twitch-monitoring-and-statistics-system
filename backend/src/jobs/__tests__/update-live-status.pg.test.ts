@@ -2,9 +2,9 @@
  * 直播狀態批次 UPDATE 的真 PostgreSQL 整合測試。
  *
  * buildChangedChannelUpdateQuery 的 raw SQL 含三道守衛：isMonitored
- * （停用頻道不可寫回）、SY（已下播且 isLiveValue 為 NULL 時不寫回舊
+ * （停用頻道不可寫回）、（已下播且 isLiveValue 為 NULL 時不寫回舊
  * 觀眾數）、IS DISTINCT（無變化不更新、連 lastLiveCheckAt 都不動）。
- * 單元測試只驗 SQL 字串（isMonitored 有字串斷言，SY/IS DISTINCT 語意
+ * 單元測試只驗 SQL 字串（isMonitored 有字串斷言，/IS DISTINCT 語意
  * 驗不到）。這支在
  * TEST_POSTGRES_URL 有設定時才執行（CI 已設 postgres:17 service），
  * 在獨立 schema 重放 migrations 建表，values 列照正式呼叫端
@@ -265,7 +265,7 @@ describePg("buildChangedChannelUpdateQuery 直播狀態批次更新（PostgreSQL
   });
 
   // 直播中純 metadata 更新（isLiveValue NULL）：最常走的路徑。
-  // 每列只變一欄，逐條驗四條 IS DISTINCT 與 SY 守衛的 OR 半邊
+  // 每列只變一欄，逐條驗四條 IS DISTINCT 與守衛的 OR 半邊
   // （刪掉 OR channels.isLive=true 時這四列全停擺）；標題/遊戲/
   // 開始時間從 NULL 起，順便抓 IS DISTINCT 被改成 <>（NULL 比較
   // 永遠不成立、更新會被擋）。

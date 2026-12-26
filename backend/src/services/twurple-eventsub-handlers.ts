@@ -1,5 +1,5 @@
 /**
- * Twurple EventSub 事件處理（ADN 自 twurple-eventsub.service 拆出）：
+ * Twurple EventSub 事件處理（自 twurple-eventsub.service 拆出）：
  * stream.online/offline、channel.update、channel.cheer 的 DB 寫入與推播。
  * 不持有共享狀態（cheerRetryInFlight 為本元件專屬欄位）。
  */
@@ -157,7 +157,7 @@ export class EventSubEventHandlers {
                   currentViewerCount: null,
                   currentTitle: null,
                   currentGameName: null,
-                }, // TH
+                },
               });
               if (result.count === 0) {
                 return false;
@@ -196,7 +196,7 @@ export class EventSubEventHandlers {
       // DB 已轉開台，推播前清追蹤列表快取
       await invalidateViewerChannelsCache(channel.id, channel.streamerId);
 
-      // /EJ：開台已寫入，重置下播記錄；推播前過共用防抖，
+      // 開台已寫入，重置下播記錄；推播前過共用防抖，
       // Helix 已先推過 stream.online 時不重複 toast。
       markStreamOnlineTransition(channel.id);
       // 防抖只擋 toast，不擋狀態。DB 已轉為開台，仍推 stream.online
@@ -318,7 +318,7 @@ export class EventSubEventHandlers {
 
       // 停用頻道的 offline 寫入照常（校正殭屍 isLive、關漏網
       // session），但不推播、不記防抖、更不記 EventSub 下播時間——寬限窗口會
-      // 壓掉頻道重新啟用後 EC 的首查開台發現。
+      // 壓掉頻道重新啟用後 首查開台發現。
       if (!channel.isMonitored) {
         logger.debug(
           "TwurpleEventSub",
@@ -431,7 +431,7 @@ export class EventSubEventHandlers {
     // Twitch 先回 202 才執行 handler，處理失敗不會重送。DB 中斷超過
     // withDbRetry 的約 6 秒時 cheer 原本永久遺失。交易 callback 尚未進入
     // （確定未寫入）的暫時性錯誤退避重試約 2 分鐘；已進入 callback 後的
-    // 失敗維持 FS 取捨不重試，避免 COMMIT 結果不明重複計 bits。
+    // 失敗維持取捨不重試，避免 COMMIT 結果不明重複計 bits。
     const delaysMs = [1000, 5000, 15000, 30000, 60000];
     let counted = false;
     try {
@@ -498,7 +498,7 @@ export class EventSubEventHandlers {
     // cheer_events 為準不會放大錯誤。
     // create 必須在 tx 內先鎖 streamer 資格，與刪帳 tx
     // 互斥。否則 findFirst 後刪帳 commit、create 再寫回匿名 streamer 列，
-    // 贊助者身分與留言永久殘留（LK 刪不掉事後寫入的列）
+    // 贊助者身分與留言永久殘留（刪不掉事後寫入的列）
     const runCheerTx = () =>
       prisma.$transaction(
         async (tx) => {
@@ -538,7 +538,7 @@ export class EventSubEventHandlers {
         },
         { maxWait: 6000, timeout: 15000 }
       );
-    // 取連線逾時發生在 BEGIN 前、確定未寫入，可安全重試（RV 池逾時縮至 4s）
+    // 取連線逾時發生在 BEGIN 前、確定未寫入，可安全重試（池逾時縮至 4s）
     let saved: boolean;
     for (let attempt = 0; ; attempt++) {
       try {

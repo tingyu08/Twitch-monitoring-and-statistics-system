@@ -212,7 +212,7 @@ describe("StreamerDashboard - range controls", () => {
       expect(mockGameStatsChart).toHaveBeenLastCalledWith({ range: "7d" });
     });
 
-    // AAL 特徵：granularity 切換要進 timeSeries query 參數
+    // 特徵：granularity 切換要進 timeSeries query 參數
     fireEvent.change(screen.getByTestId("chart-granularity-select"), {
       target: { value: "week" },
     });

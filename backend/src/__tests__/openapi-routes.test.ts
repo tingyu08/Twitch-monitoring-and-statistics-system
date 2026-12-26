@@ -117,7 +117,7 @@ describe("openapi.yaml 已知合約細節（VF）", () => {
 // path+method 對齊不夠——重複 tag、成功回應只寫
 // 「成功」無 schema、$ref 指向不存在的 component 都要擋下。前端/extension
 // 在用的寫入端點另要求 requestBody（對照後端 Zod schema 手寫）。
-describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
+describe("openapi.yaml schema 存在性", () => {
   const yaml = fs.readFileSync(OPENAPI, "utf8");
   const lines = yaml.split("\n");
 
@@ -186,18 +186,18 @@ describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
   });
 });
 
-// YE 補 handler 專屬狀態碼文件化，YJ 根治無 body schema，
-// YV 補齊 殘餘 26 筆（settings/templates/games、revenue 五 GET、
+// 補 handler 專屬狀態碼文件化，根治無 body schema，
+// 補齊殘餘 26 筆（settings/templates/games、revenue 五 GET、
 // admin tokens）：錯誤回應一律 $ref components/responses 共用元件
-// （271 個，含 YV 新增 BadGateway 502、ZM 新增 top-supporters 504、
-// ZO 新增 strict 驗證 400 九筆、ZP 新增 86 操作 500：72
+// （271 個，含新增 BadGateway 502、新增 top-supporters 504、
+// 新增 strict 驗證 400 九筆、新增 86 操作 500：72
 // InternalError + 12 AdminInternalError），形狀非 Error 的 8 處
 // inline 特殊（雙向鎖 schema；token 管理 404 僅 AdminErrorResponse，
-// 400 已於 ZI 刪不可達 handler 備援分支後改 $ref BadRequest；
-// revenue export 400 為 anyOf 兩形狀，ZP 加 health/detailed
+// 400 已刪不可達 handler 備援分支後改 $ref BadRequest；
+// revenue export 400 為 anyOf 兩形狀，加 health/detailed
 // 與 revenue export 500）。稽核邏輯在
 // test-helpers/openapi-error-audit.ts（純函式，下方合成文件變異
-// 測試鎖其本身不假綠）；本檔另鎖真文件數量下限、YE+YV 非 401
+// 測試鎖其本身不假綠）；本檔另鎖真文件數量下限、+ 非 401
 // 清單不被刪與原始碼 500 形狀集合。
 const INLINE_EXCEPTIONS = {
   "get /api/health 503": { $ref: "#/components/schemas/HealthUnhealthyResponse" },
@@ -231,7 +231,7 @@ const INLINE_EXCEPTIONS = {
   },
   // health/detailed handler 形狀與 Error anyOf；revenue export
   // 500 為 Error/RevenueExportErrorResponse anyOf（PDF 失敗帶
-  // suggestion、CSV 一般形狀；與 ZO 400 同形，suggestion 必填
+  // suggestion、CSV 一般形狀；與 400 同形，suggestion 必填
   // 使同帶 details 兩分支皆紅）。
   "get /api/health/detailed 500": {
     anyOf: [
@@ -311,7 +311,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "post /api/client-error 429",
       "get /api/admin/performance/health 503",
       "post /api/admin/performance/reset 403",
-      // YV 補齊 26 筆
+      // 補齊 26 筆
       "post /api/streamer/settings 400",
       "get /api/streamer/templates 403",
       "post /api/streamer/templates 400",
@@ -332,14 +332,14 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "get /api/streamer/revenue/bits 504",
       "get /api/streamer/revenue/top-supporters 400",
       "get /api/streamer/revenue/top-supporters 403",
-      "get /api/streamer/revenue/top-supporters 504", // ZM
+      "get /api/streamer/revenue/top-supporters 504",
       "get /api/streamer/revenue/export 403",
       "get /api/streamer/revenue/export 504",
       "post /api/admin/tokens/{tokenId}/validate 400",
       "post /api/admin/tokens/{tokenId}/validate 404",
       "patch /api/admin/tokens/{tokenId}/status 400",
       "patch /api/admin/tokens/{tokenId}/status 404",
-      // ZD 補齊 42 筆（viewer 23、streamer/me 12、公開 streamer 7）
+      // 補齊 42 筆（viewer 23、streamer/me 12、公開 streamer 7）
       "get /api/viewer/channel-detail/{channelId} 400",
       "get /api/viewer/channel-detail/{channelId} 403",
       "get /api/viewer/{viewerId}/channels/{channelId}/message-stats 400",
@@ -382,7 +382,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "get /api/streamer/{streamerId}/viewer-trends 400",
       "get /api/streamer/{streamerId}/viewer-trends 404",
       "get /api/streamer/{streamerId}/summary 400",
-      // ZO 補齊 strict 驗證 400 九筆（ZK 交接）
+      // 補齊 strict 驗證 400 九筆（交接）
       "get /api/streamer/me/videos 400",
       "get /api/streamer/me/clips 400",
       "delete /api/streamer/templates/{id} 400",
@@ -401,7 +401,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
     expect(required).toHaveLength(124);
     expect(required.filter((key) => !documented.has(key))).toEqual([]);
     for (const key of required) {
-      const [method, pathName, status] = key.split(" ");
+      const [method, pathName, status] = key.split("");
       expect(responseSchema(doc, method!, pathName!, Number(status))).toBeTruthy();
     }
   });
@@ -695,7 +695,7 @@ describe("錯誤 code 文件化集合", () => {
   });
 });
 
-// YJ 變異自測：合成文件逐一破壞，稽核與 responseSchema 必須紅。
+// 變異自測：合成文件逐一破壞，稽核與 responseSchema 必須紅。
 describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
   const errorContent = {
     "application/json": { schema: { $ref: "#/components/schemas/Error" } },
@@ -829,7 +829,7 @@ describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
     expect(audit(doc).length).toBeGreaterThan(0);
   });
 
-  // ZP 變異：比對錯誤訊息而非只看長度——刪 500 時 InternalError
+  // 變異：比對錯誤訊息而非只看長度——刪 500 時 InternalError
   // 同時變死元件，只看 length 會被死元件規則假綠掩蓋完整性鎖失效。
   it("變異：刪掉 500 觸發完整性鎖訊息", () => {
     const doc = syntheticDoc();

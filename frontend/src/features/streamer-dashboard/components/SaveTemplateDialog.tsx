@@ -16,7 +16,7 @@ interface SaveTemplateDialogProps {
   onCreateTemplate: () => void;
 }
 
-/** 儲存模板對話框（VX 自 StreamSettingsEditor 拆出，畫面不變）。 */
+/** 儲存模板對話框（自 StreamSettingsEditor 拆出，畫面不變）。 */
 export function SaveTemplateDialog({
   showSaveTemplateDialog,
   newTemplateName,

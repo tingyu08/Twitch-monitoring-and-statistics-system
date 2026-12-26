@@ -2,7 +2,7 @@
  * 回應守衛單元測試 + 覆蓋守門。
  *
  * 「validate 約 6/41」指 lib/api 的 httpClient 呼叫
- * 只有 6 處帶 validate 守衛（WJ auth/隱私先行）。本批補齊全部
+ * 只有 6 處帶 validate 守衛（auth/隱私先行）。本批補齊全部
  * 消費回應的呼叫（32/40）；其餘 8 處不消費回應（void），守衛
  * 只會在操作已成功後誤報失敗，明列豁免並由下方掃描鎖定：
  * 新增 httpClient 呼叫沒帶 validate、又不在豁免清單，測試就紅。
@@ -120,7 +120,7 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
   });
 
   // dailyBreakdown 非物件陣列擋下（放行會讓 recharts 尺寸
-  // 到達後延遲 throw、輪詢每輪錯誤卡重播）。ACV 起 messageStats
+  // 到達後延遲 throw、輪詢每輪錯誤卡重播）。messageStats
   // 存在時 summary 必填（缺失整頁 throw），base 帶合法 summary
   // 才測得到 dailyBreakdown 本身；messageStats 缺席/null 放行。
   it("channel-detail dailyBreakdown 非物件陣列擋下", () => {
@@ -175,7 +175,7 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isChannelDetailResponse(wrap({ isLive: true }))).toBe(true);
   });
 
-  // messageStats.summary 必填與欄位分級。ACY：
+  // messageStats.summary 必填與欄位分級。
   // interactionBreakdown 驗容器（合約物件過、陣列擋、缺席放行）。
   it("channel-detail messageStats summary 分級", () => {
     const base = { channelStats: { dailyStats: [] } };
@@ -409,7 +409,7 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
 
 /**
  * 不消費回應的呼叫（void）：操作成功後守衛誤殺只會把成功顯示成
- * 失敗（同 WJ delete-account 理由），明列豁免。鍵為檔案+URL 片段，
+ * 失敗（同 delete-account 理由），明列豁免。鍵為檔案+URL 片段，
  * 出現次數須與掃描結果全等，新增/移除都要同步更新本清單。
  */
 const EXEMPT_CALLS: Array<{ file: string; urlPart: string; reason: string }> = [

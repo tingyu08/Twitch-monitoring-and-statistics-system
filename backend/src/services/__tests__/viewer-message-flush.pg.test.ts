@@ -49,7 +49,7 @@ function message(overrides: Partial<ParsedMessage>): ParsedMessage {
   };
 }
 
-// 帶 twitchMessageId：dedup key 只依 id+類型，不受本機快取狀態影響（RT）
+// 帶 twitchMessageId：dedup key 只依 id+類型，不受本機快取狀態影響
 const batch1: ParsedMessage[] = [
   message({
     twitchMessageId: "msg-chat-1",

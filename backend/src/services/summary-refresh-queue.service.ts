@@ -7,12 +7,12 @@
  * （jobs/summary-refresh-wiring.ts）：摘要實作已下移 services/viewer-summary-refresh、
  * live 實作在 jobs，services 不得直接 import 兩者。
  *
- * AEP #53 查證：本佇列維護的不是 summary 直播欄位（已停維護、
+ * 查證：本佇列維護的不是 summary 直播欄位（已停維護、
  * 讀取以 channels 為準），而是仍被採用的摘要列本身（刪取消追蹤後
  * 的 stale 列、followedAt/messageCount fallback、isExternal 優先序、
  * 總量與匯出欄位、清 viewer 快取）與 channels 的 live-status 合併
  * 刷新；刪佇列會讓 stale 頻道靠 summary 聯集永遠留在列表。
- * AEZ 評估「刪 stale 列改 follow-sync 集合式 DELETE」結論不做：
+ * 評估「刪 stale 列改 follow-sync 集合式 DELETE」結論不做：
  * 刪 stale 只是本佇列職責之一（重建摘要列、清快取、live-status
  * 合併、lifetime 失敗重試入口、多實例合併與關機持久化都在此），
  * 多一條刪除路徑也省不掉佇列，只多一份要保持一致的刪除語意。
@@ -85,7 +85,7 @@ const SUMMARY_REFRESH_MAX_ATTEMPTS = readEnv("SUMMARY_REFRESH_MAX_ATTEMPTS");
 // 85 秒（取連線+等鎖 20 秒+tx maxWait 6 秒/timeout 15 秒+兩次
 // invalidateTag），5 分鐘約 3.5 倍。每位 viewer 結束（成功或失敗）
 // 重新 arm；不釋放守衛、不包 per-viewer 逾時（寫入 race+被放棄
-// 查詢占連線池，YY 先例），卡住靠 health degraded 讓人重啟。
+// 查詢占連線池，先例），卡住靠 health degraded 讓人重啟。
 // ensureMaintenanceStateLoaded 與 persist 的卡住/失敗可見性
 // 由下方有界等待 + summary-refresh-persist 獨立記帳涵蓋。
 const SUMMARY_REFRESH_NO_PROGRESS_MS = 5 * 60 * 1000;
@@ -239,7 +239,7 @@ async function ensureMaintenanceStateLoaded(maxWaitMs?: number): Promise<void> {
   }
 }
 
-// WI 整合：自 persistMaintenanceState 抽出（complexity 合規），語意不變——
+// 整合：自 persistMaintenanceState 抽出（complexity 合規），語意不變——
 // 採納其他實例合併進來的待刷新 id（已完成/已在佇列/處理中者跳過）。
 function adoptMergedPendingSummaryIds(merged: {
   pendingSummaryViewerIds: string[];
@@ -713,7 +713,7 @@ export function scheduleLiveStatusRefresh(): void {
 
 /**
  * 關機路徑（stopAllJobs 呼叫）：只持久化待辦狀態，不執行刷新。
- * 舊寫法無條件跑完整輪 live-status 更新（Helix+DB+WS）
+ * 舊寫法無條件跑完整輪 live-status 更新（Helix+DB+WebSocket）
  * 與 summary 刷新，和 shutdown 排水搶連線池且不受期限控管，每次部署
  * 都多打一輪並在半途被砍。待辦寫入 state，下次啟動由
  * ensureMaintenanceStateLoaded 接手（summary 集合、liveStatus pending）。

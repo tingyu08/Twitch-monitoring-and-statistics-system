@@ -26,7 +26,7 @@ interface UseStreamSettingsFormOptions {
 }
 
 /**
- * 串流設定表單狀態、載入與儲存（VX 自 StreamSettingsEditor 拆出）。
+ * 串流設定表單狀態、載入與儲存（自 StreamSettingsEditor 拆出）。
  * 重置 effect 必須先於填入 effect，順序與拆分前相同。
  */
 export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsFormOptions) {

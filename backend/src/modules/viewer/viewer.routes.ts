@@ -51,12 +51,12 @@ viewerApiRoutes.get(
   controller.getChannelStats
 );
 
-// P0 BFF Endpoint: 聚合詳細頁所有資料
+// BFF Endpoint: 聚合詳細頁所有資料
 viewerApiRoutes.get(
   "/channel-detail/:channelId",
   requireAuth(["viewer"]),
   noCache, // 個人資料不可 public 快取（BFF 聚合端點）
-  validateRequest(schemas.channelStatsQuerySchema), // ZK
+  validateRequest(schemas.channelStatsQuerySchema),
   controller.getChannelDetailAll
 );
 
@@ -96,7 +96,7 @@ viewerApiRoutes.get(
 viewerApiRoutes.get(
   "/privacy/settings",
   requireAuth(["viewer"]),
-  noCache, // P2 優化：隱私資料不快取
+  noCache, // 優化：隱私資料不快取
   privacyController.getPrivacySettings.bind(privacyController)
 );
 
@@ -104,14 +104,14 @@ viewerApiRoutes.put(
   "/privacy/settings",
   requireAuth(["viewer"]),
   validateRequest(schemas.updatePrivacySettingsSchema),
-  noCache, // P2 優化：隱私資料不快取
+  noCache, // 優化：隱私資料不快取
   privacyController.updatePrivacySettings.bind(privacyController)
 );
 
 viewerApiRoutes.get(
   "/privacy/data-summary",
   requireAuth(["viewer"]),
-  noCache, // P2 優化：隱私資料不快取
+  noCache, // 優化：隱私資料不快取
   privacyController.getDataSummary.bind(privacyController)
 );
 
@@ -240,7 +240,7 @@ viewerApiRoutes.delete(
   dashboardLayoutController.resetLayout
 );
 
-// 設定監聽頻道（前端分頁換頁時調用）。AEP #55：名額演算法在
+// 設定監聽頻道（前端分頁換頁時調用）。名額演算法在
 // listen-channels.service（setListenChannels），路由只做 HTTP 轉接與文案。
 viewerApiRoutes.post(
   "/listen-channels",

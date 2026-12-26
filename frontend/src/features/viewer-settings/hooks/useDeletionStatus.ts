@@ -9,7 +9,7 @@ import type { DeletionStatus, SetSettingsMessage, SettingsMessage } from "../typ
 import type { PrivacyDataSource } from "./usePrivacyData";
 
 /**
- * 刪除帳號狀態、請求與撤銷（VX 自 page.tsx 拆出）。
+ * 刪除帳號狀態、請求與撤銷（自 page.tsx 拆出）。
  * 初始狀態由 usePrivacyData 的單一 query 結果同步；操作後以
  * refreshDeletionStatus 對齊伺服器狀態，語意與拆分前相同。
  */

@@ -243,7 +243,7 @@ export const NUMERIC_RANGE_CHECKS: readonly NumericRangeCheck[] = [
   intRange("cheer_daily_agg", "eventCount"),
 ];
 
-/** 刻意不加數值範圍 CHECK 的欄位（AAD 盤點結論，附理由） */
+/** 刻意不加數值範圍 CHECK 的欄位（盤點結論，附理由） */
 export const NUMERIC_RANGE_EXCLUSIONS: readonly {
   table: string;
   column: string;

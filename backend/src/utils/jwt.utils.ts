@@ -28,10 +28,10 @@ export interface JWTPayload {
   nbf?: number;
 }
 
-// P0 Security: Dedicated Extension JWT payload (minimal data exposure)
+// Security: Dedicated Extension JWT payload (minimal data exposure)
 export interface ExtensionJWTPayload {
   viewerId: string;
-  tokenVersion: number; // P1 Fix: 加入 tokenVersion 用於 Token 失效機制
+  tokenVersion: number; // 加入 tokenVersion 用於 Token 失效機制
   tokenType: "extension";
   iat?: number;
   exp?: number;
@@ -104,8 +104,8 @@ export function verifyTokenForRateLimitKey(
   }
 }
 
-// P0 Security: Extension-specific JWT functions
-// P1 Fix: 加入 tokenVersion 參數
+// Security: Extension-specific JWT functions
+// 加入 tokenVersion 參數
 export function signExtensionToken(viewerId: string, tokenVersion: number): string {
   const payload: Omit<ExtensionJWTPayload, "iat" | "exp"> = {
     viewerId,
@@ -127,12 +127,12 @@ export function verifyExtensionToken(token: string): ExtensionJWTPayload | null 
   }
 }
 
-// H1：WebSocket 專用短效 token。前端 socket 直接連後端、
+// WebSocket 專用短效 token。前端 socket 直接連後端、
 // HttpOnly cookie 到不了 handshake，所以用 token auth；效期只有 60 秒，
 // 因為每次（重）連線都會重新取一個新的，靜態 token 放著不用也會過期。
 export interface SocketJWTPayload {
   viewerId: string;
-  tokenVersion: number; // P1 Fix: 加入 tokenVersion 用於 Token 失效機制
+  tokenVersion: number; // 加入 tokenVersion 用於 Token 失效機制
   tokenType: "socket";
   iat?: number;
   exp?: number;

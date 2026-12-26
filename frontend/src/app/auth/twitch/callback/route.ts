@@ -14,7 +14,7 @@ import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 // 確認 Vercel 函式上限與 VPS 反向代理逾時（皆未確認，見
 // docs/technical/pending-decisions.md）。
 // 可用 server-only env AUTH_EXCHANGE_TIMEOUT_MS 調整，須為 1000..300000 的整數
-//（：小數會讓 AbortSignal.timeout 同步丟 RangeError、
+// （小數會讓 AbortSignal.timeout 同步丟 RangeError、
 // 過大值超 timer 上限溢位、把秒當毫秒的極小值會讓交換必逾時；
 // 非法值記 warn 退回預設，未設或純空白視同未設、不 warn）。
 const DEFAULT_EXCHANGE_TIMEOUT_MS = 75_000;
@@ -40,7 +40,7 @@ function resolveExchangeTimeoutMs(): number {
 }
 
 // error / error_description 是未驗證的 query，原樣寫 log 可注入 CR/LF
-// 偽造 log 行，原樣拼進 redirect 也可夾帶額外 query（與後端 DW O1 同一做法）。
+// 偽造 log 行，原樣拼進 redirect 也可夾帶額外 query（與後端同一做法）。
 // error 只接受 OAuth 標準錯誤碼白名單，其餘一律歸為 unknown_error。
 const OAUTH_CALLBACK_ERROR_CODES = new Set([
   "access_denied",

@@ -283,7 +283,7 @@ describe("ChannelVideosSection", () => {
     expect(container.querySelectorAll(".animate-pulse")).toHaveLength(0);
   });
 
-  // 分頁鈕選取狀態以 aria-pressed 表達（比照 streamer 影片頁 AAG），
+  // 分頁鈕選取狀態以 aria-pressed 表達（streamer 影片頁），
   // 不只靠顏色；兩鈕 pressed 隨選取翻轉。
   it("marks the selected tab with aria-pressed and flips it on switch (ABO)", async () => {
     mockGetVideos.mockResolvedValueOnce({ data: [] });

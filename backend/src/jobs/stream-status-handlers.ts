@@ -1,5 +1,5 @@
 /**
- * AEG 拆分：stream-status 逐頻道狀態處理（待確認開播、開播、離線、
+ * 拆分：stream-status 逐頻道狀態處理（待確認開播、開播、離線、
  * 並發控制）。ctx.result/runStats 就地修改的並行計數語意不變。
  */
 

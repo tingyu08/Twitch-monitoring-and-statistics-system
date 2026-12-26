@@ -1,4 +1,4 @@
--- 第 1 輪審查 #8：暫停收集獨立旗標
+-- 暫停收集獨立旗標
 -- 過去暫停收集是直接寫 `isAnonymized = true`，導致兩個問題：
 -- (1) 暫停的使用者申請刪除時，executeAnonymization 的 `isAnonymized` 檢查
 --     會誤判為「已被匿名化」，刪除請求永遠卡在 pending；

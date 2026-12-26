@@ -8,7 +8,7 @@
  * auth.service 不再需要 import jobs 的分層例外。
  *
  * 合併時統一的行為：
- * - 先讀 DB 既有追蹤、再抓 Twitch（OJ 競態修正，順序不可變），
+ * - 先讀 DB 既有追蹤、再抓 Twitch（競態修正，順序不可變），
  *   fetchFollows 必須是函式，由核心讀完 DB 才呼叫。
  * - 清單先全域去重；followedAt 未變的既有追蹤不 upsert。
  * - 每 200 筆分塊查頻道/streamer 與寫入；無資料不開頻道交易。
@@ -194,7 +194,7 @@ export interface SyncFollowsForOwnerOptions {
   twitchUserId: string;
   /**
    * 抓取追蹤清單。必須是函式：核心先讀完 DB 既有追蹤才呼叫，
-   * 維持 OJ 的先讀 DB 再抓 Twitch 順序。
+   * 維持 先讀 DB 再抓 Twitch 順序。
    */
   fetchFollows: () => Promise<{ items: FollowedChannel[]; status: FollowedChannelsStatus }>;
   /**
@@ -262,7 +262,7 @@ async function lookupChunkEntities(
 
   // 補齊缺頭貼的現有 Streamer（失敗不影響同步主流程）。只看本 chunk
   // 查到的列：累積 Map 含交易寫入、無 avatarUrl 的項目，拿來判斷會
-  // 重複打 Helix（XQ 辯論確認）。
+  // 重複打 Helix（辯論確認）。
   const streamersNeedingUpdate = chunkStreamers.filter(
     (streamer) => !streamer.avatarUrl || streamer.avatarUrl === ""
   );
@@ -369,7 +369,7 @@ async function writeChannelsAndStreamers(params: {
   const { streamersToUpsert, channelsToCreate, channelIdsToEnable } = params.plan;
 
   // 頻道/streamer 寫入交易：交易內先 FOR SHARE 鎖擁有者列檢查資格
-  // （EV/M6 invariant），已匿名化就整塊不寫，不替匿名化使用者建頻道。
+  // （invariant），已匿名化就整塊不寫，不替匿名化使用者建頻道。
   // tx 內直接 mutate 兩個累積 Map（retry 重跑 tx 時前次 mutation 殘留
   // 為拆分前既有行為，重試會覆寫、最終失敗則整體拋出）。
   return withDbRetry(() =>
@@ -430,8 +430,8 @@ async function writeChannelsAndStreamers(params: {
                     "channelUrl" = excluded."channelUrl",
                     "streamerId" = excluded."streamerId",
                     "isMonitored" = true,
-                    -- 第 6 輪審查 EO：由停用轉為重新啟用時重設直播快取（SET 內引用的是舊列值）
-                    -- 第 6 輪審查 ET：lastLiveCheckAt / currentViewerCount 一併重設，
+                    -- 由停用轉為重新啟用時重設直播快取（SET 內引用的是舊列值）
+                    -- lastLiveCheckAt / currentViewerCount 一併重設，
                     -- 停用頻道的這兩欄不保證已被清空（舊資料、輪詢/EventSub 無條件寫回）。
                     "isLive" = CASE WHEN channels."isMonitored" THEN channels."isLive" ELSE false END,
                     "currentViewerCount" = CASE WHEN channels."isMonitored"
@@ -491,7 +491,7 @@ async function upsertChunkFollows(params: {
   let followsCreated = 0;
   let writeFailures = 0;
 
-  // 追蹤 upsert（SN：退追再追時 followedAt 更新；日期未變者已在規劃濾掉）
+  // 追蹤 upsert（退追再追時 followedAt 更新；日期未變者已在規劃濾掉）
   const followRows: Array<{ channelId: string; followedAt: Date }> = [];
   for (const follow of followsToUpsert) {
     const channel = existingChannelMap.get(follow.broadcasterId);
@@ -512,11 +512,11 @@ async function upsertChunkFollows(params: {
     );
     // 嘗試寫入前就標記；insertedCount=0 可能只是 retry 時被
     // IS DISTINCT guard 擋下（第一次已 commit），仍須排刷新。rows 建構
-    // 拋錯時不標記（XQ 辯論：callback 才與原時點嚴格等價）。
+    // 拋錯時不標記（辯論：callback 才與原時點嚴格等價）。
     markWrote();
     try {
       // 每批在 tx 內先 FOR SHARE 鎖追蹤擁有者列檢查
-      // 資格（M6 invariant），刪帳已 commit 就整批跳過並停止同步，
+      // 資格（invariant），刪帳已 commit 就整批跳過並停止同步，
       // 避免替匿名化使用者重建追蹤清單且永久殘留。retry 包整個 tx。
       const insertedCount = await withDbRetry(() =>
         prisma.$transaction(
@@ -777,7 +777,7 @@ export async function triggerFollowSyncForUser(
       ownerId: viewerId,
       ownerType: AccountType.VIEWER,
       twitchUserId: viewer.twitchUserId,
-      // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch（OJ 順序）；
+      // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch（順序）；
       // 抓取統一 getFollowedChannels（上限 2000，同 cron 版）
       fetchFollows: () => twurpleHelixService.getFollowedChannels(viewer.twitchUserId, accessToken),
       onFollowsWritten: () => scheduleSummaryRefresh(viewerId),

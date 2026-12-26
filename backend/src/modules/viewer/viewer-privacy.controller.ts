@@ -202,7 +202,7 @@ export class ViewerPrivacyController {
       }
 
       if (result.queued) {
-        // 入列連線錯誤會 throw（與 backlog 滿回 null 區分，AAB 文案
+        // 入列連線錯誤會 throw（與 backlog 滿回 null 區分，文案
         // 依原因分開），兩者都要把匯出標 failed，不能留 processing
         // 讓使用者一直等。mark 不可放進包 add 的 try，否則標記的
         // DB 錯誤會被誤當入列錯誤。

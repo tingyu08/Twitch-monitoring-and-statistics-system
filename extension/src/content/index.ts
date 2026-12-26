@@ -6,7 +6,7 @@
  * 2. 偵測 Twitch 頻道與播放狀態
  * 3. 定時發送 Heartbeat 給 Background
  *
- * P0 Security: Fixed postMessage origin validation
+ * Security: Fixed postMessage origin validation
  */
 
 // 訊息型別只用 import type，執行期不引入共用 chunk，
@@ -21,7 +21,7 @@ import type {
 } from "../messages";
 
 // ============ 常數定義 ============
-// L5：localhost 只在開發模式信任（與 manifest 一致）；staging 等
+// localhost 只在開發模式信任（與 manifest 一致）；staging 等
 // 非開發 build 不信任 localhost dashboard。
 const ALLOWED_ORIGINS = [
   ...(import.meta.env.MODE === "development" ? ["http://localhost:3000"] : []),
@@ -32,7 +32,7 @@ const ALLOWED_ORIGINS = [
 const HEARTBEAT_INTERVAL_MS = 30 * 1000; // 30 秒
 
 // 回應 background 的存活 ping（名稱須與 background
-// CONTENT_PING_MESSAGE 一致），取代 EP 的 globalThis 標記。extension 更新/停用再
+// CONTENT_PING_MESSAGE 一致），取代 globalThis 標記。extension 更新/停用再
 // 啟用後，舊 orphan 收不到新 runtime 的訊息，background 據此判定需要重新注入。
 const CONTENT_PING_MESSAGE = "BMAD_CONTENT_PING" satisfies ContentPingMessage["type"];
 
@@ -66,7 +66,7 @@ function notifyExtensionStale(): void {
 }
 
 function handleDashboardMessage(event: MessageEvent): void {
-  // P0 Security: Validate origin strictly
+  // Security: Validate origin strictly
   if (event.source !== window) return;
   if (event.origin !== window.location.origin) return;
 
@@ -106,7 +106,7 @@ function handleDashboardMessage(event: MessageEvent): void {
             window.postMessage({ type: "BMAD_SYNC_FAILED" }, event.origin);
             return;
           }
-          // P0 Security: Use specific origin instead of "*"
+          // Security: Use specific origin instead of "*"
           window.postMessage({ type: "BMAD_SYNC_SUCCESS" }, event.origin);
         }
       );
@@ -116,7 +116,7 @@ function handleDashboardMessage(event: MessageEvent): void {
     }
   }
 
-  // M2：dashboard 登出時通知 background 清掉 token 與待上傳
+  // dashboard 登出時通知 background 清掉 token 與待上傳
   // session，避免登出後錄的觀看紀錄上傳給下一個登入者。放在同一個白名單
   // listener 內：Twitch 頁面不註冊這個 listener，收不到也轉發不了 BMAD_LOGOUT。
   if (dataType === "BMAD_PING") {
@@ -245,9 +245,9 @@ if (window.location.hostname.includes("twitch.tv")) {
 }
 
 // 通知網頁 Extension 已安裝
-// P0 Security: Only send to allowed origins
+// Security: Only send to allowed origins
 if (ALLOWED_ORIGINS.some((origin) => window.location.origin === origin)) {
   console.log("[Bmad] Content Script loaded on Bmad site");
-  // P0 Security: Use specific origin instead of "*"
+  // Security: Use specific origin instead of "*"
   window.postMessage({ type: "BMAD_EXTENSION_READY" }, window.location.origin);
 }

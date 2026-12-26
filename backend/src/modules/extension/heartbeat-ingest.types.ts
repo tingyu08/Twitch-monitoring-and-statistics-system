@@ -1,5 +1,5 @@
 /**
- * Heartbeat ingest 共用型別（ADX 拆分自 heartbeat-ingest.service）。
+ * Heartbeat ingest 共用型別（拆分自 heartbeat-ingest.service）。
  * 零 import 的 leaf 模組。HeartbeatSegment/TimeInterval 為內部型別，
  * facade 不 re-export。
  */

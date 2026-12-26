@@ -13,7 +13,7 @@ import type { ViewerTrendPoint } from "@/lib/api/viewer";
 
 import type { StreamDialogs } from "./useStreamDialogs";
 
-// 圖表/對話框含 recharts 等重元件，dynamic 懶載入（AAE 自 page.tsx 隨區塊搬移）。
+// 圖表/對話框含 recharts 等重元件，dynamic 懶載入（自 page.tsx 隨區塊搬移）。
 // 局部 error boundary，錯誤卡同 fallback 的 theme-card 422
 const ViewerTrendsChart = withChartBoundary(
   dynamic(

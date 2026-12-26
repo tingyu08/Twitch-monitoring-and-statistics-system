@@ -33,7 +33,7 @@ jest.mock("../../utils/crypto.utils", () => ({
   decryptToken: jest.fn((t: string) => `decrypted_${t}`),
 }));
 
-// H2：token-refresh 是共用模組，在此 mock 掉（真的 refresh 邏輯
+// token-refresh 是共用模組，在此 mock 掉（真的 refresh 邏輯
 // 由 token-refresh.test.ts 覆蓋）。isRefreshTokenInvalidError 照真的邏輯寫。
 jest.mock("../token-refresh", () => ({
   refreshAndPersistToken: jest.fn(),
@@ -152,7 +152,7 @@ describe("validateToken", () => {
     expect(result.isValid).toBe(false);
     expect(result.shouldRetry).toBe(true);
     expect(result.message).toContain("500");
-    // H2：5xx 是暫時性失敗，不是驗證失敗。
+    // 5xx 是暫時性失敗，不是驗證失敗。
     expect(result.transient).toBe(true);
   });
 
@@ -197,7 +197,7 @@ describe("validateToken", () => {
     expect(result.shouldRetry).toBe(true);
     expect(result.message).toBe("Network error");
     expect(logger.error).toHaveBeenCalled();
-    // H2：網路錯誤是暫時性失敗。
+    // 網路錯誤是暫時性失敗。
     expect(result.transient).toBe(true);
   });
 
@@ -408,7 +408,7 @@ describe("validateAndUpdateToken", () => {
       })
     );
   });
-  // H2：401 先試 refresh，靠刷新結果決定狀態。
+  // 401 先試 refresh，靠刷新結果決定狀態。
   it("refreshes the token on 401 and returns valid when refresh succeeds", async () => {
     const token = makeToken({ refreshToken: "enc-refresh", failureCount: 2 });
     mockedFindUnique.mockResolvedValue(token);
@@ -1363,7 +1363,7 @@ describe("getTokenStats", () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// recoverInvalidTokensWithRefresh (H2, one-off fix)
+// recoverInvalidTokensWithRefresh (one-off fix)
 // ─────────────────────────────────────────────────────────────────────────────
 describe("recoverInvalidTokensWithRefresh", () => {
   it("refreshes invalid tokens with a refresh token and reports the counts", async () => {
@@ -1468,7 +1468,7 @@ describe("recoverInvalidTokensWithRefresh", () => {
     );
   });
 
-  // AAO 防重入：同步連呼只查一次清單、共用同一輪結果；完成後
+  // 防重入：同步連呼只查一次清單、共用同一輪結果；完成後
   // 守衛清除，第三次重查。
   it("joins the in-flight run instead of starting a second one (AAO)", async () => {
     let resolveLookup: (value: unknown) => void = () => undefined;
@@ -1497,7 +1497,7 @@ describe("recoverInvalidTokensWithRefresh", () => {
     expect(mockedFindMany).toHaveBeenCalledTimes(2);
   });
 
-  // AAO 防重入：進行中失敗時加入者同樣 reject，守衛清除後可重跑。
+  // 防重入：進行中失敗時加入者同樣 reject，守衛清除後可重跑。
   it("rejects joiners when the in-flight run fails, then allows a rerun (AAO)", async () => {
     const failure = new Error("lookup failed");
     mockedFindMany.mockRejectedValueOnce(failure);

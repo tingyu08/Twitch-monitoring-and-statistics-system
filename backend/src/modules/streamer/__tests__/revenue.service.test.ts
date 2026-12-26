@@ -539,7 +539,7 @@ describe("RevenueService", () => {
 
     const pending = service.syncSubscriptionSnapshot("streamer-1");
     jest.advanceTimersByTime(61_000);
-    // PC 整體逾時必須是 TimeoutError 型別（controller 靠型別回 504）
+    // 整體逾時必須是 TimeoutError 型別（controller 靠型別回 504）
     const { TimeoutError } = await import("../../../utils/timeout.utils");
     await expect(pending).rejects.toBeInstanceOf(TimeoutError);
     await expect(pending).rejects.toThrow("Subscription sync timed out");

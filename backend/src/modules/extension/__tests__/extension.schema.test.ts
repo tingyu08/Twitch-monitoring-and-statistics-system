@@ -48,7 +48,7 @@ describe("heartbeatSchema", () => {
   });
 
   // sentAt optional，合法 ISO 通過、超長/非 ISO 被拒
-  it("accepts optional sentAt and rejects malformed sentAt (review-r6-EW)", () => {
+  it("accepts optional sentAt and rejects malformed sentAt", () => {
     expect(parse({ ...valid }).success).toBe(true);
     expect(parse({ ...valid, sentAt: new Date().toISOString() }).success).toBe(true);
     expect(parse({ ...valid, sentAt: "March 1, 2026" }).success).toBe(false);

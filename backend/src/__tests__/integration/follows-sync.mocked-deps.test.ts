@@ -93,7 +93,7 @@ jest.mock("../../utils/logger", () => ({
 const _mockPrisma = prisma as any;
 
 // execute 會 scheduleSummaryRefresh 排 debounce timer 並
-// 持久化待刷新狀態；比照 NS 補 mock 與 afterAll flush，避免寫真實
+// 持久化待刷新狀態；補 mock 與 afterAll flush，避免寫真實
 // backend/tmp 狀態檔跨次污染、timer 環境拆掉後 import p-limit
 jest.mock("fs/promises", () => ({
   readFile: jest.fn().mockRejectedValue(Object.assign(new Error("ENOENT"), { code: "ENOENT" })),
@@ -134,7 +134,7 @@ describe("Story 3.6: Sync User Follows Job", () => {
     job["isRunning"] = false;
   });
 
-  describe("execute()", () => {
+  describe("execute", () => {
     it("should skip if already running", async () => {
       job["isRunning"] = true;
 

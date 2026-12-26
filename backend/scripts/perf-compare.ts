@@ -1,5 +1,5 @@
 /**
- * 效能快照比較 + 輕量負載測試（AEJ）。
+ * 效能快照比較 + 輕量負載測試。
  *
  *   npm run perf:capture -- --label before [--base-url http://localhost:4000]
  *   npm run perf:compare -- --before <file> --after <file>
@@ -401,7 +401,7 @@ interface LoadOptions {
 }
 
 /**
- * AEJ輕量負載測試：逐 endpoint 併發施壓，門檻不過 exit 1。
+ * 輕量負載測試：逐 endpoint 併發施壓，門檻不過 exit 1。
  * 錯誤率 = 非 2xx/3xx（含連線失敗）佔比百分比。
  */
 async function runLoadTest(options: LoadOptions): Promise<boolean> {

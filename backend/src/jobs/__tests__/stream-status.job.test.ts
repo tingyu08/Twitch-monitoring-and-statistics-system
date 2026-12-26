@@ -90,14 +90,14 @@ describe("StreamStatusJob resilience", () => {
     resetJobStatusForTests();
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
-    (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null); // UP
+    (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
     (prisma.channel.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.streamSession.findUnique as jest.Mock).mockResolvedValue(null);
     (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.streamSession.create as jest.Mock).mockResolvedValue({ id: "session-1" });
     (prisma.streamSession.update as jest.Mock).mockResolvedValue({ id: "session-1" });
-    (prisma.streamSession.updateMany as jest.Mock).mockResolvedValue({ count: 1 }); // TH
+    (prisma.streamSession.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
     (prisma.streamMetric.create as jest.Mock).mockResolvedValue({});
     (prisma.streamMetric.aggregate as jest.Mock).mockResolvedValue({ _avg: { viewerCount: null } });
     (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([]);
@@ -124,7 +124,7 @@ describe("StreamStatusJob resilience", () => {
     expect(jobEntry("stream-status")?.lastOutcome).toBe("unknown");
   });
 
-  it("marks result degraded when skipped for memory pressure (review-r6-BZ)", async () => {
+  it("marks result degraded when skipped for memory pressure", async () => {
     const { memoryMonitor } = jest.requireMock("../../utils/memory-monitor");
     (memoryMonitor.isOverLimit as jest.Mock).mockReturnValueOnce(true);
     const job = new StreamStatusJob();
@@ -223,7 +223,7 @@ describe("StreamStatusJob resilience", () => {
     });
     (unifiedTwitchService.getStreamsByUserIdsStrict as jest.Mock).mockResolvedValue([
       {
-        id: "222", // Helix 真實 stream id 為純數字（BR）
+        id: "222", // Helix 真實 stream id 為純數字
         userId: "t1",
         userName: "demo",
         title: "Live again",
@@ -586,7 +586,7 @@ describe("StreamStatusJob resilience", () => {
       expect(prisma.streamSession.create).not.toHaveBeenCalled();
       expect(prisma.streamSession.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "s1", endedAt: null }, // TH
+          where: { id: "s1", endedAt: null },
           data: expect.objectContaining({ title: "New" }),
         })
       );
@@ -757,7 +757,7 @@ describe("StreamStatusJob resilience", () => {
       expect(prisma.streamMetric.create).not.toHaveBeenCalled();
     });
   });
-  // ========== YD：XC 拆分殘餘缺口（排程/重入/逾時/狀態轉換） ==========
+  // ==========：拆分殘餘缺口（排程/重入/逾時/狀態轉換） ==========
 
   describe("YD residual gaps", () => {
     const startedAt = new Date("2026-03-11T09:00:00.000Z");
@@ -1159,7 +1159,7 @@ describe("StreamStatusJob resilience", () => {
     });
   });
 
-  // ========== YL：YD 指出疑似真 bug 逐項修復 ==========
+  // ==========：指出疑似真 bug 逐項修復 ==========
 
   describe("YL counting and stuck-run fixes", () => {
     const startedAt = new Date("2026-03-11T09:00:00.000Z");

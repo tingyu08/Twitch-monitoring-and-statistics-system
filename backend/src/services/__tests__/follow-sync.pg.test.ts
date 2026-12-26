@@ -349,7 +349,7 @@ describePg("syncFollowsForOwner 追蹤同步寫入（PostgreSQL）", () => {
   // 衝突分支：getUsersByIds 在查詢之後、寫入交易之前被 await，
   // 在掛勾內插入 streamer+channel，寫入必然走 ON CONFLICT DO UPDATE。
   // 必須斷言 id 等於種子 id：掛勾失敗被吞時全新頻道的預設值剛好
-  // 等於「重設後」期望值，不驗 id 會假綠（ADO 辯論）。
+  // 等於「重設後」期望值，不驗 id 會假綠（辯論）。
   async function seedConflictChannel(
     twitchChannelId: string,
     isMonitored: boolean

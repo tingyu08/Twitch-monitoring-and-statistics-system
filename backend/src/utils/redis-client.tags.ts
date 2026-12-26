@@ -1,5 +1,5 @@
 /**
- * redis-client tag 索引與 version（AEH 拆分）：ZSET tag 索引、
+ * redis-client tag 索引與 version（拆分）：ZSET tag 索引、
  * per-tag version、失效標記與 fill 原子條件寫入。
  * 世代與熔斷狀態在 redis-client.core；tag 常數由本檔自持。
  */
@@ -27,7 +27,7 @@ const TAG_ZSET_PREFIX = "bmad:cache-tagz:";
 // 把失效前舊值寫回 Redis 擴散到所有實例（本機 fill token 只管本機）。
 const TAG_VER_PREFIX = "bmad:cache-tag-ver:";
 const TAG_VER_TTL_SECONDS = 7 * 24 * 60 * 60;
-// 跨實例「失效進行中」標記（ZSET）。OO 的 activeInvalidations 只管本機；
+// 跨實例「失效進行中」標記（ZSET）。 activeInvalidations 只管本機；
 // 他實例在 INCR1→INCR2 空窗開始的巢狀 fill 讀到新 version、內層命中
 // 未刪舊值，外層 Lua 比對通過把舊值寫回 Redis L2 擴散全叢集。
 const TAG_INVAL_PREFIX = "bmad:cache-tag-inval:";
@@ -161,7 +161,7 @@ function tagInvalidationKey(tag: string): string {
 
 /**
  * 讀各 tag 目前 version（缺 key = 0）。
- * QM 三態：number[] 正常；null = 失效進行中/pipeline 錯誤（fail-closed
+ * 三態：number[] 正常；null = 失效進行中/pipeline 錯誤（fail-closed
  * 什麼都不寫）；"unavailable" = 熔斷/未連線拿不到 client（讀不到 Redis
  * 就不會讀到失效中舊值，呼叫端可短 TTL 寫 L1 避免 DB 被打爆）。
  */
@@ -276,7 +276,7 @@ local n = tonumber(ARGV[5])
 for i = 1, n do
   local cur = tonumber(redis.call('GET', KEYS[1 + 2 * n + i]) or '0')
   if cur ~= tonumber(ARGV[5 + i]) then return 0 end
-  -- PF/PH：任一 tag 有未過期失效標記不寫回
+  -- 任一 tag 有未過期失效標記不寫回
   local t0 = redis.call('TIME')
   local now0 = tonumber(t0[1]) * 1000 + math.floor(tonumber(t0[2]) / 1000)
   if redis.call('ZCOUNT', KEYS[1 + 3 * n + i], now0, '+inf') > 0 then return 0 end

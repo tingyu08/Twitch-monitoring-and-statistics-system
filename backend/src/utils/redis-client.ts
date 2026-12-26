@@ -1,5 +1,5 @@
 /**
- * Redis 快取/失效/鎖的公開入口（AEH 拆分 facade）。
+ * Redis 快取/失效/鎖的公開入口（拆分 facade）。
  * 實作依職責拆在 redis-client.core（連線/熔斷/世代狀態擁有者）、
  * .cache、.invalidation、.tags、.lock、.bullmq；外部呼叫端一律
  * import 本檔，不得直接 import 子模組，否則會繞過既有

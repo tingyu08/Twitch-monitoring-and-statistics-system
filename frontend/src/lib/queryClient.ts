@@ -1,6 +1,6 @@
 /**
  * React Query Client 配置
- * P1 優化：統一管理 API 請求快取和狀態
+ * 優化：統一管理 API 請求快取和狀態
  */
 
 import { QueryClient } from "@tanstack/react-query";

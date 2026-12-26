@@ -145,7 +145,7 @@ async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Pro
         backoffMultiplier: 2,
         jitterMs: 0,
         silent: true,
-        // AEZ 辯論定案：外層刻意重試 57014——這是背景補償、退避
+        // 辯論定案：外層刻意重試 57014——這是背景補償、退避
         // 2→16 秒的單列 upsert，不是立即重跑長語句（內層短重試走
         // 預設已排除 57014）；此處是唯一把 source 寫回 platform 的
         // 地方，一次逾時就放棄會讓頻道停在 external 直到下次登入。
@@ -319,10 +319,10 @@ function revokeReplacedTokensIfDifferent(
   replacedEncryptedTokens: string[],
   tokenData: Awaited<ReturnType<typeof exchangeCodeForToken>>
 ): void {
-  // /LB：commit 後背景撤銷被取代的舊 token，不擋登入。
+  // commit 後背景撤銷被取代的舊 token，不擋登入。
   // RETURNING 只保證列不同、不保證值不同：Twitch refresh token 可能
   // 沿用同值，撤銷前先解密濾掉與新 access/refresh 明文相同者；
-  // 解密失敗無法確認不同值，保守不撤（與 LA 前行為相同）。
+  // 解密失敗無法確認不同值，保守不撤（與前行為相同）。
   if (replacedEncryptedTokens.length > 0) {
     const newTokenValues = new Set(
       [tokenData.access_token, tokenData.refresh_token].filter(

@@ -26,7 +26,7 @@ import { TimeoutError } from "../../utils/timeout.utils";
 
 const STREAMER_STATE_COOKIE = "twitch_auth_state";
 
-// DW O1：callback 的 error / error_description 是未驗證的 query，
+// callback 的 error / error_description 是未驗證的 query，
 // 原樣寫 log 可注入 CR/LF 偽造 log 行，原樣拼進 redirect 也可夾帶額外 query。
 // error 只接受 OAuth 標準錯誤碼白名單，其餘一律歸為 unknown_error。
 const OAUTH_CALLBACK_ERROR_CODES = new Set([
@@ -252,7 +252,7 @@ export class AuthController {
 
       // 0. 處理 Twitch 回傳的錯誤 (例如使用者拒絕)
       if (error) {
-        // DW O1：error 走白名單、description 去控制字元並截短，redirect 編碼
+        // error 走白名單、description 去控制字元並截短，redirect 編碼
         const reason = normalizeOAuthCallbackError(error);
         const description = sanitizeOAuthErrorDescription(req.query.error_description);
         authLogger.warn(`Twitch Auth Error: ${reason} - ${description}`);
@@ -288,7 +288,7 @@ export class AuthController {
       res.redirect(`${env.frontendOrigin}/dashboard/viewer`);
     } catch (error) {
       const totalTime = Date.now() - startTime;
-      // P0 Security Fix: 避免日誌洩漏敏感資訊（如 tokens、密碼）
+      // Security Fix: 避免日誌洩漏敏感資訊（如 tokens、密碼）
       const errorMessage = error instanceof Error ? error.message : "Unknown error";
       const errorName = error instanceof Error ? error.name : "UnknownError";
       const errorStack = error instanceof Error ? error.stack : undefined;
@@ -337,7 +337,7 @@ export class AuthController {
       // 使用前端傳來的 redirectUri（因為 Twitch 要求必須與授權時相同）
       // 如果沒傳則使用後端預設值（向後相容）
       const { accessToken, refreshToken } = await handleStreamerTwitchCallback(code, redirectUri);
-      // token 回應 no-store（比照 RF/socket-token）
+      // token 回應 no-store（/socket-token）
       res.setHeader("Cache-Control", "no-store");
       return res.json({ accessToken, refreshToken });
     } catch (error) {
@@ -419,7 +419,7 @@ export class AuthController {
     }
   };
 
-  // H1：簽發 WebSocket 專用短效 token。前端 socket 直接連
+  // 簽發 WebSocket 專用短效 token。前端 socket 直接連
   // 後端、HttpOnly cookie 到不了 handshake，所以 socket 連線時用這個
   // token 做 auth（每次重連都重新取一個；效期只有 60 秒）。
   // 仿 getExtensionTokenHandler 的嚴格比對：登出後 tokenVersion 已遞增，

@@ -1,7 +1,7 @@
 // production 相依漏洞掃描，high 以上未豁免者讓 CI 變紅並擋部署
 // （ci.yml 的 audit job 是 deploy-backend 的 needs；audit.yml 每週也跑同一支）。
 // 另外檢查 root package.json 的 overrides 是否真的反映在 package-lock.json
-//VS 批次加入的 engine.io/socket.io-parser/es-toolkit/postcss
+// 批次加入的 engine.io/socket.io-parser/es-toolkit/postcss
 // 四項 override 曾未進 lock，增量 `npm install --package-lock-only` 與
 // `npm update` 都回 up to date 不修正（機制未定論），等於宣稱修掉的 advisory
 // 可能沒修到。npm ci 照 lock 裝、不會替我們抓這種不一致，所以在這裡逐節點
@@ -32,7 +32,7 @@
 // ^8.23.0，非突破不可），tilde 只是不再往 minor 擴大突破。日後真有
 // engine.io-client advisory 需要地板時，比照此原則用 ~6.6.x、不要 caret。
 // prod 相依若出現 high 以上 advisory，CI audit 本來就會擋；
-// moderate 不擋（既有門檻），但第 6 輪 AEL 起逐筆列為 warning 輸出，
+// moderate 不擋（既有門檻），但逐筆列為 warning 輸出，
 // 不再完全無聲——只擋不報會讓 moderate 長期累積沒人知道。
 // 例外機制（有期限 allowlist）：.github/audit-allowlist.json，格式為陣列，
 // 每筆必須有 expires（YYYY-MM-DD）與 reason，且至少指定 package 或 advisory
@@ -110,7 +110,7 @@ export function evaluateAudit(report, allowlist, today) {
 }
 
 // overrides 檢查刻意只支援目前實際用到的三種寫法：精確版（"4.7.9"）、
-// major >= 1 的 caret（"^7.3.8"）與 tilde（"~6.6.13"，第 6 輪 ZB 加入，
+// major >= 1 的 caret（"^7.3.8"）與 tilde（"~6.6.13"，
 // 沿用上游 tilde 要求方的天花板、只抬地板）。audit job 沒有跑 npm ci、
 // import 不到 semver，與其自寫一套近似 semver，不如遇到 >=、||、
 // prerelease、巢狀物件、$ref 等未支援寫法直接 throw，逼人擴充這裡
@@ -464,7 +464,7 @@ function checkOverrides(args) {
         console.error(`- ${violation.path}@${violation.version}（override ${violation.override}）`);
       }
       console.error(
-        "注意：增量 npm install / npm update 可能回 up to date 而不修正（第 6 輪 YP 實測）。" +
+        "注意：增量 npm install / npm update 可能回 up to date 而不修正（實測）。" +
           "修法：在乾淨複本刪掉 package-lock.json 全量重產 npm install --package-lock-only，" +
           "只把違規套件的條目（含其相依增刪造成的孤兒節點）移植回現行 lock，逐項 diff 確認無其他版本漂移，" +
           "再跑本檢查與 npm ci 驗證；不要直接提交全量重產的 lock（會夾帶大量無關升級）。"

@@ -151,7 +151,7 @@ describe("db/prisma warmup 與 keep-alive（M8）", () => {
   });
 
   it("warmupConnection logs error when session TimeZone is not UTC", async () => {
-    // L7：啟動時的哨兵——raw SQL 的 ::timestamptz / CURRENT_TIMESTAMP
+    // 啟動時的哨兵——raw SQL 的 ::timestamptz / CURRENT_TIMESTAMP
     // 依賴 session TimeZone，不是 UTC 時寫 error log，但預熱本身仍算成功。
     mockPrismaClient.$queryRaw
       .mockResolvedValueOnce([{ ping: 1 }])

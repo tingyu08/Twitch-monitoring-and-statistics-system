@@ -48,7 +48,7 @@ async function settle(): Promise<void> {
   }
 }
 
-describe("summary-refresh-queue handler 未註冊 (WI/ARC-7)", () => {
+describe("summary-refresh-queue handler 未註冊", () => {
   beforeEach(() => jest.clearAllMocks());
 
   it("flush 不出隊、pending 保留、只 log 一次 error；註冊後補排並完成", async () => {
@@ -100,12 +100,12 @@ describe("summary-refresh-queue handler 未註冊 (WI/ARC-7)", () => {
   });
 });
 
-// YB 摘要逾時把剩餘觀眾同步逐筆排入佇列，前提是
+// 摘要逾時把剩餘觀眾同步逐筆排入佇列，前提是
 // persistMaintenanceState 合併寫入——首呼叫同步快照後在 await 讓出，
 // 其餘呼叫只設 queued 旗標、結束時重跑一次全量。拿掉 persisting 守衛
 // 會變 200 次 writeFile；拿掉 queued 重跑，最後一份只剩首位、其餘
 // 待辦沒落盤（程序此時被 kill 就全丟）。兩種變異都要紅。
-describe("summary-refresh-queue 持久化合併寫入 (review-r6-YG)", () => {
+describe("summary-refresh-queue 持久化合併寫入", () => {
   const writeFileMock = () => writeFile as jest.Mock;
   const renameMock = () => rename as jest.Mock;
 
@@ -119,7 +119,7 @@ describe("summary-refresh-queue 持久化合併寫入 (review-r6-YG)", () => {
 
   beforeEach(() => jest.clearAllMocks());
 
-  it("同步排 200 位只寫入至多 2 次且最後一份含全部待辦 (YG)", async () => {
+  it("同步排 200 位只寫入至多 2 次且最後一份含全部待辦", async () => {
     const q = await loadFreshQueue();
     q.registerSummaryRefreshHandlers({
       refreshSummary: jest.fn().mockResolvedValue(undefined),
@@ -145,7 +145,7 @@ describe("summary-refresh-queue 持久化合併寫入 (review-r6-YG)", () => {
     await q.flushPendingFollowSyncMaintenance();
   });
 
-  it("persist 已在進行中時同步排 200 位仍至多 2 次且全量落盤 (YG)", async () => {
+  it("persist 已在進行中時同步排 200 位仍至多 2 次且全量落盤", async () => {
     const q = await loadFreshQueue();
     q.registerSummaryRefreshHandlers({
       refreshSummary: jest.fn().mockResolvedValue(undefined),
@@ -186,7 +186,7 @@ describe("summary-refresh-queue 持久化合併寫入 (review-r6-YG)", () => {
     await q.flushPendingFollowSyncMaintenance();
   });
 
-  it("Redis 路徑同步排 200 位 merge 至多 2 次且最後一次含全部待辦 (YG)", async () => {
+  it("Redis 路徑同步排 200 位 merge 至多 2 次且最後一次含全部待辦", async () => {
     (isRedisEnabled as jest.Mock).mockReturnValue(true);
     (redisMergeFollowSyncState as jest.Mock).mockResolvedValue({
       pendingSummaryViewerIds: [],
@@ -233,7 +233,7 @@ describe("summary-refresh-queue 持久化合併寫入 (review-r6-YG)", () => {
   // 載入競態：維護狀態還在載入時排入新待辦，persist 不等載入就快照
   // 會把檔案裡的舊待辦蓋掉。載入完成前不該有任何寫入，之後新舊
   // 待辦一起落盤。
-  it("載入未完成時排入待辦不先寫入，載入後新舊待辦一起落盤 (YG)", async () => {
+  it("載入未完成時排入待辦不先寫入，載入後新舊待辦一起落盤", async () => {
     let releaseRead!: (raw: string) => void;
     (readFile as jest.Mock).mockImplementationOnce(
       () =>

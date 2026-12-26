@@ -24,7 +24,7 @@ import { httpClient } from "@/lib/api/httpClient";
 import { SOCKET_URL } from "@/lib/socket";
 import { warnMissingBackendUrlOnce } from "@/lib/backend-url";
 
-// H1：向後端換取 60 秒短效 socket token（POST /api/auth/socket-token，
+// 向後端換取 60 秒短效 socket token（POST /api/auth/socket-token，
 // 同源 rewrite，帶 HttpOnly cookie）。每次連線都重新取，不要快取。
 async function fetchSocketToken(): Promise<string> {
   const data = await httpClient<{ token: string }>("/api/auth/socket-token", {
@@ -260,7 +260,7 @@ function createSocketConnection(deps: CreateSocketDeps, ioFn: typeof IoFn): AppS
     // Manager 的整體 engine-open 逾時，不是 per-transport；auth token
     // 在 engine open 後才取，不在這 10 秒內（server connectTimeout 把關）
     timeout: 10000,
-    // H1：socket token 只有 60 秒效期，每次（重）連線都要
+    // socket token 只有 60 秒效期，每次（重）連線都要
     // 重新取一個新的，所以用 auth 函數而不是靜態 token。取 token 走
     // 同源 /api rewrite（帶 HttpOnly cookie），失敗時交空物件讓
     // 伺服器端 io.use 拒絕這次 handshake。

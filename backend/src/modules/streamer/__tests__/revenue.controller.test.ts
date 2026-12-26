@@ -249,7 +249,7 @@ describe("RevenueController", () => {
       expect(res.json).toHaveBeenCalledWith(mockStats);
     });
 
-    it("returns 504 QUERY_TIMEOUT on timeout (第 6 輪審查 BS)", async () => {
+    it("returns 504 QUERY_TIMEOUT on timeout", async () => {
       jest.useFakeTimers();
       (revenueService.getSubscriptionStats as jest.Mock).mockImplementation(
         () => new Promise(() => {}) // never resolves
@@ -316,7 +316,7 @@ describe("RevenueController", () => {
       expect(res.json).toHaveBeenCalledWith(mockStats);
     });
 
-    it("returns 504 QUERY_TIMEOUT on timeout (第 6 輪審查 BS)", async () => {
+    it("returns 504 QUERY_TIMEOUT on timeout", async () => {
       jest.useFakeTimers();
       (revenueService.getBitsStats as jest.Mock).mockImplementation(
         () => new Promise(() => {}) // never resolves
@@ -970,7 +970,7 @@ describe("RevenueController", () => {
       expect(res.end).toHaveBeenCalledTimes(1);
     });
 
-    // HN 同日多列 bits 應累加而非覆寫
+    // 同日多列 bits 應累加而非覆寫
     it("accumulates bits rows sharing the same date (HT/HN)", async () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
         { date: "2025-01-01", totalBits: BigInt(250), eventCount: BigInt(2) },
@@ -1028,7 +1028,7 @@ describe("RevenueController", () => {
       expect(res.end).toHaveBeenCalledTimes(1);
     });
 
-    it("does not write anything when the bits query fails (review-r4-V)", async () => {
+    it("does not write anything when the bits query fails", async () => {
       (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("db down"));
       const res = makeRes();
 
@@ -1040,7 +1040,7 @@ describe("RevenueController", () => {
       expect(res.end).not.toHaveBeenCalled();
     });
 
-    it("does not write anything when a later subscription batch fails (review-r4-V)", async () => {
+    it("does not write anything when a later subscription batch fails", async () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
       const fullBatch = Array.from({ length: 50 }, (_, i) => ({
         snapshotDate: new Date(Date.UTC(2025, 0, 1 + i)),
@@ -1065,7 +1065,7 @@ describe("RevenueController", () => {
       expect(res.end).not.toHaveBeenCalled();
     });
 
-    it("exportReport returns 500 instead of a truncated CSV when the query fails (review-r4-V)", async () => {
+    it("exportReport returns 500 instead of a truncated CSV when the query fails", async () => {
       (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("db down"));
       const req = makeReq({ query: { format: "csv", days: "30" } });
       const res = makeRes();

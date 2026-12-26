@@ -2,7 +2,7 @@
  * UI Preferences Hook
  *
  * 管理儀表板顯示偏好設定，使用 localStorage 持久化
- * Story 1.5: 實況主儀表板 UX 偏好設定
+ * Story 1.5: 實況主儀表板偏好設定
  */
 
 "use client";

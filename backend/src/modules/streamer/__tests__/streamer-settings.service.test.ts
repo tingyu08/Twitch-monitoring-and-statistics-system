@@ -13,7 +13,7 @@ jest.mock("../../../db/prisma", () => ({
   },
 }));
 
-// H2/M6：refresh 走共用的 token-refresh helper；遊戲搜尋走
+// refresh 走共用的 token-refresh helper；遊戲搜尋走
 // twurpleAuthService 的 app provider。兩個都在此 mock。
 jest.mock("../../../services/token-refresh", () => ({
   refreshAndPersistToken: jest.fn(),
@@ -119,7 +119,7 @@ describe("StreamerSettingsService", () => {
     global.fetch = fetchMock as unknown as typeof fetch;
 
     (prisma.streamer.findUnique as jest.Mock).mockResolvedValue(streamerWithToken);
-    // AAR 世代守衛標記讀列：預設仍是失敗的那支 refresh
+    // 世代守衛標記讀列：預設仍是失敗的那支 refresh
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
       status: "active",
       refreshToken: "enc-refresh",
@@ -395,7 +395,7 @@ describe("StreamerSettingsService", () => {
             tags: ["rpg"],
             broadcaster_language: "en",
           }),
-          signal: expect.any(AbortSignal), // FT
+          signal: expect.any(AbortSignal),
         })
       );
     });

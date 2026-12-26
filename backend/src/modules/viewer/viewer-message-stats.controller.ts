@@ -24,7 +24,7 @@ function validateMessageStatsDateRange(
 
   // 單邊日期也算實際範圍（缺 end=今天、缺 start=end-30天），
   // 超過上限回 400，不靜默截斷。JS：兩邊都有傳時 effective 即 parsed，
-  // 同一段檢查涵蓋雙邊範圍（XE 刪去等價的 parsed 重複段）。
+  // 同一段檢查涵蓋雙邊範圍（刪去等價的 parsed 重複段）。
   const now = new Date();
   const effectiveEnd =
     parsedEnd ?? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));

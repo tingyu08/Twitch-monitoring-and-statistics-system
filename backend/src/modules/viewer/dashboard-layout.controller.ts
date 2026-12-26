@@ -26,7 +26,7 @@ export class DashboardLayoutController {
 
   public saveLayout = async (req: AuthRequest, res: Response) => {
     try {
-      // AC 5.1: POST /api/viewer/:viewerId/dashboard-layout
+      // POST /api/viewer/:viewerId/dashboard-layout
       // Body: { channelId, layout }
       // But route will likely be /api/viewer/dashboard/layout (without viewerId in path, derived from token)
       // Or /api/viewer/stats/:channelId/layout

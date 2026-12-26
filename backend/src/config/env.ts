@@ -92,7 +92,7 @@ function parseCommaSeparatedList(value: string | undefined): string[] {
 }
 
 // FRONTEND_URL 統一正規化成 origin（去尾斜線/路徑），
-// CORS（app.ts、WS gateway）與 OAuth redirect 共用，避免尾斜線
+// CORS（app.ts、WebSocket gateway）與 OAuth redirect 共用，避免尾斜線
 // 時 polling CORS 比對不到、redirect 變成雙斜線。格式錯誤直接在啟動時 throw。
 const frontendUrl = getRequiredEnv("FRONTEND_URL", "http://localhost:3000");
 const frontendOrigin = new URL(frontendUrl).origin;
@@ -110,7 +110,7 @@ export const env = {
   twitchViewerRedirectUri:
     process.env.TWITCH_VIEWER_REDIRECT_URI ?? "http://localhost:4000/auth/viewer/callback",
   jwtSecret: getRequiredEnv("APP_JWT_SECRET"),
-  // L4：production 時 FRONTEND_URL 必填。getRequiredEnv 的
+  // production 時 FRONTEND_URL 必填。getRequiredEnv 的
   // production 檢查在 defaultValue fallback 之前，所以 production 缺失仍會
   // throw，不再退回 localhost。它同時被 app.ts CORS、auth.controller.ts
   // OAuth redirect 使用，一處修正蓋掉兩處。
@@ -217,7 +217,7 @@ if (isProduction && eventsubSecret) {
 
 // exchange 共用密鑰未設時 exchange 限流
 // 退回共用 egress IP 計數，匿名灌流量可耗盡正常登入額度；不擋啟動
-// （維持 VH 退回行為，Vercel 與 VPS 需同步設定才能啟用），只在
+// （維持退回行為，Vercel 與 VPS 需同步設定才能啟用），只在
 // production warn 提醒。有設時比照 EVENTSUB_SECRET：至少 32 字元且非
 // 範本佔位值，否則任何人都能照範本簽出合法 HMAC 偽造客戶端 IP 桶。
 const EXCHANGE_SECRET_MIN_LENGTH = 32;

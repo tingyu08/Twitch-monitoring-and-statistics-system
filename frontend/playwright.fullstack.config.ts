@@ -13,7 +13,7 @@ import { defineConfig, devices } from "@playwright/test";
  * 前置（CI step 或本機手動）：backend 已 build（dist/）、frontend 已
  * build（.next/）、DB 已 migrate + seed。本設定只負責起 server。
  *
- * 安全（AEB 辯論）：正式 DB 就在本機，reuseExistingServer 一律 false，
+ * 安全（辯論）：正式 DB 就在本機，reuseExistingServer 一律 false，
  * 且 DATABASE_URL 的資料庫名稱必須含 test，否則直接 throw——避免本機
  * 誤連正式 DB 起 production 後端（jobs/聊天監聽會跟著起來）。
  * DIRECT_DATABASE_URL 明設同值，防 prisma.config 優先讀到 .env 的正式庫。

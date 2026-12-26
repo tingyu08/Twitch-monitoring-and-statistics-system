@@ -1,5 +1,5 @@
 /**
- * 快取共享狀態與本機原語（ADY 自 cache-manager 拆出，比照 ADN context 模式）：
+ * 快取共享狀態與本機原語（自 cache-manager 拆出， context 模式）：
  * L1 Map 與 expiry/tag/prefix 索引、記憶體帳、統計、fill 登記表、lookup epoch。
  * fill 協調（cache-manager.fill）與失效（cache-manager.invalidation）只透過
  * 本 context 操作狀態；公開 API 由 cache-manager facade 委派，呼叫端零修改。
@@ -34,7 +34,7 @@ export class CacheManagerContext {
   // delete 世代。getOrSetWithTags 外的「讀 DB 後 set」路徑
   // （viewer lookup sentinel）用它防失效被舊寫入蓋掉
   private keyEpochs: Map<string, { epoch: number; updatedAt: number }>;
-  // epoch 用實例層級單調序號，cleanup 刪除後重建也不會重用舊值（防 ABA）
+  // epoch 用實例層級單調序號，cleanup 刪除後重建也不會重用舊值（防世代重用）
   private epochSeq = 0;
   private epochFloor = 0;
   /** 動態判斷 Redis 是否已連線 */
@@ -254,7 +254,7 @@ export class CacheManagerContext {
     const keysSnapshot = Array.from(this.cache.keys());
     this.registry.invalidateFillsMatching(() => true);
     // 全面清除也要推進 lookup epoch，進行中的 lookup 不得把清除前
-    // 查到的值寫回（同 GP/PR 防護；含已不在 L1 但有 epoch 記錄的 key）
+    // 查到的值寫回（PR 防護；含已不在 L1 但有 epoch 記錄的 key）
     // epochFloor 取代逐 key 寫入，避免 keyEpochs 無界累積
     this.epochFloor = ++this.epochSeq;
     this.keyEpochs.clear();

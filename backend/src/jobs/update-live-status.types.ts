@@ -59,7 +59,7 @@ export type HelixStreamSnapshot = {
   startedAt: Date;
 };
 
-/** 本輪唯讀設定（WP：與可變狀態分開，避免 context 掩蓋資料流） */
+/** 本輪唯讀設定（與可變狀態分開，避免 context 掩蓋資料流） */
 export type LiveStatusRunConfig = {
   now: Date;
   adaptiveSlowPollGroups: number;

@@ -92,7 +92,7 @@ function typeLevelChecks(dynamicCode: string): void {
   errorResponse(401, dynamicCode, "x");
   // @ts-expect-error 成功 status 不可走錯誤 helper
   errorResponse(200, "BAD_GATEWAY", "x");
-  // @ts-expect-error code 不可省略/undefined（XI 統一格式）
+  // @ts-expect-error code 不可省略/undefined（統一格式）
   errorResponse(500, undefined, "x");
   // @ts-expect-error code 與 message 對調（message 不是登記表 code）
   errorResponse(502, "Backend URL is not configured", "BAD_GATEWAY");

@@ -1,6 +1,6 @@
 /**
  * Heartbeat flush transaction 與統計 SQL 寫入
- * （ADX 拆分自 heartbeat-ingest.service）。
+ * （拆分自 heartbeat-ingest.service）。
  * dedup、每日上限、daily/lifetime 寫入全部在此；時數計算與
  * 覆蓋語意逐字搬移、未做任何調整（合併規則待拍板）。
  */
@@ -191,7 +191,7 @@ async function clampToDailyCap(
   // 6. 每日上限（每 viewer 每日總量）：查出本批 viewer 在相關日期的全部 daily 列。
   //    source='chat' 或 'message' 的列會被覆寫，額度要扣掉本批會寫入的這類列現值總和；
   //    依序處理時，已被本批寫入的列視為 extension 列（用剩餘額度累扣）。
-  //    注意：LEAST 只限制單列，擋不住 viewer 總量；SX 起聊天寫入路徑也拿
+  //    注意：LEAST 只限制單列，擋不住 viewer 總量；聊天寫入路徑也拿
   //    同一把 advisory lock 序列化同 viewer 寫入，但 chat 估算本身不受此
   //    上限約束（之後重算仍可把當天推高），所以總量上限是近似精確、非絕對保證。
   const dailyViewerIds = Array.from(new Set(aggregated.map((p) => p.viewerId)));

@@ -299,7 +299,7 @@ describe("TwitchOAuthClient", () => {
     });
 
     // ECONNREFUSED 發生在 connect 階段、保證未送達，是最安全的
-    // 重試對象，補進可重試清單（JL 的 isPreSendOAuthError 本就含它）。
+    // 重試對象，補進可重試清單（isPreSendOAuthError 本就含它）。
     it("retries refresh on ECONNREFUSED (ABS)", async () => {
       mockedAxios.post
         .mockRejectedValueOnce({ isAxiosError: true, code: "ECONNREFUSED", message: "refused" })

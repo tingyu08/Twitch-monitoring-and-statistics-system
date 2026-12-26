@@ -131,7 +131,7 @@ function buildIncrements(persistedBatch: FlushMessage[]): BatchIncrements {
 }
 
 // tx 內編排。子方法一律 await、不可吞錯，任一失敗
-// 往上拋給 flushBatch 的單一 catch 重排原始 batch（M6/L2）。
+// 往上拋給 flushBatch 的單一 catch 重排原始 batch（/L2）。
 export async function persistBatch(
   tx: Prisma.TransactionClient,
   dedupedBatch: FlushMessage[]
@@ -201,7 +201,7 @@ export async function persistBatch(
 }
 
 // advisory lock → 資格 FOR SHARE → 清除標記過濾。
-// 鎖序與 OA/QY 獨立語句不可再細拆或重排；無合格訊息回 null。
+// 鎖序與獨立語句不可再細拆或重排；無合格訊息回 null。
 async function filterEligible(
   tx: Prisma.TransactionClient,
   dedupedBatch: FlushMessage[]
@@ -462,7 +462,7 @@ async function upsertLifetimeStats(
   tx: Prisma.TransactionClient,
   lifetimeRows: LifetimeIncrement[]
 ): Promise<void> {
-  // lifetime 的 first/lastWatchedAt 依 CJ 定義只計 watchSeconds > 0
+  // lifetime 的 first/lastWatchedAt 依定義只計 watchSeconds > 0
   // 的觀看日，由 aggregator 寫入。以前這裡用聊天時間寫這兩欄（insert 兩欄都填、
   // conflict 時推進 lastWatchedAt），純聊天的配對會有聊天時間的值，與完整重算結果
   // 不一致。現在 insert 寫 NULL、conflict 不更新這兩欄。既有被聊天時間污染的值

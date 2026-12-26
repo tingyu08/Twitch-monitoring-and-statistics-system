@@ -54,7 +54,7 @@ export interface TwitchChannelSnapshot {
   broadcasterId: string;
   broadcasterLogin: string;
   broadcasterName: string;
-  profileImageUrl?: string; // TH
+  profileImageUrl?: string;
   gameName?: string;
   title?: string;
   isLive: boolean;

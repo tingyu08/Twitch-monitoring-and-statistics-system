@@ -116,7 +116,7 @@ export const MAX_SOCKET_CHANNEL_ROOMS = 50;
  * 只取當頁頻道 + 目前開台頻道（當頁優先），合計不超過 max；
  * 不再對全部追蹤頻道（可達 2000）逐一 join。
  * 若仍未滿 max，再依序以其餘追蹤頻道補滿，
- * 讓追蹤 ≤ 50 的使用者維持 CQ 前的全覆蓋（其他頁頻道開台仍會收到 stream.online）。
+ * 讓追蹤 ≤ 50 的使用者維持全覆蓋（其他頁頻道開台仍會收到 stream.online）。
  */
 export function selectSocketRoomChannelIds(
   pageChannels: FollowedChannel[],
@@ -172,7 +172,7 @@ export function applyStreamOnlineUpdate(
     currentStreamStartedAt: next.startedAt,
     viewerCountAt:
       data.viewerCount !== undefined ? Date.now() : next.sameStream ? ch.viewerCountAt : undefined,
-    liveStatusAt: Date.now(), // UP
+    liveStatusAt: Date.now(),
   };
 }
 
@@ -238,7 +238,7 @@ export function applyStreamOfflineUpdate(ch: FollowedChannel) {
     currentViewerCount: 0,
     currentStreamStartedAt: undefined,
     viewerCountAt: undefined,
-    liveStatusAt: Date.now(), // UP
+    liveStatusAt: Date.now(),
   };
 }
 

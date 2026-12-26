@@ -1,5 +1,5 @@
 /**
- * ADX 拆分接線/缺口測試：channelId 快取容量淘汰、stopAccepting 清除
+ * 拆分接線/缺口測試：channelId 快取容量淘汰、stopAccepting 清除
  * 已排程 flush timer、drain 等待進行中 flush（完成與逾時）。
  * CHANNEL_ID_CACHE_MAX_SIZE 在模組載入時凍結，須先設 env 再 require。
  */

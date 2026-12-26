@@ -1,6 +1,6 @@
 import { shouldSkipApiRateLimit, shouldSkipAuthRateLimit } from "../rate-limit-store";
 
-// #7：apiLimiter 掛在 "/api" 之下，skip 裡的 req.path 已被剝掉
+// apiLimiter 掛在 "/api" 之下，skip 裡的 req.path 已被剝掉
 // "/api" 前綴。舊寫法 req.path.startsWith("/api/health") 永遠比對不到。
 describe("shouldSkipApiRateLimit", () => {
   it("skips the root and the public health endpoints", () => {
@@ -23,7 +23,7 @@ describe("shouldSkipApiRateLimit", () => {
     expect(shouldSkipApiRateLimit("/sync/auth-token")).toBe(true);
   });
 
-  it("skips EventSub webhooks, which are HMAC-verified (review-r5-AN)", () => {
+  it("skips EventSub webhooks, which are HMAC-verified", () => {
     expect(shouldSkipApiRateLimit("/eventsub")).toBe(true);
     expect(shouldSkipApiRateLimit("/eventsub/callback")).toBe(true);
     expect(shouldSkipApiRateLimit("/eventsubx/callback")).toBe(false);

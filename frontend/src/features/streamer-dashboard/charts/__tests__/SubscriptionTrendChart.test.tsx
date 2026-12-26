@@ -148,7 +148,7 @@ describe("SubscriptionTrendChart legend keyboard entry (ABP)", () => {
 
 describe("SubscriptionTrendChart estimate badge (ABU)", () => {
   // ⚠️ 舊 aria-label="estimate" 寫死英文；旁邊文字已走 i18n 完整
-  // 表達，圖示改 aria-hidden 裝飾，避免 SR 重複唸估算。
+  // 表達，圖示改 aria-hidden 裝飾，避免螢幕閱讀器重複唸估算。
   it("shows the i18n estimate text with a decorative warning icon", () => {
     render(<SubscriptionTrendChart data={mockData} range="90d" currentDataDays={30} isEstimated />);
 

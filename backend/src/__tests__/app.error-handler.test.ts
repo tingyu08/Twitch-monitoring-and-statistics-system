@@ -22,7 +22,7 @@ jest.mock("../modules/admin/health.routes", () => {
 import app from "../app";
 import { logger } from "../utils/logger";
 
-describe("global error handler (第 6 輪審查 BK N1)", () => {
+describe("global error handler", () => {
   const originalEnv = process.env.NODE_ENV;
   let errorSpy: jest.SpyInstance;
 

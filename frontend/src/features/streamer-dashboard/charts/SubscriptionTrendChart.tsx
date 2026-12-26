@@ -21,7 +21,7 @@ export function SubscriptionTrendChart({
   currentDataDays = 0,
 }: SubscriptionTrendChartProps) {
   const t = useTranslations("streamer.charts.subs");
-  // 圖例鍵盤入口 group 以區塊標題命名（比照 AAS 圓餅），說明指向 tip。
+  // 圖例鍵盤入口 group 以區塊標題命名（圓餅），說明指向 tip。
   const tStreamer = useTranslations("streamer");
   const tipId = useId();
   const [visibleLines, setVisibleLines] = useState<Record<string, boolean>>({
@@ -176,7 +176,7 @@ export function SubscriptionTrendChart({
   );
 }
 
-// 圖例切換原為滑鼠專用，比照 AAS 圓餅補 sr-only 鍵盤入口
+// 圖例切換原為滑鼠專用，比照圓餅圖補 sr-only 鍵盤入口
 // （focus-within 時顯示、視覺不變）；名稱只用線名，狀態由 aria-pressed
 // 表達，說明以 describedby 指向既有 tip 文案。抽同檔子元件是因主函式
 // 加上入口後超過 max-lines-per-function 150 上限。

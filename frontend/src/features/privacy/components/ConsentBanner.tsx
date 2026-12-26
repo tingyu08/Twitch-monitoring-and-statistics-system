@@ -140,7 +140,7 @@ export function ConsentBannerWrapper() {
 
   const handleAcceptAll = async () => {
     // 防連點；失敗可見提示且可重試，不寫 localStorage、
-    // 不隱藏 banner（同意語意不變，#21 待使用者決策）。
+    // 不隱藏 banner（同意語意不變，待使用者決策）。
     if (acceptingRef.current) return;
     acceptingRef.current = true;
     setAccepting(true);

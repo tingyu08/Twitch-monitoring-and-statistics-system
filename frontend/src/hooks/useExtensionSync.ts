@@ -2,7 +2,7 @@
  * Extension Sync Hook
  * 負責偵測擴充功能並同步用戶資訊
  *
- * P0 Security: Now fetches dedicated JWT token instead of passing raw viewerId
+ * Security: Now fetches dedicated JWT token instead of passing raw viewerId
  */
 
 import { useEffect, useLayoutEffect, useState, useCallback, useRef, type RefObject } from "react";
@@ -53,7 +53,7 @@ async function fetchAndPostExtensionToken({
         optionalNumber(data, "expiresIn"),
     });
 
-    // 2 + AV：fetch 期間登出或換人了，不再把舊 token
+    // 2 +：fetch 期間登出或換人了，不再把舊 token
     // 送進 extension。epoch 不依賴 React commit，userIdRef 則保留給換帳號。
     if (
       !mountedRef.current ||
@@ -65,7 +65,7 @@ async function fetchAndPostExtensionToken({
     }
 
     if (response.token) {
-      // P0 Security: Use specific origin instead of "*"
+      // Security: Use specific origin instead of "*"
       window.postMessage(
         {
           type: "BMAD_SYNC_TOKEN",
@@ -143,7 +143,7 @@ export function useExtensionSync(userId: string | null) {
   // useCallback 內遞迴引用尚未宣告完成的自己，改走 ref（layout effect 同步）。
   const syncToExtensionRef = useRef<(() => Promise<void>) | null>(null);
 
-  // P0 Security: Fetch dedicated JWT token and sync to extension
+  // Security: Fetch dedicated JWT token and sync to extension
   const syncToExtension = useCallback(async () => {
     if (syncInFlightRef.current) return;
     // 換帳號不受最小間隔限制，否則新帳號 token 會被擋下
@@ -198,7 +198,7 @@ export function useExtensionSync(userId: string | null) {
     } finally {
       syncInFlightRef.current = false;
     }
-    // ABE 補抓（見上）：清完 in-flight 後才比對，換人時序沒有漏接窗口；
+    // 補抓（見上）：清完 in-flight 後才比對，換人時序沒有漏接窗口；
     // 新舊 userId 不同，補抓本來就繞過 10 秒最小間隔。未安裝時不補抓
     // （不浪費限額），之後 READY 的 effect 會同步新帳號。
     if (

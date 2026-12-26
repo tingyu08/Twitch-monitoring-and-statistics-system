@@ -595,12 +595,10 @@ export class LifetimeStatsAggregatorService {
   }
 
   /**
-   * 批次計算同一觀眾多個頻道的 lifetime 統計：四組查詢
+   * 批次查詢同一觀眾多個頻道的 lifetime 統計來源：四組查詢
    * （daily/message groupBy、activity/streak 分組 raw SQL）
    * 與配對數無關，單配對也走同一路徑（傳單元素陣列），
-   * 不維護兩份 SQL。回傳 Map 必含每個輸入 channelId：
-   * 無來源列的配對以零值補齊（groupBy 不回傳它們，漏補會讓
-   * stale 配對每天重選、永遠修不好）。
+   * 不維護兩份 SQL。
    */
   private async queryAggregates(
     client: TxClient,
@@ -766,6 +764,8 @@ export class LifetimeStatsAggregatorService {
     return stats;
   }
 
+  // 回傳 Map 必含每個輸入 channelId：無來源列的配對以零值補齊
+  // （groupBy 不回傳它們，漏補會讓 stale 配對每天重選、永遠修不好）。
   private async calculateStats(
     client: TxClient,
     viewerId: string,

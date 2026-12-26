@@ -1,6 +1,6 @@
 # Changelog
 
-本檔自 2026-12-26 起維護（第 6 輪審查 ADR，rescore-2 #98）。
+本檔自 2026-12-26 起維護。
 在此之前的版本紀錄見 [`PROJECT-STATUS.md`](./PROJECT-STATUS.md)
 的歷史段落與 git log，不在此回溯補寫，避免憑印象重建。
 
@@ -19,20 +19,28 @@ commit message（`fix(review-r6-XX): …`，查法見
 - 維運文件：人工回滾、DB 備份還原、金鑰輪換與事故處理步驟
   （`deploy/vps/README.md`）、VPS compose 與 env 範本
   （`deploy/vps/docker-compose.example.yml`、`.env.example`）。
-- 架構決策紀錄目錄 `docs/adr/`、資料模型圖與排程總表
-  （`docs/technical/data-model.md`、
-  `docs/technical/scheduled-jobs.md`）。
+- 多項待決策功能的工程準備開關（預設全不啟用）：告警評估、
+  CSP 報告收集、GA 同意閘門、同意模式、session 絕對上限、
+  exchange 強制密鑰、保留清理與孤兒頻道清除、非 root 容器；
+  決策點見 `docs/technical/pending-decisions.md`。
 
 ### Changed
 
-- 文件現況標示：`docs/planning/`、`docs/epics/` 與部分
-  `docs/technical/` 歷史文件加上「歷史／已取代／現行」標頭，
-  現行狀態以 `PROJECT-STATUS.md` 現況摘要為準。
+- Twitch 上游錯誤改映射為 502/429，不再一律 500。
+- 狀態變更端點加 CSRF Origin 檢查（`FRONTEND_URL` 須等於實際
+  dashboard origin，否則帶 cookie 的寫入會被拒）。
+- 宣告多實例（`BACKEND_INSTANCE_COUNT > 1`）時拒絕啟動 cron，
+  health 顯示 degraded（後端目前僅支援單實例）。
+- 資料匯出涵蓋範圍補齊，移除「完整副本」宣稱。
+- 登入逾時與代理上限對齊調整。
+- refresh token family 上線後，舊格式 refresh token 一律拒絕，
+  全員需重新登入一次（migration 套用後生效）。
 
 ## 維護規則
 
 - 改到使用者可見行為、部署／維運步驟或資料格式的提交，
-  在同一提交把條目加到 Unreleased 對應分類。
+  在同一提交把條目加到 Unreleased 對應分類；純文件變更
+  （文件整理、狀態標示）不記。
 - 發布（推上 main 並確認部署完成）後，把 Unreleased 內容
   移到以日期為標題的段落，標明線上 commit（REVISION）。
 - 待使用者拍板的事項（LICENSE、GDPR 同意流程、觀看時數

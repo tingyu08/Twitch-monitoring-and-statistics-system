@@ -3,10 +3,11 @@
  *
  * N+1 與索引有後端 pg 測試守，bundle 膨脹原先沒有任何自動防線：
  * 新的大型相依、或 dynamic() 懶載入退化成直接載入，都要等使用者
- * 感覺變慢才發現。本腳本在 next build 後量測三個指標（gzip KB）：
+ * 感覺變慢才發現。本腳本在 next build 後量測四個指標（gzip KB）：
  *   1. static/chunks 全部 JS 總量（抓新的大型相依）
  *   2. build-manifest rootMainFiles（每頁共用的 first-load 底盤）
  *   3. 逐路由 first-load（抓懶載入退化）
+ *   4. 首載 CSS 檔聯集（抓字型 @font-face 切片膨脹）
  * 超標 exit 1。
  *
  * 舊版逐路由靠 webpack 檔名（app 下 page-*.js）

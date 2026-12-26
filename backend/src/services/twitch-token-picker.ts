@@ -1,5 +1,5 @@
 /**
- * Shared "pick a usable streamer token" helper (Round 3 review, stage P).
+ * Shared "pick a usable streamer token" helper.
  *
  * The chat bot, the manual subscription sync and (previously) the game
  * search each picked a token with their own query; the chat bot's query
@@ -10,7 +10,7 @@
  *
  * The full record is returned (including `expiresAt`, `updatedAt` and the
  * streamer's channels): the chat bot needs `expiresAt` for
- * `addUserForToken` (XY: obtainmentTimestamp pairs with remaining-seconds
+ * `addUserForToken` (: obtainmentTimestamp pairs with remaining-seconds
  * expiresIn as Date.now(), not `updatedAt`) and the channels to auto-join
  * the owner's channel.
  */

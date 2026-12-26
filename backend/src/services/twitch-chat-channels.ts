@@ -97,7 +97,7 @@ export class ChatChannelManager {
     const distributed = readEnv("ENABLE_DISTRIBUTED_MODE");
     const wasHeld = distributed && distributedCoordinator.isHeld(channelName);
     if (distributed && !(await distributedCoordinator.tryAcquireChannel(channelName))) {
-      if (generation !== this.state.connectionGeneration) return false; // MQ
+      if (generation !== this.state.connectionGeneration) return false;
       this.state.channels.delete(channelName);
       return true;
     }

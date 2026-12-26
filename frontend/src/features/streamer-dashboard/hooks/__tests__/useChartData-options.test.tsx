@@ -1,8 +1,8 @@
 /**
  * SWR→React Query 後的選項回歸測試——
- * 圖表 query 必須覆寫全域 refetchOnMount:false（HR：stale 後掛載重驗證；
- * bootstrap 預填鍵靠 setQueryData 的新鮮時間戳 + staleTime 跳過，HX），
- * retry 為 4xx（含 429）不重試、其他最多一次（取代 HZ 的 SWR 三次退避）。
+ * 圖表 query 必須覆寫全域 refetchOnMount:false（stale 後掛載重驗證；
+ * bootstrap 預填鍵靠 setQueryData 的新鮮時間戳 + staleTime 跳過），
+ * retry 為 4xx（含 429）不重試、其他最多一次（取代 SWR 三次退避）。
  */
 import { renderHook } from "@testing-library/react";
 import { useQuery } from "@tanstack/react-query";

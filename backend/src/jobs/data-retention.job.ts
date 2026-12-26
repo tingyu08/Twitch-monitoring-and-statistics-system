@@ -314,7 +314,7 @@ export class DataRetentionJob {
         logger.info("DataRetention", `清理了 ${deletedViewerMessageCount} 則過期訊息`);
       });
 
-      // OA 清除標記全表清理。緩衝純記憶體，7 天前的
+      // 清除標記全表清理。緩衝純記憶體，7 天前的
       // marker 不可能再擋到任何訊息；只靠下次清除順刪會永久留存。
       await runStep("清除標記清理", async () => {
         const sevenDaysAgo = new Date(Date.now() - 7 * DAY_MS);

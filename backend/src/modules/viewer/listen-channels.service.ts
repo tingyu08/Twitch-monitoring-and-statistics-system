@@ -26,7 +26,7 @@ export async function getEligibleListenChannelNames(viewerId: string): Promise<S
 }
 
 // 每請求最多以高優先級（10）新加入的頻道數（= dashboard 每頁頻道數
-// CHANNELS_PER_PAGE，frontend/src/app/[locale]/dashboard/viewer/page.tsx:26）。
+// CHANNELS_PER_PAGE，frontend/src/app/[locale]/dashboard/viewer/page.tsx）。
 // 超過者以預設優先級（1）加入；已在監聽者不計入、也不覆寫其優先級。
 // K 算「嘗試加入」的次數（不論成功與否），才能真正限制 JOIN 成本。
 // 注意：前端 httpClient 預設 15 秒 timeout，setListenChannels 已覆寫為
@@ -55,7 +55,7 @@ export async function setListenChannels(
 ): Promise<SetListenChannelsResult> {
   // 客戶端 isLive 不可信，一律以 DB 為準（eligible 判定在
   // getEligibleListenChannelNames）。requestedNames 先算、再查 DB、
-  // 最後才讀已在監聽清單，順序不可變（ZY 測試鎖定）。
+  // 最後才讀已在監聽清單，順序不可變（測試鎖定）。
   const requestedNames = Array.from(
     new Set(
       channels

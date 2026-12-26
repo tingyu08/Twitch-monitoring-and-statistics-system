@@ -3,7 +3,7 @@
 // 自 StreamSettingsEditor 抽出（函式行數上限騰
 // 空間給 dialog 語意），畫面不變；label 以 useId 與 input 關聯，
 // 不再只有 placeholder 當名稱。
-// ACX 對比：對話框寫死 gray-900、輸入框 gray-800，gray-500 hint/
+// 對比：對話框寫死 gray-900、輸入框 gray-800，gray-500 hint/
 // placeholder 僅 3.67/3.04，設定子元件一律 gray-400（6.82/5.64）。
 import { useId } from "react";
 import { useTranslations } from "next-intl";

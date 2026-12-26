@@ -44,7 +44,7 @@ jest.mock("@prisma/client", () => ({
   PrismaClient: jest.fn(),
 }));
 
-// DJ G1：controller 也用 createHash（log 截短 hash），保留真實 crypto
+// controller 也用 createHash（log 截短 hash），保留真實 crypto
 jest.mock("crypto", () => ({
   ...jest.requireActual("crypto"),
   randomUUID: jest.fn(() => "test-uuid"),
@@ -144,7 +144,7 @@ describe("extension.controller flush – low cache limits", () => {
         if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
           return [{ dedupKey: `viewer-d1:ch-d1:${ts}:30` }];
         }
-        // #8：flush 時的 viewer 資格查詢
+        // flush 時的 viewer 資格查詢
         if (sqlText.includes("FROM viewers")) {
           return [{ id: "viewer-d1" }];
         }
@@ -180,7 +180,7 @@ describe("extension.controller flush – low cache limits", () => {
       $executeRaw: jest.fn().mockResolvedValue(1),
       $queryRaw: jest.fn(async (...args: unknown[]) => {
         const sqlText = JSON.stringify(args[0]);
-        // #8：flush 時的 viewer 資格查詢
+        // flush 時的 viewer 資格查詢
         if (sqlText.includes("FROM viewers")) {
           return [{ id: "viewer-d2" }];
         }
@@ -234,7 +234,7 @@ describe("extension.controller flush – low cache limits", () => {
             { dedupKey: `viewer-d3:ch-d3:${tsB}:45` },
           ];
         }
-        // #8：flush 時的 viewer 資格查詢
+        // flush 時的 viewer 資格查詢
         if (sqlText.includes("FROM viewers")) {
           return [{ id: "viewer-d3" }];
         }
@@ -249,7 +249,7 @@ describe("extension.controller flush – low cache limits", () => {
     expect(prisma.$transaction).toHaveBeenCalled();
   });
 
-  it("aggregates same-pair two-date lifetime minutes by floor difference (review-r5-AK)", async () => {
+  it("aggregates same-pair two-date lifetime minutes by floor difference", async () => {
     jest.setSystemTime(new Date("2026-12-12T00:10:00.000Z"));
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "ch-ak" });
     const tsA = "2026-12-11T23:59:00.000Z";
@@ -332,7 +332,7 @@ describe("extension.controller flush – low cache limits", () => {
   });
 
   // 並行防護靠 heartbeatFlushPromise（舊 isHeartbeatFlushing
-  // 旗標 r5-AH 起已無人讀、WT 移除）。flush 進行中再呼叫必須回傳同一個
+  // 旗標 r5- 起已無人讀、移除）。flush 進行中再呼叫必須回傳同一個
   // promise 且不重跑 transaction；buffer 需有新心跳，否則空 buffer 早退
   // 會讓刪掉 guard 也測不出來。
   it("concurrent flush returns the in-flight promise without re-running transaction (WT)", async () => {

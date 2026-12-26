@@ -1,9 +1,9 @@
 /**
- * Shared Twitch token refresh helper (Round 3 review, stage P).
+ * Shared Twitch token refresh helper.
  *
  * Both the daily token-validation job and the streamer-settings channel API
  * need "refresh this token and persist the result". 落庫欄位統一在
- * token-persistence.ts（WI/QUA-4：先前四份分歧，本檔註解卻說只有一份）；
+ * token-persistence.ts（先前四份分歧，本檔註解卻說只有一份）；
  * Twurple provider 的 onRefresh 落庫走 twitch-auth-provider.ts 工廠，
  * 最終都進 persistRefreshedToken。
  *
@@ -24,10 +24,10 @@
  *   itself is dead, the user must re-authenticate.
  * - anything else -> "Failed to refresh access token": transient, the DB
  *   row must be left untouched.
- * - ACC：同 tokenId+參數密文並行呼叫合併為 single-flight（見
+ * - 同 tokenId+參數密文並行呼叫合併為 single-flight（見
  *   refreshAndPersistToken 註解），共享結果/錯誤，flight 120 秒
  *   上限到期全員收 TimeoutError。
- * - ACG：參數舊世代且列上已換新 pair、access 新鮮時直接回列上
+ * - 參數舊世代且列上已換新 pair、access 新鮮時直接回列上
  *   access 不再刷（遲到舊密文/一舊一新並行）；送出收 invalid 時
  *   重讀列，世代已換新且 access 新鮮同樣回列上 access、期間被
  *   REVOKED 改拋 TokenRevokedError，重讀失敗往外拋不吞成 invalid。
@@ -65,7 +65,7 @@ export function isRefreshTokenInvalidError(error: unknown): boolean {
  *
  * flight 包 120 秒上限（Claude 辯論補強）：查列 LONG 30 秒＋OAuth
  * 重試約 61.2 秒（TWITCH_OAUTH_* 調高須同步此值）後留約 29 秒給
- * persist/撤銷。AEM：該段 DB 語句由主池
+ * persist/撤銷。該段 DB 語句由主池
  * statement_timeout 預設 60 秒封頂，但單句 60 秒已大於 29 秒
  * 餘裕、persist 又可能多句（CAS 多圈加重試），卡死時仍是
  * 120 秒 flight 上限先到；env 設 0 且 role 無預設或網路停滯時
@@ -73,13 +73,13 @@ export function isRefreshTokenInvalidError(error: unknown): boolean {
  * 呼叫直到重啟。到期全員收
  * TimeoutError（四呼叫端皆不標 INVALID：settings 暫時失敗、
  * validate/recover 中止整批、chat 保留排重試），entry 清除；
- * 被放棄的 run 晚到 commit 仍寫回 ACTIVE 新 pair、無害。ACG
+ * 被放棄的 run 晚到 commit 仍寫回 ACTIVE 新 pair、無害。
  * invalid 重讀再加 LONG，理論最壞 30+61.2+30 略超 120（invalid
  * 須先收到 400/401，OAuth 重試通常未跑滿；真撞到就是全員
  * TimeoutError 暫時失敗、重讀被放棄只是唯讀，無害）。
  *
- * ACG 世代預檢＋invalid 重讀（ACC 交接殘餘兩項）：不同 key 兩
- * flight 經 AAR 改用列上值仍可能同時送同一支 refresh，輪替模式
+ * 世代預檢＋invalid 重讀（交接殘餘兩項）：不同 key 兩
+ * flight 經改用列上值仍可能同時送同一支 refresh，輪替模式
  * 輸家收 invalid 誤回一次；flight 結束後遲到的舊密文呼叫也會
  * 再輪替一次。修法不用 TTL 結果快取（Claude 辯論否決：沿用
  * 模式重刷無害、輪替模式由預檢覆蓋，且快取要在記憶體留明文
@@ -99,7 +99,7 @@ export function isRefreshTokenInvalidError(error: unknown): boolean {
  *
  * 殘餘：Twurple RefreshingAuthProvider 路徑（chat addUserForToken、
  * helix follow-sync、revenue onRefresh）不經此函式不合併，靠
- * AAR/ABS 守衛；輸家 invalid 早於贏家 persist 時重讀世代未變，
+ * 守衛；輸家 invalid 早於贏家 persist 時重讀世代未變，
  * 參數正是送出值的輸家 known 集合與列上相同、mark 會 applied
  * 短暫標 INVALID 並誤回一次（贏家 persist 後翻回 ACTIVE，DB
  * 終態正確；不延遲重讀，真正失效的每顆都多等不值得）；chat
@@ -158,7 +158,7 @@ interface RowTokenSnapshot {
 /**
  * 列上 pair 已是別的世代且 access 新鮮時回列上 access，
  * 否則 null（照刷/原樣拋錯）。世代認明文（reencrypt 只換密文
- * 不算換世代）；解密失敗回 null 不拋錯，維持 AAR 行為。
+ * 不算換世代）；解密失敗回 null 不拋錯，維持行為。
  */
 function freshRowAccess(
   row: RowTokenSnapshot,
@@ -190,9 +190,9 @@ function freshRowAccess(
 }
 
 /**
- * ACG 世代預檢：參數與列上密文相同＝同世代直接跳過（不解密
+ * 世代預檢：參數與列上密文相同＝同世代直接跳過（不解密
  * 參數）；密文不同才解密參數比明文，參數解不開不預檢照刷
- * 列上值（AAR 原行為本來就不解密參數）。
+ * 列上值（原行為本來就不解密參數）。
  */
 function supersededRowAccess(
   row: RowTokenSnapshot,
@@ -216,8 +216,8 @@ async function runRefreshAndPersistToken(
 ): Promise<{ accessToken: string; expiresIn: number | null }> {
   // 刷新前先記下擁有者，寫回 missing（列被重新登入換掉）
   // 時才能查現存列濾同值再撤銷（owner=null 時撤銷端只撤 access）。
-  // 純讀包 LONG（與批次 job 共用尺寸、比照 AAF 首查與 chat ZE
-  // 同表 PK 查詢；大於 lock_timeout 20 秒，等鎖時 DB 先回 55P03
+  // 純讀包 LONG（與批次 job 共用尺寸、首查與 chat
+  // 同表主鍵查詢；大於 lock_timeout 20 秒，等鎖時 DB 先回 55P03
   // 釋放連線，SHORT 只會反覆放棄占池連線），且查詢任何失敗都在
   // 呼叫 Twitch 前拋出、不吞成 owner=null 照樣旋轉（理由見檔頭）。
   // 同查 status/refreshToken 做 REVOKED 預檢與改用列上當下值。
@@ -258,7 +258,7 @@ async function runRefreshAndPersistToken(
     if (!(refreshError instanceof RefreshTokenInvalidError)) {
       throw refreshError;
     }
-    // ACG invalid 重讀：世代已換新且 access 新鮮回列上 access，
+    // invalid 重讀：世代已換新且 access 新鮮回列上 access，
     // 不誤回 reauth；期間被 REVOKED 改拋型別化錯誤。重讀失敗
     // （含 LONG 逾時）往外拋不吞成 invalid——recover 不標記，
     // 吞掉會掩蓋 DB 故障繼續整批（Claude 辯論必改）；死掉的
@@ -307,8 +307,8 @@ async function runRefreshAndPersistToken(
 
   // Twitch refresh 沿用同值或輪替未實測，搭既有 info 行記布林
   // 供日後確認（出現一次 false 即確認輪替；連續 true 只代表目前
-  // 沿用、不可據此拆 AAR 守衛）。只記布林不記 token 值；比對實際
-  // 送出的明文 refreshToken（AAR 可能已改用列上值），不是參數密文。
+  // 沿用、不可據此拆守衛）。只記布林不記 token 值；比對實際
+  // 送出的明文 refreshToken（可能已改用列上值），不是參數密文。
   // 新值缺失記 unknown，記 false 會變成輪替的假證據。工廠 onRefresh
   // 不加：callback 不帶實際送出的舊值、並行時比對會誤判，本路徑
   // 每日 validate job 樣本足夠。確認後更新 token-persistence 檔頭

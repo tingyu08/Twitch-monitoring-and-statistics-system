@@ -101,7 +101,7 @@ export function encryptToken(token: string): string {
     const body = Buffer.concat([iv, authTag, encrypted]).toString("base64");
     return `v1:${fingerprint}:${body}`;
   } catch (error) {
-    // P0 Security Fix: 避免日誌洩漏敏感資訊（如密鑰、token 內容）
+    // Security Fix: 避免日誌洩漏敏感資訊（如密鑰、token 內容）
     // 只記錄錯誤類型，不記錄完整 error 物件或 token
     const errorName = error instanceof Error ? error.name : "UnknownError";
     logger.error("AUTH", `encryptToken failed: ${errorName}`);
@@ -151,7 +151,7 @@ export function decryptToken(encrypted: string): string {
     }
     throw lastError ?? new Error("No decryption key available");
   } catch (error) {
-    // P0 Security Fix: 避免日誌洩漏敏感資訊（如密鑰、加密內容）
+    // Security Fix: 避免日誌洩漏敏感資訊（如密鑰、加密內容）
     // 只記錄錯誤類型，不記錄完整 error 物件或加密資料。
     // 兩把金鑰都失敗才記 log，避免輪換期間舊密文先試現行鑰的噪音。
     const errorName = error instanceof Error ? error.name : "UnknownError";

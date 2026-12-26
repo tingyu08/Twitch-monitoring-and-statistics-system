@@ -178,8 +178,8 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
     await insertAgg("agg-a-orphan", VIEWER_A, OTHER_CHANNEL_ID, DAY, { totalMessages: 7 });
     await insertAgg("agg-a-next-day", VIEWER_A, CHANNEL_ID, NEXT_DAY, { totalMessages: 3 });
     // D 當日無訊息只有孤兒 agg（鎖 viewer 的 UNION 後半漏掉就刪不到）；
-    // E1 唯一訊息在 dayStart 且無 agg（鎖查詢邊界寫反就建不到）；
-    // E2 唯一訊息在 dayStart 且 agg 正確（孤兒刪除邊界寫反會刪掉重建、id 變）
+    // VIEWER_E1 唯一訊息在 dayStart 且無 agg（鎖查詢邊界寫反就建不到）；
+    // VIEWER_E2 唯一訊息在 dayStart 且 agg 正確（孤兒刪除邊界寫反會刪掉重建、id 變）
     await insertAgg("agg-d-orphan", VIEWER_D, CHANNEL_ID, DAY, { totalMessages: 4 });
     await insertMessage(VIEWER_E1, CHANNEL_ID, "CHAT", at(0));
     await insertMessage(VIEWER_E2, CHANNEL_ID, "CHAT", at(0));
@@ -190,7 +190,7 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
 
     const first = await rebuildDailyMessageAggs(DAY, DAY);
     expect(first.processedDays).toBe(1);
-    // 刪 3（匿名殘列、A 孤兒、D 孤兒）+ 寫 2（A、E1）；B/E2 一致不寫
+    // 刪 3（匿名殘列、VIEWER_A 孤兒、VIEWER_D 孤兒）+ 寫 2（VIEWER_A、VIEWER_E1）；VIEWER_B/VIEWER_E2 一致不寫
     expect(first.insertedRows).toBe(5);
     const diffAfterFirst = await prisma.$queryRaw<Array<{ mismatch: boolean }>>(
       buildDailyAggDiffSql(DAY)

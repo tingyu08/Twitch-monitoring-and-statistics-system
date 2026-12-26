@@ -31,7 +31,7 @@ export default function ViewerDashboardPage() {
 
   const { socket, connected: socketConnected, joinChannel, leaveChannel } = useSocket();
 
-  // P1 優化：使用 React Query 管理頻道資料，自動處理快取和去重
+  // 優化：使用 React Query 管理頻道資料，自動處理快取和去重
   // socket 連線時清單輪詢放寬 60 秒，斷線維持 20 秒
   const {
     data: channelsData,
@@ -78,7 +78,7 @@ export default function ViewerDashboardPage() {
     }
   }, [socketConnected, refetchChannels]);
 
-  // P1 優化：React Query 自動處理輪詢，不需要手動設置 interval
+  // 優化：React Query 自動處理輪詢，不需要手動設置 interval
   // 只需要在頁面可見時定期重新驗證資料
   useEffect(() => {
     if (!user) return;

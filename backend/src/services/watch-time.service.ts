@@ -194,7 +194,7 @@ function finalizeAccumulator(
 /**
  * 以下三個 helper 由 updateViewerWatchTime 的
  * tx 箭頭函式逐字搬出（SQL、參數順序、await 順序不變），鎖與資格、
- * 待辦 DELETE、提早 return 仍留在原處。呼叫順序由測試 XH 順序護欄鎖住。
+ * 待辦 DELETE、提早 return 仍留在原處。呼叫順序由測試順序護欄鎖住。
  */
 async function loadStreamSessions(params: {
   tx: Prisma.TransactionClient;
@@ -312,7 +312,7 @@ async function upsertDailyAndSyncTotals(params: {
   // 更新資料庫
   // 訊息推算的 watchSeconds 是估算值，不能覆寫 extension
   // 實測的秒數。單一 raw upsert 加 WHERE source <> 'extension'，不要先讀
-  // 列再寫（read-then-write 會競爭；SX 起本 tx 已先 lockViewerWrites
+  // 列再寫（read-then-write 會競爭；起本 tx 已先 lockViewerWrites
   // 上 advisory lock 序列化同 viewer 寫入，upsert 仍以單一語句保原子）。列已是 extension 時，
   // upsert 不做任何事（ON CONFLICT 的 WHERE 不成立時不更新、不報錯）。
   // 6 殘留窗口：同一 tx 內先以 FOR SHARE 鎖住 viewer 列再
@@ -343,11 +343,11 @@ async function upsertDailyAndSyncTotals(params: {
   `);
   // 訊息路徑同步 lifetime 與摘要（prevDaily 為 extension 時呼叫端已
   // 提早 return，不必再查 source）：
-  // - 下修（SX）：無清除標記且新秒數較低時，以 daily 總和精確
+  // - 下修：無清除標記且新秒數較低時，以 daily 總和精確
   //   覆寫，lifetime/summary 跟著降。
   // - 其餘：無條件只升不降同步。以前上修
   //   不同步，足跡/徽章（只讀 lifetime）要等每日 job、與列表
-  //   （三者 GREATEST）差約一天。只升不降不牴觸 UL 決策 §5-2
+  // （三者 GREATEST）差約一天。只升不降不牴觸決策 §5-2
   //   （歷史總數下降只走 C-2 受控全量重算）；無條件而非只在上修
   //   時，順帶治癒既有落後（如清除流程刪掉 lifetime 列、flush
   //   以 0 分重建後，清除標記日走 GREATEST 不算上修的情境）。
@@ -434,7 +434,7 @@ export async function updateViewerWatchTime(
     let totalWatchSeconds = 0;
     await prisma.$transaction(
       async (tx) => {
-        await lockViewerWrites(tx, [viewerId]); // SX
+        await lockViewerWrites(tx, [viewerId]);
         const eligible = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT id FROM viewers
         WHERE id = ${viewerId}::text
@@ -469,7 +469,7 @@ export async function updateViewerWatchTime(
         // debounce 重算一次，訊息越多讀得越多）。先讀 prevDaily 提早
         // 返回；本 tx 已持 lockViewerWrites，心跳 flush 共用同一把鎖，
         // 鎖內 source 不會被改掉。upsert 的 WHERE 仍保留，擋不拿這把
-        // 鎖的寫入者。prevDaily 之後還用於 SX 下修同步，一併提前讀。
+        // 鎖的寫入者。prevDaily 之後還用於下修同步，一併提前讀。
         const prevDaily = await tx.viewerChannelDailyStat.findFirst({
           where: { viewerId, channelId, date: dayStart },
           select: { watchSeconds: true, source: true },

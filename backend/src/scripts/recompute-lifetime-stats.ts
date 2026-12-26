@@ -17,7 +17,7 @@
  * 本機：npm --workspace backend run db:recompute:lifetime-stats -- --confirm-full-recompute
  * 正式容器：node backend/dist/scripts/recompute-lifetime-stats.js --confirm-full-recompute
  *
- * YN 記憶體量化：全量去重集合約 325B/配對、觀眾集合約 141B/觀眾
+ * 記憶體量化：全量去重集合約 325B/配對、觀眾集合約 141B/觀眾
  * 整輪保留（50 萬組配對約 155MB＋觀眾集合）；若 OOM，以
  * node --max-old-space-size=<MB> 加大 heap 重跑，docker exec 與
  * server 共用容器記憶體上限，勿在尖峰時段硬跑。

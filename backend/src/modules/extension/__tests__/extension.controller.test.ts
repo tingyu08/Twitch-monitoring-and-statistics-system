@@ -31,7 +31,7 @@ jest.mock("../../../utils/cache-manager", () => ({
 }));
 
 jest.mock("../../../utils/jwt.utils", () => ({
-  // The controller also imports this constant (extension.controller.ts:20,826); use the real value.
+  // The controller also imports this constant (extension.controller.ts); use the real value.
   EXTENSION_TOKEN_EXPIRES_IN_SECONDS: jest.requireActual("../../../utils/jwt.utils")
     .EXTENSION_TOKEN_EXPIRES_IN_SECONDS,
   signExtensionToken: jest.fn(),
@@ -50,7 +50,7 @@ jest.mock("@prisma/client", () => ({
   PrismaClient: jest.fn(),
 }));
 
-// DJ G1：controller 也用 createHash（log 截短 hash），保留真實 crypto
+// controller 也用 createHash（log 截短 hash），保留真實 crypto
 jest.mock("crypto", () => ({
   ...jest.requireActual("crypto"),
   randomUUID: jest.fn(() => "test-uuid"),
@@ -326,7 +326,7 @@ describe("flushHeartbeatBuffer paths", () => {
         if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
           return dedupKeys.map((dedupKey) => ({ dedupKey }));
         }
-        // #8：flush 時的 viewer 資格查詢——回傳本批的 viewer 為合格
+        // flush 時的 viewer 資格查詢——回傳本批的 viewer 為合格
         if (sqlText.includes("FROM viewers")) {
           return Array.from(new Set(dedupKeys.map((key) => key.split(":")[0]))).map((id) => ({
             id,

@@ -17,7 +17,7 @@
  * 查詢 open session 與寫入才同在一次閘門內序列化。
  *
  * sync-user-follows cleanup 的 bulk 版在下方
- * endOpenSessionsForDisabledChannels（WI 合併後呼叫端已切換）
+ * endOpenSessionsForDisabledChannels（合併後呼叫端已切換）
  * （該檔正被平行批次修改）；在此之前停用頻道灌大時長尚未修完。
  */
 
@@ -27,7 +27,7 @@ import { computeFinalAvgViewers, finalAvgViewersData } from "./stream-session-av
 import { readEnv } from "../config/env-schema";
 
 // 採樣間隔與結束上限門檻共用同一常數（services 不得 import jobs，
-// stream-status job 改 import 這裡）。XX：非法值（NaN/負數）由
+// stream-status job 改 import 這裡）。非法值（NaN/負數）由
 // env-schema 寬鬆退預設 10 並警告：舊 JS 路徑 NaN 只是永不觸發上限，
 // 帶進 bulk SQL 會讓停用交易整筆失敗。0=每輪採樣合法，保留。
 export const METRIC_SAMPLE_MINUTES = readEnv("STREAM_METRIC_SAMPLE_MINUTES");

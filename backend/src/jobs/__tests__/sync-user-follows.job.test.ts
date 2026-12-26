@@ -229,7 +229,7 @@ describe("SyncUserFollowsJob resilience", () => {
     expect(twurpleEventSubService.reconcileSubscriptions).not.toHaveBeenCalled();
   });
 
-  it("orphan cleanup resets live state and closes open sessions (review-r6-DX)", async () => {
+  it("orphan cleanup resets live state and closes open sessions", async () => {
     const job = new SyncUserFollowsJob();
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([
       { id: "ch-live", streamerId: "s-live" },
@@ -273,7 +273,7 @@ describe("SyncUserFollowsJob resilience", () => {
   });
 
   // 重新啟用時一併清掉直播快取，首查才不會把殘留 isLive=true 當下播
-  it("re-enabling a disabled channel resets its live cache (review-r6-EO)", async () => {
+  it("re-enabling a disabled channel resets its live cache", async () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([
       { id: "ch-1", twitchChannelId: "b1", isMonitored: false, streamerId: "s1" },
     ]);
@@ -317,7 +317,7 @@ describe("SyncUserFollowsJob resilience", () => {
   });
 
   // viewer 已刪帳/匿名化時，登入觸發同步不可寫入 user_follows
-  it("skips follow writes when the viewer is anonymized (review-r6-EV)", async () => {
+  it("skips follow writes when the viewer is anonymized", async () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([
       { id: "ch-1", twitchChannelId: "b1", isMonitored: true, streamerId: "s1" },
     ]);

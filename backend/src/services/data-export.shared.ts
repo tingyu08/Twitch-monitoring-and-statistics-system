@@ -1,5 +1,5 @@
 /**
- * Data Export 共用常數、型別與串流寫檔工具（AEF 自 data-export.service 拆出）。
+ * Data Export 共用常數、型別與串流寫檔工具（自 data-export.service 拆出）。
  */
 import * as fs from "fs";
 import { once } from "events";

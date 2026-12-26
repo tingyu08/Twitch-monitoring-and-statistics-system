@@ -6,7 +6,7 @@ import zhMessages from "../../../../../messages/zh-TW.json";
 
 // 拆 BadgeTooltip 前先補特徵測試（原無測試）。
 // 翻譯 mock 用真 zh-TW 文案代入，namespace/key 寫錯直接 throw
-// （子元件自呼 useTranslations 後不再假綠，比照 AAW）。
+// （子元件自呼 useTranslations 後不再假綠）。
 const mockMessages = zhMessages as Record<string, unknown>;
 
 jest.mock("next-intl", () => ({

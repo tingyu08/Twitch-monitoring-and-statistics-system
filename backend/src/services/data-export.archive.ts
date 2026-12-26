@@ -1,5 +1,5 @@
 /**
- * Data Export README 與 ZIP 打包（AEF 自 data-export.service 拆出）。
+ * Data Export README 與 ZIP 打包（自 data-export.service 拆出）。
  */
 import * as fs from "fs";
 import * as path from "path";

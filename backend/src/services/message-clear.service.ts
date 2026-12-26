@@ -109,8 +109,8 @@ export const clearMessageData = async (
           messagePercentile: 0,
         },
       });
-      // 只更新有訊息計數的 daily 列（FI 全列更新太重且
-      // updatedAt 有索引不能 HOT）；FI 的「純聊天日刪除後無列被更新」改由
+      // 只更新有訊息計數的 daily 列（全列更新太重且
+      // updatedAt 有索引不能 HOT）；「純聊天日刪除後無列被更新」改由
       // 下方每配對碰最新一列推動 updatedAt，增量 job 一樣挑得到。
       await tx.viewerChannelDailyStat.updateMany({
         where: { ...scope, OR: [{ messageCount: { gt: 0 } }, { emoteCount: { gt: 0 } }] },

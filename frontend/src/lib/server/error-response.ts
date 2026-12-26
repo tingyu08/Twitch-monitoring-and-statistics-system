@@ -4,12 +4,12 @@ import { NO_STORE_CACHE_CONTROL } from "./cache-control";
 /**
  * 型別化錯誤回應 helper。
  *
- * XN 的 eslint 守門管不到 computed key、code: undefined、變數 status 配
+ * eslint 守門管不到 computed key、code: undefined、變數 status 配
  * { message }、先組變數再傳入；改走本 helper 後，形狀由型別保證：
  * - code 只能是下方登記表的前端自產 code，或經 parseUpstreamErrorCode
  *   驗證的上游透傳 code（品牌型別，裸 string 傳不進來）。新增自產 code
  *   請先登記進 KnownErrorCode，不要繞道手寫物件——server 層 eslint
- *   已禁止 .json() 帶錯誤/變數 status 或直接帶 error 欄位（XN 第 3 層）。
+ * 已禁止 .json() 帶錯誤/變數 status 或直接帶 error 欄位（第 3 層）。
  *   SESSION_REFRESH_UNAVAILABLE 是 httpClient 合成保留字，不登記、
  *   server 不得送（比照後端 error-response 規則）。
  * - status 只能是錯誤 status 聯合，擋 errorResponse(200, ...) 誤用；
@@ -20,7 +20,7 @@ import { NO_STORE_CACHE_CONTROL } from "./cache-control";
  *
  * httpClient 的合成 Response 在 client bundle、不能 import next/server，
  * 不走本 helper；其 body 以 satisfies OpenAPI Error schema 鎖形狀，
- * 另由 XN 第 1 層 eslint 守門。refresh route 原樣轉送上游 body/status
+ * 另由第 1 層 eslint 守門。refresh route 原樣轉送上游 body/status
  * 是明示例外（上游形狀不在本 helper 管轄）。
  */
 

@@ -30,7 +30,7 @@ import {
 const REVENUE_QUERY_TIMEOUT_MS = 30_000;
 const REVENUE_SYNC_TIMEOUT_MS = 70_000;
 // 匯出 blob 下載逾時（PDF 資料查詢上限 25 秒+串流產生+傳輸）。
-// ABV 不隨 viewer zip 放寬到 180 秒：收益檔案小（PDF 天數/列數有
+// 不隨 viewer zip 放寬到 180 秒：收益檔案小（PDF 天數/列數有
 // 上限、CSV 每天一列），超過 60 秒只可能是卡住，多等無益。
 const REVENUE_EXPORT_TIMEOUT_MS = 60_000;
 
@@ -77,10 +77,10 @@ export type TopSupporter = Schemas["TopSupporter"];
  * 即可、{subscriptions:{},bits:{}} 明文放行，render 必 throw）；
  * current/tier1-3/eventCount 是 React child，物件 throw、缺席
  * 空白，存在才驗且拒 null（後端全欄 || 0/Number() 不回 null，
- * 空白會被誤認有資料，同 ACO userName:null 先例）。擋下走
- * RevenueErrorState／ACN 續顯舊資料的 query 錯誤路徑。
+ * 空白會被誤認有資料， userName:null 先例）。擋下走
+ * RevenueErrorState／ 續顯舊資料的 query 錯誤路徑。
  *
- * ACO 陣列端點逐筆分級（真 recharts 探針）：UI 裸用、缺失會 throw
+ * 陣列端點逐筆分級（真 recharts 探針）：UI 裸用、缺失會 throw
  * 或顯示 NaN 的欄位必填（bits/subs 的 date 與加總/成長率數值、
  * topSupporters totalBits 的 toLocaleString）；有 fallback 的欄位
  * 存在才驗型別（subs estimatedRevenue 字串會讓 toFixed throw、
@@ -90,7 +90,7 @@ export type TopSupporter = Schemas["TopSupporter"];
  * 數字 date 尺寸到達後 throw，缺失/null 在重複日期同批時也 throw
  * （單筆或不重複時 recharts 不呼叫 formatter、不 throw）。擋下後
  * 面板走 RevenueErrorState（無上報、無重新整理鈕），取代 boundary
- * 錯誤卡，與其他 ZQ 守衛一致。MessageTrend 同查不需比照：
+ * 錯誤卡，與其他守衛一致。MessageTrend 同查不需比照：
  * formatMonthDay 有 typeof 檢查，壞 date/值探針皆不 throw。
  */
 export function isRevenueOverview(data: unknown): data is RevenueOverviewData {

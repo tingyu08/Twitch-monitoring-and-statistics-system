@@ -10,8 +10,8 @@ import type { components } from "./openapi-types";
 
 /**
  * 型別改由 openapi.yaml 產生（見 streamer.ts
- * 慣例），本檔只保留前端名稱別名與 WJ 守衛。ConsentSettings 是
- * consentVersion 字串 + 10 個 collect* boolean（WE 拆分後形狀）。
+ * 慣例），本檔只保留前端名稱別名與守衛。ConsentSettings 是
+ * consentVersion 字串 + 10 個 collect* boolean（拆分後形狀）。
  */
 type Schemas = components["schemas"];
 
@@ -24,13 +24,13 @@ export type ConsentSettingsResponse = Schemas["ConsentSettingsResponse"];
 /** GET /api/viewer/privacy/deletion-status（無待刪除請求時只有 hasPendingDeletion） */
 export type DeletionStatusResponse = Schemas["DeletionStatusResponse"];
 
-/** POST /api/viewer/privacy/export（成功時 jobId/status/expiresAt 必回，WE/TYP-2） */
+/** POST /api/viewer/privacy/export（成功時 jobId/status/expiresAt 必回，/） */
 export type ExportJobCreateResponse = Schemas["ExportJobCreateResponse"];
 
 /** GET /api/viewer/privacy/export/:jobId */
 export type ExportJobStatusResponse = Schemas["ExportJobStatusResponse"];
 
-/** POST /api/viewer/privacy/delete-account（成功時 scheduledAt 必回，WE/TYP-2） */
+/** POST /api/viewer/privacy/delete-account（成功時 scheduledAt 必回，/） */
 export type DeleteAccountResponse = Schemas["DeleteAccountResponse"];
 
 /** GET /api/viewer/privacy/settings（viewerApi.getPrivacySettings） */

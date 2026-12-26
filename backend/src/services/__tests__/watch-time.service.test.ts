@@ -20,7 +20,7 @@ import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { updateViewerWatchTime, __watchTimeTestables } from "../watch-time.service";
 
-// H2：實作改走 $transaction + raw upsert（WHERE source <> 'extension'）。
+// 實作改走 $transaction + raw upsert（WHERE source <> 'extension'）。
 // 用一個 spy 記錄每次 upsert 的 watchSeconds/messageCount，讓既有的斷言形狀不變。
 const upsertSpy = jest.fn();
 
@@ -64,7 +64,7 @@ function setupTxMock(eligible = true) {
     channel: { findUnique: jest.fn().mockResolvedValue(null) },
     viewerMessageClearMarker: { findFirst: jest.fn().mockResolvedValue(null) },
     viewerChannelDailyStat: { findFirst: jest.fn().mockResolvedValue(null) },
-    // 資格查詢（FROM viewers）與 WH 段查詢（LAG(）依 SQL 文字分流
+    // 資格查詢（FROM viewers）與段查詢（LAG(）依 SQL 文字分流
     $queryRaw: jest.fn(async (sql: { strings?: string[] }) => {
       const text = sql.strings ? sql.strings.join("?") : JSON.stringify(sql);
       if (text.includes("LAG(")) return segmentRows;
@@ -170,7 +170,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     );
   });
 
-  // SC 有清除標記時 upsert 走 GREATEST 保留既有時數
+  // 有清除標記時 upsert 走 GREATEST 保留既有時數
   it("uses GREATEST when a clear marker exists today (SJ)", async () => {
     const txMock = setupTxMock();
     txMock.viewerMessageClearMarker.findFirst.mockResolvedValue({ id: "marker-1" });
@@ -190,7 +190,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   // 下修同步分支原本 mock 恆回 null 從未執行。prevDaily 為
   // 非 extension 且新秒數較小時，lifetime 與摘要都要以 daily 總和重算；
-  // 有清除標記時不得下修（GREATEST 保留），WN 起改為只升不降同步。
+  // 有清除標記時不得下修（GREATEST 保留），起改為只升不降同步。
   it("syncs lifetime and summary down when recalculation lowers daily (VE)", async () => {
     const setupDownward = async (clearMarker: boolean) => {
       const txMock = setupTxMock();
@@ -288,7 +288,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(sqlText).not.toContain("INSERT INTO viewer_channel_daily_stats");
   });
 
-  // 拆分重構的順序護欄。WN 的 DELETE 位置（advisory lock →
+  // 拆分重構的順序護欄。 DELETE 位置（advisory lock →
   // FOR SHARE 資格 → DELETE 待辦 → 提早 return 判斷）移錯會與刪帳
   // tx 死鎖或讓待辦被補撈無限重排，只驗存在擋不住，須驗呼叫順序。
   it("runs lock, eligibility, queue delete and writes in order (XH)", async () => {
@@ -785,7 +785,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("does not overwrite extension-sourced rows (H2)", async () => {
-    // H2：訊息推算是估算值，不能覆寫 extension 實測秒數。
+    // 訊息推算是估算值，不能覆寫 extension 實測秒數。
     // raw upsert 帶 WHERE source <> 'extension'。
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
       {
@@ -853,7 +853,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   // 段查詢 SQL 形狀——window function 分段、COUNT 轉 integer
-  //（否則 pg 回 BigInt 相加丟錯）、GROUP BY 後 ORDER BY grp 保證段序。
+  // （否則 pg 回 BigInt 相加丟錯）、GROUP BY 後 ORDER BY grp 保證段序。
   it("queries message segments with window function instead of all timestamps (WH)", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
     mockMessageSegments([

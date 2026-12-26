@@ -39,7 +39,9 @@ jobs:
       - name: Prettier check
         run: npm run format:check
       - name: Check comment tickets
-        run: node scripts/check-comment-tickets.mjs
+        run: |
+          node --test scripts/check-comment-tickets.test.mjs
+          node scripts/check-comment-tickets.mjs
       # 釘版守衛（規則見檔頭）：擋 *-latest runner、未釘 SHA 的 uses:（含 step 內無 dash 寫法）、
       # 未釘 digest 的 image:。@playwright/test 須與全部 workflow 的 e2e image tag 同版
       # （只改一邊瀏覽器 revision 對不上），掃全部 workflow 並 sort -u，多版本自然不等而變紅。

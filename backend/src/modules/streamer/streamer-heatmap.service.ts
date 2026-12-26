@@ -45,8 +45,8 @@ export function resetHeatmapWarnThrottleForTests(): void {
   heatmapSqlFallbackCount = 0;
 }
 
-// maxValue/minValue 前端無消費者（ABJ 移除最後的 prop/回傳），
-// 合約一併移除；需要極值時由 data cells 自行計算。ABY：isEstimated
+// maxValue/minValue 前端無消費者（移除最後的 prop/回傳），
+// 合約一併移除；需要極值時由 data cells 自行計算。isEstimated
 // 同理移除（恆 false、無消費者），timeSeries 亦同。
 function buildHeatmapResponseFromCells(range: string, cells: HeatmapCell[]): HeatmapResponse {
   return {

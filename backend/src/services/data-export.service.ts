@@ -66,7 +66,7 @@ export class DataExportService {
    * @param options.isFinalAttempt 佇列會自動重試；只有最後一次
    *   嘗試失敗才標 failed，中間失敗維持 processing。直接呼叫
    *   （無佇列重試）時預設為 true。generateExport 以箭頭函式注入，
-   *   讓測試 spy 攔得到（AEF 辯論）。
+   * 讓測試 spy 攔得到（辯論）。
    */
   async processExportJob(jobId: string, options: { isFinalAttempt?: boolean } = {}): Promise<void> {
     return jobs.processExportJob(
@@ -78,7 +78,7 @@ export class DataExportService {
 
   /**
    * 生成匯出資料並打包成 ZIP。檔案清單見 EXPORT_FILE_MANIFEST
-   * （AEF #30 補齊：逐則事件、心跳、版面、摘要、帳號記錄、實況主側）。
+   * （補齊：逐則事件、心跳、版面、摘要、帳號記錄、實況主側）。
    */
   private async generateExport(viewerId: string, jobId: string): Promise<string> {
     const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
@@ -248,7 +248,7 @@ export class DataExportService {
     return archive.createZipArchive(sourceDir, zipPath);
   }
 
-  /** 入列失敗標記（ZX/AAB 語意詳見 data-export.jobs）。 */
+  /** 入列失敗標記（語意詳見 data-export.jobs）。 */
   async markExportJobEnqueueFailed(input: {
     jobId: string;
     reason: ExportEnqueueFailureReason;
@@ -256,7 +256,7 @@ export class DataExportService {
     return jobs.markExportJobEnqueueFailed(input);
   }
 
-  /** 下載時檔案遺失標記（ZX/AAB 語意詳見 data-export.jobs）。 */
+  /** 下載時檔案遺失標記（語意詳見 data-export.jobs）。 */
   async markExportJobFileMissing(input: { jobId: string; viewerId: string }): Promise<void> {
     return jobs.markExportJobFileMissing(input);
   }

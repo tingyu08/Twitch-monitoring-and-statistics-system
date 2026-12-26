@@ -1,6 +1,6 @@
 # 排程總表（Scheduled Jobs）
 
-> 現況文件（2026-12-26 建立，第 6 輪審查 ADR，rescore-2 #98）。
+> 現況文件（2026-12-27 更新）。
 > 依 `backend/src/jobs/` 與 `backend/src/jobs/index.ts` 整理；
 > 新增／調整 job 時同步更新本表與 `index.ts` 的 cron 預檢清單。
 
@@ -27,7 +27,7 @@ production 的 `startAllJobs` 在程序啟動約 60 秒後才跑
 | 1 | 立即 | stream-status、update-live-status、validate-tokens |
 | 2 | 延遲 5 分鐘 | aggregate-daily-messages、update-lifetime-stats、channel-stats-sync（另有記憶體守衛延遲） |
 | 3 | 延遲 10 分鐘 | data-retention、sync-user-follows、sync-videos、sync-subscriptions、cleanup-extension-heartbeat-dedup、watch-time-reconciliation |
-| 其他 | unified-twitch service 啟動時 | auto-join-live-channels（不在 `startAllJobs` registry，`stopAllJobs` 另外停） |
+| 其他 | server.ts 在 Twitch 初始化後 | auto-join-live-channels（不經 `startAllJobs` 啟動、task 有登記，`stopAllJobs` 另外 `stop()` 清 handle）；alert-evaluation（setInterval 非 cron，`ALERT_ENABLED` 預設關閉） |
 
 ## Job 清單
 
@@ -38,13 +38,13 @@ production 的 `startAllJobs` 在程序啟動約 60 秒後才跑
 | `auto-join-live-channels.job.ts` | `0 2-59/5 * * * *`（每 5 分鐘） | `CHECK_LIVE_CRON` | 加入直播中頻道的聊天室（錯開 stream-status） |
 | `validate-tokens.job.ts`（排程在 `index.ts`） | `0 4 * * *` Asia/Taipei | 無 | 每日驗證活躍 Twitch token |
 | `aggregate-daily-messages.job.ts` | `15 * * * *`（每小時） | `AGGREGATE_DAILY_MESSAGES_CRON` | 訊息聚合到每日 agg 表 |
-| `update-lifetime-stats.job.ts` | `0 2 * * *`（每日 02:00 UTC） | 無（寫死） | lifetime 統計增量重算（只升不降；全量重算走受控腳本） |
+| `update-lifetime-stats.job.ts` | `30 2 * * *` Asia/Taipei（每日 02:30 台北時間） | 無（寫死） | lifetime 統計增量重算（只升不降；全量重算走受控腳本） |
 | `channel-stats-sync.job.ts` | `35 * * * *`（每小時） | `CHANNEL_STATS_CRON` | 從 Twitch API 同步頻道統計 |
 | `sync-user-follows.job.ts` | `50 * * * *`（每小時） | `SYNC_FOLLOWS_CRON` | 同步使用者追蹤名單 |
 | `sync-videos.job.ts` | `0 0 */6 * * *`（每 6 小時） | 無（寫死） | VOD 與剪輯同步 |
-| `sync-subscriptions.job.ts` | `20 0 * * *`（每日） | `SYNC_SUBSCRIPTIONS_CRON` | 訂閱快照同步（入列後 worker 以 attempts 12、30s 指數退避約 17 小時窗當天補跑；實際成敗記 job-status `sync-subscriptions-worker`，producer 只代表入列） |
-| `data-retention.job.ts` | `0 3 * * *`（每日） | `DATA_RETENTION_CRON_EXPRESSION` | 分級保留政策與過期刪除 |
-| `cleanup-extension-heartbeat-dedup.job.ts` | `20 5 * * *`（每日） | `CLEANUP_HEARTBEAT_DEDUP_CRON` | 清理 heartbeat dedup 舊資料（保留天數下限 2 天） |
+| `sync-subscriptions.job.ts` | `20 0 * * *` UTC（每日） | `SYNC_SUBSCRIPTIONS_CRON` | 訂閱快照同步（入列後 worker 以 attempts 12、30s 指數退避約 17 小時窗當天補跑；實際成敗記 job-status `sync-subscriptions-worker`，producer 只代表入列） |
+| `data-retention.job.ts` | `0 3 * * *` Asia/Taipei（每日） | `DATA_RETENTION_CRON_EXPRESSION` | 分級保留政策與過期刪除 |
+| `cleanup-extension-heartbeat-dedup.job.ts` | `20 5 * * *` Asia/Taipei（每日） | `CLEANUP_HEARTBEAT_DEDUP_CRON` | 清理 heartbeat dedup 舊資料（保留天數下限 2 天） |
 | `watch-time-reconciliation.job.ts` | `10 6 * * *` Asia/Taipei（每日） | `WATCH_TIME_RECONCILIATION_CRON` | 觀看時數唯讀對帳（只 log 不改資料） |
 
 注意：`CHECK_LIVE_CRON` 調慢時，auto-join 的卡住看門狗

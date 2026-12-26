@@ -2,7 +2,7 @@
  * Extension Routes
  * 瀏覽器擴充功能 API 路由
  *
- * P0 Security: Added dedicated JWT authentication
+ * Security: Added dedicated JWT authentication
  */
 
 import { rateLimitBody } from "../../utils/error-response";
@@ -18,7 +18,7 @@ import { getApiRateLimitKey } from "../auth/auth-rate-limit";
 
 const router = Router();
 
-// #7：extension 路由專屬限流。共用 apiLimiter 是每 IP 每 15 分鐘
+// extension 路由專屬限流。共用 apiLimiter 是每 IP 每 15 分鐘
 // 100 次且和 dashboard 共用額度，extension 每分鐘送一次 heartbeat 加上
 // pending 重送爆量很容易撞到；而且 429 在舊版 extension 會直接丟資料。
 // 所以 extension 路由跳過共用 apiLimiter（見 utils/rate-limit-store.ts 的
@@ -41,7 +41,7 @@ const extensionIpLimiter = rateLimit({
 
 // POST /api/extension/auth-token：簽發 JWT，額度從嚴（每 session 30 次 / 15 分鐘）。
 // 經 Vercel rewrite 進來共用 egress IP，IP key 會讓全站
-// 共用 30 次額度；改 session key（比照 AI-1），匿名退回 IP。
+// 共用 30 次額度；改 session key，匿名退回 IP。
 const extensionTokenLimiter = rateLimit({
   windowMs: EXTENSION_RATE_LIMIT_WINDOW_MS,
   max: 30,
@@ -73,7 +73,7 @@ router.use(extensionIpLimiter);
 router.post("/auth-token", extensionTokenLimiter, getExtensionTokenHandler);
 
 // POST /api/extension/heartbeat
-// P0 Security: Now uses JWT authentication via middleware
+// Security: Now uses JWT authentication via middleware
 router.post(
   "/heartbeat",
   extensionAuthMiddleware,

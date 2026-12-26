@@ -51,7 +51,7 @@ function insertUserFollowCalls(): Array<{ strings: string[]; values: unknown[] }
     .filter((sql) => sql.strings.join("?").includes("INSERT INTO user_follows"));
 }
 
-describe("syncFollowsForOwner (review-r6-UF)", () => {
+describe("syncFollowsForOwner", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockTx.$executeRaw.mockResolvedValue(1);
@@ -307,7 +307,7 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
 
   // 查詢次數防線——追蹤沒變時 DB 查詢數不隨追蹤數
   // 成長（分塊 200 內恆定），且零寫入。N+1 退化會讓這支紅。
-  it("keeps query count constant for unchanged follows as N grows (VY PERF-4)", async () => {
+  it("keeps query count constant for unchanged follows as N grows", async () => {
     const sameDate = new Date("2026-03-11T00:00:00.000Z");
 
     async function runWithN(n: number): Promise<number> {

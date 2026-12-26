@@ -72,7 +72,7 @@ export async function updateChannelsCheckTimeOnly(
 }
 
 /**
- * 合併狀態變更與 metadata 更新（WP 純函式）。順序是 changed 在前、
+ * 合併狀態變更與 metadata 更新（純函式）。順序是 changed 在前、
  * live 在後：Map 插入序決定寫入序，記憶體超限時先犧牲純 metadata；
  * 後者覆寫 metadata，isLive 僅在 boolean 時覆寫——純 metadata 更新的
  * isLive 必須保持 undefined（SQL 收到 NULL），填 true 會蓋掉期間
@@ -308,7 +308,7 @@ export function buildChangedChannelUpdateQuery(values: ReturnType<typeof Prisma.
         SELECT 1
         FROM updates
         WHERE updates."twitchChannelId" = channels."twitchChannelId"
-          AND (updates."isLiveValue" IS NOT NULL OR channels."isLive" = true) -- SY：已下播不寫回舊觀眾數
+          AND (updates."isLiveValue" IS NOT NULL OR channels."isLive" = true) -- 已下播不寫回舊觀眾數
           AND (
             (updates."isLiveValue" IS NOT NULL AND "isLive" IS DISTINCT FROM updates."isLiveValue")
             OR "currentViewerCount" IS DISTINCT FROM updates."viewerCount"::integer

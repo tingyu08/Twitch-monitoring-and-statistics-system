@@ -63,7 +63,7 @@ function AuthErrorContent() {
   // 以字面量後備避免 ! 斷言（no-non-null-assertion 規則）。
   const error = messages[reason] ??
     messages.unknown ?? { title: "未知錯誤", description: "發生了未知的認證錯誤，請重新嘗試。" };
-  // 補撤銷未完成時 redirectToLogin 回 false，要提示不可按了沒反應（同首頁 TJ）
+  // 補撤銷未完成時 redirectToLogin 回 false，要提示不可按了沒反應（同首頁）
   const [loginBlocked, setLoginBlocked] = useState(false);
   const handleRetry = async () => {
     if (!(await redirectToLogin())) {

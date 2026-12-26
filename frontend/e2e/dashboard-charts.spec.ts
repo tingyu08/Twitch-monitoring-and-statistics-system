@@ -248,7 +248,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     // bootstrap 成功時 summary 由 BFF 預填、不自抓；
     // 但 bootstrap 失敗會降級（invalidateQueries）改由各 query 自行重抓，
     // 只覆寫 bootstrap 時 summary 自抓仍被 beforeEach mock 成 200，
-    // 畫面正常渲染、永遠等不到 alert（ABK 實跑快照顯示 120.5）。
+    // 畫面正常渲染、永遠等不到 alert（實跑快照顯示 120.5）。
     // 兩個覆寫都要：bootstrap 500 觸發降級，summary 500 讓自抓也失敗。
     // 不覆寫全部 streamer 端點——要證明單區失敗、其他區照常（見下方
     // timeseries-chart 斷言）。

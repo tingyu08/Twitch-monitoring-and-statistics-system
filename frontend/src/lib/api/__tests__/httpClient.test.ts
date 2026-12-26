@@ -7,7 +7,6 @@ import {
   __resetSessionRefreshForTesting,
 } from "../httpClient";
 
-// CH N1
 describe("parseRetryAfterMs", () => {
   it("parses delta-seconds and HTTP-date, rejects garbage", () => {
     const now = Date.parse("2026-12-11T00:00:00Z");
@@ -22,7 +21,7 @@ describe("parseRetryAfterMs", () => {
   });
 });
 
-// 測試環境可能沒有 Response 全域（HP 合成 503 用）
+// 測試環境可能沒有 Response 全域（合成 503 用）
 if (typeof globalThis.Response === "undefined") {
   globalThis.Response = class {
     status: number;
@@ -348,7 +347,7 @@ describe("httpClient", () => {
     const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => undefined);
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => undefined);
     mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
-    // review-r4-AD: 401 會先嘗試 refresh，refresh 也 401 才丟原錯誤
+    // 401 會先嘗試 refresh，refresh 也 401 才丟原錯誤
     mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Missing refresh token" }, 401));
 
     await expect(httpClient("/secure")).rejects.toThrow("Unauthorized");
@@ -363,7 +362,7 @@ describe("httpClient", () => {
     errorSpy.mockRestore();
   });
 
-  it("refreshes session on 401 and retries the original request once (review-r4-AD)", async () => {
+  it("refreshes session on 401 and retries the original request once", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
     mockFetch.mockResolvedValueOnce(jsonResponse({ message: "refreshed" }, 200));
     mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true }, 200));
@@ -393,7 +392,7 @@ describe("httpClient", () => {
     expect(mockFetch).toHaveBeenCalledTimes(2); // 不重打原請求
   });
 
-  // fetchWithRefresh 的 HP 分支回歸測試
+  // fetchWithRefresh 的分支回歸測試
   it("fetchWithRefresh returns synthetic 503 when refresh fails with 502 (HT)", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
     mockFetch.mockResolvedValueOnce(jsonResponse({ error: "bad gateway" }, 502));
@@ -490,7 +489,7 @@ describe("httpClient", () => {
     }
   });
 
-  it("concurrent 401s share a single refresh (review-r4-AD)", async () => {
+  it("concurrent 401s share a single refresh", async () => {
     mockFetch.mockImplementation(async (input) => {
       if (String(input).includes("/api/auth/refresh")) {
         return jsonResponse({ message: "refreshed" }, 200);
@@ -605,7 +604,7 @@ describe("httpClient", () => {
     }
   });
 
-  it("does not refresh when the refresh endpoint itself returns 401 (review-r4-AD)", async () => {
+  it("does not refresh when the refresh endpoint itself returns 401", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Invalid refresh token" }, 401));
 
     await expect(httpClient("/api/auth/refresh", { method: "POST" })).rejects.toThrow();
@@ -728,7 +727,7 @@ describe("httpClient", () => {
     errorSpy.mockRestore();
   });
 
-  // AAJ 特徵測試：拆分 httpClient 前先鎖既有語意（舊碼跑綠再拆）
+  // 特徵測試：拆分 httpClient 前先鎖既有語意（舊碼跑綠再拆）
   it("does not refresh on 401 when skipAuth is set (AAJ)", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Unauthorized" }, 401));
 

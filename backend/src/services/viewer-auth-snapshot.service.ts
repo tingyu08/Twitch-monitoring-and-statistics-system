@@ -52,7 +52,7 @@ export async function getViewerAuthSnapshotById(
 ): Promise<ViewerAuthSnapshot | null> {
   return cacheManager.getOrSetWithTags<ViewerAuthSnapshot | null>(
     byIdKey(viewerId),
-    // 比照 ZW getViewerTokenVersion，逾時包在 factory 內——
+    // 比照 getViewerTokenVersion，逾時包在 factory 內——
     // DB 卡死時 fill reject 清除 pending，下次呼叫重新查詢，不會
     // 合併到卡死的 fill；throw 原樣傳播，呼叫端 catch 回 500／
     // socket auth failed，不回 null 假裝未登入（null 才 401）。

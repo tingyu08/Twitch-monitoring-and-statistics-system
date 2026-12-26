@@ -160,7 +160,7 @@ export class RevenueSubscriptionSync {
       },
       { maxWait: 6000, timeout: 15000 }
     );
-    // 真正寫入後清快取，外層逾時也不漏（LU/KI 掛外層 promise 無效）
+    // 真正寫入後清快取，外層逾時也不漏（掛外層 promise 無效）
     if (wroteSnapshot) {
       // await 失效，避免與外層失效重疊讓 prewarm fill 被預標
       await cacheManager.deleteRevenueCache(streamerId);
@@ -169,7 +169,7 @@ export class RevenueSubscriptionSync {
 
   /**
    * 使用 Twurple 獲取訂閱資料 (支援自動刷新)
-   * XR 拆分：client 取得、訂閱計數、錯誤分類各自成 method，
+   * 拆分：client 取得、訂閱計數、錯誤分類各自成 method，
    * await 順序與錯誤處理語意不變。
    */
   async fetchSubscriptionsWithTwurple(

@@ -229,7 +229,7 @@ export class DistributedListenerCoordinator {
    * 列數有界（每實例一列、心跳清理過期列），SHORT 足夠。
    */
   public async getAllInstances(): Promise<InstanceInfo[]> {
-    // P1 Fix: 只查詢需要的欄位
+    // 只查詢需要的欄位
     const instances = await withTimeout(
       prisma.listenerInstance.findMany({
         select: {
@@ -256,7 +256,7 @@ export class DistributedListenerCoordinator {
    * 列數上限為每實例 MAX_CHANNELS_PER_INSTANCE 把鎖）
    */
   public async getChannelLocks(): Promise<ChannelLock[]> {
-    // P1 Fix: 只查詢需要的欄位
+    // 只查詢需要的欄位
     const locks = await withTimeout(
       prisma.channelListenerLock.findMany({
         select: {
@@ -287,7 +287,7 @@ export class DistributedListenerCoordinator {
     try {
       // 唯讀查詢包 30 秒逾時——語句執行中卡死時 start 永不
       // 返回、CLM 退避重試永不觸發、unified initialize 全擋住；
-      // 逾時 throw 走 CLM 既有重試。AEM：主池
+      // 逾時 throw 走 CLM 既有重試。主池
       // statement_timeout 預設 60 秒封頂，30 秒 app 逾時先釋放
       // start；env 設 0 且 role 無預設或網路停滯時無 DB 封頂。
       // 等鎖由 lock_timeout 20 秒先切，30 秒只抓執行/網路停滯。

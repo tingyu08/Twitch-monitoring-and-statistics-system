@@ -61,7 +61,7 @@ jest.mock("next/navigation", () => ({
 
 // 頁面經 StreamerAuthGate 讀 auth。session 物件須穩定 ref
 // （每 render 新物件會讓 gate effect 無限 setState）；預設 streamer，
-// ACQ 案例改寫 mockSession 模擬 authUnknown/未登入後再解析。
+// 案例改寫 mockSession 模擬 authUnknown/未登入後再解析。
 const mockStreamerSession = {
   user: { role: "streamer", streamerId: "s1", twitchUserId: "1", displayName: "S" },
   loading: false,
@@ -249,7 +249,7 @@ describe("RevenuePage 同步", () => {
   });
 
   // overview render throw（mock httpClient 不跑 validate，
-  // 直接注入缺 subscriptions/bits 的形狀；真路徑自 ACV 起已被
+  // 直接注入缺 subscriptions/bits 的形狀；真路徑自起已被
   // 守衛擋下，此處模擬守衛未預見的壞形狀）面板被 boundary 錯誤卡取代、
   // query inactive；同步成功須移除 inactive 快取並以 epoch
   // 重置 boundary，面板重抓恢復（原行為卡到 reload）。

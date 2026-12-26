@@ -37,7 +37,7 @@ export async function syncSummaryStatsFromLifetime(viewerId: string): Promise<vo
   try {
     // 先 FOR SHARE 鎖 viewer，與清除 tx 序列化，snapshot 不用舊值
     await prisma.$transaction(async (tx) => {
-      await lockViewerWrites(tx, [viewerId]); // SV
+      await lockViewerWrites(tx, [viewerId]);
       await tx.$executeRaw(Prisma.sql`
         SELECT id FROM viewers WHERE id = ${viewerId}::text FOR SHARE
       `);

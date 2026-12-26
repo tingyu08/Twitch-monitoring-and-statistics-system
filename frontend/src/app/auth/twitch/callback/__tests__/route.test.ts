@@ -528,7 +528,7 @@ describe("GET /auth/twitch/callback ABL residuals", () => {
     cookies: { set: jest.Mock; delete: jest.Mock };
   };
 
-  // ABL-1：後端回 200 但缺 token，不可寫 undefined cookie 導 dashboard
+  // 後端回 200 但缺 token，不可寫 undefined cookie 導 dashboard
   it.each([
     ["empty object", {}],
     ["only accessToken", { accessToken: "secret-at-value" }],
@@ -551,7 +551,7 @@ describe("GET /auth/twitch/callback ABL residuals", () => {
     expect(logged).not.toContain("secret-rt-value");
   });
 
-  // ABL-2：交換階段失敗也要清 state cookie，同一 state 不可重用
+  // 交換階段失敗也要清 state cookie，同一 state 不可重用
   it.each([
     ["generic exchange failure", () => mockFetchResponse(500, {})],
     ["invalid grant", () => mockFetchResponse(400, { code: "INVALID_GRANT" })],
@@ -586,7 +586,7 @@ describe("GET /auth/twitch/callback ABL residuals", () => {
     expect(response.cookies.set).not.toHaveBeenCalled();
   });
 
-  // ABL-3：連不上後端的 log 不可誤標為建 redirect URL 失敗，須標失敗階段
+  // 連不上後端的 log 不可誤標為建 redirect URL 失敗，須標失敗階段
   it("logs the failing stage when the exchange fetch rejects", async () => {
     const failure = new Error("connection refused");
     global.fetch = jest.fn().mockRejectedValue(failure) as never;
@@ -618,7 +618,7 @@ describe("GET /auth/twitch/callback ABL residuals", () => {
     );
   });
 
-  // ABL-5：AUTH_EXCHANGE_TIMEOUT_MS 須為合理範圍整數，非法退回預設並 warn
+  // AUTH_EXCHANGE_TIMEOUT_MS 須為合理範圍整數，非法退回預設並 warn
   it.each([
     ["1.5", 75_000, true],
     ["1500.5", 75_000, true],

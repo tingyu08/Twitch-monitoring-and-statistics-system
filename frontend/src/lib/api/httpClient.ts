@@ -176,7 +176,7 @@ function isJsonContentType(contentType: string | null | undefined): boolean {
  */
 let refreshPromise: Promise<SessionRefreshResult> | null = null;
 let lastRefreshSuccessAt = 0;
-let lastRefreshRetryAfterMs: number | undefined; // SU
+let lastRefreshRetryAfterMs: number | undefined;
 
 function isRefreshEligible(url: string): boolean {
   if (typeof window === "undefined") {
@@ -219,16 +219,16 @@ export function ensureSession(): Promise<SessionRefreshResult> {
     // 仍可能寫入 lastRefreshSuccessAt/lastRefreshRetryAfterMs，
     // 守衛只隔離 promise 本身。
     const promise: Promise<SessionRefreshResult> = (async () => {
-      lastRefreshRetryAfterMs = undefined; // SW
+      lastRefreshRetryAfterMs = undefined;
       try {
         const response = await fetch("/api/auth/refresh", {
           method: "POST",
           credentials: "include",
           headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(10_000), // SZ
+          signal: AbortSignal.timeout(10_000),
         });
         if (response.ok) {
-          // HTML 200（CF challenge/代理誤路由）不是 refresh
+          // HTML 200（Cloudflare challenge/代理誤路由）不是 refresh
           // 成功；當成功會重試原請求再 401、把有效 session 當登出。
           // headers 缺失只會是測試 mock，維持原行為。
           const contentType = response.headers?.get("content-type");
@@ -266,8 +266,8 @@ export function __resetSessionRefreshForTesting(): void {
 /**
  * fetchWithRefresh 預設逾時。後端收益 PDF 資料
  * 查詢上限 25 秒再串流產生，60 秒涵蓋產生+傳輸（比照收益同步
- * 70 秒量級）；無逾時時請求卡住會讓下載按鈕永遠停用（ABM 防連點
- * 後更明顯）。ABV 後三處正式呼叫端都自帶 signal（bootstrap 15 秒、
+ * 70 秒量級）；無逾時時請求卡住會讓下載按鈕永遠停用（防連點
+ * 後更明顯）。三處正式呼叫端都自帶 signal（bootstrap 15 秒、
  * 收益匯出 60 秒、viewer zip 下載 180 秒分級），預設保留作防呆，
  * 不因下載分級放寬，避免一般 API 卡住更久。
  */
@@ -482,7 +482,7 @@ function finalizeResult<T>(
   // 成功回應非 JSON/壞 JSON 合成 502（上游回應無效）。
   // 以前 HTML 字串冒充 T，getMe 的 `"user" in response` 對字串丟
   // TypeError、AuthContext 當暫時性不登出；用實際 200 會被判確定性
-  // 錯誤而登出，違反 RV/RY。details 只放原始 status/content-type，
+  // 錯誤而登出，違反暫時性失敗不登出的原則。details 只放原始 status/content-type，
   // 不放 body 內容（可能是整頁 HTML）。
   if (invalidBody) {
     throw new HttpClientError("Invalid response from server", 502, undefined, {

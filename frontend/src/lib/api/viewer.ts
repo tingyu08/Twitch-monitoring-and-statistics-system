@@ -649,7 +649,7 @@ export const viewerApi = {
   },
 
   /**
-   * P0 BFF Endpoint: 一次取得詳細頁所有資料
+   * BFF Endpoint: 一次取得詳細頁所有資料
    * 包含：channelStats + messageStats + gameStats + viewerTrends
    */
   async getChannelDetailAll(

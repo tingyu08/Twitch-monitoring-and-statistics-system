@@ -19,7 +19,7 @@ interface ManageTemplatesDialogProps {
   onDeleteTemplate: (id: string) => void;
 }
 
-/** 管理模板對話框（VX 自 StreamSettingsEditor 拆出，畫面不變）。 */
+/** 管理模板對話框（自 StreamSettingsEditor 拆出，畫面不變）。 */
 export function ManageTemplatesDialog({
   showManageTemplatesDialog,
   templates,

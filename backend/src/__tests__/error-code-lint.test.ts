@@ -6,7 +6,7 @@
  */
 import { lintProbe } from "../../test-helpers/lint-probe";
 
-describe("error code lint rule (WX)", () => {
+describe("error code lint rule", () => {
   jest.setTimeout(30000);
 
   it.each([
@@ -18,7 +18,7 @@ describe("error code lint rule (WX)", () => {
     const source = `declare const res: any, rateLimit: any;\n${call}\n`;
     const messages = lintProbe("src/__wx_probe__.ts", source);
     expect(messages.length).toBeGreaterThan(0);
-    expect(messages[0]!.message).toContain("WX");
+    expect(messages[0]!.message).toContain("必須帶 code");
   });
 
   it.each([

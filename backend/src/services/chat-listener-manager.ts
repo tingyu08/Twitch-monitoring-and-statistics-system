@@ -132,7 +132,7 @@ export class ChatListenerManager {
   }
 
   /**
-   * 優雅關閉（4）：先停健康檢查，再停分佈式協調器，最後斷開
+   * 優雅關閉：先停健康檢查，再停分佈式協調器，最後斷開
    * Twurple 聊天連線。quit 會一次離開所有頻道，不用逐一 leaveChannel；
    * disconnect 也會清掉重試 timer，onDisconnect 不會再連回來。
    * 注意：disconnect 後仍可能有飛行中的訊息在幾百毫秒後寫進 buffer
@@ -179,7 +179,7 @@ export class ChatListenerManager {
       return this.refreshExistingChannel(normalizedName, options);
     }
 
-    // 檢查是否超過最大限制（JT：含預留名額）
+    // 檢查是否超過最大限制（含預留名額）
     // 分散式模式協調器計數含自己頻道鎖（不在 channels 內），
     // 上限判斷取兩者較大，否則 CLM 79 時協調器已滿、拒絕又不淘汰
     const effectiveCount = ENABLE_DISTRIBUTED_MODE
@@ -197,7 +197,7 @@ export class ChatListenerManager {
       }
     }
 
-    // 加入頻道（JT：await 前同步預留，finally 釋放）
+    // 加入頻道（await 前同步預留，finally 釋放）
     this.reservedSlots += 1;
     let lockAcquired = false;
     try {

@@ -15,13 +15,13 @@ const EXPORT_POLL_MAX_ATTEMPTS = 30;
 const EXPORT_POLL_MAX_CONSECUTIVE_FAILURES = 5;
 const EXPORT_POLL_MAX_DELAY_MS = 60_000;
 // viewer zip 下載逾時分級。zip 已由後端產生好、
-// 下載是純傳輸，內容含聚合統計與逐則互動事件/觀看段落（AEF #30
+// 下載是純傳輸，內容含聚合統計與逐則互動事件/觀看段落（
 // 補齊後量級更大，無大小上限、
 // 逐年累積；極端量級壓縮後數 MB），慢速網路下 fetchWithRefresh
 // 預設 60 秒可能永遠下不完且無出路，個資匯出代價高，故下載路徑
 // 自帶 180 秒 client 兜底上限（代理可能更早切斷，走既有失敗文案）；
 // 一般 API 與收益匯出（檔案小、產生有 25 秒上限）維持 60 秒。
-// ABZ 各層查證：後端 Node 未設 requestTimeout/headersTimeout（只限
+// 各層查證：後端 Node 未設 requestTimeout/headersTimeout（只限
 // 收完請求、不切慢速回應）與 server.timeout（預設 0），不擋下載；
 // Next Node server 的 rewrite proxy 預設閒置 30 秒（httpxy socket
 // setTimeout，無資料才切、非總時長）只影響 dev/self-host，正式
@@ -42,7 +42,7 @@ const EXPORT_OUTCOME_MESSAGE_KEYS = {
 type ExportPollOutcome = keyof typeof EXPORT_OUTCOME_MESSAGE_KEYS | "aborted";
 
 /**
- * 輪詢匯出 job 狀態直到完成/失敗/逾時（ABC 自 handleExport 拆出，
+ * 輪詢匯出 job 狀態直到完成/失敗/逾時（自 handleExport 拆出，
  * 輪詢語意不變）。迴圈內不直接 setState：所有狀態與訊息都在終局點，
  * 只回 outcome 由 caller 一次套用；卸載回 aborted，caller 直接 return
  * 跳過尾端清訊息計時（與原迴圈內 return 等價）。
@@ -55,11 +55,11 @@ async function pollExportJob(
   // 顯示匯出失敗並清掉 jobId，但後端 job 其實還在跑。改成單次輪詢 try/catch：
   // 失敗略過該輪（429 依 retryAfterMs 延後下一輪），連續失敗達上限才顯示失敗，
   // 且保留 jobId；元件卸載後中止迴圈、不再 setState。
-  // ABV 例外：401 是 httpClient 已試過 refresh 仍救不回的確定性登入
+  // 例外：401 是 httpClient 已試過 refresh 仍救不回的確定性登入
   // 失效（暫時性 refresh 失敗合成 503/429、DB 故障回 503/500，
   // 都不會變 401），再輪詢只會繼續 401，立即停並顯示登入失效文案；
   // 恢復路徑是重新登入後再按匯出，後端回既有 processing/completed
-  // job，無損失。403/404 維持重試（ABZ 查證）：403 文案不誤導
+  // job，無損失。403/404 維持重試（查證）：403 文案不誤導
   // （重按匯出有效）；404 真終局只剩手動動 DB（cleanup 只標
   // expired 不刪列），立即停只省約 8 秒，而刪帳 raw SQL 刪
   // export_jobs 列、viewer 只匿名化，auth 快取清除前的空窗會回
@@ -111,7 +111,7 @@ async function pollExportJob(
     // expired 是後端明示終態（檔案已失效、主要來自清除訊息把
     // processing job 標 expired），動作是重新匯出而非稍後再試，比照
     // 下載 404/410 用 exportUnavailable。只認 job.status 欄位；HTTP
-    // 404 維持重試（ABZ 定案，勿把 404 接到 unavailable）。
+    // 404 維持重試（定案，勿把 404 接到 unavailable）。
     if (job.status === "expired") {
       return "unavailable";
     }
@@ -120,7 +120,7 @@ async function pollExportJob(
 }
 
 /**
- * 資料匯出 job 建立、狀態輪詢與下載（VX 自 page.tsx 拆出，輪詢語意不變）。
+ * 資料匯出 job 建立、狀態輪詢與下載（自 page.tsx 拆出，輪詢語意不變）。
  */
 export function useExportJob(setMessage: SetSettingsMessage) {
   const t = useTranslations();
@@ -132,7 +132,7 @@ export function useExportJob(setMessage: SetSettingsMessage) {
 
   // 元件卸載時中止匯出輪詢迴圈（effect 主體重設，相容 StrictMode 重掛）。
   const unmountedRef = useRef(false);
-  // 清訊息改身分比對（settingsMessage.ts），ABI 的 timer 保存/
+  // 清訊息改身分比對（settingsMessage.ts）， timer 保存/
   // 取消點全拆——舊 timer 到期只清自己那則，不再需要取消。
   // 下載防重入：ref 同步擋同 tick 連點/舊 closure，state 停用按鈕。
   const downloadingRef = useRef(false);
@@ -140,7 +140,7 @@ export function useExportJob(setMessage: SetSettingsMessage) {
   // state，真人連點多半已被擋；同 tick 程式化呼叫/舊 closure 仍可
   // 重入，兩次各 POST（後端 advisory lock 回同 job、不重複建）但
   // 各自輪詢+送訊息競態。與 downloadingRef 互不干擾：下載 pending
-  // 期間仍可開始新匯出（ABM 晚回守衛靠 generation）。
+  // 期間仍可開始新匯出（晚回守衛靠 generation）。
   const exportingRef = useRef(false);
   const [isDownloading, setIsDownloading] = useState(false);
   // 匯出世代：下載 pending 期間若開始新匯出，舊下載晚回的失敗
@@ -239,7 +239,7 @@ export function useExportJob(setMessage: SetSettingsMessage) {
     // 下載開始送 success 訊息播報（比照 exportProcessing，無
     // 清除排程、下載有 180 秒上限不會永駐），同時清掉舊失敗訊息；
     // 成功改送 exportDownloadCompleted、失敗由既有 error 訊息取代，
-    // 不雙播。原 setMessage(null) 只清不播，SR 使用者按了下載後
+    // 不雙播。原 setMessage(null) 只清不播，螢幕閱讀器使用者按了下載後
     // 按鈕變 disabled（焦點掉回 body）且文字變化不播，長下載全程無聲。
     setMessage({ type: "success", text: t("settings.dataManagement.downloading") });
     try {

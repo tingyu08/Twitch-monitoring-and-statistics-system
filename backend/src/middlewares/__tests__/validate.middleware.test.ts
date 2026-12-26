@@ -254,7 +254,7 @@ describe("validateRequest non-JSON body (VF)", () => {
     expect(res.status).toBe(415);
   });
 
-  // chunked 空 body：parser 給 {}（ZC 實測），不得誤擋無 body 的 POST；
+  // chunked 空 body：parser 給 {}（實測），不得誤擋無 body 的 POST；
   // chunked 帶 +json 內容則未解析、回 415。用真 http 送 chunked。
   it("accepts chunked empty JSON body but rejects chunked +json body", async () => {
     const http = await import("http");

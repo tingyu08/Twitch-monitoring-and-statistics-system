@@ -59,7 +59,7 @@ mainPool.on("error", (error) => logger.error("Prisma", "主連線池 idle client
 jobPool.on("error", (error) => logger.error("Prisma", "job 連線池 idle client 錯誤", error));
 const adapter = new PrismaPg(new RoutedPool(mainPool, jobPool), { disposeExternalPool: true });
 
-// L7：DB session 時區必須是 UTC。schema 的 DateTime 欄位是
+// DB session 時區必須是 UTC。schema 的 DateTime 欄位是
 // `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`
 // 寫入，轉換依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，兩邊會漂移。
 // 固定方式是資料庫角色預設值（見 prisma/legacy-manual-sql/manual_20261211_db_session_timezone_utc.sql），
@@ -90,7 +90,7 @@ let warmupPromise: Promise<boolean> | null = null;
 /**
  * 檢查目前 DB session 的時區是否為 UTC。
  *
- * L7：raw SQL 的 `::timestamptz` 與 `CURRENT_TIMESTAMP` 寫入
+ *raw SQL 的 `::timestamptz` 與 `CURRENT_TIMESTAMP` 寫入
  * `timestamp(3)` 欄位時依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，
  * 兩邊漂移會變成同一天的兩個 row。角色預設值（見 migration）是真正的修復，
  * 這裡只是啟動時的哨兵：不是 UTC 時寫 error log，但不讓預熱失敗（連線本身
@@ -137,7 +137,7 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
   warmupPromise = (async () => {
     logger.info("Prisma", "開始預熱連線...");
 
-    // M8：keep-alive 不管預熱成不成功都要跑。以前只在預熱成功
+    // keep-alive 不管預熱成不成功都要跑。以前只在預熱成功
     // 時啟動，預熱失敗就永遠沒人再試，isConnectionWarmed 卡在 false 直到
     // 重啟；keep-alive 的 ping 成功時會自己把 isConnectionWarmed 翻回 true。
     startConnectionKeepAlive();
@@ -162,7 +162,7 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
           isConnectionWarmed = true;
           registerShutdownHooks();
           logger.info("Prisma", `連線預熱成功 (第 ${attempt} 次嘗試)`);
-          // L7：啟動時檢查 session 時區（best-effort，見上）。
+          // 啟動時檢查 session 時區（best-effort，見上）。
           // 此查詢原本無逾時，卡住時 warmupPromise 永不清除——
           // server 背景 init（Redis、jobs、Twitch、EventSub 排程）全擋在
           // 後面，keep-alive ping 失敗把 isConnectionWarmed 翻回 false

@@ -1,14 +1,14 @@
 /**
- * WA/WM/XX/YF：後端環境變數集中宣告與驗證。
- * WA 第一批 45 個；WM 第二批補 heartbeat/logger/cache/佇列/jitter 等；
- * XX 第三批收尾（summary 刷新佇列、viewer 訊息緩衝、stream-status
- * 殘餘數值與 4 個字串 identity/path）；YF 遷移最後 5 個直讀
+ *後端環境變數集中宣告與驗證。
+ * 第一批 45 個；第二批補 heartbeat/logger/cache/佇列/jitter 等；
+ * 第三批收尾（summary 刷新佇列、viewer 訊息緩衝、stream-status
+ * 殘餘數值與 4 個字串 identity/path）；遷移最後 5 個直讀
  * （revenue Twurple client 快取 3 個、chat bot 2 個，總計 123 個）。
  * TWITCH_CLIENT_ID/SECRET 與 10 個 cron 表達式
  * 亦收進 schema（字串直通、空/純空白視同未設），消費端一律 readEnv，
  * 不再三種讀法並存；cron 語法仍由 jobs/index 啟動預檢（schema 只
  * import zod 驗不了），secret 的 production 必填仍由 env.ts 把關。
- * 刻意不進 schema（XX 盤點結論，殘餘清單由 env-example-coverage
+ * 刻意不進 schema（盤點結論，殘餘清單由 env-example-coverage
  * 測試守護）：NODE_ENV（framework 變數，strict enum 會擋 staging 等
  * 合法部署）、其餘 secrets（只驗存在/格式，env.ts 已有 production
  * 檢查）、redirect URI/admin 白名單（空值語意已安全處理）、
@@ -28,7 +28,7 @@
  * - 嚴格/寬鬆分級原則：非法值現在會弄壞功能（NaN 進 setInterval 變
  *   ~1ms 迴圈、熔斷永遠不開、上限失效、清理 cutoff 變 NaN 刪光檔案）
  *   的就嚴格；原本已有明確 fallback 的保留 fallback，只加啟動警告。
- * - 空字串（含純空白）視同未設，沿用 RD 慣例。
+ * - 空字串（含純空白）視同未設，沿用慣例。
  * - 錯誤訊息只列變數名與預期格式，不印原始值（避免密鑰類誤入 log）。
  */
 import { z } from "zod";
@@ -213,7 +213,7 @@ const FIELDS = {
   // 目前無消費者，寬鬆處理，死變數不擋啟動。
   MEMORY_GC_TRIGGER_MB: lenient(numericField(380, { positive: true }), POSITIVE_HINT, 380),
   // 以下原本以動態 key 讀取（readRatioEnv/readPositiveNumberEnv）且
-  // 非法退預設，保留寬鬆；WA 同步補進 .env.example（先前漏列）。
+  // 非法退預設，保留寬鬆；同步補進 .env.example（先前漏列）。
   MEMORY_HEAP_WARNING_RATIO: lenient(
     numericField(0.8).pipe(z.number().gt(0, "必須 > 0").lt(1, "必須 < 1")),
     "必須是 0–1 之間的數字（不含 0 與 1）",
@@ -321,7 +321,7 @@ const FIELDS = {
     "必須是 >= 1 的數字",
     2000
   ),
-  // ── WM 第二批：Heartbeat（NaN 會讓背壓/去重/上限靜默失效，嚴格）────
+  // ── 第二批：Heartbeat（NaN 會讓背壓/去重/上限靜默失效，嚴格）────
   // flush 退避最多乘 32（heartbeat-ingest），上限須留乘數空間，
   // 否則 setTimeout 溢位成 ~1ms 忙碌迴圈。
   HEARTBEAT_FLUSH_INTERVAL_MS: strict(
@@ -564,8 +564,8 @@ const FIELDS = {
     "job"
   ),
 
-  // ── XX 第三批：stream-status / sync-user-follows 殘餘 ──────────────
-  // jitter 比照 WM：非法退預設仍保有錯峰，0=關閉合法。
+  // ── 第三批：stream-status / sync-user-follows 殘餘 ──────────────
+  // jitter：非法退預設仍保有錯峰，0=關閉合法。
   STREAM_STATUS_CRON_JITTER_MAX_MS: lenient(
     numericField(5000, { min: 0, max: TIMER_MAX_MS }),
     NON_NEGATIVE_HINT,
@@ -661,7 +661,7 @@ const FIELDS = {
   INSTANCE_ID: strict(z.string().optional(), "字串"),
 
   // ── revenue Twurple client 快取（與 Claude 辯論後改寬鬆，
-  // 推翻 XX 的 strict 建議）────────────────────────────────────────────
+  // 推翻 strict 建議）────────────────────────────────────────────
   // TTL/MAX 非法（NaN）只讓快取永不過期/上限失效，不弄壞同步功能；
   // Infinity 今天等於永不過期、負數等同立即過期，strict 會擋下今天
   // 能運作的值並可能擋部署。寬鬆退預設+警告：非法值改用合理預設，
@@ -776,7 +776,7 @@ export type EnvValue<K extends EnvKey> = z.infer<(typeof FIELDS)[K]["schema"]>;
 export const ENV_SCHEMA_KEYS = Object.keys(FIELDS) as EnvKey[];
 
 function normalizeRaw(raw: string | undefined): string | undefined {
-  // 空字串/純空白視同未設（RD 慣例）；z.coerce.number 會把 "" 變 0，必須先濾掉。
+  // 空字串/純空白視同未設（慣例）；z.coerce.number 會把 "" 變 0，必須先濾掉。
   return raw === undefined || raw.trim() === "" ? undefined : raw;
 }
 

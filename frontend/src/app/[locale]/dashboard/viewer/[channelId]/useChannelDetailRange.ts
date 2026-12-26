@@ -25,7 +25,7 @@ function hasChannelStats(result: ReturnType<typeof useChannelDetail>["data"]): b
 }
 
 // 自 [channelId]/page.tsx 抽出。時間範圍狀態、頻道詳細
-// query 與 CD 退回邏輯是一個迴圈（範圍決定 query key、錯誤決定退回），
+// query 與退回邏輯是一個迴圈（範圍決定 query key、錯誤決定退回），
 // 同住一個 hook；effect 內容與依賴逐字搬移，順序不變。
 export function useChannelDetailRange(
   t: (key: string, values?: Record<string, string | number | Date>) => string,
@@ -54,7 +54,7 @@ export function useChannelDetailRange(
 
   const displayDays = displayDaysFor(timeRange, customRange);
 
-  // P1 優化：使用 React Query 管理頻道詳細資料，自動處理快取、去重和 race condition
+  // 優化：使用 React Query 管理頻道詳細資料，自動處理快取、去重和 race condition
   const {
     data: result,
     isLoading,
@@ -139,7 +139,7 @@ export function useChannelDetailRange(
   const pageError = useRetainedQueryError(queryError, hasChannelStats(result), channelId);
 
   // reverting 幀已續顯 lastGood 資料（上方 shown），不再 spinner；
-  // spinner 只剩首次載入（無任何資料）一途。ACN：已有保留的整頁
+  // spinner 只剩首次載入（無任何資料）一途。已有保留的整頁
   // 錯誤時輪詢重抓不翻 spinner（見 useRetainedQueryError）。
   const showSpinner = isLoading && !result && !pageError;
 

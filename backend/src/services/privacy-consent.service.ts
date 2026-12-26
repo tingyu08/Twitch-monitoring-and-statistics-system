@@ -8,7 +8,7 @@
 import { prisma } from "../db/prisma";
 import type { Prisma, ViewerPrivacyConsent } from "@prisma/client";
 
-// H1：10 個 collect* 欄位的唯一來源。Zod schema
+// 10 個 collect* 欄位的唯一來源。Zod schema
 //（viewer.schema.ts）與 controller 的 validFields 都用它，不要再寫第三份。
 export const PRIVACY_COLLECT_FIELDS = [
   "collectDailyWatchTime",

@@ -1445,7 +1445,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       streamer: { displayName: "Owner", channels: [{ channelName: "owner_channel" }] },
     });
 
-    // Since M5 (b37b92e) the null-refreshToken check lives in initialize(), which picks the
+    // Since  (b37b92e) the null-refreshToken check lives in initialize(), which picks the
     // token and passes it to initializeInternal(tokenRecord); go through initialize() so the
     // mocked token is actually consumed instead of leaking into later tests.
     await service.initialize();
@@ -1457,7 +1457,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
-  it("onRefresh leaves refreshToken untouched and nulls expiresAt when fields missing (WI/QUA-4)", async () => {
+  it("onRefresh leaves refreshToken untouched and nulls expiresAt when fields missing", async () => {
     const service = new TwurpleChatService();
     let refreshCallback:
       | ((
@@ -2055,7 +2055,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       addUserForToken: jest.fn().mockResolvedValue(undefined),
     };
 
-    // Since M5 (b37b92e) initializeInternal takes the picked token record as an argument
+    // Since  (b37b92e) initializeInternal takes the picked token record as an argument
     // instead of querying it; pass it directly (a findFirst once-value would leak).
     const tokenRecord = {
       id: "token-3",
@@ -2490,7 +2490,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
   // addUserForToken 逾時（底層未取消、可能已輪替 refresh 且
   // 晚到成功）後同 token 重試拿 auth 400，不可當失效證據標 INVALID
-  // （比照 ABS 歧義降級）；走既有退避重試，晚到 onRefresh 落庫後
+  // （歧義降級）；走既有退避重試，晚到 onRefresh 落庫後
   // 下一圈 pick 拿到新 pair 即可成功。
   it("does not mark INVALID on auth error after addUserForToken timeout, retries (ABW)", async () => {
     jest.useRealTimers(); // 前測 fake timers 未還原，退避 delay 需真 timer
@@ -2882,7 +2882,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await service.disconnect();
   });
 
-  // TU 驗證失敗先 refresh——成功/未定論不可標 INVALID，確定失效才標，
+  // 驗證失敗先 refresh——成功/未定論不可標 INVALID，確定失效才標，
   // refresh 期間換 token 不可斷新 client。舊測試 findUnique 恆 null 只走到標 INVALID。
   describe("onAuthenticationFailure refresh-first branches (UU)", () => {
     const setup = async () => {

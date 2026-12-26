@@ -8,7 +8,7 @@
 import { ENV_SCHEMA_KEYS, readEnv, validateEnv, type EnvKey } from "../env-schema";
 
 describe("env-schema defaults (WA/WM/XX/YF)", () => {
-  // 未設時的預設值，逐一對照 WA 遷移前的現行行為。
+  // 未設時的預設值，逐一對照遷移前的現行行為。
   const DEFAULTS: Record<EnvKey, unknown> = {
     PORT: 4000,
     CHANNEL_UPDATE_DEBOUNCE_MS: 800,
@@ -59,7 +59,7 @@ describe("env-schema defaults (WA/WM/XX/YF)", () => {
     DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE: 3000,
     STREAM_METRIC_RAW_RETENTION_DAYS: 30,
     STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE: 2000,
-    // ── WM 第二批 ──
+    // ── 第二批 ──
     HEARTBEAT_FLUSH_INTERVAL_MS: 5000,
     HEARTBEAT_FLUSH_BATCH_SIZE: 200,
     HEARTBEAT_DEDUP_TTL_MS: 5 * 60 * 1000,
@@ -115,7 +115,7 @@ describe("env-schema defaults (WA/WM/XX/YF)", () => {
     BACKEND_INSTANCE_COUNT: 1,
     JSON_BODY_LIMIT: "1mb",
     SESSION_WRITE_AUTHORITY: "job",
-    // ── XX 第三批 ──
+    // ── 第三批 ──
     STREAM_STATUS_CRON_JITTER_MAX_MS: 5000,
     SYNC_USER_FOLLOWS_DB_JITTER_MAX_MS: 5000,
     STREAM_STATUS_RECENT_CHANNEL_STATUS_MAX_AGE_MS: 2 * 60 * 1000,
@@ -136,13 +136,13 @@ describe("env-schema defaults (WA/WM/XX/YF)", () => {
     FOLLOW_SYNC_STATE_PATH: undefined,
     HEARTBEAT_BUFFER_STATE_PATH: undefined,
     INSTANCE_ID: undefined,
-    // ── YF ──
+    // ──  ──
     REVENUE_TWURPLE_CLIENT_TTL_MS: 15 * 60 * 1000,
     REVENUE_TWURPLE_CLIENT_MAX_ENTRIES: 200,
     REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS: 5 * 60 * 1000,
     TWITCH_CHAT_BOT_STREAMER_ID: undefined,
     TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: false,
-    // ── AER ──
+    // ──  ──
     ALERT_ENABLED: false,
     ALERT_WEBHOOK_URL: undefined,
     ALERT_EVALUATION_INTERVAL_MS: 5 * 60 * 1000,

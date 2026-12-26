@@ -37,8 +37,8 @@ const PENDING_SESSIONS_KEY = "bmadPendingSessions";
 const VIEWER_ID_KEY = "bmadViewerId";
 const LOGOUT_PENDING_KEY = "bmadLogoutPending";
 /**
- * pending session 最長保留 24h（2）：與後端
- * HEARTBEAT_RETRY_WINDOW_MS（extension.controller.ts:99）一致，超過這個
+ * pending session 最長保留 24h：與後端
+ * HEARTBEAT_RETRY_WINDOW_MS（extension.controller.ts）一致，超過這個
  * 年齡後端也不收了。淘汰改以年齡為準，不再是 3-strike。
  */
 const PENDING_SESSION_MAX_AGE_MS = HEARTBEAT_RETRY_WINDOW_MS;
@@ -49,7 +49,7 @@ const MAX_PENDING_SESSIONS = 1500;
 // live 提交占約 15 次/15 分鐘，15 筆/分鐘合計約 240，不會撞 429。
 const MAX_PENDING_RETRY_PER_TICK = 15;
 
-// 2 + L5：dashboard 來源白名單（與 content script 的 ALLOWED_ORIGINS
+// 2 +：dashboard 來源白名單（與 content script 的 ALLOWED_ORIGINS
 // 相同）。background 的 SYNC_TOKEN / LOGOUT 只接受這些來源的訊息，縱深防禦。
 // localhost 只在開發模式信任（與 manifest 一致）。
 const DASHBOARD_ORIGINS = [
@@ -64,7 +64,7 @@ interface WatchSession {
   startTime: string;
   heartbeatCount: number;
   /**
-   * 蓋章（2）：這個 session 屬於哪位 viewer。
+   * 蓋章：這個 session 屬於哪位 viewer。
    * null 表示記錄時沒有可歸屬的 token（例如 token 過期後、登出後），
    * 送出時直接丟棄，絕不上傳給下一個登入者。
    */
@@ -73,20 +73,20 @@ interface WatchSession {
 
 interface PendingSession extends WatchSession {
   /**
-   * 唯一 id（2）：合併寫回時用它認出「這一輪處理過的項目」。
+   * 唯一 id：合併寫回時用它認出「這一輪處理過的項目」。
    * 存入時以 crypto.randomUUID 產生；舊版存入的項目沒有 id，認的時候
    * fallback 用 viewerId + channel + startTime 組合鍵。
    */
   id?: string | undefined;
   /**
-   * pending 期間的 5xx / 網路錯誤次數（2）：遙測用，不再是
+   * pending 期間的 5xx / 網路錯誤次數：遙測用，不再是
    * 淘汰規則——淘汰改以 24h 年齡為準（見 PENDING_SESSION_MAX_AGE_MS）。
    */
   pendingAttempts: number;
 }
 
 /**
- * pending 寫入的互斥鎖（2）：savePendingSession、retry 的合併寫回、
+ * pending 寫入的互斥鎖：savePendingSession、retry 的合併寫回、
  * dropSessionsForOtherViewer、handleLogout 的 remove 都走這條 promise 鏈，
  * 讀-改-寫不再互相覆寫。鎖只包 storage 讀寫，絕不橫跨 fetch。
  */
@@ -175,7 +175,7 @@ let authToken: string | null = null;
  */
 let bmadViewerId: string | null = null;
 /**
- * pending 寫回的 epoch（2）：LOGOUT 或換人時 +1。
+ * pending 寫回的 epoch：LOGOUT 或換人時 +1。
  * retryPendingSessions 最後寫回前 epoch 變了就放棄寫回，避免把剛清掉的
  * pending 又寫回來。
  */
@@ -216,8 +216,8 @@ function isDashboardSender(sender: chrome.runtime.MessageSender): boolean {
 // storage.local 預設 access level 是
 // TRUSTED_AND_UNTRUSTED_CONTEXTS，注入 twitch.tv / dashboard 的 content
 // script 也能讀 bmadToken。content script 與 popup 都不直接讀 storage
-// （只經 sendMessage），收緊為 TRUSTED_CONTEXTS 只剩 SW 與 popup 能讀，
-// 行為不變。SW 每次啟動都評估模組，top-level 呼叫即可覆蓋冷啟動；
+// （只經 sendMessage），收緊為 TRUSTED_CONTEXTS 只剩 Service Worker 與 popup 能讀，
+// 行為不變。Service Worker 每次啟動都評估模組，top-level 呼叫即可覆蓋冷啟動；
 // 不放進 ready 鏈，失敗也不擋狀態載入。舊版 Chrome 無此 API 時 warn
 // 留痕（此時 token 仍是預設存取層級，不假裝受保護）。
 if (typeof chrome.storage.local.setAccessLevel === "function") {
@@ -268,7 +268,7 @@ async function loadState(): Promise<void> {
     bmadViewerId = storedViewerId;
   }
 
-  // P0 Fix: 恢復之前的 session 狀態（Service Worker 可能被暫停）
+  // 恢復之前的 session 狀態（Service Worker 可能被暫停）
   const storedSession: unknown = recordField(result, "bmadCurrentSession");
   const sessionChannel = stringField(storedSession, "channel");
   const sessionStartTime = stringField(storedSession, "startTime");
@@ -317,7 +317,7 @@ function initialize(): Promise<void> {
   return initializePromise;
 }
 
-// P1 Fix: 使用 chrome.alarms 取代 setInterval（MV3 Service Worker 相容）
+// 使用 chrome.alarms 取代 setInterval（MV3 Service Worker 相容）
 // 只在 alarm 不存在時建立。heartbeat 每 30 秒會喚醒可能被暫停
 // 的 worker，每次載入都 clear + 重建會一直把 alarm 往後推、永遠不觸發。
 async function setupSubmitAlarm() {
@@ -427,9 +427,9 @@ async function dropSessionsForOtherViewer(nextViewerId: string): Promise<void> {
 /** 登出清理：清掉 token、viewerId、currentSession 與全部 pending。 */
 async function handleLogout(): Promise<void> {
   sessionEpoch++;
-  // 記憶體一律先清（前端不會重試 LOGOUT，QQ 的「先刪 storage」會讓
+  // 記憶體一律先清（前端不會重試 LOGOUT，「先刪 storage」會讓
   // 刪除失敗時舊 token 留在記憶體繼續上傳）；storage 刪除失敗重試，
-  // 仍失敗就留旗標，SW 重啟 loadState 不讀回舊 token 並再清一次
+  // 仍失敗就留旗標，Service Worker 重啟 loadState 不讀回舊 token 並再清一次
   authToken = null;
   bmadViewerId = null;
   currentSession = null;
@@ -520,7 +520,7 @@ async function handleAuthMessage(
   sendResponse: (response: AuthSyncResponse) => void
 ): Promise<void> {
   if (message.type === "SYNC_TOKEN") {
-    // P1 Fix: 驗證 Token 格式（基本 JWT 格式檢查）
+    // 驗證 Token 格式（基本 JWT 格式檢查）
     if (typeof message.token === "string" && message.token.split(".").length === 3) {
       // 解不出 viewerId 的 token 不要存進 authToken，否則會出現
       // 「有 token 但無法歸屬」的第三種狀態。
@@ -534,7 +534,7 @@ async function handleAuthMessage(
       } else {
         const prevViewerId = bmadViewerId;
         // 先寫 storage 成功才改記憶體，寫入失敗時兩邊一致，
-        // SW 重啟不會讀回前一個帳號的 token 造成歸屬錯誤
+        // Service Worker 重啟不會讀回前一個帳號的 token 造成歸屬錯誤
         await chrome.storage.local.set({
           bmadToken: message.token,
           [VIEWER_ID_KEY]: nextViewerId,
@@ -664,7 +664,7 @@ async function handleHeartbeat(channel: string, timestamp: string) {
   await persistCurrentSession();
 }
 
-// ============ P0 Fix: 帶重試的 Session 提交 ============
+// ============ 帶重試的 Session 提交 ============
 // 提交結果：呼叫端要區分「限流」與「失敗」。429 不能當成 5xx 立即重試
 //（退避只有 1s/2s/4s，限流視窗是 15 分鐘，重試一定失敗），也不能當成
 // 一般 4xx 丟掉——遇到 429 要原樣留 pending、不消耗重試次數。
@@ -677,7 +677,7 @@ type SubmitStatus =
   "success" | "rate-limited" | "transient" | "rejected" | "dropped" | "auth-pending";
 
 /**
- * 單次提交（2）：只做歸屬檢查 + 一次 fetch，不做退避、不存
+ * 單次提交：只做歸屬檢查 + 一次 fetch，不做退避、不存
  * pending。持久化由呼叫端負責（live 呼叫端在 transient / rate-limited /
  * auth-pending 時呼叫 savePendingSession；pending 迴圈自己是寫回的唯一
  * 寫入者）。
@@ -739,7 +739,7 @@ async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
       return "success";
     }
 
-    // P0 Fix: 區分 HTTP 錯誤類型
+    // 區分 HTTP 錯誤類型
     if (response.status === 401 || response.status === 403) {
       // 認證失敗。只在 token 沒被換過時才清除（2：飛行中的請求
       // 回 401 時，SYNC_TOKEN 可能已換成新使用者的 token，不能誤清）。
@@ -787,7 +787,7 @@ async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
 }
 
 /**
- * Live 提交的退避（2）：submitOnce 的 plain loop，1 + 3 次、
+ * Live 提交的退避：submitOnce 的 plain loop，1 + 3 次、
  * 間隔 1s/2s/4s，只重試 transient。舊的 handleRetry + 遞迴已刪除；
  * pending 迴圈不走這裡——它直接呼叫 submitOnce，一分鐘的 alarm 本身
  * 就是退避。
@@ -810,7 +810,7 @@ async function submitWithBackoff(session: WatchSession): Promise<SubmitStatus> {
   return status;
 }
 
-// P0 Fix: 儲存失敗的 session 以便稍後重試
+// 儲存失敗的 session 以便稍後重試
 async function savePendingSession(session: WatchSession): Promise<string | null> {
   // 讀-改-寫走共用鎖；歸屬檢查在鎖「裡面」重做一次——
   // 檢查與 get 之間若登出發生，鎖外的檢查擋不住，鎖內的才擋得住。
@@ -869,7 +869,7 @@ async function pruneExpiredPendingSessions(): Promise<void> {
   });
 }
 
-// P0 Fix: 重試之前失敗的 sessions
+// 重試之前失敗的 sessions
 async function retryPendingSessions() {
   // in-flight guard 必須在第一個 await 之前就設好——檢查
   // 與設定之間若有 await，兩個呼叫端可能同時通過檢查。

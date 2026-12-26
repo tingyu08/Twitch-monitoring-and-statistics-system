@@ -10,7 +10,7 @@ import type { PrivacySettings, SetSettingsMessage, SettingsMessage } from "../ty
 import type { PrivacyDataSource } from "./usePrivacyData";
 
 /**
- * 同意設定與暫停收集開關（VX 自 page.tsx 拆出）。
+ * 同意設定與暫停收集開關（自 page.tsx 拆出）。
  * 狀態由 usePrivacyData 的單一 query 結果同步，同步語意與拆分前相同：
  * 只有拿到 settings 物件才算載入成功，未載入成功時停用對應操作。
  */

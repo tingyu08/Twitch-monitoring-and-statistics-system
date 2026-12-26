@@ -9,7 +9,7 @@ import path from "path";
  * 且 transitive 的 js-yaml 不保證 CI 後端 workspace 存在，所以這裡手寫
  * YAML 子集 parser + JSON Schema 子集 validator。紀律：遇到不認得的
  * 語法、重複 key、未知 schema 關鍵字一律 throw，不默默跳過——openapi.yaml
- * 曾有 7 處重複 `parameters:` key 讓它根本不是合法 YAML（WD 已修），
+ * 曾有 7 處重複 `parameters:` key 讓它根本不是合法 YAML（已修），
  * parser 的重複 key 檢查就是防線。日後若協調者加 `yaml` devDependency，
  * 可把 parseYaml 換掉、validator 不變。
  */

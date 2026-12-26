@@ -1,5 +1,5 @@
 /**
- * Tests for the shared token-refresh helper (Round 3 review, stage P).
+ * Tests for the shared token-refresh helper.
  */
 jest.mock("../../db/prisma", () => ({
   prisma: {
@@ -49,7 +49,7 @@ const mockRefreshAccessToken = jest.fn();
 describe("refreshAndPersistToken (H2)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // ACG 測試會改 decrypt 實作（reencrypt/解密失敗），每條還原預設
+    // 測試會改 decrypt 實作（reencrypt/解密失敗），每條還原預設
     (decryptToken as jest.Mock).mockImplementation((t: string) => `dec:${t}`);
     mockRefreshAccessToken.mockResolvedValue({
       access_token: "new-access",
@@ -489,7 +489,7 @@ describe("refreshAndPersistToken (H2)", () => {
     }
   });
 
-  // ACG 項2＋項1：參數舊世代、列上已換新 pair 且 access 新鮮時
+  // 項2＋項1：參數舊世代、列上已換新 pair 且 access 新鮮時
   // 直接回列上 access，不再打 Twitch 輪替一次（遲到舊密文呼叫）；
   // 不寫 DB，log 不含 token 明文。
   it("returns the row's fresh access without refreshing when the caller generation is stale (ACG)", async () => {
@@ -600,7 +600,7 @@ describe("refreshAndPersistToken (H2)", () => {
   });
 
   // 參數或列上 access 解密失敗不拋錯、不預檢，照刷列上值
-  // （維持 AAR 行為：參數本來就不解密，壞 access 由 persist 覆寫）。
+  // （維持行為：參數本來就不解密，壞 access 由 persist 覆寫）。
   it.each([["enc-refresh"], ["enc-row-access"]])(
     "falls through to refresh when %s cannot be decrypted (ACG)",
     async (badCipher) => {
@@ -622,7 +622,7 @@ describe("refreshAndPersistToken (H2)", () => {
     }
   );
 
-  // ACG 項1：送出的 refresh 收 invalid、重讀發現列上世代已換新
+  // 項1：送出的 refresh 收 invalid、重讀發現列上世代已換新
   // 且 access 新鮮（贏家已 persist，或 Twurple 路徑換的），回列上
   // access，不誤回 reauth。
   it("recovers from invalid when the row generation moved during refresh (ACG)", async () => {
@@ -657,7 +657,7 @@ describe("refreshAndPersistToken (H2)", () => {
   });
 
   // invalid 期間列被手動 REVOKED，重讀改拋 TokenRevokedError
-  // （recover 計 skipped 而非 stillInvalid，比照 AAR persist 路徑）。
+  // （recover 計 skipped 而非 stillInvalid，persist 路徑）。
   it("throws TokenRevokedError when revoked during a failed refresh (ACG)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock)
       .mockResolvedValueOnce({
@@ -706,7 +706,7 @@ describe("refreshAndPersistToken (H2)", () => {
   });
 
   // 重讀包 LONG 逾時，TimeoutError 往外拋（validate/recover
-  // 中止整批，比照 AAO），不吞成 invalid。
+  // 中止整批），不吞成 invalid。
   it("times out the invalid re-read at LONG and propagates TimeoutError (ACG)", async () => {
     jest.useFakeTimers();
     try {
@@ -751,8 +751,8 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(prisma.twitchToken.findUnique).toHaveBeenCalledTimes(1);
   });
 
-  // ACG 項1 人工情境：不同 key 兩 flight 預檢時 access 已過期、
-  // 都送列上同一支 R1，贏家先 persist、輸家收 invalid 後重讀
+  // 項1 人工情境：不同 key 兩 flight 預檢時 access 已過期、
+  // 都送列上同一支，贏家先 persist、輸家收 invalid 後重讀
   // 換世代回列上 access，不誤回 reauth。
   it("lets the loser of two different-key flights recover after the winner persists (ACG)", async () => {
     const expiredRow = {

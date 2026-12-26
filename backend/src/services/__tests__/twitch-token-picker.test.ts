@@ -1,5 +1,5 @@
 /**
- * Tests for the shared streamer-token picker (Round 3 review, stage P).
+ * Tests for the shared streamer-token picker.
  */
 jest.mock("../../db/prisma", () => ({
   prisma: {
@@ -69,7 +69,7 @@ describe("pickActiveStreamerToken (M5/L5)", () => {
 
   // 統一登入下每位登入者的 token 都是 ownerType "streamer"，
   // 未指定擁有者不得任挑一筆。
-  describe("without an owner (Round 6 review CI)", () => {
+  describe("without an owner", () => {
     const originalNodeEnv = process.env.NODE_ENV;
     afterEach(() => {
       process.env.NODE_ENV = originalNodeEnv;

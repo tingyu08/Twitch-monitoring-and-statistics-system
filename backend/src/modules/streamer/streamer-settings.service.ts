@@ -189,7 +189,7 @@ export class StreamerSettingsService {
         "StreamerSettings",
         `Token expired for streamer ${hashLogId(streamerId)}, attempting refresh...`
       );
-      // H2：try 只包刷新。原本 try 同時包刷新與刷新後的重送，
+      // try 只包刷新。原本 try 同時包刷新與刷新後的重送，
       // 刷新成功、重送時網路錯誤也會被誤判成 token 失效。
       try {
         accessToken = await this.refreshAndSaveToken(tokenRecord.id, tokenRecord.refreshToken);
@@ -206,7 +206,7 @@ export class StreamerSettingsService {
         // getTokensNeedingRefresh 再撈到它）；暫時性失敗不改狀態。
         if (isRefreshTokenInvalidError(refreshError)) {
           logger.error("StreamerSettings", "Refresh token invalid, marking token invalid");
-          // 世代守衛標記（RB 的列消失不拋 P2025 由 outcome
+          // 世代守衛標記（列消失不拋 P2025 由 outcome
           // missing 承接）；別路徑已換新 pair（superseded）不標、
           // 回 generic 暫時錯誤，下個請求挑新 pair，不誤報重新授權。
           const outcome = await markTokenInvalidIfCurrent(
@@ -367,7 +367,7 @@ export class StreamerSettingsService {
 
   /**
    * 搜尋遊戲分類
-   * M6：改用 app access token（`search/categories` 支援 app
+   *改用 app access token（`search/categories` 支援 app
    * token）。之前用任意一位使用者的 OAuth token，會消耗別人的 token 與
    * rate limit 額度，那筆 token 過期時所有人搜尋都靜默回空陣列。
    */
@@ -391,7 +391,7 @@ export class StreamerSettingsService {
       fetch(
         `https://api.twitch.tv/helix/search/categories?query=${encodeURIComponent(query)}&first=10`,
         {
-          // Helix 半開連線不可無限等待（同 FT）
+          // Helix 半開連線不可無限等待
           signal: AbortSignal.timeout(10000),
           headers: {
             // Client-Id 必須和 token 來自同一個 client，否則回 401。

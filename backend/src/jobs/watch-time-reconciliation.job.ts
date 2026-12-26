@@ -15,7 +15,7 @@ const JOB_STATUS_NAME = "watch-time-reconciliation";
 // 純唯讀 job，三查詢整包 withTimeout 讓卡住的輪次自己結束、
 // 記 failure，不需看門狗。全表 join 合法可能慢，每日 job 不急，
 // 門檻取 10 分鐘避免天天誤報；被放棄的查詢仍占連線池至 job 池
-// statement_timeout 預設 9 分鐘封頂（AEM/ADP，刻意短於 10 分鐘
+// statement_timeout 預設 9 分鐘封頂（刻意短於 10 分鐘
 // app 逾時讓 DB 先回 57014；逾時未生效或網路停滯時不受限）。
 const QUERY_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -37,7 +37,7 @@ export const RECONCILIATION_TOLERANCE_MINUTES = 1;
 // 台北 06:10，排在 lifetime 02:30、retention
 // 03:00、token 驗證 04:00、heartbeat cleanup 05:20 之後、
 // sync-subscriptions 08:20 之前，減少「等每日 job 同步中」的假性
-// 偏低。FW 教訓：程序 TZ=UTC，須明示 timezone。
+// 偏低。教訓：程序 TZ=UTC，須明示 timezone。
 const RECONCILIATION_CRON = readEnv("WATCH_TIME_RECONCILIATION_CRON") ?? "10 6 * * *";
 
 export interface WatchTimeTableReconciliation {

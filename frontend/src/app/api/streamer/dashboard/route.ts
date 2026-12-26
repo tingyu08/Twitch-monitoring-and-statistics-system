@@ -138,7 +138,7 @@ export async function GET(request: Request) {
       });
 
       if (!response.ok) {
-        // AE + 第 5 輪 AI-2：保留上游 status（401 讓前端
+        // 保留上游 status（401 讓前端
         // fetchWithRefresh 觸發 session refresh；429/403 不要偽裝成 500）；
         // 不要把後端錯誤原文轉送給瀏覽器。
         const error = new Error(`Request failed: ${response.status}`) as UpstreamError;
@@ -204,7 +204,7 @@ export async function GET(request: Request) {
       {
         headers: {
           // 私人統計不可進瀏覽器快取（URL 相同、不看 cookie，
-          // 同一台電腦換帳號會讀到上一位實況主的資料），比照 viewer 端第 4 輪 W。
+          // 同一台電腦換帳號會讀到上一位實況主的資料），比照 viewer 端。
           "Cache-Control": NO_STORE_CACHE_CONTROL,
         },
       }

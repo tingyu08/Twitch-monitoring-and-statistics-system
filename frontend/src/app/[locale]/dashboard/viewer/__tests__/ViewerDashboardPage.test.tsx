@@ -27,7 +27,7 @@ let mockFetchStatus: "fetching" | "paused" | "idle" = "idle";
 let mockFailureReason: Error | null = null;
 let mockSocketConnected = false;
 let mockSocket: { on: jest.Mock; off: jest.Mock } | null = null;
-// ZV 特徵測試：可換 join/leave identity 與穩定 queryClient
+// 特徵測試：可換 join/leave identity 與穩定 queryClient
 let mockJoinChannelFn: jest.Mock = mockJoinChannel;
 let mockLeaveChannelFn: jest.Mock = mockLeaveChannel;
 let mockStableQueryClient: { setQueryData: jest.Mock } | null = null;
@@ -290,7 +290,7 @@ describe("ViewerDashboardPage", () => {
 
     expect(screen.getByText(/viewer.welcomeGuest/)).toBeInTheDocument();
     expect(screen.getByText("viewer.noFollowedChannels")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "viewer.exploreStreamers" })).toBeInTheDocument(); // TT
+    expect(screen.getByRole("link", { name: "viewer.exploreStreamers" })).toBeInTheDocument();
 
     await user.type(screen.getByPlaceholderText("viewer.searchPlaceholder"), "abc");
     expect(screen.getByText("viewer.noChannels")).toBeInTheDocument();
@@ -525,7 +525,7 @@ describe("ViewerDashboardPage", () => {
     expect(window.sessionStorage.setItem).not.toHaveBeenCalled();
   });
 
-  // ZV 特徵測試（拆分前先鎖行為）：join/leave identity 變更時，
+  // 特徵測試（拆分前先鎖行為）：join/leave identity 變更時，
   // cleanup effect 先用舊 leave 全部離開並清空紀錄，diff effect 再用新 join
   // 全部加入；兩 effect 與 joinedChannelIdsRef 不可合併或改空依賴。
   it("leaves all rooms with old leaveChannel and rejoins with new joinChannel on identity change", () => {

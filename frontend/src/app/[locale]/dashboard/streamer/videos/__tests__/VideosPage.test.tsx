@@ -21,7 +21,7 @@ jest.mock("next-intl", () => ({
     return (key: string, values?: Record<string, unknown>) =>
       values ? `${key}:${Object.values(values).join(",")}` : key;
   },
-  // LO 讓 VideosPage 用 useLocale，mock 未補導致
+  // 讓 VideosPage 用 useLocale，mock 未補導致
   // frontend 全套測試 1 失敗、CI 會擋
   useLocale: () => "zh-TW",
 }));
@@ -42,7 +42,7 @@ jest.mock("@/lib/api/streamer", () => ({
 
 // 頁面經 StreamerAuthGate 讀 auth。session 物件須穩定 ref
 // （每 render 新物件會讓 gate effect 無限 setState）；預設 streamer，
-// ACQ 案例改寫 mockSession 模擬 authUnknown/未登入後再解析。
+// 案例改寫 mockSession 模擬 authUnknown/未登入後再解析。
 const mockStreamerSession = {
   user: { role: "streamer", streamerId: "s1", twitchUserId: "1", displayName: "S" },
   loading: false,
@@ -73,7 +73,7 @@ function makeVideo(overrides: Record<string, unknown> = {}) {
     duration: "1h2m3s",
     language: "zh",
     type: "archive",
-    // UTC 中午避開時區差（AAQ 辯論）
+    // UTC 中午避開時區差（辯論）
     createdAt: "2026-03-01T12:00:00.000Z",
     publishedAt: "2026-03-01T12:00:00.000Z",
     ...overrides,
@@ -90,7 +90,7 @@ function makeClip(overrides: Record<string, unknown> = {}) {
     embedUrl: null,
     thumbnailUrl: "https://example.com/clip1.jpg",
     viewCount: 9876,
-    // 29.6 分得出 Math.round 與 floor（AAQ 辯論）
+    // 29.6 分得出 Math.round 與 floor（辯論）
     duration: 29.6,
     createdAt: "2026-03-01T12:00:00.000Z",
     ...overrides,
@@ -264,7 +264,7 @@ describe("VideosPage cards and pagination (AAQ characterization)", () => {
   });
 
   it("renders clip cards, paginates clips independently and resets videos page on return", async () => {
-    // 兩 tab totalPages 不同（3 vs 2），傳錯邊會紅（AAQ 辯論）
+    // 兩 tab totalPages 不同（3 vs 2），傳錯邊會紅（辯論）
     mockGetStreamerVideos.mockImplementation(async (page: number) => ({
       data: [makeVideo({ id: `v${page}`, twitchVideoId: `vid-${page}`, title: `VOD ${page}` })],
       totalPages: 3,

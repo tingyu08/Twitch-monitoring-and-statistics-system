@@ -1,5 +1,5 @@
 /**
- * 快取 entry 大小估算（ADY 自 cache-manager 拆出）：純函式、無狀態。
+ * 快取 entry 大小估算（自 cache-manager 拆出）：純函式、無狀態。
  */
 const ESTIMATE_MAX_DEPTH = 3;
 const ESTIMATE_MAX_ITEMS = 40;

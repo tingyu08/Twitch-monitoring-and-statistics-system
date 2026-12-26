@@ -1,5 +1,5 @@
 /**
- * Twurple EventSub 訂閱對帳（ADN 自 twurple-eventsub.service 拆出）：
+ * Twurple EventSub 訂閱對帳（自 twurple-eventsub.service 拆出）：
  * 遠端訂閱比對/adopt/壞列 sweep、pending 補訂與監控清單同步。
  */
 import { logger } from "../utils/logger";
@@ -253,7 +253,7 @@ export class EventSubReconciler {
   // 只迭代本地 entry，onRevoke 已先移除 entry、或 409 後新 entry 無
   // _twitchSubscriptionData 時壞列永不刪——改以遠端列為準 sweep，
   // 與本地 entry 無關。回傳本輪刪除失敗（非 404）的 remoteId 集合，
-  // queueMissing 對其保留本地 entry 下輪重試（YA 語意）。
+  // queueMissing 對其保留本地 entry 下輪重試（語意）。
   // 未監控頻道的列不在此刪：停機期間停止監控的孤兒清理頻率屬產品
   // 決策，且 monitored 清單異常（空/錯 DB）時全刪前綴風險過大。
   async sweepBrokenRemoteSubscriptions(

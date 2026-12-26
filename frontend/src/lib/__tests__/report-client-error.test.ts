@@ -2,7 +2,7 @@ import { reportClientError, resetClientErrorReportsForTests } from "../report-cl
 
 // production 才回報、去重、單 session 上限、
 // 只送 pathname、絕不丟錯。
-describe("reportClientError (VV ERR-1)", () => {
+describe("reportClientError", () => {
   const env = process.env as Record<string, string | undefined>;
   const originalNodeEnv = env.NODE_ENV;
   let fetchMock: jest.Mock;
@@ -120,7 +120,7 @@ describe("reportClientError (VV ERR-1)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  // Minified React error 跳過正規化，#31 與 #185 各送
+  // Minified React error 跳過正規化，錯誤碼 31 與 185 各送
   it("does not merge distinct minified React errors", () => {
     env.NODE_ENV = "production";
     reportClientError(

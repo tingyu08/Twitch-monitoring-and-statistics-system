@@ -36,7 +36,7 @@ import {
 // 這是 32 bytes base64 金鑰
 
 describe("encryptToken", () => {
-  it("應對 token 進行加密並回傳帶版本前綴的密文（WF SEC-6）", () => {
+  it("應對 token 進行加密並回傳帶版本前綴的密文", () => {
     const token = "my-secret-access-token";
     const encrypted = encryptToken(token);
     expect(typeof encrypted).toBe("string");
@@ -134,7 +134,7 @@ describe("decryptToken", () => {
 });
 
 // 版本前綴與雙金鑰
-describe("金鑰輪換（SEC-6）", () => {
+describe("金鑰輪換", () => {
   const OLD_KEY = Buffer.alloc(32, 1).toString("base64");
   const NEW_KEY = Buffer.alloc(32, 2).toString("base64");
   let savedKey: string | undefined;

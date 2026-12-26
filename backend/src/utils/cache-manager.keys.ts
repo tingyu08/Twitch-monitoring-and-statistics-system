@@ -1,5 +1,5 @@
 /**
- * 預定義快取鍵、TTL 與壓力自適應 TTL（ADY 自 cache-manager 拆出）。
+ * 預定義快取鍵、TTL 與壓力自適應 TTL（自 cache-manager 拆出）。
  * 由 cache-manager facade re-export，呼叫端零修改。
  */
 import { readEnv } from "../config/env-schema";

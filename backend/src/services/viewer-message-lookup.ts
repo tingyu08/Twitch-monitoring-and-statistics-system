@@ -62,7 +62,7 @@ export class ViewerLookupBatcher {
   constructor(private deps: ViewerLookupDeps) {}
 
   /**
-   * P1 Memory: Use cacheManager instead of raw Map (with LRU eviction)
+   * Memory: Use cacheManager instead of raw Map (with LRU eviction)
    * 使用快取獲取 Viewer ID（減少 DB 查詢）
    */
   /**
@@ -353,7 +353,7 @@ export async function resolveChannelIds(batch: BufferedMessage[]): Promise<Buffe
 
   // 同批同頻道名只寫一次 sentinel、只 log 一次
   const unknownNamesLogged = new Set<string>();
-  const cachedChannelNames = new Set<string>(); // MI
+  const cachedChannelNames = new Set<string>();
   return batch.flatMap((message) => {
     const normalizedChannelName = message.channelName?.toLowerCase();
     const channelId =

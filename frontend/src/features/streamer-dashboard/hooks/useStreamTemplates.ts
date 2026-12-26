@@ -21,7 +21,7 @@ interface UseStreamTemplatesOptions {
 }
 
 /**
- * 串流設定模板清單、建立/刪除與對話框狀態（VX 自
+ * 串流設定模板清單、建立/刪除與對話框狀態（自
  * StreamSettingsEditor 拆出，語意不變；取消儲存對話框不清空名稱）。
  */
 export function useStreamTemplates({ isOpen, draft, applyTemplate }: UseStreamTemplatesOptions) {

@@ -1,5 +1,5 @@
 /**
- * Data Export 每日統計串流檔案生成（AEF 自 data-export.service 拆出）。
+ * Data Export 每日統計串流檔案生成（自 data-export.service 拆出）。
  */
 import { toUtcDateKey } from "../utils/iso-date";
 import { prisma } from "../db/prisma";

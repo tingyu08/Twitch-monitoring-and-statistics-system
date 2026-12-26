@@ -83,7 +83,7 @@ test.describe("Viewer Privacy Settings", () => {
     });
 
     // Mock preference status endpoints used by settings + consent banner
-    // BW 後 GET 必須帶 settings 物件，否則同意開關視為載入失敗而停用
+    // 後 GET 必須帶 settings 物件，否則同意開關視為載入失敗而停用
     await page.route("**/api/viewer/pref/status", async (route) => {
       if (route.request().method() === "GET") {
         await route.fulfill({
@@ -139,7 +139,7 @@ test.describe("Viewer Privacy Settings", () => {
 
   test("should display privacy settings sections", async ({ page }) => {
     // 不用 networkidle（會等未 mock 的 socket/頭像流量），
-    // 靠 expect 自動等待；本支排第一可能遇冷啟動，首個斷言比照 VS 給 10 秒。
+    // 靠 expect 自動等待；本支排第一可能遇冷啟動，首個斷言 給 10 秒。
     // Verify Profile section
     await expect(page.getByText("個人資料")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("Twitch ID: t1")).toBeVisible();
@@ -171,7 +171,7 @@ test.describe("Viewer Privacy Settings", () => {
   });
 
   test("should handle export flow", async ({ page }) => {
-    // BH 後新建 job 是 processing，前端輪詢 GET export/:jobId
+    // 後新建 job 是 processing，前端輪詢 GET export/:jobId
     // 直到 completed 才顯示完成，mock 要一併提供狀態查詢
     await page.route("**/api/viewer/privacy/export/job1", async (route) => {
       await route.fulfill({

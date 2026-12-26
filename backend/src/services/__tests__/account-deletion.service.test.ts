@@ -423,7 +423,7 @@ describe("AccountDeletionService", () => {
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 6 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 9 }) },
         viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        // M9：匯出 rows 改在 tx 內用 DELETE … RETURNING 刪，
+        // 匯出 rows 改在 tx 內用 DELETE … RETURNING 刪，
         // 不再事先讀清單（讀清單與 tx 之間完成的匯出會變孤兒）。
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
           sql.strings.join("").includes("twitch_tokens")
@@ -446,7 +446,7 @@ describe("AccountDeletionService", () => {
 
       const result = await service.executeAnonymization(viewerId);
 
-      // WC 拆分護航：viewer UPDATE 必須是主 tx 第一條語句（M6 invariant，
+      // 拆分護航：viewer UPDATE 必須是主 tx 第一條語句（invariant，
       // 與寫入端 FOR SHARE 互斥）。$queryRaw/$executeRaw 排除：預刪標記
       // tx 也走同一個 mock，會先於主 tx 被呼叫。
       const viewerUpdateOrder = (tx.viewer.update as jest.Mock).mock.invocationCallOrder[0];
@@ -557,9 +557,9 @@ describe("AccountDeletionService", () => {
         },
       });
       expect(tx.extensionHeartbeatDedup.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
-      // OA 清除標記隨刪帳一併刪除（cascade 不觸發）
+      // 清除標記隨刪帳一併刪除（cascade 不觸發）
       expect(tx.viewerMessageClearMarker.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
-      // M9：tx 內 DELETE … RETURNING，一次刪 rows 並拿回路徑。
+      // tx 內 DELETE … RETURNING，一次刪 rows 並拿回路徑。
       expect(tx.$queryRaw).toHaveBeenCalledTimes(3); // 含標記 tx 鎖列
       expect(tx.$queryRaw).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -614,7 +614,7 @@ describe("AccountDeletionService", () => {
           ]),
         })
       );
-      // 第 6 輪 AW：匿名化後同步刪除 by-id、numeric、舊/匿名 twitch key
+      // 匿名化後同步刪除 by-id、numeric、舊/匿名 twitch key
       expect(refreshViewerAuthSnapshot).toHaveBeenCalledWith(viewerId, [
         "twitch-123",
         "DELETED_USER_12345678",
@@ -792,7 +792,7 @@ describe("AccountDeletionService", () => {
       expect(fs.promises.unlink).not.toHaveBeenCalled();
     });
     it("unlinks export files returned by the in-transaction DELETE … RETURNING, including jobs completed after deletion started", async () => {
-      // M9：舊做法在 tx 外先讀清單，一個在讀清單與 tx 之間才
+      // 舊做法在 tx 外先讀清單，一個在讀清單與 tx 之間才
       // 完成的匯出（讀的時候 downloadPath 還是 null）會變孤兒；tx 內
       // DELETE … RETURNING 會等它的 row lock、重新評估後刪掉最新版本，
       // 回傳的路徑包含它。

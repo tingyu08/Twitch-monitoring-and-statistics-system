@@ -204,7 +204,7 @@ export class ViewerMessageRepository {
         }),
       });
 
-      // P1 Optimization: Removed real-time WebSocket stats-update broadcast
+      // Optimization: Removed real-time WebSocket stats-update broadcast
       // Message counts are now fetched via React Query refetchInterval instead
     } catch (error) {
       logger.error("ViewerMessage", "儲存訊息失敗", error);
@@ -222,7 +222,7 @@ export class ViewerMessageRepository {
   }
 
   /**
-   * 關機排水（4）：由 shutdown.ts 呼叫。先擋掉之後的排程 flush，
+   * 關機排水：由 shutdown.ts 呼叫。先擋掉之後的排程 flush，
    * 等飛行中的 flush 跑完，把 retry buffer 一次性搬進來，再循環 flush 直到
    * 兩個 buffer 都空或超過期限；剩下的記數回傳給呼叫端寫 log 後丟棄。
    */
@@ -307,9 +307,9 @@ export class ViewerMessageRepository {
   private async flushBatch(batch: BufferedMessage[]): Promise<boolean> {
     if (batch.length === 0) return true;
 
-    // 6 + L2：整個 flushBatch 一個 try + 一條重排路徑。
-    // 寫入前的 resolve 失敗（:633 之前 batch 已從 buffer 移除）以前會直接丟失，
-    // 現在 catch 一律重排原始 batch（過濾掉的訊息下一輪再被過濾一次、重複的被
+    // 整個 flushBatch 一個 try + 一條重排路徑：batch 已從 buffer
+    // 移除後，寫入前的 resolve 失敗若不重排會直接丟失；catch 一律
+    // 重排原始 batch（過濾掉的訊息下一輪再被過濾一次、重複的被
     // isRecentDuplicate 擋掉，結果無害）。
     try {
       const channelsResolvedBatch = await resolveChannelIds(batch);
@@ -364,7 +364,7 @@ export class ViewerMessageRepository {
     }
   }
 
-  // 唯一重排路徑，重排原始 batch（QP/QR 暫時性錯誤
+  // 唯一重排路徑，重排原始 batch（暫時性錯誤
   // 只增 transientAttempts、不消耗丟棄上限）。
   private requeueFailedBatch(batch: BufferedMessage[], error: unknown): boolean {
     logger.error("ViewerMessage", "批次寫入訊息失敗", error);

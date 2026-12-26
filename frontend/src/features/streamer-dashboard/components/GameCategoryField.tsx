@@ -20,7 +20,7 @@ interface GameCategoryFieldProps {
   onClearSelectedGame: () => void;
 }
 
-/** 遊戲分類欄位（VX 自 StreamSettingsEditor 拆出，畫面不變）。 */
+/** 遊戲分類欄位（自 StreamSettingsEditor 拆出，畫面不變）。 */
 export function GameCategoryField({
   selectedGame,
   gameQuery,

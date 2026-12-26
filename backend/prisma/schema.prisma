@@ -1,4 +1,4 @@
-// AEQ #57 日期慣例：日欄位最終統一 PostgreSQL date（UTC 日），瞬時欄位
+// 日期慣例：日欄位最終統一 PostgreSQL date（UTC 日），瞬時欄位
 // 新表用 timestamptz、舊 timestamp 視 UTC wall time。phase 1 只讓 raw SQL
 // 同時相容現行型別與 date；實際轉型待本批上線穩定後 phase 2 離峰執行，
 // 轉換用 col::date（不可 AT TIME ZONE，負時區 session 會少一天）。
@@ -53,7 +53,7 @@ model Viewer {
   updatedAt      DateTime                 @updatedAt
   isAnonymized   Boolean                  @default(false)
   anonymizedAt   DateTime?
-  collectionPaused Boolean                @default(false) // #8：暫停收集獨立旗標（不再借用 isAnonymized）
+  collectionPaused Boolean                @default(false) // 暫停收集獨立旗標（不再借用 isAnonymized）
   consentedAt    DateTime?
   consentVersion Int?
   deletedAt      DateTime? // Story 2.5: 軟刪除時間戳
@@ -147,8 +147,8 @@ model Channel {
   viewerVideos             ViewerChannelVideo[] // 觀眾追蹤名單用的影片
   viewerClips              ViewerChannelClip[] // 觀眾追蹤名單用的剪輯
 
-  @@index([isLive]) // P0: 優化直播狀態篩選查詢
-  @@index([channelName]) // P0: hot path lookup by normalized channel name
+  @@index([isLive]) // 優化直播狀態篩選查詢
+  @@index([channelName]) // hot path lookup by normalized channel name
   @@index([isMonitored, id]) // 優化監控頻道 cursor scan (isMonitored + orderBy id)
   @@index([isMonitored, twitchChannelId]) // 優化 update-live-status 監控頻道掃描
   @@index([isMonitored, isLive]) // 優化 groupBy isLive 的監控頻道計數查詢
@@ -174,7 +174,7 @@ model StreamSession {
 
   @@index([channelId, startedAt])
   @@index([channelId, endedAt])
-  @@index([endedAt]) // P0: 優化 WHERE endedAt IS NULL 查詢
+  @@index([endedAt]) // 優化 WHERE endedAt IS NULL 查詢
   @@map("stream_sessions")
 }
 
@@ -293,7 +293,7 @@ model ExtensionHeartbeatDedup {
   viewer  Viewer  @relation(fields: [viewerId], references: [id], onDelete: Cascade)
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
-  @@index([viewerId, channelId, heartbeatTimestamp]) // #6：flush 的區間聯集查詢用 (viewer, channel) + 時間範圍過濾
+  @@index([viewerId, channelId, heartbeatTimestamp]) // flush 的區間聯集查詢用 (viewer, channel) + 時間範圍過濾
   @@index([createdAt])
   @@map("extension_heartbeat_dedups")
 }
@@ -342,8 +342,8 @@ model TwitchToken {
   @@index([status])
   @@index([streamerId])
   @@index([viewerId])
-  @@index([ownerType, status]) // P0: 優化組合查詢（Token 驗證任務）
-  @@index([expiresAt]) // P0: 優化過期 Token 查詢
+  @@index([ownerType, status]) // 優化組合查詢（Token 驗證任務）
+  @@index([expiresAt]) // 優化過期 Token 查詢
   @@map("twitch_tokens")
 }
 

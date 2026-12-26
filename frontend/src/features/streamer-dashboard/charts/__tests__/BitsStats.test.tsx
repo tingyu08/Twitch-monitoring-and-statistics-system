@@ -121,7 +121,7 @@ describe("BitsStats", () => {
     );
   });
 
-  // AAW 特徵測試：摘要三值格式與贊助者排行（拆分前先鎖，拆後不改仍綠）。
+  // 特徵測試：摘要三值格式與贊助者排行（拆分前先鎖，拆後不改仍綠）。
   // 數值刻意 >= 1000：只有 totalBits 有千分位，totalEvents/eventCount 沒有。
   it("renders summary values, unsorted supporters with rank badges, and chart props", async () => {
     const bitsData = [

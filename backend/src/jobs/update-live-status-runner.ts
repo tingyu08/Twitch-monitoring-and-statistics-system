@@ -200,7 +200,7 @@ export async function updateLiveStatusFn() {
   let stage = "初始化";
   const computeFailedCount = () =>
     Math.min(processedCount, state.updateFailCount + state.skippedChannelCount);
-  // YR 看門狗（熔斷略過路徑不啟動）：只記 failure 讓卡住看得見，
+  // 看門狗（熔斷略過路徑不啟動）：只記 failure 讓卡住看得見，
   // 不釋放 isRunning、不呼叫 recordJobFailure（理由見 JOB_STUCK_MS
   // 註解）。succeeded 固定 0——recordJobRun 只有 failed>0 且
   // succeeded=0 才判 failure、health 也只有 failure 才降整體；
@@ -228,7 +228,7 @@ export async function updateLiveStatusFn() {
     // 自己重試一次預熱——job 每分鐘跑一次，恢復最多約 1 分鐘，不用等
     // keep-alive 的 5 分鐘。預熱成功也會順便啟動 keep-alive。
     // warmupConnection 內 ping 與 checkSessionTimeZone 都
-    // 已有逾時（YZ 在 prisma.ts 源頭包 5 秒），外層 withTimeout
+    // 已有逾時（在 prisma.ts 源頭包 5 秒），外層 withTimeout
     // 保留作防禦（共用 warmupPromise、未來 warmup 內部新增 await
     // 未加逾時時整輪不跟著卡）。
     stage = "預熱資料庫連線";

@@ -5,7 +5,7 @@ import { useApiErrorMessage } from "../useApiErrorMessage";
 // code 優先、status 分類次之，未知一律
 // generic/status，不顯示後端英文 message。jest.setup 的 next-intl
 // mock 讓 t 回傳鍵名，斷言對應到的 error.api 鍵。
-describe("useApiErrorMessage (VV ERR-4)", () => {
+describe("useApiErrorMessage", () => {
   function messageFor(error: unknown): string {
     const { result } = renderHook(() => useApiErrorMessage());
     return result.current(error);

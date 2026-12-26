@@ -1,5 +1,5 @@
 /**
- * 快取 fill 協調（ADY 自 cache-manager 拆出）：getOrSetWithTags 防擊穿、Redis 鎖等待、
+ * 快取 fill 協調（自 cache-manager 拆出）：getOrSetWithTags 防擊穿、Redis 鎖等待、
  * tag version 比對寫回。同步登記語意與原實作逐字相同：local miss 後、第一個
  * await 前同步 registerFill + 登記 pending；非 tag/無 Redis 路徑 commitFill
  * 同步 setInternal，不多加 await 微任務空窗。
@@ -47,7 +47,7 @@ export class CacheFillCoordinator {
       return value;
     }
 
-    // XC 拆分：帶 tag 且 Redis 啟用時整段交給 commitTaggedFill，檢查與
+    // 拆分：帶 tag 且 Redis 啟用時整段交給 commitTaggedFill，檢查與
     // setInternal 在同一 helper 內相鄰執行；其餘路徑維持本函式內同步寫入，
     // 不多加 await 微任務空窗（空窗內 delete/set 會被舊 fill 蓋回）。
     if (tags.length > 0 && this.ctx.redisEnabled) {

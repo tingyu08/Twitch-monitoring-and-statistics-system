@@ -81,7 +81,7 @@ test("allowlist 缺 expires 或 reason 直接失敗，不接受無期限豁免",
   );
 });
 
-// 第 6 輪 YP：overrides 曾未反映於 lock（engine.io 等四項），增量 npm install
+// overrides 曾未反映於 lock（engine.io 等四項），增量 npm install
 // 不會修正，這組測試守住檢查邏輯本身；真實檔案的檢查在 audit 腳本 main()
 // 跑（CI audit job），這裡只用合成案例與「把真實 lock 改回舊版」的對照組，
 // 避免測試步驟先紅、遮住 main() 的修復提示。
@@ -158,7 +158,7 @@ test("未支援的 override 寫法直接 throw，不默默漏檢", () => {
   assert.throws(() => findOverrideViolations({ foo: { bar: "1.0.0" } }, packages), /未支援/);
 });
 
-// 第 6 輪 ZB 守門檢查：override 收緊（tilde／精確版）後，上游升級要求方
+// 守門檢查：override 收緊（tilde／精確版）後，上游升級要求方
 // 時舊 override 可能把相依壓在宣告下限以下，逐邊檢查要抓得到。
 test("守門：要求方宣告下限高於解析版本時抓出壓舊（engine.io／effect／vite 變異）", () => {
   const cases = [
@@ -348,7 +348,7 @@ test("對照組：真實 lock 把 engine.io 改回 6.6.5 時剛好一筆違規",
   );
 });
 
-// 第 6 輪 ADI：報告格式守門。npm 改格式或掃描未完成時不能假綠。
+// 報告格式守門。npm 改格式或掃描未完成時不能假綠。
 test("validateAuditReport：版號 2 且計數相符時通過", () => {
   const report = reportWith({ foo: highVuln });
   assert.equal(validateAuditReport(report), report);
@@ -435,7 +435,7 @@ test("CLI：--audit-json 版號 3 時 exit 1 且 stderr 指名 auditReportVersio
   assert.equal(good.status, 0, good.stderr);
 });
 
-// AEL #38 接線：moderate 報告跑 CLI 要 exit 0 且 stdout 有 warning 輸出，
+// 接線：moderate 報告跑 CLI 要 exit 0 且 stdout 有 warning 輸出，
 // 不能只在 evaluateAudit 收集、main() 漏印。
 test("CLI：moderate 漏洞 exit 0 且輸出 ::warning::", () => {
   const dir = mkdtempSync(join(tmpdir(), "audit-moderate-test-"));

@@ -1,5 +1,5 @@
 -- Migration: Add ViewerChannelClip table for viewer dashboard optimization
--- Date: 2025-01-XX
+-- Date: 2025-01-
 -- Description: Creates a separate table for viewer followed channels clips (top 6 by view count)
 
 -- CreateTable

@@ -42,7 +42,7 @@ interface SectionErrorBoundaryProps {
    * 呼叫、onRecover 在 reset 成功 commit 後呼叫。reset 後子樹
    * 同步再 throw 時不觸發 onRecover，外部卡 DOM 不動、不重播
    * alert、焦點不掉（卡在 fallback 內時 React 接錯會刪光
-   * boundary 子樹重建，ACF 實測 DOM/焦點都換新）。
+   * boundary 子樹重建，實測 DOM/焦點都換新）。
    */
   onError?: () => void;
   onRecover?: () => void;
@@ -86,7 +86,7 @@ export class SectionErrorBoundary extends Component<
     if (prevState.hasError && !this.state.hasError) {
       this.props.onRecover?.();
     }
-    // ACB 三條件：上一 commit 已在錯誤狀態（同 commit 剛出錯不立刻
+    // 三條件：上一 commit 已在錯誤狀態（同 commit 剛出錯不立刻
     // 重置，避免新資料與 throw 同批時 componentDidCatch 重複觸發）、
     // resetKeys 有變、且不是 chunk 錯誤。用 componentDidUpdate 而非
     // getDerivedStateFromProps：後者在 render 期重置，新資料也壞時

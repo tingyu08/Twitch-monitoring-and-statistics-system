@@ -68,7 +68,7 @@ import { logger } from "../../utils/logger";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { retryDatabaseOperation } from "../../utils/db-retry";
 
-// review-r4-AB: import 不再啟動 cron，呼叫工廠函式才註冊 handler
+// import 不再啟動 cron，呼叫工廠函式才註冊 handler
 import { resolveSyncVideosMaxMemoryMB, startSyncVideosJob } from "../sync-videos.job";
 import { resolveHeapThresholdsMB } from "../../utils/memory-monitor";
 import { getJobStatusSnapshot, resetJobStatusForTests } from "../../utils/job-status";
@@ -463,7 +463,7 @@ describe("syncVideosJob", () => {
 });
 
 // 批次之間不再無條件 full GC，只在 heap 超門檻時觸發
-describe("syncVideosJob GC only above memory threshold (review-r6-DD)", () => {
+describe("syncVideosJob GC only above memory threshold", () => {
   const originalGc = global.gc;
   let gcMock: jest.Mock;
 

@@ -1,5 +1,5 @@
 /**
- * AEH 拆分特徵＋接線測試。
+ * 拆分特徵＋接線測試。
  * 特徵部分在拆分前的原檔上先跑綠，固定拆分最容易弄丟的行為：
  * lastFailureReason 的記錄/不記錄路徑、deleteByPrefix 世代同步後的
  * scan pattern、lock key 的世代數字、跨模組共用熔斷狀態，以及原本

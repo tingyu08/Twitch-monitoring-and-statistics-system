@@ -283,7 +283,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     await expect(rc.redisGetTagVersions(["viewer:v1"])).resolves.toBeNull();
   });
 
-  // redisSetJsonForFill 本體測試（OE 行為：寫回失敗
+  // redisSetJsonForFill 本體測試（行為：寫回失敗
   // 不切世代）。eval 回 1=true、0=false；eval 拒絕回 false 且世代不變。
   it("redisSetJsonForFill passes version-checked Lua args and maps result (OI)", async () => {
     const client = rc.getRedisClient() as any;
@@ -314,7 +314,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     await expect(
       rc.redisSetJsonForFill("fill-key", { v: 1 }, 60, ["viewer:v1"], [0])
     ).resolves.toBe("error");
-    // 世代未切：之後 tag 寫入仍在 g7（OE 前會 bump 到 g8 清全叢集 L1）
+    // 世代未切：之後 tag 寫入仍在 g7（前會 bump 到 g8 清全叢集 L1）
     client.eval.mockResolvedValue(1);
     await rc.redisTagAddKeys("viewer:v1", ["fill-key"], 60);
     expect(client.eval.mock.calls.at(-1)[2]).toBe("bmad:cache-tagz:g7:viewer:v1");
@@ -334,7 +334,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(client.del).toHaveBeenCalledWith("bmad:cache-tagz:g7:tag1", "bmad:cache-tag:tag1");
   });
 
-  // HG 的 members 路徑只 ZREM/SREM 快照成員，不 DEL 整組
+  // members 路徑只 ZREM/SREM 快照成員，不 DEL 整組
   it("redisTagDelete with members removes only those members (HG)", async () => {
     const client = rc.getRedisClient() as any;
     await expect(rc.redisTagDelete("tag1", ["k1", "k2"])).resolves.toBeUndefined();
@@ -397,7 +397,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(count).toBe(1);
   });
 
-  // GI/GF/GG：ready 時 INCR 採用世代、close 後 bump、raw key 不帶世代
+  // ready 時 INCR 採用世代、close 後 bump、raw key 不帶世代
   it("adopts generation on ready, bumps on close, raw keys bypass generation", async () => {
     const client = rc.getRedisClient() as any;
     const handlers = Object.fromEntries(
@@ -549,7 +549,7 @@ describe("redis-client – error handling paths", () => {
     expect(result).toBeNull();
   });
 
-  // DW G1：失敗 WARN 不得寫出 cache key / tag 裡的 viewerId、channelId
+  // 失敗 WARN 不得寫出 cache key / tag 裡的 viewerId、channelId
   it("does not log raw viewer/channel ids from keys or tags on failure", async () => {
     const { logger } = jest.requireMock("../logger");
     const warn = logger.warn as jest.Mock;
@@ -761,7 +761,7 @@ describe("redis-client – reconnect (M4)", () => {
     expect(rc.getRedisClient()).toBe(mockRedisInstance);
   });
 
-  // DW O3：client error 以節流 warn 記錄，production 看得到斷線原因又不洗版
+  // client error 以節流 warn 記錄，production 看得到斷線原因又不洗版
   it("logs client errors as throttled warn", async () => {
     const { logger } = jest.requireMock("../logger");
     const warn = logger.warn as jest.Mock;

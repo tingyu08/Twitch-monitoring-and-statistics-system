@@ -286,7 +286,7 @@ describe("AuthController", () => {
       );
     });
 
-    // DW O1：未驗證 query 不得偽造 log 行或夾帶 redirect 參數
+    // 未驗證 query 不得偽造 log 行或夾帶 redirect 參數
     it("whitelists error code, strips control chars from description and encodes redirect", async () => {
       (authLogger.warn as jest.Mock).mockClear();
       mockReq.query = {

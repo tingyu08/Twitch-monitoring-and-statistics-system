@@ -868,7 +868,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.pauseCollection).toBe(true);
-      // #8：暫停寫 collectionPaused，不再借用 isAnonymized
+      // 暫停寫 collectionPaused，不再借用 isAnonymized
       expect(mockPrisma.viewer.update).toHaveBeenCalledWith({
         where: { id: "viewer-1" },
         data: { collectionPaused: true },
@@ -950,7 +950,6 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.status).toBe(200);
       expect(res.body.deletedCount.messages).toBe(42);
       expect(res.body.deletedCount.aggregations).toBe(10);
-      // FG
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith(`viewer:${MOCK_VIEWER.id}`);
       // 衍生統計同 tx 歸零、純聊天列刪除
       expect(mockPrisma.$transaction).toHaveBeenCalled();
@@ -977,7 +976,7 @@ describe("ViewerPrivacyController – full coverage", () => {
         data: { messageCount: 0, emoteCount: 0 },
       });
       expect(mockPrisma.$executeRaw).toHaveBeenCalled();
-      // 清除必須寫 OA marker（全頻道 channelId=null），
+      // 清除必須寫 marker（全頻道 channelId=null），
       // 否則緩衝舊訊息寫回的防護整半邊沒有測試
       const markerInsert = (mockPrisma.$executeRaw as jest.Mock).mock.calls
         .map((args: unknown[]) => JSON.stringify(args))
@@ -1088,13 +1087,12 @@ describe("ViewerPrivacyController – full coverage", () => {
       const res = await request(app).delete("/api/viewer/privacy/messages/channel-123");
       expect(res.status).toBe(200);
       expect(res.body.deletedCount.messages).toBe(5);
-      // FG
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith(`viewer:${MOCK_VIEWER.id}`);
       // 單頻道清除只動該頻道配對
       expect(mockPrisma.viewerChannelLifetimeStats.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { viewerId: MOCK_VIEWER.id, channelId: "channel-123" } })
       );
-      // 單頻道清除的 OA marker 必須帶該 channelId
+      // 單頻道清除的 marker 必須帶該 channelId
       const channelMarkerInsert = (mockPrisma.$executeRaw as jest.Mock).mock.calls
         .map((args: unknown[]) => JSON.stringify(args))
         .find((sql: string) => sql.includes("INSERT INTO viewer_message_clear_markers"));

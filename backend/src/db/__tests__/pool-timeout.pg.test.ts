@@ -4,8 +4,8 @@
  * postgres service；本機無 PG 時 skip）。
  *
  * 單元測試只能驗 resolvePoolConfig 的值，驗不到 pg 是否真的以
- * startup 參數送出、Prisma adapter-pg 包裝後的 55P03 錯誤形狀
- * （db-errors 檔頭自承未在真 PG 驗證）。這裡用 resolvePoolConfig
+ * startup 參數送出、Prisma adapter-pg 包裝後的 55P03
+ * （lock_timeout）錯誤分類。這裡用 resolvePoolConfig
  * 建真 PrismaPg 連線：SHOW 兩參數、另一條 pg 連線持 advisory lock
  * 讓 raw query 等鎖逾時，斷言 isTransientDbError /
  * isInfrastructureError 對真錯誤都為 true。

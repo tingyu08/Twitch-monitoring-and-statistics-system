@@ -106,7 +106,7 @@ async function expectIndexPlan(
   return facts;
 }
 
-describePg("熱查詢執行計畫（VY PERF-4 / AEJ #11, PostgreSQL）", () => {
+describePg("熱查詢執行計畫（PostgreSQL）", () => {
   beforeAll(async () => {
     await pg.init();
     // 種子量級只需讓 planner 有理由用索引；斷言靠 enable_seqscan=off +
@@ -451,7 +451,7 @@ describePg("熱查詢執行計畫（VY PERF-4 / AEJ #11, PostgreSQL）", () => {
     );
   });
 
-  // AEJ 反向驗證（真）：先證明 date-only 查詢走 date_idx，再 DROP 它，
+  // 反向驗證（真）：先證明 date-only 查詢走 date_idx，再 DROP 它，
   // 同一套 expectIndexPlan 必須 throw（planner 改走唯一索引非首欄掃描
   // 也算退化，因為 date_idx 消失了）。最後把索引建回，不影響其他案例。
   it("DROP 索引後同一斷言真的失敗（反向驗證）", async () => {

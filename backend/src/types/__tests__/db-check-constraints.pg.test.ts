@@ -13,7 +13,7 @@
  * - 非法既有值情境：整支重跑 20261226020000 migration，該欄約束
  *   不建立、其餘不受影響、非法列仍可 UPDATE（guarded add，
  *   不留 NOT VALID）；修正非法列後再重跑，全部恢復——這就是
- *   migrations/README.md 寫的正式環境復原流程。AAD 同理重跑
+ * migrations/README.md 寫的正式環境復原流程。同理重跑
  *   20261226030000：durationSeconds 歷史負值只跳過該約束
  *   （獨立交易）、WARNING 帶約束名、同表 avg/peak 不受影響。
  * 重跑情境只斷言存在與 convalidated，不比對值集合：日後放寬值

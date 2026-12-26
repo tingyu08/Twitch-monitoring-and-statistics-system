@@ -178,7 +178,7 @@ function setHeapMB(mb: number): void {
 
 const MIN = 60 * 1000;
 
-describe("jobs/index 排程註冊（VZ / TEST-4）", () => {
+describe("jobs/index 排程註冊", () => {
   const savedEnv = { ...process.env };
 
   beforeEach(() => {
@@ -199,7 +199,8 @@ describe("jobs/index 排程註冊（VZ / TEST-4）", () => {
     const files = readdirSync(join(__dirname, ".."))
       .filter((name) => name.endsWith(".job.ts"))
       .sort();
-    // auto-join-live-channels 由 unified-twitch.service 啟動（stopAllJobs 另外停）；
+    // auto-join-live-channels 由 server.ts 呼叫 startAutoJoinLiveChannelsJob
+    // 啟動（task 有登記、stopAllJobs 另外 stop()）；
     // validate-tokens 由 index 直接 cron.schedule。其餘 11 個都必須經 index 註冊。
     expect(files).toEqual([
       "aggregate-daily-messages.job.ts",

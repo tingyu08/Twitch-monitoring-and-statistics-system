@@ -73,7 +73,7 @@ export function useChannelSocketEvents(
       flushTimer = setTimeout(flushMutations, 180);
     };
 
-    // 處理開台事件（即時通知）。ADS：先收 unknown 過守衛，
+    // 處理開台事件（即時通知）。先收 unknown 過守衛，
     // startedAt 為 string | null；channelId/channelName 有其一即可套用。
     const handleStreamOnline = (raw: unknown) => {
       const data = parseStreamOnlinePayload(raw);

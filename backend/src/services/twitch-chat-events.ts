@@ -96,7 +96,7 @@ export class ChatEventHandlers {
       }
     });
 
-    // 監聽連線事件。ZN：onConnect 只是 socket 連上，IRC 驗證
+    // 監聽連線事件。onConnect 只是 socket 連上，IRC 驗證
     // 尚未完成，不可設 isConnected；設 false 確保驗證成功是
     // false→true 轉換（重連時舊狀態不可殘留）
     client.onConnect(() => {
@@ -255,7 +255,7 @@ export class ChatEventHandlers {
 
   /**
    * 處理揪團 (Raid)
-   * P1 Optimization: Now uses room-based broadcasting with channelId
+   * Optimization: Now uses room-based broadcasting with channelId
    */
   async handleRaid(
     channel: string,

@@ -5,6 +5,6 @@ interface ImportMetaEnv {
   readonly VITE_API_BASE_URL?: string;
 }
 
-// L5：vite.config.ts 以 define 注入的正規化後端 origin
+// vite.config.ts 以 define 注入的正規化後端 origin
 //（background/index.ts 用它組 API URL，不再直接讀 VITE_API_BASE_URL）。
 declare const __API_ORIGIN__: string;

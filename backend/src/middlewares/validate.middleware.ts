@@ -54,7 +54,7 @@ export const validateRequest =
         // urlencoded、application/vnd.api+json 等 +json 型別）不會被
         // 解析、req.body 為 undefined，strict 空物件 schema 會誤放行
         // ——opt-all 帶 enabled=false、清全部訊息帶 channelId 這類誤用
-        // 就繞過檢查（ZC 實測 +json 確實不解析）。判準直接看解析結果：
+        // 就繞過檢查（實測 +json 確實不解析）。判準直接看解析結果：
         // 有 body 內容卻沒被解析就 415，不另寫一份 Content-Type 比對
         // 與 parser 的 type-is 規則對齊（怪異 subtype、壞參數都會漂移）。
         // 無 body、Content-Length 0、chunked 空 body（parser 給 {}）
@@ -107,7 +107,7 @@ export const validateRequest =
         );
       }
 
-      // 其他錯誤（：以前靜默回 500，現在記錄原始錯誤；
+      // 其他錯誤（以前靜默回 500，現在記錄原始錯誤；
       // 回應維持固定訊息，不洩漏細節）
       logger.error("Validation", "請求驗證時發生非預期錯誤", error);
       return sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");

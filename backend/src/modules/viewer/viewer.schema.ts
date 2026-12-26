@@ -28,7 +28,7 @@ const dashboardLayoutItemSchema = z.object({
 const dashboardLayoutSchema = z.array(dashboardLayoutItemSchema).max(50);
 
 // POST /api/viewer/consent - 同意隱私政策
-// H1：欄位名必須和 controller（viewer.controller.ts:21 讀
+// 欄位名必須和 controller（viewer.controller.ts 讀
 // consented + consentVersion）與前端（viewerApi.submitConsent 送
 // { consented, consentVersion }）一致；舊的 { consent: boolean } 會讓前端
 // 每次都拿到 400。consentVersion 上限 1000：Viewer.consentVersion 是 Int?，
@@ -44,14 +44,14 @@ export const consentSchema = {
 };
 
 // POST /api/viewer/listen-channels - 設定監聽頻道
-// ZK 刻意豁免 strict（與 heartbeat 同理）：channels 為唯一
+// 刻意豁免 strict（與 heartbeat 同理）：channels 為唯一
 // 必填欄位，拼錯/放錯位置本就 400；此為分頁換頁自動同步，前端吞錯誤
 // 回 null 後還原去重 key 重送，未來版本多帶欄位若被 strict 擋下，監聽
 // 會無聲失效。內層 channel 物件同理不 strict（isLive 後端本就不採信）。
 export const listenChannelsSchema = {
   body: z.object({
     // 寬鬆上限（約 MAX_FOLLOWS = 2000，Twitch 追蹤上限）：合法 dashboard 不可能
-    // 超過，僅擋濫用；#12 共識：不在 schema 設硬上限 25。
+    // 超過，僅擋濫用；共識：不在 schema 設硬上限 25。
     channels: z
       .array(
         z.object({
@@ -64,7 +64,7 @@ export const listenChannelsSchema = {
 };
 
 // PATCH /api/viewer/privacy/consent - 更新同意設定
-// H1：欄位必須和 controller（viewer-privacy.controller.ts 的
+// 欄位必須和 controller（viewer-privacy.controller.ts 的
 // collect* 清單）一致；舊 schema 只收 trackWatchTime 等，Zod 預設 strip 會
 // 把前端送的 collect* 全部刪掉，變成空 {} 還回 200。欄位清單以
 // PRIVACY_COLLECT_FIELDS 為唯一來源；.strictObject 讓拼錯的欄位直接 400；
@@ -93,7 +93,7 @@ export const acceptAllConsentSchema = {
 };
 
 // PUT /api/viewer/privacy/settings - 更新隱私設定
-// H1：controller 全文只讀 pauseCollection，設成必填；
+// controller 全文只讀 pauseCollection，設成必填；
 // dataRetentionDays / allowPublicProfile / allowStatsSharing 在整個 repo
 // 只出現在舊 schema 裡，Prisma 和前端都沒有，刪掉（否則送進來回 200 卻沒有效果）。
 export const updatePrivacySettingsSchema = {

@@ -6,7 +6,7 @@ import type { components } from "../src/lib/api/openapi-types";
 // 重新產生 openapi-types 後編譯期就爆，不靠 e2e 假綠。
 type Schemas = components["schemas"];
 
-// 增加測試超時時間，應對冷啟動（ZR：本 spec 在 CI 字母序靠前，常是
+// 增加測試超時時間，應對冷啟動（本 spec 在 CI 字母序靠前，常是
 // 第一個打到 streamer/viewer 路由觸發 dev 冷編譯的 spec，本機實測
 // 冷編譯可超過 60 秒；拉長的是等待上限，不是放寬斷言）
 test.setTimeout(120000);
@@ -185,7 +185,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
       const unexpected = await mockStreamerDashboard(page);
       await page.goto("/dashboard/streamer");
       // 原本等 main 其實是等 error.tsx 的 main（假綠），改等
-      // dashboard-container 與 summary 真資料。ZZ 已補 main 地標，但載入
+      // dashboard-container 與 summary 真資料。已補 main 地標，但載入
       // 分支與 error.tsx 也有 main，仍須先等真資料再驗地標唯一。
       await expect(page.getByTestId("dashboard-container")).toBeVisible({ timeout: 15000 });
       await expect(page.getByTestId("summary-section")).toContainText("120.5", {

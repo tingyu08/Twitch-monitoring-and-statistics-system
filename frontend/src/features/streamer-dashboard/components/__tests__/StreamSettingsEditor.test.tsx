@@ -487,7 +487,7 @@ describe("StreamSettingsEditor", () => {
     expect(container.querySelectorAll(".animate-spin").length).toBeGreaterThan(0);
 
     resolveSearch?.(createJsonResponse([{ id: "game-4", name: "Pending Search", boxArtUrl: "" }]));
-    // SF 未選分類停用存範本，先選分類再存
+    // 未選分類停用存範本，先選分類再存
     await user.click(await screen.findByRole("button", { name: /Pending Search/i }));
 
     await user.click(screen.getByRole("button", { name: "saveAsTemplate" }));
@@ -702,7 +702,7 @@ describe("StreamSettingsEditor", () => {
   });
 
   it("covers non-ok settings and template fetch branches", async () => {
-    // 第 4 輪 AD：401 會先打 /api/auth/refresh 再重試；refresh 也失敗時
+    // 401 會先打 /api/auth/refresh 再重試；refresh 也失敗時
     // 才把原始 401 顯示成 loadError。依 URL 分流 mock，不要用呼叫順序。
     (global.fetch as jest.Mock).mockImplementation(async (input: RequestInfo | URL) => {
       const url = String(input);
@@ -1395,7 +1395,6 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     __resetSessionRefreshForTesting();
   });
 
-  // CP N1
   it("disables save and save-as-template with a reason when the title is cleared", async () => {
     const user = userEvent.setup();
     mockApi({});
@@ -1455,7 +1454,6 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     expect(body.tags).toEqual(["alpha", "beta"]);
   });
 
-  // CP N2
   it("shows a re-login hint when loading settings needs Twitch re-auth", async () => {
     mockApi({ settingsResponse: reauthResponse });
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);

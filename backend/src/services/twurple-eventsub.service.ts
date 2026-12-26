@@ -6,13 +6,13 @@
  * - stream.online: 頻道開台即時通知
  * - stream.offline: 頻道關台即時通知
  * - channel.update: 頻道資訊變更通知（僅 shared/eventsub 模式訂閱；
- *   預設 job 模式 handler 直接 return，不訂以省 cost quota，WL）
+ * 預設 job 模式 handler 直接 return，不訂以省 cost quota）
  *
  * 需要配置：
  * - EVENTSUB_SECRET: Webhook 驗證密鑰
  * - EVENTSUB_CALLBACK_URL: 公開的 HTTPS URL (可用 ngrok)
  *
- * ADN 拆分：本檔為薄 facade，實作依職責分至
+ * 拆分：本檔為薄 facade，實作依職責分至
  * twurple-eventsub-context（共享狀態/型別/小幫手）、-lifecycle
  * （初始化/listener）、-reconcile（對帳）、-subscriptions（訂閱管理）、
  * -handlers（事件處理）。公開 API 與行為不變。

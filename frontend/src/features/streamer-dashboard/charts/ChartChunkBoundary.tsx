@@ -39,22 +39,22 @@ export function ChartChunkErrorCard({
 /**
  * 在 dynamic 定義處包裝：withChartBoundary(dynamic(...), section, className)。
  * 兩個高度（loading fallback 與錯誤卡）寫在同一處不易走鐘，JSX 不用動；
- * import() 仍寫在 dynamic() 內，ABQ 的 eslint loading 守門照樣有效。
+ * import() 仍寫在 dynamic() 內， eslint loading 守門照樣有效。
  * 每個 dynamic 各包各的 boundary，錯誤狀態不跨圖/跨分頁殘留。
  *
- * ACB resetProps：明列哪些 prop 變化時值得從 render 錯誤自動恢復
+ * resetProps：明列哪些 prop 變化時值得從 render 錯誤自動恢復
  * （新資料到達，見 SectionErrorBoundary resetKeys）。只列 prop 名稱
  * 而非值：打錯字編譯就失敗，也無法傳入每次 render 新產生的物件
  * （如 channel 頁衍生的 chartData 陣列）造成父層每 render 重試。
  * 只列身分穩定的資料 prop（query data/range/days）；chunk 錯誤
  * 不自動恢復、維持錯誤卡等整頁 reload。
  *
- * ACF resetSignal：不屬於圖表 prop 的外部恢復訊號（如 revenue
+ * resetSignal：不屬於圖表 prop 的外部恢復訊號（如 revenue
  * 同步完成 epoch），不透傳給圖表、併入 resetKeys 尾端。resetKeys
  * 永遠是固定長度陣列（未傳 resetProps/resetSignal 時為
  * [undefined]），boundary 的長度檢查才不會擋下之後的變化。
  *
- * ACF 錯誤卡移到 boundary 外：卡在 fallback 內時，reset 後子樹
+ * 錯誤卡移到 boundary 外：卡在 fallback 內時，reset 後子樹
  * 再 throw，React 刪光 boundary 子樹重建，卡 DOM 重掛、role=alert
  * 每輪資料更新（channel 頁 60 秒輪詢）重播、焦點掉到 body（實測）。
  * 改由 HOC failed state 持有卡片、boundary fallback=null，經
@@ -64,7 +64,7 @@ export function ChartChunkErrorCard({
  * - 可達的延遲路徑是自抓資料面板（revenue 三面板換 days/同步
  *   後先 spinner、回應到達才 throw）：使用者觸發，重播是正確
  *   回饋，焦點在 select/同步鈕不在卡上，且等的是網路（逾時
- *   30 秒），數百毫秒寬限蓋不住。ACO 後 bits/subs、ACV 後
+ * 30 秒），數百毫秒寬限蓋不住。後 bits/subs、後
  *   overview 巢狀的已知壞形狀都先在 revenue.ts 守衛擋下、變
  *   API 錯誤 UI，延遲 throw 只剩守衛未預見形狀；
  *   重播語意不變（真路徑測試見 revenue 頁 delayed-replay）。

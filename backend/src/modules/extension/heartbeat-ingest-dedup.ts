@@ -1,6 +1,6 @@
 /**
  * Heartbeat 記憶體 dedup cache 與清理 timer
- * （ADX 拆分自 heartbeat-ingest.service，狀態由本檔自持）。
+ * （拆分自 heartbeat-ingest.service，狀態由本檔自持）。
  */
 
 import {

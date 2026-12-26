@@ -64,7 +64,7 @@ function lastSqlValues(): unknown[] {
   return sql.values;
 }
 
-describe("CleanupExtensionHeartbeatDedupJob（VZ / TEST-4）", () => {
+describe("CleanupExtensionHeartbeatDedupJob", () => {
   const savedEnv = { ...process.env };
 
   beforeEach(() => {
@@ -131,7 +131,7 @@ describe("CleanupExtensionHeartbeatDedupJob（VZ / TEST-4）", () => {
     expect(mockLogger.info).not.toHaveBeenCalled();
   });
 
-  // VZ 真 bug：retention 設 0/負數會刪光 dedup 列（24h 內重送失去 DB 去重
+  // 真 bug：retention 設 0/負數會刪光 dedup 列（24h 內重送失去 DB 去重
   // 與區間裁剪、重複計時）；非數字變 Invalid Date 讓清理永遠失敗。
   it.each([
     ["0", 14], // 0 視為未設定，回預設 14 天（比下限 2 天更保守）

@@ -43,7 +43,7 @@ export async function getFollowedChannels(
 ): Promise<FollowedChannel[]> {
   const cacheKey = `viewer:${viewerId}:channels_list`;
 
-  // P1 Fix: 使用後端快取 + 物化摘要表避免昂貴查詢
+  // 使用後端快取 + 物化摘要表避免昂貴查詢
   const ttl = getAdaptiveTTL(CacheTTL.MEDIUM, cacheManager);
   const cached = await cacheManager.getOrSetWithTags(
     cacheKey,
@@ -134,7 +134,7 @@ function compareOfflineChannels(a: FollowedChannel, b: FollowedChannel): number 
   const bLast = b.lastWatched ? new Date(b.lastWatched).getTime() : null;
 
   // 兩邊都有 lastWatched 直接回差值：相等回 0 維持輸入順序，
-  // 不可落到 followedAt 比較（XC 辯論確認的既有語意）
+  // 不可落到 followedAt 比較（辯論確認的既有語意）
   if (aLast !== null && bLast !== null) return bLast - aLast;
   if (aLast !== null && bLast === null) return -1;
   if (aLast === null && bLast !== null) return 1;
@@ -163,7 +163,7 @@ function mapSummaryRowsToFollowedChannels(rows: ViewerChannelSummaryRow[]): Foll
     avatarUrl:
       row.avatarUrl ||
       `https://ui-avatars.com/api/?name=${encodeURIComponent(row.displayName)}&background=6366f1&color=fff&size=150`,
-    category: row.category || "Uncategorized", // UY
+    category: row.category || "Uncategorized",
     isLive: Boolean(row.isLive),
     viewerCount: row.viewerCount,
     streamStartedAt:

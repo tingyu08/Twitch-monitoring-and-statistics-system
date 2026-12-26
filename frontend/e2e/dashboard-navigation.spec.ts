@@ -59,7 +59,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
     // Mock streamer API endpoints to prevent 404s
     // 三處 mock 原形狀過不了前端 validate 守衛（summary 欄位名
     // 全錯缺錨點、time-series/heatmap 回 [] 非物件），改合法形狀
-    // 比照 dashboard-charts 同端點 mock 與 ABY 清理後合約（heatmap/
+    // 比照 dashboard-charts 同端點 mock 與清理後合約（heatmap/
     // time-series 無 maxValue/minValue/isEstimated）。
     await page.route("**/api/streamer/me/summary**", async (route) => {
       await route.fulfill({
@@ -127,9 +127,9 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
   });
 
   test("should load dashboard after authentication", async ({ page }) => {
-    // 冷編譯 + 下方三區正向斷言，拉長單案上限（比照 ABK）。
+    // 冷編譯 + 下方三區正向斷言，拉長單案上限。
     // 不先等 auth/me 的 waitForResponse——goto 前就開始計 30 秒，
-    // 冷編譯吃掉額度必逾時（ABK 已在 dashboard-charts 移除此寫法），
+    // 冷編譯吃掉額度必逾時（已在 dashboard-charts 移除此寫法），
     // 改靠下方 expect 自動等待。
     test.setTimeout(120000);
     await page.goto("/dashboard/streamer");

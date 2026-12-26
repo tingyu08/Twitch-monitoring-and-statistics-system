@@ -52,11 +52,11 @@ export function buildMessageFingerprint(
       ].join("|");
 
   // HMAC 而非裸 sha256。material 含聊天原文，裸雜湊
-  // 可用字典還原短訊息（FM 原文不落地的殘留路徑）。key 由
+  // 可用字典還原短訊息（原文不落地的殘留路徑）。key 由
   // APP_JWT_SECRET 衍生（不存 DB、跨重啟穩定、免新增 VPS 設定）
   // 衍生 key 模組層級快取，熱路徑不每則重算 HMAC
   const key = getMessageDedupKey();
-  // h1: 版本前綴，讓 HD 改寫 migration 能區分
+  // h1: 版本前綴，讓改寫 migration 能區分
   // 新 HMAC key 與舊裸 sha256，部署與 migration 先後順序都不出錯
   return `h1:${crypto.createHmac("sha256", key).update(material).digest("hex")}`;
 }
@@ -98,7 +98,7 @@ export class FingerprintTracker {
     }
   }
 
-  // 記憶體去重（AM 同批 / FM 已持久化 fingerprint）。
+  // 記憶體去重（同批 / 已持久化 fingerprint）。
   // 已有 fingerprint 不重算；now 由 flushBatch 在 tx 前產生並傳入。
   dedupeBatch(resolvedBatch: BufferedMessage[], now: number): FlushMessage[] {
     const dedupedBatch: FlushMessage[] = [];

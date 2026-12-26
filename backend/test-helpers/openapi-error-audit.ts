@@ -1,17 +1,17 @@
 /**
  * OpenAPI 錯誤回應靜態稽核（純函式，吃 OpenApiDoc）。
  *
- * YE 後仍有 71 個已文件化 4xx/5xx 無 body schema（產生型別
- * content?: never，宣稱無 body 與實際不符）。YJ 根治：錯誤回應一律
+ * 後仍有 71 個已文件化 4xx/5xx 無 body schema（產生型別
+ * content?: never，宣稱無 body 與實際不符）。根治：錯誤回應一律
  * $ref 到 components/responses 共用元件（狀態碼對應表如下），只有
  * 形狀非單一 Error 的明列特殊 inline（health 503、perf health 503、
  * reset 403、revenue export 400 的 Error/suggestion anyOf；
- * YV 再加 token 管理
- * 404 AdminErrorResponse（400 兩形狀 anyOf 已於 ZI 隨不可達 handler
+ * 再加 token 管理
+ * 404 AdminErrorResponse（400 兩形狀 anyOf 已隨不可達 handler
  * 備援分支刪除而改 $ref BadRequest），並補 BadGateway 502 元件供
  * games/search）。
  *
- * ZP補 500：86 操作全文件化（全域 middleware/handler 使
+ * 補 500：86 操作全文件化（全域 middleware/handler 使
  * 每個操作都可達 500，不留豁免清單）。一般操作 $ref InternalError
  * （Error 形狀）；admin 12 操作 handler 手寫 {success:false,...}
  * envelope、驗證/全域層仍 Error 形狀，$ref AdminInternalError
@@ -360,7 +360,7 @@ export function auditErrorResponses(
   for (const key of Object.keys(options.inlineExceptions)) {
     if (!documented.has(key)) errors.push(`inline 特殊清單 ${key}: 操作不存在或未文件化`);
   }
-  // ZP 完整性鎖：每個操作必須文件化 500（全域層使全部可達，
+  // 完整性鎖：每個操作必須文件化 500（全域層使全部可達，
   // 不留豁免）；變體表與專屬 code 表列不存在的操作也紅。
   const operationKeys = new Set<string>();
   for (const { method, pathName, op } of operations(doc)) {

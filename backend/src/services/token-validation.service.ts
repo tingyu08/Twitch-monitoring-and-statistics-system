@@ -29,7 +29,7 @@ interface ValidationResult {
   message: string;
   shouldRetry: boolean;
   /**
-   * H2：暫時性失敗（網路錯誤、5xx、429、其他非 401 回應）。
+   *暫時性失敗（網路錯誤、5xx、429、其他非 401 回應）。
    * transient 結果不計入失敗次數、不改 DB 狀態；呼叫端在回傳前把 status
    * 改成 DB 現狀，避免管理員看到一個只是網路斷線的 token 被顯示為 invalid。
    * 只有 401 才是真正的驗證失敗。
@@ -95,12 +95,12 @@ class TokenValidationService {
     let nextIndex = 0;
     // 首查逾時（TimeoutError）代表 DB 語句被放棄但仍占池連線，
     // 逐筆 catch 繼續會讓每個 worker 反覆放棄查詢吃光池子（比照
-    // auto-join YY 遇 TimeoutError 中止整輪），且全卡時 job 會以
+    // auto-join 遇 TimeoutError 中止整輪），且全卡時 job 會以
     // success:true 結束假裝完成。改設旗標停拿新 token、等其他
     // worker 收尾後才拋出——不可在 worker 內直接 rethrow，否則
     // Promise.all 立刻 reject 釋放 currentRunPromise，其他 worker
     // 還在背景寫入與新輪重疊。能逸出 validateAndUpdateToken 的
-    // TimeoutError 有首查包裝、AAO 的 refresh owner 查詢與 ACC 的
+    // TimeoutError 有首查包裝、 refresh owner 查詢與
     // refresh flight 120 秒上限（refresh
     // catch 對 TimeoutError rethrow，其餘 refresh 錯誤仍吞成
     // transient）；55P03／池逾時／解密錯誤不留被放棄連線，照舊
@@ -194,7 +194,7 @@ class TokenValidationService {
       }
 
       // 其他錯誤（429、其他 4xx、5xx 雖被 validateStatus 放行才到這裡）：
-      // H2：全部當暫時性失敗，不計入失敗次數。
+      // 全部當暫時性失敗，不計入失敗次數。
       return {
         isValid: false,
         status: TokenStatus.INVALID,
@@ -216,7 +216,7 @@ class TokenValidationService {
         status: TokenStatus.INVALID,
         message: error instanceof Error ? error.message : "Unknown error",
         shouldRetry: true, // 網路錯誤可重試
-        transient: true, // H2：網路錯誤不算驗證失敗
+        transient: true, // 網路錯誤不算驗證失敗
       };
     }
   }
@@ -226,10 +226,10 @@ class TokenValidationService {
    */
   async validateAndUpdateToken(tokenId: string): Promise<ValidationResult> {
     // 首查純讀包 LONG（非 SHORT）——本方法與批次 job 共用，
-    // AAA stats 用 SHORT 的前提是與 job 無共用尺寸；SHORT 在表級
+    // stats 用 SHORT 的前提是與 job 無共用尺寸；SHORT 在表級
     // 鎖等待時每 worker 約 5 秒放棄一條、連線要到 lock_timeout
     // 20 秒才釋放，3 workers 可占滿池 10 條。LONG 大於
-    // lock_timeout，等鎖時 DB 先回 55P03 釋放連線（同表 PK 查詢
+    // lock_timeout，等鎖時 DB 先回 55P03 釋放連線（同表主鍵查詢
     // isTokenActive 等既有 LONG 先例）。單顆 admin 逾時 throw 回
     // 500，不假裝 notFound／invalid；批次由
     // validateBatchWithConcurrency 旗標中止整批。
@@ -278,7 +278,7 @@ class TokenValidationService {
         now.getTime() - token.lastValidatedAt.getTime() < this.ACTIVE_TOKEN_TOUCH_INTERVAL_MS;
 
       if (!shouldSkipUpdate) {
-        // Token 有效，更新驗證時間並重置失敗計數。AAR：CAS 帶讀到的
+        // Token 有效，更新驗證時間並重置失敗計數。CAS 帶讀到的
         // access 密文與 status，驗證期間被手動 REVOKED、標 INVALID
         // 或別路徑刷新換 pair 都不蓋；count=0 不重讀，回傳 result
         // 不變（job 統計可能與 DB 差一顆，接受）。
@@ -292,7 +292,7 @@ class TokenValidationService {
         });
       }
     } else if (result.transient) {
-      // H2：暫時性失敗不計入失敗次數、不改狀態；回傳的 status
+      // 暫時性失敗不計入失敗次數、不改狀態；回傳的 status
       // 改成 DB 現狀，避免管理員看到 invalid。
       logger.warn("Token Validation", `Token ${tokenId} validation transient failure`, {
         message: result.message,
@@ -314,7 +314,7 @@ class TokenValidationService {
         // owner 查詢逾時（被放棄連線仍占池）不可吞成 transient
         // 讓批次逐筆繼續放棄；rethrow 由批次旗標中止整批，單顆
         // admin validate 回 500。非逾時 DB 錯誤照舊 transient。
-        // ACC flight 120 秒上限同屬 TimeoutError、同路中止。
+        // flight 120 秒上限同屬 TimeoutError、同路中止。
         if (refreshError instanceof TimeoutError) {
           throw refreshError;
         }
@@ -331,7 +331,7 @@ class TokenValidationService {
         }
         if (isRefreshTokenInvalidError(refreshError)) {
           // refresh token 已死，使用者必須重新登入；failureCount 直接寫滿，
-          // 讓 getTokensNeedingRefresh() 不會再撈到它。AAR：世代守衛
+          // 讓 getTokensNeedingRefresh() 不會再撈到它。世代守衛
           // 標記，別路徑已換新 pair（superseded）不標、回 transient
           // 讓 job 不誤計 invalid；期間被 REVOKED 回 revoked。
           const outcome = await markTokenInvalidIfCurrent(
@@ -477,7 +477,7 @@ class TokenValidationService {
           if (result.isValid) {
             valid++;
           } else if (result.transient) {
-            // H2：暫時性失敗不算 invalid。
+            // 暫時性失敗不算 invalid。
             transient++;
             errors.push(`Token ${token.id} (${token.ownerType}): ${result.message} (transient)`);
           } else {
@@ -527,7 +527,7 @@ class TokenValidationService {
    * 正式環境裡已經被這個 bug 誤標成 invalid 的 token，排程不會自己恢復
    * （只掃 active）。由 admin 端點手動觸發：對有 refreshToken 的 invalid
    * token 逐筆試刷新，成功就改回 active。不要放進每日排程。
-   * AAO 防重入：進行中第二次呼叫回傳同一輪 promise（比照
+   * 防重入：進行中第二次呼叫回傳同一輪 promise（比照
    * validateTokensJob dedupe）——最多 200 顆循序刷新易超過反向代理
    * 逾時，管理員重按應接回同一輪拿結果，而非兩輪重複刷新同一批、
    * 統計失真、多占連線。單機程序內守衛，多實例不防。
@@ -636,12 +636,12 @@ class TokenValidationService {
     // 不同：那支卡住擋 initializing 且固定寫 INVALID、晚到無害；
     // 與 checkLogout LONG 也不同：那是寫入前的讀取，放棄保證無
     // 副作用。等鎖由 lock_timeout 20 秒封頂回 55P03；語句執行
-    // 由主池 statement_timeout 預設 60 秒封頂（AEM/ADP，見
+    // 由主池 statement_timeout 預設 60 秒封頂（見
     // pool-config；env 設 0 且 role 無預設或網路停滯時未生效），
     // 晚到窗口有界但仍存在，故仍不包 app 逾時；若要更短上限
     // 應在交易內 SET LOCAL statement_timeout 讓 DB 真的取消。
     // validateAndUpdateToken 內三處寫入同理不動，
-    // validate 路徑不宣稱完全有界（AAO 後 refresh owner 純讀已
+    // validate 路徑不宣稱完全有界（後 refresh owner 純讀已
     // 包 LONG 且失敗在旋轉前拋出）。
     await prisma.twitchToken.update({
       where: { id: tokenId },

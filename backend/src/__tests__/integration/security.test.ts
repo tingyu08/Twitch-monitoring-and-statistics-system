@@ -11,7 +11,7 @@
  */
 import request from "supertest";
 
-// AEN 辯論修正：FRONTEND_URL 設獨特值，否則預設值與 app.ts 寫死的
+// 辯論修正：FRONTEND_URL 設獨特值，否則預設值與 app.ts 寫死的
 // localhost 相同，把 frontendOrigin 從 CORS 拿掉測試仍綠。env 模組在
 // import 時讀值，jwt.utils 與 app 都須在設好 env 後才 require。
 process.env.FRONTEND_URL = "https://app.example.test/";

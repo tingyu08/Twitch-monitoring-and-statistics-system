@@ -15,7 +15,7 @@ function LandingPageContent() {
   const router = useRouter();
   const { user, loading, authUnknown, authRateLimited } = useAuthSession();
   const authError = searchParams.get("authError");
-  const [loginBlocked, setLoginBlocked] = useState(false); // TJ
+  const [loginBlocked, setLoginBlocked] = useState(false);
 
   // 如果已登入，導向儀表板切換頁（保持當前語言）
   useEffect(() => {
@@ -68,7 +68,7 @@ function LandingPageContent() {
                     authError
                   )
                 ? t("home.authErrors.callbackException")
-                : authError === "invalid_grant" // CN
+                : authError === "invalid_grant"
                   ? t("home.authErrors.invalidGrant")
                   : authError === "server_config" // DB
                     ? t("home.authErrors.serverConfig")
