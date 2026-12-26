@@ -7,7 +7,17 @@
 # 以 CI docker-build 的 smoke 與離線 prisma 檢查為驗證點）。
 # 注意：VPS 自建映像，build stage 層會留在 BuildKit 快取，映像變小不代表
 # VPS 磁碟立刻釋放（deploy_entry 只做 docker image prune，不清 build cache）。
-FROM node:22 AS base
+# SEC-4（第 6 輪審查 ACS）：base image 釘 tag+digest，CI 與 VPS 建置的
+# 是同一份映像，不再各自 --pull 浮動的 node:22 可能拿到不同 digest。
+# tag 與 digest 必須一起改：兩者並存時只有 digest 生效，只改 tag 不會
+# 換版也不報錯（docker-build job 會比對映像內 node 版本與 tag 防假升級）。
+# 更新由 Dependabot docker 生態每週提 PR（dependabot.yml 擋 node major，
+# 只提 22.x；Node 22 維護到 2027-04-30，升 24 需人工評估），合併前
+# 確認 PR 的 digest 有跟著 tag 一起變。重查 digest：
+# docker buildx imagetools inspect node:22.24.0
+# （2026-12-26 以 Docker Hub API 查證：node:22 與 22.24.0 同為此
+# index digest，頂層值不在 images[] 內。）
+FROM node:22.24.0@sha256:9e8b1147e80ab337b0f2f41bfac690fea276ca07260da6131096cee403152d63 AS base
 LABEL "language"="nodejs"
 LABEL "framework"="express"
 

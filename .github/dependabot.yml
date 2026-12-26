@@ -20,17 +20,29 @@ updates:
       - dependency-name: "@types/react-dom"
       - dependency-name: "handlebars"
       - dependency-name: "prettier"
+  # github-actions 刻意不擋 major：monthly PR 是 action 更新的唯一訊號
+  # （釘 SHA 後無 Dependabot alerts），擋掉 major 會重演停在 v4/node20
+  # 的情況；只有三個 action，跨 major 的 PR 人工審 breaking changes。
+  # update-types 只影響版本更新、不擋安全更新（官方文件查證）。
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: monthly
-  # SEC-4：Dockerfile 的 base image（node:22）也要有更新 PR，
-  # 否則浮動 tag 只會在 build 時默默漂移、沒人審查版本變化。
-  # workflow 的 uses: 已釘 commit SHA，由上面的 github-actions 更新；
+  # SEC-4（ACS）：Dockerfile 的 base image 已釘 node:22.24.0@digest，
+  # 由 docker 生態維護更新 PR（tag 與 digest 一起改，合併前確認 digest
+  # 有跟著變，docker-build job 也會比對映像版本防假升級）。
+  # 必須擋 node major：不擋的話 Dependabot 只提最高版本（24/26），
+  # 22.x 的修補 PR 不會出現。代價是 Node 22 維護結束（2027-04-30，
+  # nodejs/Release schedule.json 查證）前不會有升級提醒，升 24 需人工
+  # 評估排程。每週檢查：釘 digest 後 base 安全修補靠 PR 合併進來，
+  # monthly 會讓修補延遲最長一個月。
   # workflow 內的 image digest 不在 Dependabot 範圍，需人工更新
-  # （見 ci.yml 檔頭）。Dockerfile 的 node:22 尚未釘 digest（SEC-4 殘餘）。
+  # （見 ci.yml 檔頭）。
   - package-ecosystem: docker
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
     open-pull-requests-limit: 2
+    ignore:
+      - dependency-name: "node"
+        update-types: ["version-update:semver-major"]

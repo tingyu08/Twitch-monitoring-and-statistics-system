@@ -1,10 +1,15 @@
-# SEC-4（第 6 輪審查 ABT）：uses: 釘 commit SHA、行尾只寫 patch 版本
+# SEC-4（第 6 輪審查 ABT/ACS）：uses: 釘 commit SHA、行尾只寫 patch 版本
 # （Dependabot 靠它更新，版本後勿加字）；image 釘 digest，Dependabot
 # 不更新 workflow 內的 image，需每月人工查。tag 與 digest 必須一起改：
 # 兩者並存時只有 digest 生效，只改 tag 不會換版也不報錯。
-# 查 SHA：gh api repos/actions/checkout/git/ref/tags/v4.4.0 --jq .object
+# 查 SHA：gh api repos/actions/checkout/git/ref/tags/v7.0.1 --jq .object
 # （type 若為 tag 而非 commit，須再解參照）；查 digest：
 # docker buildx imagetools inspect postgres:17（最後查證 2026-12-26）。
+# ACS 將三個 action 由 v4（node20 runtime）升至 v7（node24）：
+# checkout v7 阻擋 pull_request_target/workflow_run checkout fork PR
+# （本 repo 無此觸發）、setup-node v5 起 packageManager 欄位會觸發
+# 自動 cache（本 repo 無此欄位）、upload-artifact v7 的 archive 為
+# opt-in；其餘 breaking 逐項對照本 repo 用法皆不觸發。
 name: CI
 
 on:
@@ -25,8 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Install root dependencies
@@ -41,8 +46,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Test audit allowlist logic
@@ -78,13 +83,22 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      # 與正式環境的 Dockerfile（FROM node:22，每次 build 拿最新的 22.x）一致。
-      # 不加 check-latest 會用 runner 預先快取的 22.x，不一定是正式環境實際跑的版本
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # SEC-4（ACS）：backend 測試跑正式環境實際的 Node 版本。Dockerfile
+      # 已釘 node:22.24.0@digest，以它為唯一來源讀版本，不再用
+      # node-version: 22 + check-latest（那會測比正式環境新的 22.x，
+      # 新版有問題時擋住不跑該版本的部署、通過也不保證釘住版沒問題；
+      # Dockerfile 升 major 時測試也自動跟上）。frontend/extension/e2e
+      # 不進這個映像，維持 22 + check-latest。
+      - name: Read Node version from Dockerfile
+        id: node
+        run: |
+          v=$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64} AS base$/\1/p' Dockerfile)
+          [ -n "$v" ] || { echo "::error::Dockerfile 的 FROM node 格式不符（須為 node:X.Y.Z@sha256:<64hex> AS base）"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
-          check-latest: true
+          node-version: ${{ steps.node.outputs.version }}
           cache: npm
       # log 要登入才看得到，版本號寫成 notice 才能從 API 讀到
       - name: Report Node version
@@ -144,8 +158,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           check-latest: true
@@ -240,8 +254,8 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.58.2-noble@sha256:6446946a1d9fd62d9ae501312a2d76a43ee688542b21622056a372959b65d63d
       options: --ipc=host
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           check-latest: true
@@ -258,7 +272,7 @@ jobs:
         run: npx playwright test --project=chromium
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-traces-e2e
           path: frontend/test-results/
@@ -269,8 +283,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           check-latest: true
@@ -300,7 +314,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Test deploy_entry.sh
         run: sh deploy/vps/__tests__/deploy_entry.test.sh
       - name: Test latest-main guard
@@ -324,18 +338,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build image from release tar
         run: |
           sh deploy/vps/release_tar.sh > "$RUNNER_TEMP/release.tar"
           mkdir "$RUNNER_TEMP/release"
           tar -xf "$RUNNER_TEMP/release.tar" -C "$RUNNER_TEMP/release"
           cd "$RUNNER_TEMP/release"
-          # --pull 拿最新 node:22（與 VPS build 行為一致）；失敗重跑一次
+          # --pull 確保釘住的 base digest 有拉下來（與 VPS build 行為一致；
+          # SEC-4 ACS 起 FROM 釘 digest，--pull 不再換到更新的 base）；失敗重跑一次
           # 比照 frontend next build，第二次沿用已完成的 layer，
           # 真的建置錯誤第二次仍會紅。
           docker build --pull -t twitch-ci . || docker build --pull -t twitch-ci .
           docker image inspect -f 'image size: {{.Size}} bytes' twitch-ci
+      # SEC-4（ACS）：防 tag/digest 假升級——只改 Dockerfile 的 tag 沒改
+      # digest 時映像內 node 版本不會變，這裡比對 tag 與實際版本，不同就紅。
+      - name: Verify image Node version matches Dockerfile tag
+        run: |
+          want=$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64} AS base$/\1/p' Dockerfile)
+          [ -n "$want" ] || { echo "::error::Dockerfile 的 FROM node 格式不符"; exit 1; }
+          got=$(docker run --rm twitch-ci node -p process.versions.node)
+          echo "Dockerfile tag: $want / image node: $got"
+          [ "$got" = "$want" ] || { echo "::error::映像 node 版本與 Dockerfile tag 不符，digest 可能沒跟著 tag 一起更新"; exit 1; }
       # smoke 不重跑：假 env 只為通過 env.ts 驗證，--network none 連不到
       # 任何 DB；腳本由 stdin 餵入，不進映像。見 deploy/vps/image_smoke.cjs。
       - name: Image smoke test
@@ -392,7 +416,7 @@ jobs:
       # 主機公鑰不是機密；寫死在這裡，主機被換掉時連線會直接失敗而不是誤連
       VPS_HOST_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAm6Dhi+IKA6ZvewA77kUEDGj0htx4Aq4bH/CNz/+Exn
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       # 第 6 輪審查 CE：只讓 main 最新提交上線。重跑舊 run、或兩個 run 的 deploy job 搶到
