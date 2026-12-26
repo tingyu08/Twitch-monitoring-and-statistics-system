@@ -1,4 +1,4 @@
-// ADZ（rescore-2 #1）：遊戲/分類統計與觀看趨勢，自 streamer.service.ts 拆出。
+// 遊戲/分類統計與觀看趨勢，自 streamer.service.ts 拆出。
 // 注意與 streamer-stats.service.ts（公開頻道統計）不同檔。
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";

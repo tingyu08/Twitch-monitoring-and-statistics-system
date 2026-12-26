@@ -1,11 +1,11 @@
 import { createHmac, randomBytes } from "crypto";
 
-// 第 6 輪審查 DP：info/warn/error 不得帶 viewerId / userId / twitchUserId 明文，否則
+// info/warn/error 不得帶 viewerId / userId / twitchUserId 明文，否則
 // production log 會累積個人行為時間軸，刪帳也清不到。需要關聯錯誤時改用 hashLogId()
 // 產生短 hash。用 HMAC 而非裸 sha256：Twitch ID 是短數字，裸 hash 可直接暴力反推。
 // LOG_ID_HASH_KEY 未設定時用每個行程的隨機 key（同一行程內可關聯，重啟後不可連結）。
 // 獨立於 logger.ts：許多測試整個 mock 掉 utils/logger，放在這裡才不會變成 undefined。
-// 第 6 輪審查 DW G1：key 延遲到第一次 hash 才產生。cache-manager / redis-client 也引入本檔，
+// DW G1：key 延遲到第一次 hash 才產生。cache-manager / redis-client 也引入本檔，
 // 模組載入時就呼叫 randomBytes 會讓 mock 掉 crypto.randomBytes 的測試在 import 階段就崩潰。
 let logIdHashKey: string | null = null;
 
@@ -23,7 +23,7 @@ export function hashLogId(id: string | number | null | undefined): string {
   return createHmac("sha256", getLogIdHashKey()).update(String(id)).digest("hex").slice(0, 10);
 }
 
-// 第 6 輪審查 DW G1：cache key / tag / pattern 常含 viewerId、channelId、streamerId
+// DW G1：cache key / tag / pattern 常含 viewerId、channelId、streamerId
 // （如 `viewer:123:channel:456:stats:7d`），WARN log 原樣寫出等於洩漏觀看關係。
 // 只保留第一段前綴類別（`viewer` / `channel-detail-all` 等，便於分辨哪類快取出錯），
 // 其餘片段整段 HMAC，同一 key 在同一行程內仍可關聯。去掉 Redis 內部前綴與 glob `*`。

@@ -1,5 +1,5 @@
 /**
- * client-error.routes.ts 測試（第 6 輪審查 VV，ERR-1）
+ * client-error.routes.ts 測試
  * 前端 render 錯誤回報：無 auth、專屬限流、payload allowlist + 截斷、
  * 寫入 logger warn CLIENT_ERROR 分類。
  */
@@ -125,7 +125,7 @@ describe("POST /api/client-error (VV ERR-1)", () => {
       body = res.body;
     }
     expect(status).toBe(429);
-    // WX：限流 body 統一帶 RATE_LIMITED code
+    // 限流 body 統一帶 RATE_LIMITED code
     expect(body.code).toBe("RATE_LIMITED");
   });
 });

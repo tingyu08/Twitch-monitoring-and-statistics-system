@@ -50,7 +50,7 @@ jest.mock("@prisma/client", () => ({
   PrismaClient: jest.fn(),
 }));
 
-// 第 6 輪審查 DJ G1：controller 也用 createHash（log 截短 hash），保留真實 crypto
+// DJ G1：controller 也用 createHash（log 截短 hash），保留真實 crypto
 jest.mock("crypto", () => ({
   ...jest.requireActual("crypto"),
   randomUUID: jest.fn(() => "test-uuid"),
@@ -326,7 +326,7 @@ describe("flushHeartbeatBuffer paths", () => {
         if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
           return dedupKeys.map((dedupKey) => ({ dedupKey }));
         }
-        // 第 1 輪審查 #8：flush 時的 viewer 資格查詢——回傳本批的 viewer 為合格
+        // #8：flush 時的 viewer 資格查詢——回傳本批的 viewer 為合格
         if (sqlText.includes("FROM viewers")) {
           return Array.from(new Set(dedupKeys.map((key) => key.split(":")[0]))).map((id) => ({
             id,
@@ -706,7 +706,7 @@ describe("postHeartbeatHandler", () => {
     expect(res2.json as jest.Mock).toHaveBeenCalledWith({ success: true, deduped: true });
   });
 
-  // 第 6 輪審查 BY：dedupKey 用正規化的 toISOString()，同一時刻的不同寫法視為同一筆
+  // dedupKey 用正規化的 toISOString()，同一時刻的不同寫法視為同一筆
   it("dedupes the same instant sent with a different timestamp representation", async () => {
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "ch-normalize" });
 

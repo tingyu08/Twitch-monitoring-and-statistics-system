@@ -44,7 +44,7 @@ jest.mock("@prisma/client", () => ({
   PrismaClient: jest.fn(),
 }));
 
-// 第 6 輪審查 DJ G1：controller 也用 createHash（log 截短 hash），保留真實 crypto
+// DJ G1：controller 也用 createHash（log 截短 hash），保留真實 crypto
 jest.mock("crypto", () => ({
   ...jest.requireActual("crypto"),
   randomUUID: jest.fn(() => "test-uuid"),
@@ -144,7 +144,7 @@ describe("extension.controller flush – low cache limits", () => {
         if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
           return [{ dedupKey: `viewer-d1:ch-d1:${ts}:30` }];
         }
-        // 第 1 輪審查 #8：flush 時的 viewer 資格查詢
+        // #8：flush 時的 viewer 資格查詢
         if (sqlText.includes("FROM viewers")) {
           return [{ id: "viewer-d1" }];
         }
@@ -180,7 +180,7 @@ describe("extension.controller flush – low cache limits", () => {
       $executeRaw: jest.fn().mockResolvedValue(1),
       $queryRaw: jest.fn(async (...args: unknown[]) => {
         const sqlText = JSON.stringify(args[0]);
-        // 第 1 輪審查 #8：flush 時的 viewer 資格查詢
+        // #8：flush 時的 viewer 資格查詢
         if (sqlText.includes("FROM viewers")) {
           return [{ id: "viewer-d2" }];
         }
@@ -234,7 +234,7 @@ describe("extension.controller flush – low cache limits", () => {
             { dedupKey: `viewer-d3:ch-d3:${tsB}:45` },
           ];
         }
-        // 第 1 輪審查 #8：flush 時的 viewer 資格查詢
+        // #8：flush 時的 viewer 資格查詢
         if (sqlText.includes("FROM viewers")) {
           return [{ id: "viewer-d3" }];
         }
@@ -317,7 +317,7 @@ describe("extension.controller flush – low cache limits", () => {
     // and the pair appears once (aggregated before ON CONFLICT upsert).
     expect(lifetimeCall).toContain(",2]");
     expect(lifetimeCall!.split("viewer-ak").length - 1).toBe(1);
-    // 第 6 輪審查 DX：聊天先建列（firstWatchedAt NULL）後，heartbeat 衝突更新要補上
+    // 聊天先建列（firstWatchedAt NULL）後，heartbeat 衝突更新要補上
     const lifetimeSql = (txMock.$executeRaw as jest.Mock).mock.calls
       .map((call) => {
         const first = call[0] as string[] | { strings: string[] };
@@ -331,7 +331,7 @@ describe("extension.controller flush – low cache limits", () => {
     );
   });
 
-  // 第 6 輪審查 WT：並行防護靠 heartbeatFlushPromise（舊 isHeartbeatFlushing
+  // 並行防護靠 heartbeatFlushPromise（舊 isHeartbeatFlushing
   // 旗標 r5-AH 起已無人讀、WT 移除）。flush 進行中再呼叫必須回傳同一個
   // promise 且不重跑 transaction；buffer 需有新心跳，否則空 buffer 早退
   // 會讓刪掉 guard 也測不出來。

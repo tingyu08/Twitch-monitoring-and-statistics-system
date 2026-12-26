@@ -7,7 +7,7 @@ import archiver from "archiver";
 import { EXPORT_FILE_MANIFEST } from "./data-export.shared";
 
 /**
- * 生成 README 說明檔。檔案清單由 EXPORT_FILE_MANIFEST 生成（AEF #30），
+ * 生成 README 說明檔。檔案清單由 EXPORT_FILE_MANIFEST 生成，
  * 與實際產出由測試鎖定一致；不宣稱「完整副本」，排除項逐項明記。
  */
 export async function generateReadme(exportDir: string): Promise<void> {
@@ -70,7 +70,7 @@ export function createZipArchive(sourceDir: string, zipPath: string): Promise<vo
 
     archive.pipe(output);
     archive.directory(sourceDir, false);
-    // XJ：finalize 回 Promise，reject 若不接只剩 unhandledRejection、
+    // finalize 回 Promise，reject 若不接只剩 unhandledRejection、
     // 本 Promise 靠 error 事件才結束；直接轉 reject（error 事件先到
     // 也只 settle 一次，destroy 仍由 error handler 負責）。
     archive.finalize().catch(reject);

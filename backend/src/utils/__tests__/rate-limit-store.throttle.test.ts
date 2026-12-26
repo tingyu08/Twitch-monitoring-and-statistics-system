@@ -1,4 +1,4 @@
-// 第 6 輪審查 DJ N2：Redis 故障期間每個請求都會 fallback，WARN 要節流成每分鐘一筆。
+// Redis 故障期間每個請求都會 fallback，WARN 要節流成每分鐘一筆。
 
 jest.mock("rate-limit-redis", () => ({
   RedisStore: jest.fn().mockImplementation(() => ({

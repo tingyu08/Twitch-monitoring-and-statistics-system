@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 
 /**
- * 首頁視覺回歸（第 6 輪審查 AEN，rescore-2 #43）。
+ * 首頁視覺回歸。
  * baseline 更新流程：Actions → quality-extras → Run workflow 勾
  * update_snapshots，下載 visual-baselines artifact 人工確認後提交，
  * 不要在本機 --update-snapshots 直接洗（字型環境與 CI 容器不同）。

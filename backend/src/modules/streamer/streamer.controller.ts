@@ -11,7 +11,7 @@ export async function getSummaryHandler(req: AuthRequest, res: Response): Promis
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // PS：已登入非 streamer 回 403，同 requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 
@@ -68,7 +68,7 @@ export async function getTimeSeriesHandler(req: AuthRequest, res: Response): Pro
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // PS：已登入非 streamer 回 403，同 requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 
@@ -107,7 +107,7 @@ export async function getHeatmapHandler(req: AuthRequest, res: Response): Promis
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // PS：已登入非 streamer 回 403，同 requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 
@@ -136,7 +136,7 @@ export async function getSubscriptionTrendHandler(req: AuthRequest, res: Respons
     const streamerId = req.user?.streamerId;
 
     if (!streamerId) {
-      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // PS：已登入非 streamer 回 403，同 requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 已登入非 streamer 回 403，同 requireStreamer
       return;
     }
 

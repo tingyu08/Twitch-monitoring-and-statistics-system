@@ -276,7 +276,7 @@ describe("ViewerController", () => {
       });
     });
 
-    // 第 6 輪審查 EX：超出範圍年份與只傳一邊都要回 400，不再變 500 或靜默退回 days
+    // 超出範圍年份與只傳一邊都要回 400，不再變 500 或靜默退回 days
     it.each([
       [{ startDate: "-100000-01-01", endDate: "-100000-01-02" }],
       [{ startDate: "0000-01-01", endDate: "0000-01-02" }],
@@ -380,7 +380,7 @@ describe("ViewerController", () => {
       });
     });
 
-    // 第 6 輪審查 DR N1：頻道不存在回 404，不回 200 假零資料
+    // 頻道不存在回 404，不回 200 假零資料
     it("returns 404 when the channel does not exist", async () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
@@ -621,7 +621,7 @@ describe("ViewerController", () => {
       expect(mockedCacheManager.getOrSetWithTags).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 EX：超出範圍年份回 400 且不進快取，不再以 200 + null 掩蓋
+    // 超出範圍年份回 400 且不進快取，不再以 200 + null 掩蓋
     it.each([
       [{ startDate: "0000-01-01", endDate: "0000-01-02" }],
       [{ startDate: "9999-12-30", endDate: "9999-12-31" }],
@@ -683,7 +683,7 @@ describe("ViewerController", () => {
         ["viewer:viewer-1", "channel:channel-1", CacheTags.VIEWER_BFF],
         { shouldCache: expect.any(Function) }
       );
-      // 第 6 輪審查 BL：全部成功時可寫快取
+      // 全部成功時可寫快取
       const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
         shouldCache: (value: unknown) => boolean;
       };
@@ -752,7 +752,7 @@ describe("ViewerController", () => {
       );
     });
 
-    // 第 6 輪審查 DR N1：channelStats 顯示頻道不存在時回 404 且不寫快取
+    // channelStats 顯示頻道不存在時回 404 且不寫快取
     it("returns 404 and does not cache when the channel does not exist", async () => {
       mockedGetChannelStats.mockResolvedValue({
         dailyStats: [],
@@ -838,7 +838,7 @@ describe("ViewerController", () => {
         messageStats: null,
         gameStats: expect.any(Array),
         viewerTrends: expect.any(Array),
-        // AES（#66）：部分失敗明確標示，前端顯示提示不消失
+        // 部分失敗明確標示，前端顯示提示不消失
         partialFailures: ["messageStats"],
       });
       const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
@@ -1057,7 +1057,7 @@ describe("ViewerController", () => {
     });
   });
 
-  // AET（#70）：BFF 逾時/主統計失敗以型別判斷，message 文案不決定流程
+  // BFF 逾時/主統計失敗以型別判斷，message 文案不決定流程
   describe("getChannelDetailAll typed errors (AET #70)", () => {
     const req = () =>
       makeReq({

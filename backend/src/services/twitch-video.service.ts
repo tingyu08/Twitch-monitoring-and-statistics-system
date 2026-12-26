@@ -17,7 +17,7 @@ interface HelixPageResponse {
   data?: unknown;
   pagination?: { cursor?: string };
 }
-// ABA：縮圖尺寸替換集中一處，順便對不在前端白名單的 host 記 warn。
+// 縮圖尺寸替換集中一處，順便對不在前端白名單的 host 記 warn。
 // streamer 版空值回 null；viewer 版維持原行為（空字串照舊、null 照樣丟錯）。
 function replaceThumbnailSize(kind: ImageHostKind, url: string): string {
   const normalized = url
@@ -645,7 +645,7 @@ export class TwurpleVideoService {
       );
     } catch (error) {
       logger.error("TwitchVideo", `Failed to sync viewer videos for channel ${channelId}`, error);
-      // VU（ERR-2）：往外丟讓 job 統計失敗，不再假成功（同 syncVideos）
+      // 往外丟讓 job 統計失敗，不再假成功（同 syncVideos）
       throw error;
     }
   }
@@ -903,7 +903,7 @@ export class TwurpleVideoService {
       );
     } catch (error) {
       logger.error("TwitchVideo", `Failed to sync viewer clips for channel ${channelId}`, error);
-      // VU（ERR-2）：往外丟讓 job 統計失敗，不再假成功（同 syncClips）
+      // 往外丟讓 job 統計失敗，不再假成功（同 syncClips）
       throw error;
     }
   }

@@ -37,7 +37,7 @@ export const CacheTTL = {
   VERY_LONG: 1800, // 30 分鐘 - 很少變動的資料
 };
 
-// WM：CACHE_TTL_* 與布林改走 env-schema 寬鬆分級（非法退預設，
+// CACHE_TTL_* 與布林改走 env-schema 寬鬆分級（非法退預設，
 // 警告由 validateEnv 啟動時統一印出，不再在此逐一 warn）。
 const CACHE_TTL_MEDIUM_PRESSURE_PERCENT = readEnv("CACHE_TTL_MEDIUM_PRESSURE_PERCENT");
 const CACHE_TTL_HIGH_PRESSURE_PERCENT = readEnv("CACHE_TTL_HIGH_PRESSURE_PERCENT");

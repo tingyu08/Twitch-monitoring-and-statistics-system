@@ -24,7 +24,7 @@ const mockChannels = [
   },
 ];
 
-// ADJ：合約日期是純日期（ViewerDailyStat.date Format:date，後端
+// 合約日期是純日期（ViewerDailyStat.date Format:date，後端
 // buildDailySeries/buildStatsSummary 皆 toISOString().split("T")[0]
 // 或 dateKey）；舊 mock 用 datetime，頻道頁 stat.date.slice(5) 圖表
 // 標籤會切出 "01-01T00:00:00Z"，e2e 沒斷言到。IsoDay 模板型別讓
@@ -73,7 +73,7 @@ const mockChannelStats = {
   },
 } satisfies components["schemas"]["ViewerChannelStatsResponse"];
 
-// ACY：mock 改合約形狀並以 satisfies 鎖住（舊形狀
+// mock 改合約形狀並以 satisfies 鎖住（舊形狀
 // interactionBreakdown 為陣列、dailyBreakdown 欄位名不符，
 // 圖表欄位全 undefined 假顯示無資料，e2e 卻照樣綠）。
 // interactionBreakdown 是 dailyBreakdown 同批資料的加總。
@@ -101,7 +101,7 @@ const mockMessageStats = {
   },
 } satisfies components["schemas"]["ViewerMessageStatsResponse"];
 
-// ADJ：外層回應也以 satisfies 鎖合約（ChannelDetailResponse）。
+// 外層回應也以 satisfies 鎖合約（ChannelDetailResponse）。
 const mockChannelDetail = {
   channelStats: mockChannelStats,
   messageStats: mockMessageStats,
@@ -153,7 +153,7 @@ test.describe("Viewer Stats & Charts", () => {
       timeout: 8000,
     });
 
-    // ACY：互動圖表 h3 只在 interactionBreakdown 有資料時出現
+    // 互動圖表 h3 只在 interactionBreakdown 有資料時出現
     // （合約物件形狀下 chatMessages>0），形狀退回陣列會變無資料
     // 空狀態、此斷言翻紅。
     await expect(page.getByRole("heading", { name: "互動類型分佈" })).toBeVisible({

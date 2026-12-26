@@ -6,7 +6,7 @@
  * - GET /api/admin/performance/slow - 取得慢速請求
  * - POST /api/admin/performance/reset - 重置效能指標
  *
- * WI（ARC-7）：原 routes/monitoring.routes.ts（/api/monitoring/*）與本檔
+ * 原 routes/monitoring.routes.ts（/api/monitoring/*）與本檔
  * 是兩套監控、門檻不同（rss 350/400 vs 延遲 avg/p95）。現併入本檔為
  * 唯一實作；舊路徑由 monitoringCompatRoutes 轉址至此（app.ts 仍以
  * ENABLE_MONITORING 門控舊掛載點），回應形狀統一 { success, data }。
@@ -76,7 +76,7 @@ router.get("/stats", async (_req: Request, res: Response) => {
           heapTotal: Math.round(memUsage.heapTotal / 1024 / 1024),
           rss: Math.round(memUsage.rss / 1024 / 1024),
           external: Math.round(memUsage.external / 1024 / 1024),
-          // WI：併入舊 /api/monitoring/memory 的 arrayBuffers 與門檻
+          // 併入舊 /api/monitoring/memory 的 arrayBuffers 與門檻
           // （舊寫死 totalRAM 512/warning 350 已廢，門檻統一解析）
           arrayBuffers: Math.round(memUsage.arrayBuffers / 1024 / 1024),
           thresholds: resolveHeapThresholdsMB(),
@@ -86,7 +86,7 @@ router.get("/stats", async (_req: Request, res: Response) => {
           revenueSync: revenueQueue,
           dataExport: exportQueue,
         },
-        // AES：Redis 斷線時標示哪些佇列統計不可用，其餘照回
+        // Redis 斷線時標示哪些佇列統計不可用，其餘照回
         unavailable,
         redis: {
           circuitBreaker: getRedisCircuitBreakerStats(),
@@ -177,7 +177,7 @@ router.get(
   validateRequest(failedQueuesSchema),
   async (req: Request, res: Response) => {
     try {
-      const limit = Math.max(1, Math.min(100, Math.floor(Number(req.query.limit)) || 20)); // JR：小數 limit 讓 BullMQ ZRANGE 500
+      const limit = Math.max(1, Math.min(100, Math.floor(Number(req.query.limit)) || 20)); // 小數 limit 讓 BullMQ ZRANGE 500
       const [revenue, exportJobs] = await Promise.all([
         revenueSyncQueue.getDiagnostics(limit),
         dataExportQueue.getDiagnostics(limit),
@@ -218,7 +218,7 @@ router.post("/reset", validateRequest(resetPerformanceSchema), (_req: Request, r
 
   try {
     performanceMonitor.reset();
-    // WI：舊 /api/monitoring/reset 還會清快取統計，合併時補上不遺失
+    // 舊 /api/monitoring/reset 還會清快取統計，合併時補上不遺失
     cacheManager.resetStats();
     performanceLogger.info("Performance metrics reset");
     res.json({
@@ -244,7 +244,7 @@ router.get("/health", (_req: Request, res: Response) => {
     const stats = performanceMonitor.getStats();
     const latencyHealthy = stats.averageResponseTime < 500 && stats.p95 < 1000;
 
-    // WI（ARC-7）：併入舊 /api/monitoring/health 的記憶體判定，門檻統一
+    // 併入舊 /api/monitoring/health 的記憶體判定，門檻統一
     // 走 resolveHeapThresholdsMB（heapUsed）。舊 rss 350/400 門檻廢棄：
     // heap 上限 460MB 時 rss 超過 400 屬正常，rss 只列資訊不影響判定。
     // 不用 memoryMonitor.isOverLimit()——它會觸發 check() 清快取/強制
@@ -301,7 +301,7 @@ router.get("/health", (_req: Request, res: Response) => {
 export const performanceRoutes = router;
 
 /**
- * 舊 /api/monitoring/* 相容轉址（WI/ARC-7）：實作已併入上方 admin
+ * 舊 /api/monitoring/* 相容轉址：實作已併入上方 admin
  * performance，舊路徑只轉址不保留第二套判定/形狀。GET 用 302、
  * POST reset 用 307（保留 method/body）。掛載與 ENABLE_MONITORING
  * 門控在 app.ts；轉址目標同為 admin 保護。

@@ -14,7 +14,7 @@ interface Props {
   onOpenChange: (open: boolean) => void;
   channelId: string;
   date: string | null;
-  /** 第 6 輪審查 BO N1：以場次 id 查詢；缺少時（舊快取資料）退回 date */
+  /** 以場次 id 查詢；缺少時（舊快取資料）退回 date */
   sessionId?: string | null;
   title: string | null;
 }
@@ -31,7 +31,7 @@ export function StreamHourlyDialog({
   const locale = useLocale();
   const [data, setData] = useState<HourlyViewerStat[]>([]);
   const [loading, setLoading] = useState(false);
-  // 第 6 輪審查 CF：API 失敗改拋錯，這裡顯示錯誤與重試，而不是「無詳細分析資料」
+  // API 失敗改拋錯，這裡顯示錯誤與重試，而不是「無詳細分析資料」
   const [error, setError] = useState(false);
   const [retryToken, setRetryToken] = useState(0);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -40,7 +40,7 @@ export function StreamHourlyDialog({
     if (!open || !channelId || (!sessionId && !date)) {
       return;
     }
-    // 第 6 輪審查 BO N2：切換場次時先清掉上一場資料，並以 cancelled 旗標丟棄
+    // 切換場次時先清掉上一場資料，並以 cancelled 旗標丟棄
     // 過期回應，避免較慢的舊請求覆蓋新場次的圖表或提前關掉 loading。
     let cancelled = false;
     setData([]);
@@ -88,11 +88,11 @@ export function StreamHourlyDialog({
 
         <div className="mb-6">
           <h2 className="text-xl font-bold theme-text-primary mb-1">
-            {/* 第 6 輪審查 LN：date 是 UTC ISO 字串，標題以本地時間格式化，
+            {/* date 是 UTC ISO 字串，標題以本地時間格式化，
                 不直接顯示原始字串（日期會差一天） */}
             {(() => {
               const parsed = parseDateOrNull(date);
-              // ADJ：壞字串原印 Invalid Date；fallback 比照 date 為
+              // 壞字串原印 Invalid Date；fallback 比照 date 為
               // null 時的空字串，不用 "-"（會變「- 每小時分析」）。
               return parsed
                 ? parsed.toLocaleString(locale, {
@@ -140,7 +140,7 @@ export function StreamHourlyDialog({
   );
 }
 
-// 第 6 輪審查 AAN：成功分支圖表抽出，主函式降至行數基準內、
+// 成功分支圖表抽出，主函式降至行數基準內、
 // 移除 eslint 上限表該列。JSX 與原分支逐字相同。
 function HourlyAreaChart({
   data,
@@ -164,7 +164,7 @@ function HourlyAreaChart({
             tick={{ fill: "currentColor", fontSize: 11 }}
             tickMargin={10}
             tickFormatter={(timestamp) => {
-              // ADJ：hourly 守衛只驗物件陣列，timestamp 非字串時
+              // hourly 守衛只驗物件陣列，timestamp 非字串時
               // new Date(null) 是 1970 假時刻、壞字串印 NaN:00。
               const date = parseDateOrNull(timestamp);
               return date ? `${date.getHours().toString().padStart(2, "0")}:00` : "";

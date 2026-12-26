@@ -13,7 +13,7 @@ import { applyLiveSnapshot } from "../../services/viewer-live-snapshot.service";
 import type { FollowedChannel, ViewerChannelSummaryRow } from "./viewer.types";
 
 /**
- * AEK（rescore-2 #12）：清單回傳上限。Twitch 追蹤上限 2000，另加
+ * 清單回傳上限。Twitch 追蹤上限 2000，另加
  * 觀看歷史餘裕取 3000；前端搜尋/分頁靠整份清單，不做分頁合約
  * 變更，超限截斷（live 優先排序後）並由 controller 標 X-Truncated。
  */
@@ -22,7 +22,7 @@ export const MAX_FOLLOWED_CHANNELS_RETURNED = 3000;
 /**
  * 獲取觀看者追蹤的所有頻道 (合併自 Twitch Follows 和 觀看歷史)
  *
- * AEK：每人快取只存靜態/統計欄位（直播欄位為填入當下值，僅作
+ * 每人快取只存靜態/統計欄位（直播欄位為填入當下值，僅作
  * 快照查詢失敗時兜底）；回傳前疊加全站直播快照再排序，開關台
  * 只清快照 tag、不再清所有觀眾清單。
  */

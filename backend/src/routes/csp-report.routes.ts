@@ -1,5 +1,5 @@
 /**
- * CSP 違規報告收集端點（第 6 輪審查 AEY，rescore-2 #22 工程準備）
+ * CSP 違規報告收集端點（工程準備）
  *
  * nonce + strict-dynamic 目前只以 Report-Only 送出（frontend/csp.js），
  * 本端點讓線上違規進後端 logger，作為日後評估切換強制版的依據；

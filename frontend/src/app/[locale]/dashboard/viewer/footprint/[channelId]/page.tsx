@@ -10,18 +10,18 @@ import { useAuthSession } from "@/features/auth/AuthContext";
 import { claimAlertSlot } from "@/lib/alertSlot";
 
 import { isViewer } from "@/lib/api/auth";
-// ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
+// 直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
 
-// ABQ：footprint 載入文案用 common.loading（原硬編英文），高度對齊
+// footprint 載入文案用 common.loading（原硬編英文），高度對齊
 // FootprintDashboard 容器 min-h-[500px]（實際版面更高，殘餘）
 function FootprintLoading() {
   const t = useTranslations();
   return <ChartLoading message={t("common.loading")} className="theme-card min-h-[500px]" />;
 }
 
-// ABX：局部 error boundary，chunk 失敗時頁首/麵包屑保留、錯誤卡
+// 局部 error boundary，chunk 失敗時頁首/麵包屑保留、錯誤卡
 // 同 fallback 的 theme-card min-h-[500px]
 const FootprintDashboard = withChartBoundary(
   dynamic(
@@ -53,7 +53,7 @@ export default function ViewerFootprintPage() {
 
   useEffect(() => {
     const fetchData = async () => {
-      // ACT：!user（authUnknown/未登入）不 setLoading(false)。
+      // !user（authUnknown/未登入）不 setLoading(false)。
       // 原寫法登入恢復那一幀 user 有值、loading=false、stats
       // 仍 null，會先落入整頁錯誤分支閃一下，加 alert 後更會
       // 誤播無法載入；保留 loading=true 走 spinner 到 fetch 完成。
@@ -86,7 +86,7 @@ export default function ViewerFootprintPage() {
     void fetchData();
   }, [channelId, user, authLoading, t]);
 
-  // ACT：!user 分支在 spinner 之前（effect 不再為 !user 清
+  // !user 分支在 spinner 之前（effect 不再為 !user 清
   // loading，否則未登入會永遠 spinner）；authLoading 中仍走
   // spinner，不閃登入文案。
   if (!authLoading && !user) {
@@ -99,7 +99,7 @@ export default function ViewerFootprintPage() {
     );
   }
 
-  // ACQ（ACL 殘餘）：authUnknown 重試成功那一幀，user 已是 viewer
+  // authUnknown 重試成功那一幀，user 已是 viewer
   // 但 effect 還沒跑 setLoading(true)、stats 仍 null，舊條件落入
   // 下方「無資料」閃一幀。衍生 awaitingStats 把這幀併入載入中；
   // getLifetimeStats 成功必回物件（validate 守衛），失敗進 error，
@@ -117,7 +117,7 @@ export default function ViewerFootprintPage() {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center theme-text-primary p-8">
         <h1 className="text-2xl font-bold theme-text-secondary mb-2">{t("channel.noData")}</h1>
-        {/* ACT：整頁錯誤播報走 alert 槽位（一般 claim，整頁取代
+        {/* 整頁錯誤播報走 alert 槽位（一般 claim，整頁取代
             無同波競爭者；role 放 p 不蓋 main 地標，前一棵樹子
             節點為 div、p 真重掛不需 key）。無輪詢不重播；登出
             走上方 !user 分支不誤播；noData（非 viewer）文案即
@@ -137,7 +137,7 @@ export default function ViewerFootprintPage() {
 
   return (
     <div className="theme-main-bg theme-text-primary">
-      {/* ZZ：外層改 div、內容區改 main，使麵包屑 header 成 banner 地標 */}
+      {/* 外層改 div、內容區改 main，使麵包屑 header 成 banner 地標 */}
       {/* Header Bar */}
       <header className="border-b border-purple-300 dark:border-white/10 backdrop-blur-md bg-white/70 dark:bg-black/20 sticky top-0 z-40">
         <div className="max-w-[1600px] mx-auto px-4 py-3 flex items-center gap-2 text-sm theme-text-secondary">

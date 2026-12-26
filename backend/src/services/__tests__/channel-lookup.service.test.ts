@@ -15,7 +15,7 @@ import {
   findChannelIdsByNames,
 } from "../channel-lookup.service";
 
-// AED（rescore-2 #5）：鎖定抽出的頻道名查 id 查詢形狀
+// 鎖定抽出的頻道名查 id 查詢形狀
 // （同名舊頻道不可搶先：監控中優先、其次最近更新）與批次 first-wins。
 describe("channel-lookup.service", () => {
   beforeEach(() => {

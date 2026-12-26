@@ -1,22 +1,19 @@
 "use client";
 
-// 第 6 輪審查 ABX：局部 error boundary。next/dynamic 只是 React.lazy +
+// 局部 error boundary。next/dynamic 只是 React.lazy +
 // Suspense、沒有 error boundary，chunk 載入失敗（部署後舊 chunk 404、
 // 網路中斷）原本冒泡到 [locale]/error.tsx 整頁掛掉（ConsentBanner 在
 // root layout 更會到 global-error 整站掛）。此元件把失敗局部化在該
 // 區段，頁面其餘部分照常運作。
-//
 // 重試只能整頁 reload：React.lazy 的 rejected 狀態快取在模組層的
 // lazy 元件上，reset/remount 只會再 throw 同一個快取 error、loader
 // 永遠不再呼叫（見 ChartChunkBoundary 的重新整理按鈕）。
-//
-// ACB：render throw 被接住後，原本卡到整頁 reload——channel 頁換
+// render throw 被接住後，原本卡到整頁 reload——channel 頁換
 // 範圍/channelId 時資料以 placeholder 保留、區段不卸載，新資料到
 // 了錯誤卡還在。resetKeys 讓呼叫端宣告「這些值變了就值得重試」
 // （withChartBoundary 的 resetProps 明列 prop 名稱傳入）：新資料
 // 到達自動重置 remount 子樹。chunk 類錯誤不重置（remount 只再
 // throw 快取 rejection、還會重複回報），維持錯誤卡等 reload。
-//
 // 不要拿來包整頁或路由子樹：它會攔下 Next 的 redirect/notFound
 // 控制流例外。只包 dynamic 圖表/dialog/banner 這類局部區段。
 import { Component, type ReactNode } from "react";
@@ -34,13 +31,13 @@ interface SectionErrorBoundaryProps {
    */
   boundary?: "locale" | "global";
   /**
-   * ACB：這些值（淺比較）變化時，若目前卡在 render 錯誤就自動
+   * 這些值（淺比較）變化時，若目前卡在 render 錯誤就自動
    * 重置重試。只放身分穩定的資料參照（如 query data 陣列）：放
    * 每次 render 新產生的物件會變成父層每 render 重試一次。
    */
   resetKeys?: readonly unknown[];
   /**
-   * ACF：錯誤卡移到 boundary 外的呼叫端（withChartBoundary）用
+   * 錯誤卡移到 boundary 外的呼叫端（withChartBoundary）用
    * 這兩個 callback 同步卡片顯示：onError 在 componentDidCatch
    * 呼叫、onRecover 在 reset 成功 commit 後呼叫。reset 後子樹
    * 同步再 throw 時不觸發 onRecover，外部卡 DOM 不動、不重播
@@ -55,7 +52,7 @@ interface SectionErrorBoundaryProps {
 
 interface SectionErrorBoundaryState {
   hasError: boolean;
-  // ACB：保留錯誤物件供 chunk 分類；hasError 另存是因為 throw null
+  // 保留錯誤物件供 chunk 分類；hasError 另存是因為 throw null
   // 之類的非 Error 值也算錯誤、不能只看 error 是否為 null。
   error: unknown;
 }
@@ -82,7 +79,7 @@ export class SectionErrorBoundary extends Component<
     prevProps: SectionErrorBoundaryProps,
     prevState: SectionErrorBoundaryState
   ): void {
-    // ACF：reset 成功 commit（上一 commit 錯誤、這一 commit 健康）
+    // reset 成功 commit（上一 commit 錯誤、這一 commit 健康）
     // 通知外部收卡。放在下方 early return 之前：resetKeys 此時
     // 通常未變，early return 會擋掉通知。reset 後同步再 throw 的
     // commit prevState/state 皆錯誤，不觸發。

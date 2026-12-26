@@ -1,14 +1,12 @@
-// SEC-3：production 相依漏洞掃描，high 以上未豁免者讓 CI 變紅並擋部署
+// production 相依漏洞掃描，high 以上未豁免者讓 CI 變紅並擋部署
 // （ci.yml 的 audit job 是 deploy-backend 的 needs；audit.yml 每週也跑同一支）。
-//
 // 另外檢查 root package.json 的 overrides 是否真的反映在 package-lock.json
-// （第 6 輪 YP）：VS 批次加入的 engine.io/socket.io-parser/es-toolkit/postcss
+//VS 批次加入的 engine.io/socket.io-parser/es-toolkit/postcss
 // 四項 override 曾未進 lock，增量 `npm install --package-lock-only` 與
 // `npm update` 都回 up to date 不修正（機制未定論），等於宣稱修掉的 advisory
 // 可能沒修到。npm ci 照 lock 裝、不會替我們抓這種不一致，所以在這裡逐節點
 // 比對，違規一樣讓 CI 變紅。修法見 main() 的錯誤訊息。
-//
-// engine.io-client 刻意不加 override（第 6 輪 YT，2026-12-25 查證）：lock 鎖
+// engine.io-client 刻意不加 override：lock 鎖
 // 6.6.4，是 frontend production 相依（socket.io-client 4.8.4 宣告 ~6.6.1），
 // registry 最新為 6.6.9。engine.io 6.6.13 修的 GHSA-c8pq-854x-25q2
 // （CVE-2026-144306，server polling POST chunk buffering）與
@@ -21,7 +19,7 @@
 // 瀏覽器走 native WebSocket 不用 ws。6.6.4→6.6.9 瀏覽器版 diff 的修正
 // （parseqs 的「=」、cookie jar、timer 上限）不在本站 websocket-first
 // 路徑上（cookie jar 瀏覽器版為空函式、未傳 query），且含 Socket 類別
-// 重構，無效益的 churn 不做。override 寫法原則（第 6 輪 ZB 定案）：
+// 重構，無效益的 churn 不做。override 寫法原則：
 // 沿用最嚴要求方的運算子，只抬地板、不放寬天花板——上游 tilde 用 tilde
 // （engine.io ~6.6.13、socket.io-parser ~4.2.8，天花板與上游相同）、
 // 上游精確 pin 用精確版（effect、mysql2）、上游 caret 用 caret
@@ -36,7 +34,6 @@
 // prod 相依若出現 high 以上 advisory，CI audit 本來就會擋；
 // moderate 不擋（既有門檻），但第 6 輪 AEL 起逐筆列為 warning 輸出，
 // 不再完全無聲——只擋不報會讓 moderate 長期累積沒人知道。
-//
 // 例外機制（有期限 allowlist）：.github/audit-allowlist.json，格式為陣列，
 // 每筆必須有 expires（YYYY-MM-DD）與 reason，且至少指定 package 或 advisory
 // （npm advisory 的 source id，優先用 advisory，範圍最小）：
@@ -90,7 +87,7 @@ export function evaluateAudit(report, allowlist, today) {
   const allowed = [];
   const warnings = [];
   for (const [name, vuln] of Object.entries(report.vulnerabilities)) {
-    // AEL #38：moderate 不擋部署，但要收集輸出；low/info 維持不報。
+    // moderate 不擋部署，但要收集輸出；low/info 維持不報。
     if (!BLOCKING_SEVERITIES.has(vuln?.severity) && vuln?.severity !== "moderate") continue;
     const advisories = (vuln.via ?? []).filter((via) => via && typeof via === "object");
     const isAllowed =
@@ -206,7 +203,7 @@ export function findOverrideViolations(overrides, lockPackages) {
   return { violations, warnings };
 }
 
-// 守門檢查（第 6 輪 ZB）：override 會取代要求方的整個宣告範圍，寫法收緊
+// 守門檢查：override 會取代要求方的整個宣告範圍，寫法收緊
 // （tilde／精確版）後，上游日後升級要求方（socket.io 改宣告 ~6.7.0、
 // prisma 改 pin effect 3.23.0）時，舊 override 可能把相依靜默壓在舊版、
 // 與要求方不相容，而 findOverrideViolations 只比對 lock 與 override、
@@ -356,11 +353,11 @@ function parseArgs(argv) {
   return args;
 }
 
-// npm audit 參數（第 6 輪 ADI）：--offline=false 不可省。npm 在 offline
+// npm audit 參數：--offline=false 不可省。npm 在 offline
 // 設定（.npmrc 或 npm_config_offline）下不連 registry、直接回一份
 // auditReportVersion 2 的零漏洞合法報告（2026-12-26 本機實測），格式
 // 斷言全過、等於假綠；明寫 false 讓參數壓過環境設定、強制真的掃。
-// AEL #38：不帶 --audit-level。exit code 本就由本腳本依 evaluateAudit
+// 不帶 --audit-level。exit code 本就由本腳本依 evaluateAudit
 // 自決（npm 非零被忽略、JSON 有效才算掃描成功），audit-level 只會讓
 // npm 端的門檻與腳本分級重複且可能不一致；moderate 要能進報告輸出。
 export const NPM_AUDIT_ARGS = [
@@ -371,7 +368,7 @@ export const NPM_AUDIT_ARGS = [
   "--json",
 ];
 
-// 報告格式守門（第 6 輪 ADI，ADE 交接）：evaluateAudit 只認
+// 報告格式守門：evaluateAudit 只認
 // auditReportVersion 2 的 vulnerabilities/metadata 形狀（npm 7+；本機
 // npm 10.9.4 arborist audit-report.js 的 getter 回 2）。npm 未來改格式
 // （版號 3、欄位改名）時若只查 metadata 存在，vulnerabilities 讀不到
@@ -404,7 +401,7 @@ export function validateAuditReport(report) {
   if (!counts || typeof counts !== "object") {
     throw new Error("npm audit 報告缺 metadata.vulnerabilities，格式不符 auditReportVersion 2");
   }
-  // AEL #38：moderate 也進輸出，計數一併比對，漏算一樣不可信。
+  // moderate 也進輸出，計數一併比對，漏算一樣不可信。
   for (const level of [...BLOCKING_SEVERITIES, "moderate"]) {
     const parsed = Object.values(report.vulnerabilities).filter(
       (vuln) => vuln?.severity === level
@@ -519,7 +516,7 @@ function main() {
   for (const item of allowed) {
     console.log(`allowlist 豁免中：${item.name}（${item.severity}）`);
   }
-  // AEL #38：moderate 彙總成一則 ::warning::（逐筆會擠掉其他警告的
+  // moderate 彙總成一則 ::warning::（逐筆會擠掉其他警告的
   // 顯示額度），明細走一般 log；不擋部署，blocking 存在時也要先印
   // 再 exit。套件名跳脫 %/CR/LF 防 workflow command 注入。
   if (warnings.length > 0) {

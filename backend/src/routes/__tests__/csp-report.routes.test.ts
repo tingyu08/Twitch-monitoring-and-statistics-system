@@ -1,5 +1,5 @@
 /**
- * csp-report.routes.ts 測試（第 6 輪審查 AEY，rescore-2 #22）
+ * csp-report.routes.ts 測試
  * CSP 違規報告：無 auth、專屬限流、欄位清洗、簽名彙總節流。
  */
 import cookieParser from "cookie-parser";

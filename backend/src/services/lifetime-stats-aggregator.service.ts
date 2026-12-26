@@ -108,7 +108,7 @@ export function getActiveDaysWindowStarts(now: Date = new Date()): {
   };
 }
 
-// XA：calculateStats 結果組裝原樣抽出（complexity/行數豁免），
+// calculateStats 結果組裝原樣抽出（complexity/行數豁免），
 // 所有 || / ?? / ternary 語意不改寫。
 interface DailyStatsAggregate {
   _sum: { watchSeconds: number | null };
@@ -632,7 +632,7 @@ export class LifetimeStatsAggregatorService {
    * 使用批量 SQL 寫入，降低逐筆 UPDATE 造成的寫入鎖競爭
    */
   public async updatePercentileRankings(channelId: string): Promise<void> {
-    // YN（YG 殘餘，與 Claude 辯論定案）：刪除「視窗內有列更新才重算」
+    // 刪除「視窗內有列更新才重算」
     // 閘門。呼叫端（job）只對本輪 aggregate 成功返回的頻道呼叫，本就
     // 知道哪些頻道變了；閘門用 updatedAt 再猜一次只會猜錯：全量配對
     // 階段超過視窗（預設 24h）時早期頻道的列全早於 cutoff，排名靜默

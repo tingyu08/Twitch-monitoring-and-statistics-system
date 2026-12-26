@@ -1,4 +1,4 @@
-// WA（ARC-5）：env 必須最先載入，dotenv 與變數驗證才會在其他模組
+// env 必須最先載入，dotenv 與變數驗證才會在其他模組
 // 於 import 時讀取環境變數之前完成。
 import { env } from "./config/env";
 import { readEnv } from "./config/env-schema";
@@ -37,13 +37,13 @@ import { logger } from "./utils/logger";
 import { AppError } from "./utils/errors";
 import { rateLimitBody, sendError } from "./utils/error-response";
 
-// VU（ERR-3）：Twurple EventSub 在 server 啟動後 10–15 秒才把
+// Twurple EventSub 在 server 啟動後 10–15 秒才把
 // /api/eventsub 路由掛上 app（server.ts 延遲初始化），排在建構時
 // 註冊的 middleware 之後。JSON body 跳過與 JSON 404 都必須放行
 // 此前綴，否則 webhook 全被攔下。共用同一常數避免兩處漂移。
 const EVENTSUB_PATH_PREFIX = "/api/eventsub";
 
-// VU（ERR-3）：exposed 4xx 的 code 由狀態文字轉 SCREAMING_SNAKE
+// exposed 4xx 的 code 由狀態文字轉 SCREAMING_SNAKE
 //（如 I'm a Teapot → IM_A_TEAPOT）。抽出函式避免 error handler
 // 複雜度超標。
 function errorCodeFromStatusText(statusText: string): string {
@@ -101,11 +101,11 @@ class App {
   }
 
   private middleware(): void {
-    // AEJ（#64）：request id 最先掛，後續所有回應（含 429/404/500）
+    // request id 最先掛，後續所有回應（含 429/404/500）
     // 都帶 X-Request-Id，log 以 context 關聯。
     this.express.use(requestIdMiddleware);
 
-    // AEJ（#9/#64）：效能監控移到 rate limit 與 JSON parser 之前，
+    // 效能監控移到 rate limit 與 JSON parser 之前，
     // 429/400/413 也進錯誤率統計（OPTIONS 在 monitor 內排除）。
     this.express.use(performanceMonitor.middleware());
     startPerformanceSummaryLogging();
@@ -138,7 +138,7 @@ class App {
         origin: corsOrigins,
         credentials: true,
         methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"],
-        // AEJ（#64）：允許前端透傳 X-Request-Id，並讓瀏覽器讀得到回應標頭。
+        // 允許前端透傳 X-Request-Id，並讓瀏覽器讀得到回應標頭。
         allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
         exposedHeaders: ["X-Request-Id"],
       })
@@ -148,17 +148,17 @@ class App {
     // 讀同一份 req.cookies（同名 cookie 重複時取捨一致）。
     this.express.use(cookieParser());
 
-    // 2.1 CSRF Origin 檢查（AEL #36）：SameSite=Lax 之外再擋跨 origin
+    // 2.1 CSRF Origin 檢查：SameSite=Lax 之外再擋跨 origin
     // 帶登入 cookie 的狀態改變請求；allowlist 與 CORS 同一份。掛在
     // rate limiter 之前，攻擊請求不消耗受害者的限流額度。
     this.express.use(createCsrfOriginGuard(corsOrigins));
 
-    // 2.5 前端 render 錯誤回報（VV ERR-1）：自帶專屬 limiter 與 16kb
+    // 2.5 前端 render 錯誤回報：自帶專屬 limiter 與 16kb
     // JSON parser，須掛在全域 apiLimiter 與全域 parser 之前，才不吃
     // 共用 API 額度、也不先被 1mb parser 解析；cookieParser 之後
     // 讓其 keyGenerator 能讀 viewer session 分桶。
     this.express.use("/api/client-error", clientErrorRoutes);
-    // 2.6 CSP 違規報告（AEY #22）：同 client-error 的掛載理由；
+    // 2.6 CSP 違規報告：同 client-error 的掛載理由；
     // Report-Only 的 report-uri 經前端 rewrite 進來。
     this.express.use("/api/csp-report", cspReportRoutes);
 
@@ -208,7 +208,7 @@ class App {
     // 健康檢查路由（提供給 UptimeRobot 等監控服務使用）
     this.express.use("/api/health", healthRoutes);
 
-    // 舊 /api/monitoring 相容轉址（WI/ARC-7：實作已併入 admin
+    // 舊 /api/monitoring 相容轉址（實作已併入 admin
     // performance，舊路徑只轉址）。只有 ENABLE_MONITORING=true 時開放。
     if (readEnv("ENABLE_MONITORING")) {
       this.express.use(
@@ -231,7 +231,7 @@ class App {
       res.send("Streamer Backend is running!");
     });
 
-    // VU（ERR-3）：JSON 404。以前未知路徑走 Express 預設 HTML 404，
+    // JSON 404。以前未知路徑走 Express 預設 HTML 404，
     // API 客戶端拿到無法解析的內容。/api/eventsub 必須 next() 放行：
     // Twurple 路由是啟動後才掛上的，排在此 handler 之後（見上方常數）。
     this.express.use((req: Request, res: Response, next: NextFunction) => {

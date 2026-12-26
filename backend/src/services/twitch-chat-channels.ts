@@ -4,11 +4,11 @@ import { withTimeout } from "../utils/timeout.utils";
 import { distributedCoordinator } from "./distributed-coordinator";
 import type { ChatServiceState } from "./twitch-chat-state";
 
-// ADT（rescore-2 #1）：自 twitch-chat.service 拆出，行為與原版完全相同。
+// 自 twitch-chat.service 拆出，行為與原版完全相同。
 // 頻道加入/離開、重連 rejoin 與分散式取鎖複查。
 
 /**
- * AET（rescore-2 #70）：Twurple join 逾時只拋 plain Error（無 name/code
+ * Twurple join 逾時只拋 plain Error（無 name/code
  * 可判，@twurple/chat ChatClient 原始碼 reject 文案），文案比對集中
  * 於此單點相容層；其餘流程一律以型別/錯誤碼判斷。套件升版改字時
  * 由 twitch-chat 測試斷言原始碼仍含此文案而紅燈提醒。
@@ -38,7 +38,7 @@ export class ChatChannelManager {
       }
       return;
     }
-    // ZN：join 期間健康檢查可能 releaseAllChannels（未連線判定），
+    // join 期間健康檢查可能 releaseAllChannels（未連線判定），
     // join 成功後複查鎖，重新取不到就離開，避免無鎖監聽且被
     // channels.has 守衛擋住永不自癒；leave 前再確認 isHeld，
     // 防誤踢期間已重新取鎖的頻道
@@ -66,7 +66,7 @@ export class ChatChannelManager {
       const trackedChannels = Array.from(this.state.channels);
 
       for (const channelName of trackedChannels) {
-        // XS：單頻道流程抽至 rejoinChannel；回傳 false 對應原 return
+        // 單頻道流程抽至 rejoinChannel；回傳 false 對應原 return
         // （世代已變、中止迴圈），true 對應原 continue/正常結束。
         if (!(await this.rejoinChannel(channelName, generation))) {
           return;
@@ -79,7 +79,7 @@ export class ChatChannelManager {
     }
   }
 
-  // XS：rejoinTrackedChannels 抽出（join 前階段：世代/追蹤檢查與取鎖）。
+  // rejoinTrackedChannels 抽出（join 前階段：世代/追蹤檢查與取鎖）。
   async rejoinChannel(channelName: string, generation: number): Promise<boolean> {
     // 斷線後世代改變，舊迴圈中止（排隊 JOIN 已被 Twurple 清掉）
     if (generation !== this.state.connectionGeneration) return false;
@@ -99,14 +99,14 @@ export class ChatChannelManager {
       await distributedCoordinator.releaseChannel(channelName);
       return true;
     }
-    // XY：取鎖 await 期間世代已變就中止，不可在新連線上送 JOIN
+    // 取鎖 await 期間世代已變就中止，不可在新連線上送 JOIN
     // （join 後才檢查的話，頻道若已被 stop 就沒人送 PART）。
     // 不放鎖：新世代 rejoin 會沿用，disconnect 本來就不放鎖。
     if (generation !== this.state.connectionGeneration) return false;
     return this.joinTrackedChannel(channelName, generation, distributed && !wasHeld);
   }
 
-  // XS：rejoinTrackedChannels 抽出（join 與 join 後複查/失敗清理，
+  // rejoinTrackedChannels 抽出（join 與 join 後複查/失敗清理，
   // 整個 try/catch 不拆開）。newlyLocked = 本次新取得鎖（原 distributed && !wasHeld）。
   async joinTrackedChannel(
     channelName: string,
@@ -124,11 +124,11 @@ export class ChatChannelManager {
         !distributedCoordinator.isHeld(channelName);
       const reacquired =
         needsReacquire && (await distributedCoordinator.tryAcquireChannel(channelName));
-      // XY：重新取鎖的 await 之後無條件複查世代。取鎖期間
+      // 重新取鎖的 await 之後無條件複查世代。取鎖期間
       // disconnect/重連（新世代已重新追蹤）時，舊流程不可刪新追蹤、
       // 不可對新 client 送 PART、也不放鎖（新世代沿用）。
       if (generation !== this.state.connectionGeneration) return false;
-      // ZN：part 前再確認 isHeld，防誤踢期間已重新取鎖的頻道
+      // part 前再確認 isHeld，防誤踢期間已重新取鎖的頻道
       if (needsReacquire && !reacquired && !distributedCoordinator.isHeld(channelName)) {
         this.state.channels.delete(channelName);
         try {
@@ -146,7 +146,7 @@ export class ChatChannelManager {
           // PART 已同步送出，忽略
         }
         // join 期間被 stop，本次新取得的鎖一併放掉；重新取鎖期間被
-        // stop 時 stop 看到未持有不會放鎖，reacquired 的鎖也要放（XY）
+        // stop 時 stop 看到未持有不會放鎖，reacquired 的鎖也要放
         if (newlyLocked || reacquired) {
           await distributedCoordinator.releaseChannel(channelName);
         }

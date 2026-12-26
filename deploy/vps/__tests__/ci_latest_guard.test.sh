@@ -1,5 +1,5 @@
 #!/bin/sh
-# 第 6 輪審查 CE：ci.yml「Ensure commit is latest main」守衛的 shell 測試。
+# ci.yml「Ensure commit is latest main」守衛的 shell 測試。
 # 直接從 ci.yml 抽出該步驟的 run 段，對本機假遠端執行，確保測的就是實際上線的腳本。
 # 執行：sh deploy/vps/__tests__/ci_latest_guard.test.sh
 
@@ -29,7 +29,7 @@ awk '
 
 check "已從 ci.yml 抽出守衛腳本" "grep -q 'ls-remote' '$WORK/guard.sh'"
 check "守衛腳本語法正確" "bash -n '$WORK/guard.sh'"
-# 第 6 輪審查 LG：queue: max 防止 pending 的最新提交被後排入的舊提交取消
+# queue: max 防止 pending 的最新提交被後排入的舊提交取消
 check "deploy concurrency 使用 queue: max" "grep -q '^      queue: max\$' '$CI_YML'"
 
 # 假遠端：bare repo 上有 old、new 兩個 main 提交
@@ -61,7 +61,7 @@ check "main 最新提交：不輸出 warning、不寫 summary" "! grep -q '::war
 run_guard "$WORK/checkout" "$OLD" && rc=0 || rc=$?
 check "舊提交（重跑舊 run）：成功結束" "[ $rc -eq 0 ]"
 check "舊提交：latest=false" "grep -qx 'latest=false' '$WORK/out'"
-# 第 6 輪審查 CF：略過時要用 warning 明確標示未部署（notice 容易被忽略，較新提交 CI 失敗時
+# 略過時要用 warning 明確標示未部署（notice 容易被忽略，較新提交 CI 失敗時
 # 本提交也不會上線），並寫入 run 摘要
 check "舊提交：輸出 warning（非 notice）" "grep -q '::warning' '$WORK/log' && ! grep -q '::notice' '$WORK/log'"
 check "舊提交：warning 標示未部署並指向人工處理" "grep '::warning' '$WORK/log' | grep -q '未部署' && grep '::warning' '$WORK/log' | grep -q 'deploy/vps/README.md'"

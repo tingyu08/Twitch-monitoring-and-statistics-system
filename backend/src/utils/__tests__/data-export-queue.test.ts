@@ -34,7 +34,7 @@ describe("data-export-queue", () => {
       const { dataExportQueue } = await import("../data-export-queue");
       const processor = jest.fn();
       dataExportQueue.process(processor);
-      // 第 6 輪審查 BQ：adapter 包一層，把 retries 轉成 isFinalAttempt。
+      // adapter 包一層，把 retries 轉成 isFinalAttempt。
       expect(mockMemoryQueueProcess).toHaveBeenCalledWith(expect.any(Function));
 
       await expect(dataExportQueue.add({ exportJobId: "exp-1" }, 5)).resolves.toBe("mem-job-id");
@@ -51,7 +51,7 @@ describe("data-export-queue", () => {
       await expect(dataExportQueue.shutdown()).resolves.toBeUndefined();
     });
 
-    // 第 6 輪審查 BQ：只有 retries 達 maxRetries 的那次才是最後一次嘗試。
+    // 只有 retries 達 maxRetries 的那次才是最後一次嘗試。
     it("maps memory queue retries to isFinalAttempt", async () => {
       const { dataExportQueue } = await import("../data-export-queue");
       const processor = jest.fn().mockResolvedValue(undefined);
@@ -145,7 +145,7 @@ describe("data-export-queue", () => {
       mockWorkerCtor.mockReset();
     });
 
-    // 第 6 輪審查 CF：Queue/Worker 都要掛 error listener，走 logger 且節流
+    // Queue/Worker 都要掛 error listener，走 logger 且節流
     it("routes queue and worker error events to throttled logger", async () => {
       const { logger } = jest.requireMock("../logger") as {
         logger: { error: jest.Mock };
@@ -190,7 +190,7 @@ describe("data-export-queue", () => {
       expect(mockWorkerOn).toHaveBeenCalledWith("failed", expect.any(Function));
     });
 
-    // 第 6 輪審查 BN：Worker 連線必須覆寫 producer 設定（兩個 adapter 一致）
+    // Worker 連線必須覆寫 producer 設定（兩個 adapter 一致）
     it("overrides worker connection options for blocking BullMQ worker", async () => {
       const { dataExportQueue } = await setupBullModule();
       dataExportQueue.process(jest.fn());
@@ -232,7 +232,7 @@ describe("data-export-queue", () => {
       );
     });
 
-    // 第 6 輪審查 BQ：attemptsMade 是先前失敗次數；第 attempts 次才是最後一次。
+    // attemptsMade 是先前失敗次數；第 attempts 次才是最後一次。
     it("marks only the last BullMQ attempt as final", async () => {
       const { dataExportQueue } = await setupBullModule();
       const processor = jest.fn().mockResolvedValue(undefined);
@@ -374,7 +374,7 @@ describe("data-export-queue", () => {
       });
       mockQueueGetJobs
         .mockResolvedValueOnce([{ timestamp: 6_000 }, { timestamp: 8_000 }])
-        // ZF：active>0 時查 active 年齡（getStatus 兩次各一筆）
+        // active>0 時查 active 年齡（getStatus 兩次各一筆）
         .mockResolvedValueOnce([{ processedOn: 4_000 }, { processedOn: 7_000 }])
         .mockResolvedValueOnce([
           { processedOn: 1_000, finishedOn: 1_500 },

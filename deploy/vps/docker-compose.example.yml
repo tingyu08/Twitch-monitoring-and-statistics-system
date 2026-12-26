@@ -1,5 +1,4 @@
-# VPS docker compose 範本（第 6 輪審查 ADR，rescore-2 #87）
-#
+# VPS docker compose 範本
 # 這是「從零建置」用的範本，不是 VPS 上現行檔案的副本：現行
 # ~/twitch/docker-compose.yml、.env、db.env 只存在 VPS、不在 repo，
 # 本範本依 deploy_entry.sh 的假設（服務名 twitch-backend、映像
@@ -7,7 +6,6 @@
 # 與根目錄 Dockerfile（PORT=8080、NODE_ENV=production、TZ=UTC）寫成。
 # 與現行 VPS 設定若有出入（例如反向代理、埠、Redis），以 VPS 現況為準，
 # 不要直接覆蓋線上檔案；差異請回寫本範本。
-#
 # 用法見同目錄 README.md「從零建置」。
 services:
   twitch-backend:
@@ -71,11 +69,11 @@ services:
   # Socket.IO Redis adapter；未設定時退回記憶體佇列與本機快取。
   # 要用時取消註解，並在 .env 設 REDIS_URL=redis://redis:6379。
   # redis:
-  #   image: redis:7
-  #   container_name: twitch-redis
-  #   restart: unless-stopped
-  #   volumes:
-  #     - redisdata:/data
+  # image: redis:7
+  # container_name: twitch-redis
+  # restart: unless-stopped
+  # volumes:
+  # - redisdata:/data
 
 volumes:
   pgdata:

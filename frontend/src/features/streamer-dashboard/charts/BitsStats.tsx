@@ -16,7 +16,7 @@ import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { summarizeBits, type BitsSummary } from "./revenueAggregates";
 import { RevenueErrorState, RevenueRefreshNotice } from "./RevenueErrorState";
 
-// 第 6 輪審查 AAW：摘要卡與贊助者排行抽同檔子元件（JSX 逐字搬移、
+// 摘要卡與贊助者排行抽同檔子元件（JSX 逐字搬移、
 // 自呼 useTranslations 同 namespace），主函式降至 150 行基準以下。
 function BitsSummaryCards({ totalBits, totalRevenue, totalEvents }: BitsSummary) {
   const t = useTranslations("streamer.revenue");
@@ -75,7 +75,7 @@ function TopSupportersCard({ supporters }: { supporters: TopSupporter[] }) {
         <div className="space-y-3">
           {supporters.map((supporter, index) => (
             <div
-              // ABJ：排名列無狀態，userName 可能重複（無名贊助者一律 Unknown）
+              // 排名列無狀態，userName 可能重複（無名贊助者一律 Unknown）
               key={index}
               className="flex items-center justify-between p-3 bg-gray-900/50 rounded-lg"
             >
@@ -137,8 +137,8 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
   const topSupporters = supportersQuery.data ?? [];
   const loading = bitsQuery.isPending || supportersQuery.isPending;
   const apiErrorMessage = useApiErrorMessage();
-  // VV（ERR-4）：原硬寫英文，改依 code/status 在地化
-  // ACN：兩支都有資料時背景重抓失敗續顯舊資料＋status 提示（任一
+  // 原硬寫英文，改依 code/status 在地化
+  // 兩支都有資料時背景重抓失敗續顯舊資料＋status 提示（任一
   // 重抓中清空文字）；任一首次失敗（無資料）整面板錯誤，文案取
   // 自真正擋住畫面的那支（原 bits 優先可能顯示背景錯誤而非
   // supporters 的首次失敗）。
@@ -179,7 +179,7 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
   }
 
   return (
-    // ACN：flex gap 取代 space-y，常駐 sr-only 提示不撐出間距
+    // flex gap 取代 space-y，常駐 sr-only 提示不撐出間距
     <div className="flex flex-col gap-6">
       <RevenueRefreshNotice message={refreshNotice} />
       {/* 摘要卡片 */}

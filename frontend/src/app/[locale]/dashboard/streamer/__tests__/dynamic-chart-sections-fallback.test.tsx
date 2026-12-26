@@ -1,11 +1,11 @@
 import type { ReactElement } from "react";
 import { render, screen } from "@testing-library/react";
 
-// 第 6 輪審查 ABQ：mock next/dynamic 為「chunk 永遠不到」，一直渲染
+// mock next/dynamic 為「chunk 永遠不到」，一直渲染
 // options.loading，鎖三圖 fallback 與資料載入狀態的高度 class
 // （拿掉 loading 時 mock 回 null、斷言即紅）。高度算式見
 // StreamerChartSections 各 dynamic 定義處註解。
-// ABX：mockChunkFails=true 時模擬 chunk 載入失敗（render throw），
+// mockChunkFails=true 時模擬 chunk 載入失敗（render throw），
 // 驗局部 error boundary 接住、不冒泡整頁。
 let mockChunkFails = false;
 jest.mock("next/dynamic", () => (_loader: unknown, options?: { loading?: () => unknown }) => {
@@ -117,7 +117,7 @@ describe("ABQ dynamic chart fallback（StreamerChartSections）", () => {
     expect(loading).toHaveClass("lg:h-[332px]");
   });
 
-  // ABX：chunk 失敗只掛該圖，錯誤卡同 fallback 高、標題等兄弟內容保留
+  // chunk 失敗只掛該圖，錯誤卡同 fallback 高、標題等兄弟內容保留
   it("chunk 失敗時三圖各自顯示同高錯誤卡、不冒泡整頁", () => {
     mockChunkFails = true;
     const { rerender } = render(

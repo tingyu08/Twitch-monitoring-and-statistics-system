@@ -85,7 +85,7 @@ describe("mergeFollowedChannels", () => {
     expect(merged[0]).toEqual(fresh[0]);
   });
 
-  // 第 6 輪審查 KW：數值以 fresh 為準，不取 max（觀眾數可下降、
+  // 數值以 fresh 為準，不取 max（觀眾數可下降、
   // 隱私清除歸零的 messageCount 不被舊值蓋回）
   it("uses fresh numeric values even when previous is higher (KW)", () => {
     const previous = [
@@ -123,7 +123,7 @@ describe("mergeFollowedChannels", () => {
     expect(mergeFollowedChannels(fresh, stale)[0].viewerCount).toBe(100);
   });
 
-  // UP：請求開始後到的開台/關台推播不被慢輪詢舊回應蓋回；請求在推播後開始則 fresh 為準
+  // 請求開始後到的開台/關台推播不被慢輪詢舊回應蓋回；請求在推播後開始則 fresh 為準
   it("keeps push live state newer than fetch start over stale poll (UP)", () => {
     const fetchStartedAt = 1_000_000;
     const onlinePush = [
@@ -150,7 +150,7 @@ describe("mergeFollowedChannels", () => {
     );
   });
 
-  // VA：請求開始後套用的 socket 留言增量不被慢輪詢舊快照蓋回；
+  // 請求開始後套用的 socket 留言增量不被慢輪詢舊快照蓋回；
   // 請求在增量之後開始則 fresh 為準（隱私清除歸零仍生效）
   it("keeps socket message delta newer than fetch start over stale poll (VA)", () => {
     const fetchStartedAt = 1_000_000;
@@ -479,7 +479,7 @@ describe("viewer hooks", () => {
     expect(result.current.data?.[0].id).toBe("channel-retry");
   });
 
-  // 第 6 輪審查 CH N1：429 暫停輪詢、依 Retry-After 退避，退避期間手動 refetch 不打網路
+  // 429 暫停輪詢、依 Retry-After 退避，退避期間手動 refetch 不打網路
   describe("useChannels rate-limit backoff", () => {
     afterEach(() => {
       jest.restoreAllMocks();
@@ -498,13 +498,13 @@ describe("viewer hooks", () => {
       mockedViewerApi.getFollowedChannels.mockResolvedValue([createChannel()]);
       const { result } = renderHook(() => useChannels(), { wrapper: createWrapper(queryClient) });
       await waitFor(() => expect(result.current.isSuccess).toBe(true));
-      // VA：interval 以實際抓取時間為錨，剛抓完約剩 20 秒
+      // interval 以實際抓取時間為錨，剛抓完約剩 20 秒
       const interval = getRefetchInterval(queryClient);
       expect(interval).toBeLessThanOrEqual(CHANNELS_POLL_INTERVAL_MS);
       expect(interval).toBeGreaterThan(CHANNELS_POLL_INTERVAL_MS - 1000);
     });
 
-    // VA：socket setQueryData 重設計時器時，interval 依實際抓取時間縮短，
+    // socket setQueryData 重設計時器時，interval 依實際抓取時間縮短，
     // 推播間隔小於 20 秒也不會無限延後輪詢
     it("anchors poll interval to last fetch despite socket updates (VA)", async () => {
       const queryClient = createQueryClient(false);
@@ -554,7 +554,7 @@ describe("viewer hooks", () => {
       const state = queryClient.getQueryState(["viewer", "channels"])!;
       const error = state.error as HttpClientError;
       expect(error.status).toBe(429);
-      // 第 6 輪審查 FJ：errorUpdatedAt 在退避期間 refetch 可能有毫秒級漂移，
+      // errorUpdatedAt 在退避期間 refetch 可能有毫秒級漂移，
       // 斷言重點是截止時間不被延長一個 Retry-After，容許 1 秒誤差
       expect(state.errorUpdatedAt + (error.retryAfterMs ?? 0)).toBeLessThanOrEqual(until + 1000);
       expect(result.current.data?.[0].id).toBe("kept");
@@ -570,7 +570,7 @@ describe("viewer hooks", () => {
       expect(getRefetchInterval(queryClient)).toBe(CHANNELS_POLL_INTERVAL_MS);
     });
 
-    // TY：429 後 socket setQueryData 清掉 error，退避期手動 refetch 仍不打網路
+    // 429 後 socket setQueryData 清掉 error，退避期手動 refetch 仍不打網路
     it("keeps backing off after setQueryData clears the 429 error", async () => {
       const queryClient = createQueryClient(false);
       mockedViewerApi.getFollowedChannels
@@ -605,7 +605,7 @@ describe("viewer hooks", () => {
       expect(interval).toBeLessThanOrEqual(CHANNELS_DEFAULT_RATE_LIMIT_BACKOFF_MS);
     });
 
-    // 第 6 輪審查 WB（PERF-1）：socket 連線時輪詢放寬 60 秒
+    // socket 連線時輪詢放寬 60 秒
     it("polls every 60 seconds while socket is connected (WB)", async () => {
       const queryClient = createQueryClient(false);
       mockedViewerApi.getFollowedChannels.mockResolvedValue([createChannel()]);
@@ -618,7 +618,7 @@ describe("viewer hooks", () => {
       expect(interval).toBeGreaterThan(CHANNELS_CONNECTED_POLL_INTERVAL_MS - 1000);
     });
 
-    // WB：連線中已過 30 秒才斷線，剩餘時間以 20 秒重算 → 約 1 秒後抓，
+    // 連線中已過 30 秒才斷線，剩餘時間以 20 秒重算 → 約 1 秒後抓，
     // 不等滿 60 秒
     it("reschedules promptly when socket disconnects after 30s (WB)", async () => {
       const queryClient = createQueryClient(false);
@@ -635,7 +635,7 @@ describe("viewer hooks", () => {
       expect(getRefetchInterval(queryClient)).toBeLessThanOrEqual(1000);
     });
 
-    // WB：連線中只過 5 秒就斷線，剩餘約 15 秒（20 秒節奏）
+    // 連線中只過 5 秒就斷線，剩餘約 15 秒（20 秒節奏）
     it("keeps 20s cadence remainder when socket disconnects after 5s (WB)", async () => {
       const queryClient = createQueryClient(false);
       mockedViewerApi.getFollowedChannels.mockResolvedValue([createChannel()]);
@@ -653,7 +653,7 @@ describe("viewer hooks", () => {
       expect(interval).toBeGreaterThan(14_000);
     });
 
-    // WB：連線中遇 429 仍依 Retry-After 退避，不被 60 秒輪詢蓋掉
+    // 連線中遇 429 仍依 Retry-After 退避，不被 60 秒輪詢蓋掉
     it("still backs off by Retry-After while connected (WB)", async () => {
       const queryClient = createQueryClient(false);
       mockedViewerApi.getFollowedChannels
@@ -680,7 +680,7 @@ describe("viewer hooks", () => {
       const { result } = renderHook(() => useChannels(), { wrapper: createWrapper(queryClient) });
       await waitFor(() => expect(result.current.isError).toBe(true));
       expect(mockedViewerApi.getFollowedChannels).toHaveBeenCalledTimes(2);
-      // VA：以實際抓取時間為錨，剛失敗約剩 20 秒（不立即重打）
+      // 以實際抓取時間為錨，剛失敗約剩 20 秒（不立即重打）
       const interval = getRefetchInterval(queryClient);
       expect(interval).toBeLessThanOrEqual(CHANNELS_POLL_INTERVAL_MS);
       expect(interval).toBeGreaterThan(CHANNELS_POLL_INTERVAL_MS - 1000);
@@ -726,7 +726,7 @@ describe("viewer hooks", () => {
     expect(result.current.data).toEqual(payload);
   });
 
-  // 第 6 輪審查 BL：切換範圍保留舊資料，換頻道不保留
+  // 切換範圍保留舊資料，換頻道不保留
   it("useChannelDetail keeps previous range data as placeholder within the same channel", async () => {
     const queryClient = createQueryClient();
     const first = {

@@ -1,4 +1,4 @@
-// 第 6 輪審查 WL（ARC-3）：channel.update 只在 shared/eventsub 模式訂閱
+// channel.update 只在 shared/eventsub 模式訂閱
 // （job 模式不訂，見 twurple-eventsub.service.test.ts）。EVENTSUB_WRITES_SESSION
 // 在模組載入時決定，所以獨立成一個測試檔；v2 revoke 對應物件測試移來這裡。
 jest.mock("../../db/prisma", () => ({
@@ -69,7 +69,7 @@ const db = prisma as unknown as { channel: { findMany: jest.Mock } };
 
 describe("TwurpleEventSubService channel.update in eventsub mode (WL)", () => {
   let created: Array<{ topic: string; sub: { stop: jest.Mock } }>;
-  // ADN：捕捉訂閱 callback，驗證接線到正確 handler（拆分後跨檔）
+  // 捕捉訂閱 callback，驗證接線到正確 handler（拆分後跨檔）
   let callbacks: Record<string, (event: never) => Promise<void>>;
 
   const makeSubscriber = (topic: string) =>
@@ -129,7 +129,7 @@ describe("TwurpleEventSubService channel.update in eventsub mode (WL)", () => {
     expect(service.subscriptionObjects.get("b1")).toHaveLength(4);
   });
 
-  // YA：eventsub 模式遠端比對以 channel.update.v2.<id> 對應本地
+  // eventsub 模式遠端比對以 channel.update.v2.<id> 對應本地
   // channel.update——v2 列存在不重建不刪除（job mode 刪列邏輯不可
   // 誤套），v2 列遺失只補訂 channel.update
   it("reconciles channel.update against remote v2 row (YA)", async () => {
@@ -179,7 +179,7 @@ describe("TwurpleEventSubService channel.update in eventsub mode (WL)", () => {
     expect(service.subscriptionObjects.get("b1")).toHaveLength(4);
   });
 
-  // ADN：四 topic callback 接線（online/offline/update 在此、cheer 在
+  // 四 topic callback 接線（online/offline/update 在此、cheer 在
   // service 測試檔）。接反或 this 綁錯時 handler 效果不符，測試須紅。
   it("wires online/offline/update callbacks to their handlers (ADN)", async () => {
     const dbAny = prisma as unknown as {

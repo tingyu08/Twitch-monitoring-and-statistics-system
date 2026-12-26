@@ -146,7 +146,7 @@ describe("Viewer Privacy Routes", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      // 第 3 輪審查 H1：舊測試只斷言 200，schema 刪掉欄位也抓不到；
+      // H1：舊測試只斷言 200，schema 刪掉欄位也抓不到；
       // 改斷言 updateConsent 收到前端送的欄位原樣。
       expect(privacyConsentService.updateConsent).toHaveBeenCalledWith(
         "viewer-1",

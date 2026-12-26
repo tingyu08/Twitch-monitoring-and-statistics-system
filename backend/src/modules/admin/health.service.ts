@@ -1,5 +1,5 @@
 /**
- * Health DB 檢查（第 6 輪審查 AAC 自 health.routes 抽出，ARC-1 殘餘）
+ * Health DB 檢查
  *
  * 快取狀態、single-flight 與查詢一起搬，routes 只做 HTTP。行為與
  * 搬移前逐字對應：成功快取 30 秒（戳記=檢查開始時刻）、失敗快取

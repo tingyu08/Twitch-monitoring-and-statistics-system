@@ -10,7 +10,7 @@
 // 決定，不要只改本檔。
 generator client {
   provider      = "prisma-client-js"
-  // 支援 Debian Bookworm (OpenSSL 3.0) 和本地開發環境
+// 支援 Debian Bookworm (OpenSSL 3.0) 和本地開發環境
   binaryTargets = ["native", "debian-openssl-3.0.x"]
 }
 
@@ -23,7 +23,7 @@ model Streamer {
   twitchUserId String        @unique
   displayName  String
   avatarUrl    String?
-  // 第 6 輪審查 CR/AEQ #57 phase 1：已停讀寫，既有值已清成 NULL；
+  // phase 1：已停讀寫，既有值已清成 NULL；
   // @ignore 讓 client 不碰欄位，phase 2（本批上線穩定後）才刪欄，
   // 避免先套 migration 時舊碼無 select 讀取而壞。刪帳 raw scrub 除外。
   email        String? @ignore
@@ -34,7 +34,7 @@ model Streamer {
   videos       Video[]
   clips        Clip[]
 
-  // Epic 4: 快速操作中心
+// Epic 4: 快速操作中心
   settingTemplates      StreamerSettingTemplate[]
   subscriptionSnapshots SubscriptionSnapshot[]
   cheerEvents           CheerEvent[]
@@ -53,7 +53,7 @@ model Viewer {
   updatedAt      DateTime                 @updatedAt
   isAnonymized   Boolean                  @default(false)
   anonymizedAt   DateTime?
-  collectionPaused Boolean                @default(false) // 第 1 輪審查 #8：暫停收集獨立旗標（不再借用 isAnonymized）
+  collectionPaused Boolean                @default(false) // #8：暫停收集獨立旗標（不再借用 isAnonymized）
   consentedAt    DateTime?
   consentVersion Int?
   deletedAt      DateTime? // Story 2.5: 軟刪除時間戳
@@ -67,7 +67,7 @@ model Viewer {
   channelSummaries         ViewerChannelSummary[]
   dashboardLayouts         ViewerDashboardLayout[]
 
-  // Story 2.5: Privacy Control Relations
+// Story 2.5: Privacy Control Relations
   privacyConsent  ViewerPrivacyConsent?
   messageClearMarkers ViewerMessageClearMarker[]
   refreshTokenFamilies RefreshTokenFamily[]
@@ -78,7 +78,7 @@ model Viewer {
   @@map("viewers")
 }
 
-// 第 6 輪審查 OA：清除訊息標記。清除只刪 DB 列，記憶體緩衝（5 秒 flush、
+// 清除訊息標記。清除只刪 DB 列，記憶體緩衝（5 秒 flush、
 // 重試緩衝、多實例各自緩衝）裡 timestamp 早於清除的訊息會在清除後寫回並
 // 重新累加聚合。清除 tx 內寫 marker，flush tx 內（FOR SHARE 之後另查）
 // 過濾 timestamp <= clearedAt 且頻道相符（channelId null = 全部頻道）的訊息。
@@ -95,7 +95,7 @@ model ViewerMessageClearMarker {
   @@map("viewer_message_clear_markers")
 }
 
-// 第 6 輪審查 WF（SEC-2）：refresh token 輪換與重用偵測。
+// refresh token 輪換與重用偵測。
 // 每次登入建一個 family，refresh JWT 帶 fid + gen（代次，等同 jti 的唯一性，
 // 由 JWT 簽章保護不可偽造，不需另存 jti hash）。換發時 generation 原子 +1；
 // 呈現舊代次在寬限外視為重用（cookie 外洩），依代次差分級撤銷。
@@ -183,18 +183,18 @@ model StreamMetric {
   streamSessionId String
   timestamp       DateTime @default(now())
   viewerCount     Int      @default(0)
-  // AEQ #57 phase 1：恆為預設值且無讀者，停寫/@ignore，phase 2 刪欄。
+  // phase 1：恆為預設值且無讀者，停寫/@ignore，phase 2 刪欄。
   chatCount       Int?     @default(0) @ignore
 
   streamSession StreamSession @relation(fields: [streamSessionId], references: [id], onDelete: Cascade)
 
   @@index([streamSessionId, timestamp])
-  // 第 6 輪審查 BT：降採樣以 timestamp 範圍（水印視窗）掃描，需要 timestamp 開頭的索引
+// 降採樣以 timestamp 範圍（水印視窗）掃描，需要 timestamp 開頭的索引
   @@index([timestamp])
   @@map("stream_metrics")
 }
 
-// AEQ #57 phase 1：只寫不讀彙總已停寫；@@ignore 讓 client 不碰整表。
+// phase 1：只寫不讀彙總已停寫；@@ignore 讓 client 不碰整表。
 // 歷史列暫留供匯出 raw 讀取與刪帳 raw 清 subs，subsTotal 盤點/處置後
 // phase 2 才刪表（先套刪表 migration 會讓舊碼在部署窗口壞，見 migrations README）。
 model ChannelDailyStat {
@@ -221,8 +221,8 @@ model ViewerChannelDailyStat {
   viewerId     String
   channelId    String
   date         DateTime
-  // 第 6 輪審查 UL：daily 為觀看時數規劃中的唯一權威來源，lifetime/summary
-  // 應由 FLOOR(SUM(watchSeconds)/60) 重算（方案：docs/technical/watch-time-single-source.md）
+// daily 為觀看時數規劃中的唯一權威來源，lifetime/summary
+// 應由 FLOOR(SUM(watchSeconds)/60) 重算（方案：docs/technical/watch-time-single-source.md）
   watchSeconds Int      @default(0)
   messageCount Int      @default(0)
   emoteCount   Int      @default(0)
@@ -234,11 +234,11 @@ model ViewerChannelDailyStat {
 
   @@unique([viewerId, channelId, date])
   @@index([updatedAt, viewerId, channelId]) // 優化：增量查詢後續聚合欄位回表成本
-  @@index([date]) // 第 4 輪審查 Z：lifetime stale 檢查以 date 查特定日
+  @@index([date]) // lifetime stale 檢查以 date 查特定日
   @@map("viewer_channel_daily_stats")
 }
 
-// 第 6 輪審查 WN（ARC-11，方案 C-3）：chat 觀看時數重算待辦落 DB。
+// chat 觀看時數重算待辦落 DB。
 // 以前待辦只在 viewer-message.repository 的記憶體佇列，部署/崩潰即遺失，
 // 當天停在 0 秒或舊估算。訊息 flush 交易內 INSERT 待辦（ON CONFLICT
 // DO NOTHING）、重算交易內 DELETE（兩邊同持 per-viewer advisory lock
@@ -262,7 +262,7 @@ model ViewerChannelMessage {
   messageDedupKey String @unique
   viewerId    String
   channelId   String
-  // AEQ #57 phase 1：原文/徽章/表情不落地，恆空欄停寫/@ignore；
+  // phase 1：原文/徽章/表情不落地，恆空欄停寫/@ignore；
   // messageText 為 NOT NULL，migration 先加 DEFAULT ''，phase 2 刪欄。
   messageText String @ignore
   messageType String // MessageType: "CHAT" | "SUBSCRIPTION" | "CHEER" | "GIFT_SUBSCRIPTION" | "RAID" (CHECK viewer_channel_messages_messageType_check)
@@ -293,7 +293,7 @@ model ExtensionHeartbeatDedup {
   viewer  Viewer  @relation(fields: [viewerId], references: [id], onDelete: Cascade)
   channel Channel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
-  @@index([viewerId, channelId, heartbeatTimestamp]) // 第 1 輪審查 #6：flush 的區間聯集查詢用 (viewer, channel) + 時間範圍過濾
+  @@index([viewerId, channelId, heartbeatTimestamp]) // #6：flush 的區間聯集查詢用 (viewer, channel) + 時間範圍過濾
   @@index([createdAt])
   @@map("extension_heartbeat_dedups")
 }
@@ -318,7 +318,7 @@ model ViewerChannelMessageDailyAgg {
   @@unique([viewerId, channelId, date])
   @@index([channelId])
   @@index([updatedAt, viewerId, channelId]) // 優化：增量查詢後續聚合欄位回表成本
-  @@index([date]) // 第 4 輪審查 Z：每小時 replaceDay 的 DELETE WHERE date= 避免全表掃描
+  @@index([date]) // 每小時 replaceDay 的 DELETE WHERE date= 避免全表掃描
   @@map("viewer_channel_message_daily_aggs")
 }
 
@@ -411,33 +411,33 @@ model ViewerChannelLifetimeStats {
   viewerId  String
   channelId String
 
-  // 觀看統計（UL：衍生值，權威來源為 daily watchSeconds 總和，勿視為獨立事實）
+// 觀看統計（衍生值，權威來源為 daily watchSeconds 總和，勿視為獨立事實）
   totalWatchTimeMinutes Int       @default(0)
   totalSessions         Int       @default(0)
   avgSessionMinutes     Int       @default(0)
   firstWatchedAt        DateTime?
   lastWatchedAt         DateTime?
 
-  // 留言統計
+// 留言統計
   totalMessages      Int @default(0)
   totalChatMessages  Int @default(0)
   totalSubscriptions Int @default(0)
   totalCheers        Int @default(0)
   totalBits          Int @default(0)
 
-  // 忠誠度
+// 忠誠度
   trackingStartedAt DateTime @default(now())
   trackingDays      Int      @default(0)
   longestStreakDays Int      @default(0)
   currentStreakDays Int      @default(0)
 
-  // 活躍度
+// 活躍度
   activeDaysLast30     Int     @default(0)
   activeDaysLast90     Int     @default(0)
   mostActiveMonth      String? // "YYYY-MM"
   mostActiveMonthCount Int     @default(0)
 
-  // 排名 (百分位 0.0 - 100.0)
+// 排名 (百分位 0.0 - 100.0)
   watchTimePercentile Float?
   messagePercentile   Float?
 
@@ -458,15 +458,15 @@ model ViewerChannelSummary {
   channelName     String
   displayName     String
   avatarUrl       String
-  // AEP #53：category 唯一讀者是資料匯出；isLive/viewerCount/
-  // streamStartedAt 已停維護（直播狀態以 channels 為準），欄位保留
-  // 供舊版回滾讀寫，不再更新（新列 isLive=false、其餘 null）。
+// category 唯一讀者是資料匯出；isLive/viewerCount/
+// streamStartedAt 已停維護（直播狀態以 channels 為準），欄位保留
+// 供舊版回滾讀寫，不再更新（新列 isLive=false、其餘 null）。
   category        String?
   isLive          Boolean
   viewerCount     Int?
   streamStartedAt DateTime?
   lastWatched     DateTime?
-  // UL：衍生值，權威來源為 daily watchSeconds 總和（見 watch-time-single-source.md）
+// 衍生值，權威來源為 daily watchSeconds 總和（見 watch-time-single-source.md）
   totalWatchMin   Int       @default(0)
   messageCount    Int       @default(0)
   isExternal      Boolean   @default(false)
@@ -518,21 +518,21 @@ model ViewerPrivacyConsent {
   consentVersion String   @default("v1.0")
   consentGivenAt DateTime @default(now())
 
-  // 觀看時數類別
+// 觀看時數類別
   collectDailyWatchTime        Boolean @default(true)
   collectWatchTimeDistribution Boolean @default(true)
   collectMonthlyAggregates     Boolean @default(true)
 
-  // 留言與互動類別
+// 留言與互動類別
   collectChatMessages         Boolean @default(true)
   collectInteractions         Boolean @default(true)
   collectInteractionFrequency Boolean @default(true)
 
-  // 成就與徽章類別
+// 成就與徽章類別
   collectBadgeProgress Boolean @default(true)
   collectFootprintData Boolean @default(true)
 
-  // 分析與排名類別
+// 分析與排名類別
   collectRankings      Boolean @default(true)
   collectRadarAnalysis Boolean @default(true)
 
@@ -548,7 +548,7 @@ model DeletionRequest {
   requestedAt          DateTime @default(now())
   executionScheduledAt DateTime
   status               String   @default("pending") // DeletionRequestStatus: "pending" | "executing" | "cancelled" | "executed" (CHECK deletion_requests_status_check)
-  executionStartedAt   DateTime? // 第 6 輪審查 GH：claim executing 時寫入，逾時殘留可重試
+  executionStartedAt   DateTime? // claim executing 時寫入，逾時殘留可重試
 
   viewer Viewer @relation(fields: [viewerId], references: [id], onDelete: Cascade)
 
@@ -685,8 +685,8 @@ model Clip {
   streamer Streamer @relation(fields: [streamerId], references: [id], onDelete: Cascade)
 
   @@index([createdAt])
-  // getStreamerClips：where streamerId + orderBy viewCount desc, id asc，
-  // 複合索引同時涵蓋 streamerId 前綴（count/deleteMany 也走它）
+// getStreamerClips：where streamerId + orderBy viewCount desc, id asc，
+// 複合索引同時涵蓋 streamerId 前綴（count/deleteMany 也走它）
   @@index([streamerId, viewCount(sort: Desc), id])
   @@map("clips")
 }
@@ -734,7 +734,7 @@ model CheerEvent {
   twitchUserId String?
   userName     String?
   bits         Int
-  // AEQ #57 phase 1：cheer 留言不落地，恆 NULL 欄停寫/@ignore，phase 2 刪欄。
+  // phase 1：cheer 留言不落地，恆 NULL 欄停寫/@ignore，phase 2 刪欄。
   message      String?   @ignore
   isAnonymous  Boolean   @default(false)
   cheeredAt    DateTime

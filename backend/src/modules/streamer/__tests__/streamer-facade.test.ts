@@ -1,4 +1,4 @@
-// ADZ（rescore-2 #1）：streamer.service 拆分接線測試——facade re-export
+// streamer.service 拆分接線測試——facade re-export
 // 必須與各職責模組的實作同一參考，呼叫端零修改且不漏公開 API。
 jest.mock("@prisma/client", () => ({
   Prisma: {

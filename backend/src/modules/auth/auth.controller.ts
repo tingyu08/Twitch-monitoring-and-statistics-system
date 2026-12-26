@@ -22,7 +22,7 @@ import { webSocketGateway } from "../../services/websocket.gateway";
 
 const STREAMER_STATE_COOKIE = "twitch_auth_state";
 
-// 第 6 輪審查 DW O1：callback 的 error / error_description 是未驗證的 query，
+// DW O1：callback 的 error / error_description 是未驗證的 query，
 // 原樣寫 log 可注入 CR/LF 偽造 log 行，原樣拼進 redirect 也可夾帶額外 query。
 // error 只接受 OAuth 標準錯誤碼白名單，其餘一律歸為 unknown_error。
 const OAUTH_CALLBACK_ERROR_CODES = new Set([
@@ -117,7 +117,7 @@ export function clearAuthCookies(res: Response) {
   res.cookie("refresh_token", "deleted", expireOptions);
 }
 
-// XA：exchange 的錯誤分類與回應由 catch 原樣抽出（complexity 豁免），
+// exchange 的錯誤分類與回應由 catch 原樣抽出（complexity 豁免），
 // 錯誤 code 與 log 順序不變。
 function isInvalidGrantError(
   error: unknown,
@@ -161,10 +161,10 @@ function handleExchangeError(
     twitchResponse,
   };
 
-  // 第 6 輪審查 CN：Twitch 回 code 無效（過期、已使用、重複送出），
+  // Twitch 回 code 無效（過期、已使用、重複送出），
   // 是使用者端可重試的情況，不是伺服器錯誤：回 400 INVALID_GRANT 讓前端提示重新
   // 登入，log 降為 warn。
-  // 第 6 輪審查 CO：只有 token 端點回 400 且 message 為 "Invalid authorization code"
+  // 只有 token 端點回 400 且 message 為 "Invalid authorization code"
   // 才是 code 無效；redirect_uri 不一致、client_id 無效、userinfo 401 等設定錯誤
   // 維持 error log + 500，避免被誤導成 code 過期而讓維運看不到。
   const isInvalidGrant = isInvalidGrantError(error, statusCode, twitchResponse);
@@ -175,7 +175,7 @@ function handleExchangeError(
     return sendError(res, 400, "INVALID_GRANT", "Authorization code is invalid or expired");
   }
 
-  // 第 6 輪審查 FA：登入與刪帳競態，帳號狀態在登入途中改變。
+  // 登入與刪帳競態，帳號狀態在登入途中改變。
   // 不是伺服器錯誤，回 409 讓前端提示重新登入（重新授權會建新列）。
   if (error instanceof LoginAccountStateError) {
     authLogger.warn("Twitch Exchange Account State Changed", logContext);
@@ -243,11 +243,11 @@ export class AuthController {
 
       // 0. 處理 Twitch 回傳的錯誤 (例如使用者拒絕)
       if (error) {
-        // 第 6 輪審查 DW O1：error 走白名單、description 去控制字元並截短，redirect 編碼
+        // DW O1：error 走白名單、description 去控制字元並截短，redirect 編碼
         const reason = normalizeOAuthCallbackError(error);
         const description = sanitizeOAuthErrorDescription(req.query.error_description);
         authLogger.warn(`Twitch Auth Error: ${reason} - ${description}`);
-        // 第 6 輪審查 DI：redirect 用正規化 origin，FRONTEND_URL 帶尾斜線時不產生雙斜線。
+        // redirect 用正規化 origin，FRONTEND_URL 帶尾斜線時不產生雙斜線。
         return res.redirect(
           `${env.frontendOrigin}/auth/error?reason=${encodeURIComponent(reason)}`
         );
@@ -325,7 +325,7 @@ export class AuthController {
       // 使用前端傳來的 redirectUri（因為 Twitch 要求必須與授權時相同）
       // 如果沒傳則使用後端預設值（向後相容）
       const { accessToken, refreshToken } = await handleStreamerTwitchCallback(code, redirectUri);
-      // RH：token 回應 no-store（比照 RF/socket-token）
+      // token 回應 no-store（比照 RF/socket-token）
       res.setHeader("Cache-Control", "no-store");
       return res.json({ accessToken, refreshToken });
     } catch (error) {
@@ -345,7 +345,7 @@ export class AuthController {
         return sendError(res, 401, "AUTH_REFRESH_TOKEN_INVALID", "Invalid refresh token");
       }
 
-      // 第 6 輪審查 WF（SEC-2）：refresh 一律輪換。舊版 token（無 fid/gen）
+      // refresh 一律輪換。舊版 token（無 fid/gen）
       // 直接拒絕——接受升級等於讓部署前外洩的 cookie 能建獨立 family
       // 無限續期；代價是部署後全員重新登入一次。
       if (
@@ -407,7 +407,7 @@ export class AuthController {
     }
   };
 
-  // 第 2 輪審查 H1：簽發 WebSocket 專用短效 token。前端 socket 直接連
+  // H1：簽發 WebSocket 專用短效 token。前端 socket 直接連
   // 後端、HttpOnly cookie 到不了 handshake，所以 socket 連線時用這個
   // token 做 auth（每次重連都重新取一個；效期只有 60 秒）。
   // 仿 getExtensionTokenHandler 的嚴格比對：登出後 tokenVersion 已遞增，

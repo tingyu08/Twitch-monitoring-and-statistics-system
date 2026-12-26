@@ -46,7 +46,7 @@ describe("viewerDashboard.helpers", () => {
       expect(buildAvatarUrl(makeChannel({ displayName: "Alpha Beta" }))).toContain("Alpha%20Beta");
     });
 
-    // 第 6 輪審查 AAV：ui-avatars 無 format/size 時可能回 image/svg+xml，
+    // ui-avatars 無 format/size 時可能回 image/svg+xml，
     // Next optimizer 預設拒 SVG；fallback 必須指定 format=png。
     it("requests png from ui-avatars fallback (AAV)", () => {
       expect(buildAvatarUrl(makeChannel({ displayName: "Alpha Beta" }))).toContain("format=png");
@@ -71,14 +71,14 @@ describe("viewerDashboard.helpers", () => {
       expect(formatStreamDuration("2026-01-01T12:10:00.000Z")).toBe("20m");
     });
 
-    // ADJ：socket startedAt 不經守衛，壞字串不印 NaNm
+    // socket startedAt 不經守衛，壞字串不印 NaNm
     it("returns dash for an unparseable startedAt", () => {
       expect(formatStreamDuration("not-a-date")).toBe("-");
     });
   });
 
   describe("filterAndSortChannels", () => {
-    // ADJ：壞 lastWatched 視同無時間（0），不回 NaN 打亂排序；
+    // 壞 lastWatched 視同無時間（0），不回 NaN 打亂排序；
     // 正常頻道依 lastWatched 新到舊，壞值排最後
     it("sorts channels with an unparseable lastWatched last", () => {
       const bad = makeChannel({ id: "bad", displayName: "Bad", lastWatched: "not-a-date" });
@@ -290,7 +290,7 @@ describe("viewerDashboard.helpers", () => {
       const updated = applyStreamOnlineUpdate(channel, {});
 
       expect(updated.isLive).toBe(true);
-      expect(updated.viewerCount).toBeNull(); // TV：未帶觀眾數不沿用舊值
+      expect(updated.viewerCount).toBeNull(); // 未帶觀眾數不沿用舊值
       expect(updated.currentViewerCount).toBeUndefined();
       expect(updated.currentTitle).toBe("Old");
       expect(updated.currentGameName).toBe("OldGame");
@@ -437,7 +437,7 @@ describe("viewerDashboard.helpers", () => {
     });
   });
 
-  // 第 6 輪審查 CQ：只訂閱當頁 + 開台頻道，合計不超過伺服器 50 房間上限。
+  // 只訂閱當頁 + 開台頻道，合計不超過伺服器 50 房間上限。
   describe("selectSocketRoomChannelIds", () => {
     const all = Array.from({ length: 2000 }, (_, i) =>
       makeChannel({ id: `ch-${i}`, isLive: i % 20 === 0 })
@@ -447,7 +447,7 @@ describe("viewerDashboard.helpers", () => {
       const page = all.slice(0, 24);
       const ids = selectSocketRoomChannelIds(page, all.slice(0, 200));
       // 當頁 24 + 第 24~199 筆中的開台頻道（ch-40, 60, ..., 180 共 8 筆）
-      // 第 6 輪審查 CV：再以其餘追蹤頻道依序補滿至 50（ch-24, ch-25, ...）
+      // 再以其餘追蹤頻道依序補滿至 50（ch-24, ch-25, ...）
       expect(ids).toHaveLength(50);
       expect(new Set(ids).size).toBe(50);
       expect(ids.slice(0, 24)).toEqual(page.map((ch) => ch.id));
@@ -457,7 +457,7 @@ describe("viewerDashboard.helpers", () => {
       expect(ids).not.toContain("ch-199");
     });
 
-    // 第 6 輪審查 CV：追蹤 ≤ 50 時須全覆蓋，其他頁頻道開台才會跳 toast。
+    // 追蹤 ≤ 50 時須全覆蓋，其他頁頻道開台才會跳 toast。
     it("covers all followed channels when following no more than the room limit", () => {
       const followed = Array.from({ length: 30 }, (_, i) =>
         makeChannel({ id: `f-${i}`, isLive: i === 27 })

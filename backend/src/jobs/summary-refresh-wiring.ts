@@ -1,9 +1,9 @@
 /**
- * 摘要刷新 handler 註冊（第 6 輪審查 WI / ARC-7）。
+ * 摘要刷新 handler 註冊。
  *
  * 佇列本體在 services/summary-refresh-queue.service.ts，摘要刷新
- * 實作已下移 services/viewer-summary-refresh.service（AEQ #58）；
- * refreshLiveStatus 在 jobs/update-live-status，services 依 ARC-2
+ * 實作已下移 services/viewer-summary-refresh.service；
+ * refreshLiveStatus 在 jobs/update-live-status，services
  * 不得 import jobs，改由本檔注入。任何會入列的入口（sync-user-follows、update-lifetime-stats）
  * 都 side-effect import 本檔，確保 handler 必定已註冊——包括只
  * import update-lifetime 的 scripts/recompute-lifetime-stats。

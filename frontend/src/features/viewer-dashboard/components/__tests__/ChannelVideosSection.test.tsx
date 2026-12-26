@@ -13,7 +13,7 @@ jest.mock("@/lib/api/viewer", () => ({
   },
 }));
 
-// ABB：locale 可切換，驗證日期有帶 locale、viewCount 千分位沒帶
+// locale 可切換，驗證日期有帶 locale、viewCount 千分位沒帶
 let mockLocale = "zh-TW";
 
 jest.mock("next-intl", () => ({
@@ -21,7 +21,7 @@ jest.mock("next-intl", () => ({
   useLocale: () => mockLocale,
 }));
 
-// ABB：mock 暴露 src/sizes/fill/className，縮圖替換與版面 props 改壞會紅
+// mock 暴露 src/sizes/fill/className，縮圖替換與版面 props 改壞會紅
 jest.mock("next/image", () => ({
   __esModule: true,
   default: ({ fill, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { fill?: boolean }) => (
@@ -40,7 +40,7 @@ const video = {
   viewCount: 10,
 };
 
-// 第 6 輪審查 CF：影片/剪輯載入失敗要顯示錯誤與重試，且失敗不寫 loadedDataRef
+// 影片/剪輯載入失敗要顯示錯誤與重試，且失敗不寫 loadedDataRef
 describe("ChannelVideosSection", () => {
   beforeEach(() => {
     mockGetVideos.mockReset();
@@ -68,7 +68,7 @@ describe("ChannelVideosSection", () => {
     expect(mockGetVideos).toHaveBeenCalledTimes(2);
   });
 
-  // ACN：錯誤納入 alert 槽位（一般 claim），同波已有持有者
+  // 錯誤納入 alert 槽位（一般 claim），同波已有持有者
   // （如 chunk 錯誤卡）時只顯示不播報，避免雙播
   it("does not announce when another alert already holds the slot", async () => {
     mockGetVideos.mockRejectedValueOnce(new Error("boom"));
@@ -103,7 +103,7 @@ describe("ChannelVideosSection", () => {
     expect(mockGetVideos).toHaveBeenCalledTimes(2);
   });
 
-  // 第 6 輪審查 CL：切分頁時舊請求還在飛，新分頁仍要自己抓，舊結果不能蓋掉新分頁
+  // 切分頁時舊請求還在飛，新分頁仍要自己抓，舊結果不能蓋掉新分頁
   it("fetches the new tab while the previous request is still in flight", async () => {
     let resolveVideos!: (value: { data: (typeof video)[] }) => void;
     mockGetVideos.mockReturnValueOnce(
@@ -144,7 +144,7 @@ describe("ChannelVideosSection", () => {
     expect(await screen.findByText("My VOD")).toBeInTheDocument();
     expect(mockGetVideos).toHaveBeenCalledTimes(2);
   });
-  // MB：vods 已載入→切 clips 請求未回→切回 vods，骨架須消失且不重抓
+  // vods 已載入→切 clips 請求未回→切回 vods，骨架須消失且不重抓
   it("clears loading when switching back to an already loaded tab mid-flight", async () => {
     mockGetVideos.mockResolvedValueOnce({ data: [video] });
     let resolveClips!: (value: { data: never[] }) => void;
@@ -165,7 +165,7 @@ describe("ChannelVideosSection", () => {
     resolveClips({ data: [] });
   });
 
-  // ABB：拆 VideoCard/ClipCard 前補卡片欄位配對特徵測試
+  // 拆 VideoCard/ClipCard 前補卡片欄位配對特徵測試
   it("renders VOD cards in order with paired fields and thumbnail size substitution", async () => {
     mockGetVideos.mockResolvedValueOnce({
       data: [
@@ -283,7 +283,7 @@ describe("ChannelVideosSection", () => {
     expect(container.querySelectorAll(".animate-pulse")).toHaveLength(0);
   });
 
-  // ABO：分頁鈕選取狀態以 aria-pressed 表達（比照 streamer 影片頁 AAG），
+  // 分頁鈕選取狀態以 aria-pressed 表達（比照 streamer 影片頁 AAG），
   // 不只靠顏色；兩鈕 pressed 隨選取翻轉。
   it("marks the selected tab with aria-pressed and flips it on switch (ABO)", async () => {
     mockGetVideos.mockResolvedValueOnce({ data: [] });
@@ -302,7 +302,7 @@ describe("ChannelVideosSection", () => {
     expect(await screen.findByText("streamer.pages.videos.noClips")).toBeInTheDocument();
   });
 
-  // ADJ：守衛放行壞日期字串，卡片印 "-" 不印 Invalid Date，好卡照常
+  // 守衛放行壞日期字串，卡片印 "-" 不印 Invalid Date，好卡照常
   it("shows dash instead of Invalid Date for a bad publishedAt", async () => {
     mockGetVideos.mockResolvedValueOnce({
       data: [

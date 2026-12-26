@@ -75,7 +75,7 @@ describe("retryDatabaseOperation", () => {
     jest.useFakeTimers();
   });
 
-  // 第 6 輪審查 IN（IL）：silent 時不打內建 warn
+  // silent 時不打內建 warn
   it("silent option suppresses built-in warn on final failure", async () => {
     const error = Object.assign(new Error("Can't reach database server"), { code: "P1001" });
     const op = jest.fn().mockRejectedValue(error);
@@ -133,7 +133,7 @@ describe("retryDatabaseOperation", () => {
   });
 
   it("should retry known retryable error patterns", async () => {
-    // 第 6 輪審查 HQ：以 error.code 分類（adapter-pg 改寫的 P1xxx）
+    // 以 error.code 分類（adapter-pg 改寫的 P1xxx）
     const retryableMessages = [
       "ECONNRESET",
       "ETIMEDOUT",
@@ -189,7 +189,7 @@ describe("retryDatabaseOperation", () => {
     expect(op).toHaveBeenCalledTimes(1);
   });
 
-  // 第 6 輪審查 VW：onRetry 在每次確定重試、sleep 前呼叫，最後一次失敗不呼叫
+  // onRetry 在每次確定重試、sleep 前呼叫，最後一次失敗不呼叫
   it("calls onRetry with attempt and delay, not on final failure", async () => {
     const onRetry = jest.fn();
     const error = Object.assign(new Error("Can't reach database server"), { code: "P1001" });

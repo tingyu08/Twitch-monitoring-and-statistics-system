@@ -1,5 +1,5 @@
 /**
- * WI（ARC-7）：摘要刷新佇列 handler 未註冊時的行為。
+ * 摘要刷新佇列 handler 未註冊時的行為。
  * 不 throw、不出隊、不清 live 旗標、待辦保留；註冊後自動補排。
  * 用 isolateModules 取得未註冊的乾淨模組實例（wiring 在其他測試已註冊）。
  */
@@ -100,7 +100,7 @@ describe("summary-refresh-queue handler 未註冊 (WI/ARC-7)", () => {
   });
 });
 
-// YG（YB 殘餘）：YB 摘要逾時把剩餘觀眾同步逐筆排入佇列，前提是
+// YB 摘要逾時把剩餘觀眾同步逐筆排入佇列，前提是
 // persistMaintenanceState 合併寫入——首呼叫同步快照後在 await 讓出，
 // 其餘呼叫只設 queued 旗標、結束時重跑一次全量。拿掉 persisting 守衛
 // 會變 200 次 writeFile；拿掉 queued 重跑，最後一份只剩首位、其餘
@@ -261,7 +261,7 @@ describe("summary-refresh-queue 持久化合併寫入 (review-r6-YG)", () => {
   });
 });
 
-// ZF：flush 卡住可見性——無進展看門狗記 JOB_STUCK failure 到
+// flush 卡住可見性——無進展看門狗記 JOB_STUCK failure 到
 // job-status（health degraded），完成後 record 覆寫；計數語意
 // failed 只算達上限放棄者、放回重試者 partial。job-status 必須
 // 與 queue 同在 isolate registry 內 import，才是同一實例。
@@ -380,7 +380,7 @@ describe("summary-refresh-queue 無進展看門狗 (ZF)", () => {
   });
 });
 
-// ZL：載入有界等待、persist 獨立記帳/看門狗、importPLimit 失敗
+// 載入有界等待、persist 獨立記帳/看門狗、importPLimit 失敗
 // 不遺失 pending。job-status 必須與 queue 同在 isolate registry。
 describe("summary-refresh-queue 載入/persist/import 殘餘 (ZL)", () => {
   type JobStatusModule = typeof import("../../utils/job-status");

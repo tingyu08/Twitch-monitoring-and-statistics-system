@@ -1,5 +1,5 @@
 /**
- * Bundle 預算防線（第 6 輪審查 VY / PERF-4，ADW 修假綠）。
+ * Bundle 預算防線。
  *
  * N+1 與索引有後端 pg 測試守，bundle 膨脹原先沒有任何自動防線：
  * 新的大型相依、或 dynamic() 懶載入退化成直接載入，都要等使用者
@@ -9,7 +9,7 @@
  *   3. 逐路由 first-load（抓懶載入退化）
  * 超標 exit 1。
  *
- * ADW（rescore-2 #16）：舊版逐路由靠 webpack 檔名（app 下 page-*.js）
+ * 舊版逐路由靠 webpack 檔名（app 下 page-*.js）
  * 推導，CI 的 Turbopack build chunk 為扁平 hash 檔名，推導零路由只
  * 印 warning 仍通過（假綠），且舊推導漏算 page 依賴的 shared vendor
  * chunks。改讀 Turbopack 產出的 diagnostics/route-bundle-stats.json
@@ -30,7 +30,7 @@
  * 調高數字求綠。
  *
  * 用法：node scripts/check-bundle-budget.js [nextDir]
- * CI 接線（frontend job Build step 之後）：
+ * 接線（frontend job Build step 之後）：
  *   - name: Bundle budget
  *     working-directory: frontend
  *     run: node scripts/check-bundle-budget.js

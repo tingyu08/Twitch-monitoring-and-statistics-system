@@ -25,7 +25,7 @@ const video = {
   viewCount: 10,
 } as unknown as StreamerVideo;
 
-// ADJ：createdAt 壞字串印 "-" 不印 Invalid Date，好卡照常
+// createdAt 壞字串印 "-" 不印 Invalid Date，好卡照常
 describe("VideoCards (ADJ)", () => {
   it("shows dash instead of Invalid Date for a bad createdAt", () => {
     const bad = { ...video, twitchVideoId: "bad", title: "Bad Date VOD", createdAt: "not-a-date" };

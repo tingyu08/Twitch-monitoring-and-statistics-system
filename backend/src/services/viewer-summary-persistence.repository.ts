@@ -23,7 +23,7 @@ function buildNextSummaryRows(rows: FollowedChannelResult[]): Map<string, Persis
       displayName: row.displayName,
       avatarUrl: row.avatarUrl,
       category: row.category,
-      // AEP #53：isLive/viewerCount/streamStartedAt 停維護（見 viewer.types）
+      // isLive/viewerCount/streamStartedAt 停維護（見 viewer.types）
       lastWatched: row.lastWatched,
       totalWatchMin: row.totalWatchMinutes,
       messageCount: row.messageCount,

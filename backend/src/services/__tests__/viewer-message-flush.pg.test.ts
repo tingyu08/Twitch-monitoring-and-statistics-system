@@ -1,5 +1,5 @@
 /**
- * 訊息 flush 三組 upsert + 每日重算的真 PostgreSQL 整合測試（第 6 輪審查 UI）。
+ * 訊息 flush 三組 upsert + 每日重算的真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 prisma，驗證不到 INSERT ... ON CONFLICT 的累加語意；
  * 這支在 TEST_POSTGRES_URL 有設定時才執行（CI 已設 postgres:17 service），
@@ -246,7 +246,7 @@ describePg("訊息 flush + 每日重算（PostgreSQL）", () => {
     expect(first).toEqual({ processedDays: 1, insertedRows: 1 });
     expect(await aggRow()).toEqual(expected);
 
-    // VY（PERF-2）：已一致時 diff 跳過、不寫入，變更列數為 0，
+    // 已一致時 diff 跳過、不寫入，變更列數為 0，
     // 列的 updatedAt 不被空更新刷新（lifetime 增量窗口不被灌滿）
     const second = await rebuildDailyMessageAggs(dayStart, dayStart);
     expect(second).toEqual({ processedDays: 1, insertedRows: 0 });

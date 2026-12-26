@@ -17,7 +17,7 @@ jest.mock("@/lib/api/getApiUrl", () => ({
   getApiUrl: (path: string) => path,
 }));
 
-// AAW：翻譯 mock 用真 zh-TW 文案代入（比照其他 revenue 測試）。
+// 翻譯 mock 用真 zh-TW 文案代入（比照其他 revenue 測試）。
 const mockMessages = zhMessages as Record<string, unknown>;
 
 jest.mock("next-intl", () => ({
@@ -85,7 +85,7 @@ const overviewData = {
   totalEstimatedRevenue: 51,
 };
 
-// ACN：有資料時背景重抓失敗續顯舊資料＋status 提示（對齊 summary
+// 有資料時背景重抓失敗續顯舊資料＋status 提示（對齊 summary
 // UQ），不再被錯誤卡蓋掉；連續失敗重抓期間清空文字才會再播。
 describe("revenue 背景重抓失敗續顯（ACN）", () => {
   beforeEach(() => {
@@ -157,7 +157,7 @@ describe("revenue 背景重抓失敗續顯（ACN）", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     unmount();
 
-    // 快取空陣列：無內容可保護，背景失敗維持錯誤卡（BS）
+    // 快取空陣列：無內容可保護，背景失敗維持錯誤卡
     mockHttpClient.mockReset();
     mockHttpClient.mockResolvedValue([]);
     const second = render(<SubscriptionStats days={30} />);

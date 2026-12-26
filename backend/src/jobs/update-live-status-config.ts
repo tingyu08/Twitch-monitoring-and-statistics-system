@@ -9,7 +9,7 @@ export const UPDATE_LIVE_STATUS_CRON = readEnv("UPDATE_LIVE_STATUS_CRON") ?? "30
 export const CRON_JITTER_MAX_MS = readEnv("UPDATE_LIVE_STATUS_CRON_JITTER_MAX_MS");
 export const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 
-// YR：本 job 每分鐘觸發、沒有整輪逾時旗標，任一 await 永不返回時
+// 本 job 每分鐘觸發、沒有整輪逾時旗標，任一 await 永不返回時
 // isRunning 永久卡住、後續 cron 靜默略過。比照 stream-status YL
 // 定案：唯讀 await（warmupConnection、groupBy、findMany 分頁）加
 // withTimeout 讓該輪自己結束；寫入不可 race（write guard 串行下
@@ -19,7 +19,7 @@ export const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 // 1 分鐘內完成，Helix 全失敗（每批 15 秒）的大輪次可能合法超過，
 // 慢輪結束的 recordJobRun 會覆寫看門狗紀錄（processedCount=0
 // 不記錄的路徑除外）。UPDATE_LIVE_STATUS_CRON 調慢時須一併放大。
-// YZ（YU 後）：等鎖不再永久卡，但也不是 20 秒就結束——
+// 等鎖不再永久卡，但也不是 20 秒就結束——
 // lock_timeout 預設 20 秒（DB_LOCK_TIMEOUT_MS，每次取鎖分開計時、
 // 多列語句可累加）以 55P03 回錯，55P03 是 transient，guard 內
 // retryDatabaseOperation 共 4 次嘗試，每個寫入子批約 84 秒才放棄
@@ -27,7 +27,7 @@ export const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 // 一句 UPDATE、基礎設施錯誤不二分）約 84 秒，看門狗仍會觸發，
 // 但鎖不釋放也會自行結束、不需重啟。
 // 唯讀等鎖同理：55P03 先於 30 秒 withTimeout 回來並重試，約 84 秒。
-// AEM（ADP 後）：語句執行中卡死由主池 statement_timeout 預設
+// 語句執行中卡死由主池 statement_timeout 預設
 // 60 秒封頂以 57014 回錯（本 job 即時 job 走主池，見 pool-config；
 // 57014 不立即重試，每寫入子批至多約 60 秒，但一個 API 批多次
 // 寫入累加仍可超過 150 秒看門狗）。需人工處理的範圍縮小為：

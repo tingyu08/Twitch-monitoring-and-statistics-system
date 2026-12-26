@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 ZP（DOC-4）：86 操作 500 全掃真回應驗證。
+ * 86 操作 500 全掃真回應驗證。
  *
  * 做法：mock cookie-parser 使其 middleware 同步拋錯——它掛在全部
  * 路由與限流之前（app.ts），每個操作都會經全域 error handler 回

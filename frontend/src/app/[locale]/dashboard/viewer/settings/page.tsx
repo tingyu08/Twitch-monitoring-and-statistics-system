@@ -1,6 +1,6 @@
 "use client";
 
-// 第 6 輪審查 VX（QUA-8）：狀態機/抓取/畫面拆至
+// 狀態機/抓取/畫面拆至
 // features/viewer-settings 的 hooks 與子元件，本頁只組裝，行為不變。
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -28,7 +28,7 @@ export default function ViewerSettingsPage() {
   // 狀態訊息改走 settings.dataManagement.* 翻譯，en 語系不再顯示中文。
   // 原始 setMessage 直接傳給各 hook，清除計時留在各操作原位。
   const [message, setMessage] = useState<SettingsMessage | null>(null);
-  // ADB：待處理刪除橫幅卸載且焦點在橫幅內時的焦點去向（h1 常駐有名稱）。
+  // 待處理刪除橫幅卸載且焦點在橫幅內時的焦點去向（h1 常駐有名稱）。
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   const { source, dataSummary, isLoading: privacyLoading } = usePrivacyData(user, loading);
@@ -59,7 +59,7 @@ export default function ViewerSettingsPage() {
   }
 
   const viewerUser = isViewer(user) ? user : null;
-  // ACU：刪除失敗訊息在對話框開著時只進對話框（頁面橫幅在
+  // 刪除失敗訊息在對話框開著時只進對話框（頁面橫幅在
   // aria-modal 外 inert）；對話框關閉後同一則改走頁面橫幅。
   const dialogMessage =
     deletion.showDeleteModal && message?.scope === "deleteDialog" ? message : null;
@@ -93,7 +93,7 @@ export default function ViewerSettingsPage() {
       </header>
 
       <div className="max-w-4xl mx-auto px-4 py-8">
-        {/* ACU：常駐雙 live region（SettingsMessageBanner），
+        {/* 常駐雙 live region（SettingsMessageBanner），
             放在 space-y 外避免空 region 撐出間距 */}
         <SettingsMessageBanner message={pageMessage} className="mb-6" />
         <div className="space-y-6">

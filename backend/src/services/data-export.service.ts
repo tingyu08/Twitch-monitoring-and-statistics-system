@@ -4,7 +4,7 @@
  *
  * Story 2.5: 觀眾隱私與授權控制
  *
- * AEF（rescore-2 #1）拆分：任務生命週期在 data-export.jobs、檔案生成在
+ * 拆分：任務生命週期在 data-export.jobs、檔案生成在
  * data-export.files / .stats-files / .streamer、README/ZIP 在
  * data-export.archive、清理在 data-export.cleanup、共用常數/型別/串流
  * 寫檔在 data-export.shared。本檔保留公開 API 與既有 private 方法名

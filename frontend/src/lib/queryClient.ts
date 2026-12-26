@@ -28,7 +28,7 @@ export const queryClient = new QueryClient({
       refetchOnMount: false,
     },
     mutations: {
-      // 第 6 輪審查 UH：mutation 多為 POST，自動重送可能重複建立/扣款，預設不重試。
+      // mutation 多為 POST，自動重送可能重複建立/扣款，預設不重試。
       retry: 0,
     },
   },

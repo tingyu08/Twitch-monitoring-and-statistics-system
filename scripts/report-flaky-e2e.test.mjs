@@ -1,4 +1,4 @@
-// 第 6 輪審查 AEB：flaky 解析的單元測試（audit job 以 node --test 跑，
+// flaky 解析的單元測試（audit job 以 node --test 跑，
 // 比照 audit-production-deps.test.mjs）。Playwright json reporter 的
 // flaky 標記在 suites[].specs[].tests[].status === "flaky"，suites 可巢狀。
 import assert from "node:assert/strict";

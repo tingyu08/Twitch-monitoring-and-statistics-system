@@ -1,10 +1,10 @@
 /**
- * Data Export 實況主身分資料（AEF #30）：登入同時建立 Viewer 與
+ * Data Export 實況主身分資料：登入同時建立 Viewer 與
  * Streamer 兩列、刪帳一併處理，匯出比照納入實況主側本人資料。
  * 排除（README 明記）：收到的 Cheer 明細（第三方 userName/message）、
  * 自己頻道 clip 的 creatorId/creatorName（第三方）、StreamMetric 與
  * ChannelHourlyStat（分鐘/小時級頻道聚合，每日聚合已匯出）。
- * AEQ #57 phase 1：channel_daily_stats 已停寫並在 schema 標 @@ignore，
+ * phase 1：channel_daily_stats 已停寫並在 schema 標 @@ignore，
  * 但刪表（phase 2）前歷史列仍是本人資料，匯出暫以 raw SQL 保留；
  * phase 2 刪表同批須移除此 raw 查詢並改輸出空陣列。
  */
@@ -74,7 +74,7 @@ async function fetchStreamerExportData(streamerId: string, twitchUserId: string 
         updatedAt: true,
       },
     }),
-    // AEQ #57 phase 1：見檔頭。date::timestamp 讓現行 timestamp 與
+    // phase 1：見檔頭。date::timestamp 讓現行 timestamp 與
     // phase 2 的 date 型別都回傳同一種 Date，JSON 形狀不變。
     prisma.$queryRaw<ChannelDailyStatExportRow[]>`
       SELECT d."channelId", d.date::timestamp AS date, d."streamSeconds",
@@ -224,7 +224,7 @@ function buildStreamerExport(data: StreamerExportData) {
           twitchUserId: profile.twitchUserId,
           displayName: profile.displayName,
           avatarUrl: profile.avatarUrl,
-          // AEQ #57：email 已停讀寫且既有值已清除；保留鍵維持匯出形狀。
+          // email 已停讀寫且既有值已清除；保留鍵維持匯出形狀。
           email: null,
           createdAt: profile.createdAt,
           updatedAt: profile.updatedAt,
@@ -283,7 +283,7 @@ function buildStreamerExport(data: StreamerExportData) {
     clips: clips.map(clipRow),
     clipsCreatedByMe: clipsCreated.map(clipRow),
     cheerDailyAggs: cheerDailyAggs.map((row) => ({
-      // AEQ #57：cheer_daily_agg.date phase 2 由 String 轉 date；
+      // cheer_daily_agg.date phase 2 由 String 轉 date；
       // 匯出固定 YYYY-MM-DD，兩種型別輸出一致。
       date: exportDateKey(row.date),
       totalBits: row.totalBits,

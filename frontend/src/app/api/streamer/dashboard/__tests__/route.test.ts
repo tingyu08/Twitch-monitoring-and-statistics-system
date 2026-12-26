@@ -1,4 +1,4 @@
-// 第 6 輪審查 BX：上游失敗要留 server log，但不能記 cookie/body。
+// 上游失敗要留 server log，但不能記 cookie/body。
 jest.mock("next/server", () => ({
   NextResponse: {
     json: jest.fn(
@@ -53,7 +53,7 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     const response = (await GET(makeRequest())) as unknown as { status: number };
 
     expect(response.status).toBe(500);
-    // ABL：四支全失敗，未選中的三支併入同一筆 log
+    // 四支全失敗，未選中的三支併入同一筆 log
     expect(errorSpy).toHaveBeenCalledWith("[Streamer Dashboard] Upstream request failed", {
       status: 500,
       message: "Request failed: 500",
@@ -99,8 +99,8 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 BZ：帶 cookie 的上游請求不可進 Next Data Cache
-  // 第 6 輪審查 DA：成功回應也不可進瀏覽器快取（同機換帳號會看到上一位資料）
+  // 帶 cookie 的上游請求不可進 Next Data Cache
+  // 成功回應也不可進瀏覽器快取（同機換帳號會看到上一位資料）
   it("fetches upstream with no-store and responds with no-store", async () => {
     const fetchMock = jest.fn().mockResolvedValue({
       ok: true,
@@ -122,7 +122,7 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     expect(response.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
   });
 
-  // 第 6 輪審查 DB：上游 fetch 要帶逾時 signal，逾時回 504 並留 log
+  // 上游 fetch 要帶逾時 signal，逾時回 504 並留 log
   it("passes a timeout signal upstream and maps timeouts to 504", async () => {
     const timeoutSpy = jest.spyOn(AbortSignal, "timeout");
     const fetchMock = jest.fn((_url: string, _init: { signal?: AbortSignal }) =>
@@ -168,7 +168,7 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     });
   });
 
-  // 第 6 輪審查 EY：非法 range/granularity/subsRange（含參數注入字串）
+  // 非法 range/granularity/subsRange（含參數注入字串）
   // 回 400 且不打上游，不再映射成 500
   it.each(["range=365d", "range=30d%26granularity%3Dweek", "granularity=month", "subsRange=1d"])(
     "returns 400 without calling upstream for ?%s",
@@ -190,7 +190,7 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     }
   );
 
-  // XI（ERR-3）：透傳 status（401/403/429）轉送上游 code，error 原文不轉送
+  // 透傳 status（401/403/429）轉送上游 code，error 原文不轉送
   it("passes through upstream code on 401 without leaking upstream error text", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: false,
@@ -236,7 +236,7 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     expect(response.body).toEqual({ error: "Unauthorized", code: "UNAUTHORIZED" });
   });
 
-  // XI：映射成 500 的上游錯誤不透傳 code（status/code 不自相矛盾）
+  // 映射成 500 的上游錯誤不透傳 code（status/code 不自相矛盾）
   it("maps upstream 503 to 500 INTERNAL_ERROR without passing its code", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: false,
@@ -268,7 +268,7 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  // XW：AbortSignal.timeout 的 DOMException 自帶數字 code 23，
+  // AbortSignal.timeout 的 DOMException 自帶數字 code 23，
   // 504 不可把 upstream.code 透傳出去（PASSTHROUGH 守門鎖定）
   it("maps timeout DOMException code 23 to GATEWAY_TIMEOUT, not code 23", async () => {
     global.fetch = jest.fn().mockRejectedValue(
@@ -284,7 +284,7 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
     expect(response.body).toEqual({ error: "Upstream timeout", code: "GATEWAY_TIMEOUT" });
   });
 
-  // XW：Retry-After 只在 429 轉送，403 即使上游有帶也不轉
+  // Retry-After 只在 429 轉送，403 即使上游有帶也不轉
   it("forwards Retry-After on upstream 429", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: false,
@@ -324,7 +324,7 @@ describe("GET /api/streamer/dashboard proxy logging", () => {
   });
 });
 
-// 第 6 輪審查 ABG：拆分前特徵測試，鎖成功對位、參數預設、混合失敗優先序
+// 拆分前特徵測試，鎖成功對位、參數預設、混合失敗優先序
 describe("GET /api/streamer/dashboard characterization (ABG)", () => {
   let errorSpy: jest.SpyInstance;
 
@@ -585,7 +585,7 @@ describe("GET /api/streamer/dashboard characterization (ABG)", () => {
   });
 });
 
-// 第 6 輪審查 ABL：多上游同時失敗時，未被選中的失敗也要留 log
+// 多上游同時失敗時，未被選中的失敗也要留 log
 describe("GET /api/streamer/dashboard ABL multi-failure logging", () => {
   let errorSpy: jest.SpyInstance;
 
@@ -651,7 +651,7 @@ describe("GET /api/streamer/dashboard ABL multi-failure logging", () => {
     });
   });
 
-  // ABL：兩支上游共用同一 Error 實例時，排除選中者須比對 entry 而非 reason
+  // 兩支上游共用同一 Error 實例時，排除選中者須比對 entry 而非 reason
   it("logs the other failure even when both share one Error instance", async () => {
     const shared = new Error("fetch failed");
     mockByPath({

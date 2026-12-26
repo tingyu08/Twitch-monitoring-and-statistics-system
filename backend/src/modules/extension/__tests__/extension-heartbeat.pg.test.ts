@@ -1,5 +1,5 @@
 /**
- * Extension 心跳 flush CTE 的真 PostgreSQL 整合測試（第 6 輪審查 UI）。
+ * Extension 心跳 flush CTE 的真 PostgreSQL 整合測試。
  *
  * 驗證 daily 列的取代/相加/上限語意與 lifetime 分鐘增量（floor 差）：
  * 這些都在一條 INSERT ... ON CONFLICT ... LEAST(CASE ...) 裡，mock 掉

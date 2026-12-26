@@ -13,11 +13,11 @@ jest.mock("../../../db/prisma", () => ({
   },
 }));
 
-// 第 3 輪審查 H2/M6：refresh 走共用的 token-refresh helper；遊戲搜尋走
+// H2/M6：refresh 走共用的 token-refresh helper；遊戲搜尋走
 // twurpleAuthService 的 app provider。兩個都在此 mock。
 jest.mock("../../../services/token-refresh", () => ({
   refreshAndPersistToken: jest.fn(),
-  // VK（ERR-5）：照真邏輯以型別判斷
+  // 照真邏輯以型別判斷
   isRefreshTokenInvalidError: (error: unknown) =>
     error instanceof jest.requireActual("../../../utils/errors").RefreshTokenInvalidError,
 }));
@@ -147,7 +147,7 @@ describe("StreamerSettingsService", () => {
   });
 
   describe("getChannelInfo", () => {
-    // 第 6 輪審查 CP N2：沒有 active token 要丟 TwitchReauthRequiredError（403），不是 null（404）。
+    // 沒有 active token 要丟 TwitchReauthRequiredError（403），不是 null（404）。
     it("throws TwitchReauthRequiredError when streamer has no active token", async () => {
       (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({
         id: "streamer-1",
@@ -163,7 +163,7 @@ describe("StreamerSettingsService", () => {
       });
       expect(logger.warn).toHaveBeenCalledWith(
         "StreamerSettings",
-        // 第 6 輪審查 EH：streamerId 以 hashLogId 記錄，不得出現明文
+        // streamerId 以 hashLogId 記錄，不得出現明文
         expect.not.stringContaining("streamer-1")
       );
       expect(fetchMock).not.toHaveBeenCalled();
@@ -311,7 +311,7 @@ describe("StreamerSettingsService", () => {
       await expect(promise).rejects.toThrow(
         "Token expired and refresh failed. Please re-authenticate."
       );
-      // 第 6 輪審查 CP N2：暫時性刷新失敗不是授權失效，維持一般錯誤（500）。
+      // 暫時性刷新失敗不是授權失效，維持一般錯誤（500）。
       await expect(promise).rejects.not.toBeInstanceOf(TwitchReauthRequiredError);
 
       expect(prisma.twitchToken.update).not.toHaveBeenCalled();
@@ -325,7 +325,7 @@ describe("StreamerSettingsService", () => {
       await expect(promise).rejects.toThrow(
         "Token expired and refresh failed. Please re-authenticate."
       );
-      // 第 6 輪審查 CP N2：refresh token 已死 → 需要重新授權。
+      // refresh token 已死 → 需要重新授權。
       await expect(promise).rejects.toBeInstanceOf(TwitchReauthRequiredError);
 
       expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
@@ -335,7 +335,7 @@ describe("StreamerSettingsService", () => {
     });
   });
 
-  // AAR：標記 superseded（別路徑已換新 pair）回 generic 暫時錯誤，
+  // 標記 superseded（別路徑已換新 pair）回 generic 暫時錯誤，
   // 不誤報重新授權；刷新期間被 REVOKED 回重新授權 403。
   it("does not demand reauth when the invalid mark is superseded (AAR)", async () => {
     fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 401 }));
@@ -395,7 +395,7 @@ describe("StreamerSettingsService", () => {
             tags: ["rpg"],
             broadcaster_language: "en",
           }),
-          signal: expect.any(AbortSignal), // 第 6 輪審查 FT
+          signal: expect.any(AbortSignal), // FT
         })
       );
     });
@@ -417,7 +417,7 @@ describe("StreamerSettingsService", () => {
       );
     });
 
-    // 第 6 輪審查 CG N3：gameId "" 要原樣送給 Twitch（game_id: "" 代表移除分類）。
+    // gameId "" 要原樣送給 Twitch（game_id: "" 代表移除分類）。
     it("forwards empty gameId to Twitch to clear the category", async () => {
       fetchMock.mockResolvedValue(mockResponse({ ok: true, status: 204 }));
 
@@ -435,7 +435,7 @@ describe("StreamerSettingsService", () => {
       );
 
       const promise = service.updateChannelInfo("streamer-1", { title: "bad" });
-      // 第 6 輪審查 BK N5：Twitch 4xx 內容錯誤要包成可辨識的 BadRequestError。
+      // Twitch 4xx 內容錯誤要包成可辨識的 BadRequestError。
       await expect(promise).rejects.toBeInstanceOf(BadRequestError);
       await expect(promise).rejects.toMatchObject({
         message: "Twitch API error: 400",
@@ -450,7 +450,7 @@ describe("StreamerSettingsService", () => {
       );
     });
 
-    // 第 6 輪審查 CP N2：刷新成功後 Twitch 仍回 401（如缺 scope）→ 需要重新授權。
+    // 刷新成功後 Twitch 仍回 401（如缺 scope）→ 需要重新授權。
     it("throws TwitchReauthRequiredError when Twitch still returns 401 after refresh", async () => {
       fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 401 }));
 
@@ -530,7 +530,7 @@ describe("StreamerSettingsService", () => {
       const result = await service.searchGames("elden ring");
 
       expect(result).toEqual([{ id: "1", name: "Elden Ring", boxArtUrl: "https://img/52x72.jpg" }]);
-      // ABA 接線：box art 攝入點要檢查 host 是否在前端白名單
+      // 接線：box art 攝入點要檢查 host 是否在前端白名單
       expect(warnUnknownImageHost).toHaveBeenCalledWith("boxArt", "https://img/52x72.jpg");
       expect(mockGetAppAccessToken).toHaveBeenCalledTimes(2);
       expect(mockGetAppAccessToken).toHaveBeenNthCalledWith(2, true);
@@ -541,14 +541,14 @@ describe("StreamerSettingsService", () => {
       fetchMock.mockResolvedValue(mockResponse({ ok: false, status: 503 }));
 
       await expect(service.searchGames("elden ring")).rejects.toThrow("Game search unavailable");
-      // 第 6 輪審查 NU：tsconfig lib 為 ES2020 無 Array.prototype.at，
+      // tsconfig lib 為 ES2020 無 Array.prototype.at，
       // CI Typecheck tests（tsconfig.test.json）會 TS2550 擋下部署
       expect(fetchMock.mock.calls[fetchMock.mock.calls.length - 1]?.[1].signal).toBeInstanceOf(
         AbortSignal
       );
     });
 
-    // ACC：getAppAccessToken 無自有逾時（Twurple 底層 fetch 無 signal，
+    // getAppAccessToken 無自有逾時（Twurple 底層 fetch 無 signal，
     // undici 預設約 300 秒），卡死時 handler 遠超前端 search 30 秒。
     // 取 token 卡死須在自有逾時內以 unavailable 失敗、不打 categories。
     it("times out when getting the app access token hangs (ACC)", async () => {
@@ -594,7 +594,7 @@ describe("StreamerSettingsService", () => {
       }
     });
 
-    // ACC：401 後強制換新 app token 同樣要有逾時，不可只包第一次。
+    // 401 後強制換新 app token 同樣要有逾時，不可只包第一次。
     it("times out when the forced app token refresh hangs (ACC)", async () => {
       jest.useFakeTimers();
       try {

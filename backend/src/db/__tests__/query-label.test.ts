@@ -1,5 +1,5 @@
 /**
- * AEJ（rescore-2 #9）：慢查詢 label 與 SQL 指紋歸因。
+ * 慢查詢 label 與 SQL 指紋歸因。
  */
 import { getQueryLabel, withQueryLabel } from "../query-label";
 import { buildSlowQueryKey, extractSqlFingerprint } from "../slow-query-logger";

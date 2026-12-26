@@ -9,9 +9,9 @@ type BackendEnv = {
 };
 
 /**
- * Server route handler 專用的後端 origin 解析（第 5 輪審查 AI-2）。
+ * Server route handler 專用的後端 origin 解析。
  *
- * AER（#61）：解析本體統一到 frontend/backend-url.js（與
+ * 解析本體統一到 frontend/backend-url.js（與
  * next.config.mjs rewrites、lib/backend-url 同一份順序）：
  * BACKEND_URL（server-only）→ NEXT_PUBLIC_BACKEND_URL →
  * NEXT_PUBLIC_API_BASE_URL → NEXT_PUBLIC_API_URL，origin 正規化，

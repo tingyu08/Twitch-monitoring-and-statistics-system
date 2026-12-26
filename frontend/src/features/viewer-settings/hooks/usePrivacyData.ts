@@ -27,7 +27,7 @@ export interface PrivacyDataSource {
 }
 
 /**
- * 載入設定（第 6 輪審查 VQ / ARC-6：改 useQuery；整批 Promise.all
+ * 載入設定（改 useQuery；整批 Promise.all
  * 與各項失敗各自 catch 的語意保持遷移前行為，retry:false 不自動重試，
  * staleTime 0 每次掛載重抓）。VX 拆分：維持單一 query，四項一起抓，
  * consent/pause/deletion 由各 hook 自行同步，避免改變停用時機。

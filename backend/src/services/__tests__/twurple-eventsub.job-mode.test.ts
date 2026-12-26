@@ -1,4 +1,4 @@
-// 第 6 輪審查 EJ：SESSION_WRITE_AUTHORITY=job 時 EventSub 只寫 channel.isLive，
+// SESSION_WRITE_AUTHORITY=job 時 EventSub 只寫 channel.isLive，
 // 必須條件寫入並過共用防抖，Helix 先偵測到時晚到的 EventSub 不可重複推播。
 // EVENTSUB_WRITES_SESSION 在模組載入時決定，所以獨立成一個測試檔。
 jest.mock("../../db/prisma", () => ({
@@ -100,7 +100,7 @@ describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () =>
 
     expect(db.channel.updateMany).toHaveBeenCalledWith({
       where: { id: "c1", isLive: false, isMonitored: true },
-      // TH：開台清上一場殘留 title/game/viewer，避免假 0/舊值
+      // 開台清上一場殘留 title/game/viewer，避免假 0/舊值
       data: {
         isLive: true,
         currentStreamStartedAt: startedAt,
@@ -114,7 +114,7 @@ describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () =>
     expect(broadcasts("stream.online")[0][1]).toEqual(expect.objectContaining({ notify: true }));
   });
 
-  // 第 6 輪審查 EO：停用監控後殘留訂閱的 online 事件不可寫回 isLive=true
+  // 停用監控後殘留訂閱的 online 事件不可寫回 isLive=true
   it("ignores stream.online for an unmonitored channel (review-r6-EO)", async () => {
     db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
 
@@ -155,7 +155,7 @@ describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () =>
 
     await service.handleStreamOnline("t1", { displayName: "Demo", startedAt: new Date() });
 
-    // 第 6 輪審查 EK：防抖只擋 toast；DB 已轉開台，仍以 notify:false 推狀態給前端
+    // 防抖只擋 toast；DB 已轉開台，仍以 notify:false 推狀態給前端
     expect(broadcasts("stream.online")).toHaveLength(1);
     expect(broadcasts("stream.online")[0][1]).toEqual(
       expect.objectContaining({ channelId: "c1", twitchChannelId: "t1", notify: false })
@@ -186,7 +186,7 @@ describe("TwurpleEventSubService job mode shared debounce (review-r6-EJ)", () =>
     expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
   });
 
-  // 第 6 輪審查 EU：停用頻道 offline 照常校正 isLive，但不推播、不記寬限時間
+  // 停用頻道 offline 照常校正 isLive，但不推播、不記寬限時間
   it("corrects isLive silently for an unmonitored channel offline (review-r6-EU)", async () => {
     db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
     db.channel.updateMany.mockResolvedValue({ count: 1 });

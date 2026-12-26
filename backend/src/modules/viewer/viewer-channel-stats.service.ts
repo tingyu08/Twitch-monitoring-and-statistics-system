@@ -76,7 +76,7 @@ type DailyStatAggregate = Map<
   { watchSeconds: number; messageCount: number; emoteCount: number }
 >;
 
-// AEQ（rescore-2 #56）：留言數唯一來源改為 message_daily_aggs（與同頁
+// 留言數唯一來源改為 message_daily_aggs（與同頁
 // getViewerMessageStats 同源），daily_stats 只提供 watchSeconds/emoteCount。
 // 原先兩數來自不同表：aggs 被聚合 job 以原始訊息修正、daily_stats 只有
 // flush increment 永不修正，修正過的日子同頁兩數不一致。不 fallback
@@ -193,7 +193,7 @@ async function loadChannelStats(
       },
       select: { date: true, watchSeconds: true, emoteCount: true },
     }),
-    // AEQ（#56）：留言數與 message-stats 同源（aggs）
+    // 留言數與 message-stats 同源（aggs）
     prisma.viewerChannelMessageDailyAgg.findMany({
       where: {
         viewerId,

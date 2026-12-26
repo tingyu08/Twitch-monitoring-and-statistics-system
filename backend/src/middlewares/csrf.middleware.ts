@@ -1,5 +1,5 @@
 /**
- * CSRF Origin 檢查（第 6 輪審查 AEL / rescore-2 #36）。
+ * CSRF Origin 檢查。
  *
  * 原本只靠 auth cookie 的 SameSite=Lax：同站（same-site）但跨 origin 的
  * 子網域頁面、或 Lax 例外情境仍可帶 cookie 發狀態改變請求。這裡在

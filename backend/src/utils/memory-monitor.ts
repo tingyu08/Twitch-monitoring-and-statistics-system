@@ -18,7 +18,7 @@ import { cacheManager } from "./cache-manager";
 import { logger } from "./logger";
 import { MEMORY_THRESHOLDS } from "./memory-thresholds";
 
-// WA（ARC-5）：比例/確認次數/冷卻為寬鬆欄位（非法退預設），
+// 比例/確認次數/冷卻為寬鬆欄位（非法退預設），
 // 預設值集中宣告於 config/env-schema.ts。
 
 /**

@@ -1,5 +1,5 @@
 /**
- * 效能快照比較 + 輕量負載測試（AEJ rescore-2 #9）。
+ * 效能快照比較 + 輕量負載測試（AEJ）。
  *
  *   npm run perf:capture -- --label before [--base-url http://localhost:4000]
  *   npm run perf:compare -- --before <file> --after <file>
@@ -20,7 +20,7 @@ import path from "node:path";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 
-// AEJ（rescore-2 #9）：prisma 改需要時才載入。load/self-test 不碰 DB，
+// prisma 改需要時才載入。load/self-test 不碰 DB，
 // 不該被 DATABASE_URL 等啟動驗證擋下；capture 的 table counts 才載入。
 type PrismaModule = typeof import("../src/db/prisma");
 let prismaModule: PrismaModule | null = null;
@@ -401,7 +401,7 @@ interface LoadOptions {
 }
 
 /**
- * AEJ（#9）輕量負載測試：逐 endpoint 併發施壓，門檻不過 exit 1。
+ * AEJ輕量負載測試：逐 endpoint 併發施壓，門檻不過 exit 1。
  * 錯誤率 = 非 2xx/3xx（含連線失敗）佔比百分比。
  */
 async function runLoadTest(options: LoadOptions): Promise<boolean> {
@@ -438,7 +438,7 @@ async function runLoadTest(options: LoadOptions): Promise<boolean> {
 }
 
 /**
- * AEJ：--self-test 在同程序起 ephemeral stub server 跑同一套量測，
+ * --self-test 在同程序起 ephemeral stub server 跑同一套量測，
  * 驗證腳本本身可跑（本機無 DB 起不了真後端時用）。stub 延遲固定
  * 約 5ms，這只證明量測與門檻邏輯，不代表後端效能。
  */

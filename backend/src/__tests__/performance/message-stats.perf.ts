@@ -76,7 +76,7 @@ if (!shouldRunPerfTests) {
     it("should complete Message Stats Query within threshold", async () => {
       const viewer = await prisma.viewer.findFirst();
       if (!viewer) {
-        // VY（PERF-4）：手動啟用 perf 測試卻沒資料時要失敗，不要假綠。
+        // 手動啟用 perf 測試卻沒資料時要失敗，不要假綠。
         // 確定性的防線（EXPLAIN/查詢次數）已進一般測試與 CI，這支計時
         // 型維持手動跑（test:perf），不進 CI 避免 flaky。
         throw new Error("RUN_PERF_TESTS=true 但資料庫沒有 viewer，無法量測");

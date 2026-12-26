@@ -1,5 +1,5 @@
 /**
- * Tests for job-status（第 6 輪審查 VU / ERR-2）
+ * Tests for job-status
  * 背景 job 失敗不可算成功；health detailed 依此顯示。
  */
 
@@ -121,7 +121,7 @@ describe("job-status", () => {
     expect(getJobStatusSnapshot().find((j) => j.jobName === "sync-videos")?.lastError).toBeNull();
   });
 
-  // YY：看門狗到期記 failure（succeeded=0 才判 failure 降 health），
+  // 看門狗到期記 failure（succeeded=0 才判 failure 降 health），
   // 慢輪結束的 recordJobRun 覆寫；partial 無 error 時 JOB_STUCK
   // lastError 清除、一般錯誤保留（上一支測試）。
   it("watchdog records JOB_STUCK failure and slow finish overwrites it", () => {

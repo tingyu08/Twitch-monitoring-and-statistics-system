@@ -19,7 +19,7 @@ export interface TemplateResponse {
   updatedAt: Date;
 }
 
-// 第 6 輪審查 DL N1：每位實況主模板數量上限；列表同步以此為 take 上限，避免無界查詢。
+// 每位實況主模板數量上限；列表同步以此為 take 上限，避免無界查詢。
 export const MAX_TEMPLATES_PER_STREAMER = 50;
 export const TEMPLATE_LIMIT_REACHED_CODE = "TEMPLATE_LIMIT_REACHED";
 
@@ -28,7 +28,7 @@ export class TemplateService {
    * 建立新模板
    */
   async create(streamerId: string, data: CreateTemplateDto): Promise<TemplateResponse> {
-    // 第 6 輪審查 FB：count + create 必須串行化，否則並行 create 都讀到
+    // count + create 必須串行化，否則並行 create 都讀到
     // count=49 突破上限，超出的模板在 findAll take:50 之外看不到也刪不到。
     // advisory lock 比照 data-export 先例；同 tx 內再鎖 streamer 資格，
     // 刪帳 commit 後寫入的模板（含直播標題等個資）不會殘留在匿名列上。
@@ -44,7 +44,7 @@ export class TemplateService {
           );
         }
 
-        // 第 6 輪審查 DL N1：先 count，已達上限即拒絕（controller 回 400 + 穩定 code）。
+        // 先 count，已達上限即拒絕（controller 回 400 + 穩定 code）。
         const existingCount = await tx.streamerSettingTemplate.count({
           where: { streamerId },
         });
@@ -80,7 +80,7 @@ export class TemplateService {
     const templates = await prisma.streamerSettingTemplate.findMany({
       where: { streamerId },
       orderBy: { createdAt: "desc" },
-      // 第 6 輪審查 DL N1：列表不分頁，以建立上限為 take 上限。
+      // 列表不分頁，以建立上限為 take 上限。
       take: MAX_TEMPLATES_PER_STREAMER,
     });
 
@@ -106,7 +106,7 @@ export class TemplateService {
     streamerId: string,
     data: UpdateTemplateDto
   ): Promise<TemplateResponse | null> {
-    // 第 6 輪審查 FB：where 同時帶 id + streamerId 一條語句完成歸屬檢查
+    // where 同時帶 id + streamerId 一條語句完成歸屬檢查
     // 與更新，不先 findFirst（先查再寫有競態）；不存在/不屬於本人/已被
     // 並行刪除都回 null（上層轉 404），不再丟 P2025 變 500。
     try {
@@ -135,7 +135,7 @@ export class TemplateService {
    * 刪除模板
    */
   async delete(id: string, streamerId: string): Promise<boolean> {
-    // 第 6 輪審查 FB：同 update，一條語句帶歸屬條件；並行刪除同一個
+    // 同 update，一條語句帶歸屬條件；並行刪除同一個
     // 模板時第二個請求回 false（404）而非 P2025 變 500。
     try {
       await prisma.streamerSettingTemplate.delete({

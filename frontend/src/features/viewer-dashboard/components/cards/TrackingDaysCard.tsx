@@ -17,9 +17,9 @@ export const TrackingDaysCard = React.forwardRef<
   const t = useTranslations("footprint");
   const locale = useLocale();
 
-  // 第 3 輪審查 L1：startDate 是每日統計的 UTC 午夜（firstWatchedAt 來自
+  // L1：startDate 是每日統計的 UTC 午夜（firstWatchedAt 來自
   // dailyStatsAgg._min.date）；不指定時區時 UTC 以西的使用者會早一天。
-  // ADJ：原 try/catch 是死碼（Invalid Date 不 throw、照印假值），
+  // 原 try/catch 是死碼（Invalid Date 不 throw、照印假值），
   // 改 formatDateOrDash 擋壞字串/非字串（lifetime-stats 守衛未驗
   // firstWatchedAt 型別）。
   const startedText = formatDateOrDash(startDate, locale, "UTC");

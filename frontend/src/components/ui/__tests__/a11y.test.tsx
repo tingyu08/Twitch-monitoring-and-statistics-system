@@ -1,5 +1,5 @@
 /**
- * 自動無障礙檢查（第 6 輪審查 AEN，rescore-2 #43）。
+ * 自動無障礙檢查。
  *
  * 以 axe-core 對關鍵共用元件跑 WCAG 規則（jsdom 內執行，color-contrast
  * 因 jsdom 無版面計算會被 axe 自動標 incomplete 而非 violation，色對比

@@ -7,7 +7,7 @@ import { ChartError } from "../charts/ChartStates";
 import { streamerDashboardKeys } from "../hooks/useChartData";
 import * as streamerApi from "@/lib/api/streamer";
 
-// 每個 render 一個全新 QueryClient；retryDelay 0 讓錯誤重試不等待（UH）
+// 每個 render 一個全新 QueryClient；retryDelay 0 讓錯誤重試不等待
 function FreshQueryClient({ children }: { children: ReactNode }) {
   const [client] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } })
@@ -111,7 +111,7 @@ describe("StreamSummaryCards", () => {
 
     // Wait for error state to be set and loading to complete
     await waitFor(() => {
-      // VV（ERR-4）：不再直接顯示 error.message，改在地化（mock t 回鍵名）
+      // 不再直接顯示 error.message，改在地化（mock t 回鍵名）
       expect(screen.getByText(/generic/)).toBeInTheDocument();
     });
 
@@ -160,7 +160,7 @@ describe("StreamSummaryCards", () => {
       // 檢查是否有 "估算" 文字
       expect(screen.getAllByText(/estimated/).length).toBeGreaterThan(0);
     });
-    // ACA：StatCard 估算徽章淺色 yellow-400 疊 yellow-900/30 約 1.1:1，
+    // StatCard 估算徽章淺色 yellow-400 疊 yellow-900/30 約 1.1:1，
     // 鎖淺/深 token 且無裸舊 token
     const badge = screen.getAllByText(/estimated/)[0];
     expect(badge).toHaveClass("bg-yellow-50", "text-yellow-800");
@@ -279,7 +279,7 @@ describe("StreamSummaryCards", () => {
       expect(screen.getByText("noStreamData")).toBeInTheDocument();
       expect(screen.getByText(/summary.dataSyncing/i)).toBeInTheDocument();
     });
-    // ACA：dataSyncing 徽章淺色 yellow-500 疊 yellow-900/20 約 1.4:1
+    // dataSyncing 徽章淺色 yellow-500 疊 yellow-900/20 約 1.4:1
     const badge = screen.getByText(/summary.dataSyncing/i);
     expect(badge).toHaveClass("bg-yellow-50", "text-yellow-800");
     expect(badge).toHaveClass("dark:bg-yellow-900/20", "dark:text-yellow-500");
@@ -295,7 +295,7 @@ describe("StreamSummaryCards", () => {
     await waitFor(() => {
       expect(screen.getByText(/generic/)).toBeInTheDocument();
     });
-    // ACD：錯誤區裸 red-400 疊 red-900/20 淺色約 1.8:1；重試鈕補 text-white
+    // 錯誤區裸 red-400 疊 red-900/20 淺色約 1.8:1；重試鈕補 text-white
     const alert = screen.getByRole("alert");
     expect(alert).toHaveClass(
       "bg-red-50",
@@ -375,7 +375,7 @@ describe("StreamSummaryCards", () => {
     await waitFor(() => {
       expect(screen.getByText("10.5")).toBeInTheDocument();
     });
-    // ACJ：恢復後 role 不殘留在 StatCards grid 上，且錯誤節點
+    // 恢復後 role 不殘留在 StatCards grid 上，且錯誤節點
     // 真的離開 document（key 重掛，非沿用同一節點改內容）
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(errorNode).not.toBeInTheDocument();
@@ -399,7 +399,7 @@ describe("StreamSummaryCards", () => {
     const alerts = screen.getAllByRole("alert");
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toHaveTextContent(/generic/);
-    // ACJ：硬編 aria-live 已移除，否則非持有者仍是 live region
+    // 硬編 aria-live 已移除，否則非持有者仍是 live region
     expect(alerts[0]).not.toHaveAttribute("aria-live");
     expect(screen.getByText("chart boom").closest("[role]")).toBeNull();
   });

@@ -17,7 +17,7 @@ import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { computeFinalAvgViewers, finalAvgViewersData } from "../stream-session-avg";
 
-// 第 6 輪審查 BM：session 結束時用 stream_metrics 真平均取代 EMA 近似
+// session 結束時用 stream_metrics 真平均取代 EMA 近似
 describe("stream-session-avg", () => {
   const aggregate = prisma.streamMetric.aggregate as jest.Mock;
 

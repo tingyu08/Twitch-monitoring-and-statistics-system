@@ -1,5 +1,5 @@
 /**
- * Content script heartbeat tests（第 6 輪審查 DA）。
+ * Content script heartbeat tests。
  *
  * content script 在 import 時就以 window.location 決定行為並啟動計時器，
  * 所以每個測試都先裝好 window / document / chrome mock 再重新 import。
@@ -40,7 +40,7 @@ function installGlobals(): void {
   });
   vi.stubGlobal("document", {
     querySelector: vi.fn(() => ({ paused: false, ended: false, readyState: 4 })),
-    // 第 6 輪審查 FC：預設前台，背景案例在測試內改這個屬性
+    // 預設前台，背景案例在測試內改這個屬性
     visibilityState: "visible",
   });
 }
@@ -65,7 +65,7 @@ describe("content script heartbeat (DA)", () => {
     vi.resetModules();
   });
 
-  // 第 6 輪審查 ES：background 以 ping 探測存活，content script 需回應
+  // background 以 ping 探測存活，content script 需回應
   it("answers the background liveness ping", async () => {
     await importContent();
     if (!pingListener) throw new Error("no ping listener registered");
@@ -95,7 +95,7 @@ describe("content script heartbeat (DA)", () => {
     });
   });
 
-  // 第 6 輪審查 FC：背景分頁不送 heartbeat（只追蹤前台標籤）
+  // 背景分頁不送 heartbeat（只追蹤前台標籤）
   it("does not send heartbeats while the tab is hidden", async () => {
     (document as { visibilityState: string }).visibilityState = "hidden";
     await importContent();
@@ -157,10 +157,10 @@ describe("content script heartbeat (DA)", () => {
   });
 });
 
-// 第 6 輪審查 DH：dashboard 分頁的 token 同步 / 登出在 extension context 失效時
+// dashboard 分頁的 token 同步 / 登出在 extension context 失效時
 // 不可無聲遺失，要通知網頁 BMAD_EXTENSION_STALE。
 describe("content script dashboard bridge (DH)", () => {
-  // 第 6 輪審查 DT：改用 README 列出的正式網域
+  // 改用 README 列出的正式網域
   const DASHBOARD_ORIGIN = "https://twitch-monitoring-and-statistics-sy.vercel.app";
 
   let dashRuntime: {
@@ -180,7 +180,7 @@ describe("content script dashboard bridge (DH)", () => {
   function installDashboardGlobals(): void {
     dashRuntime = {
       id: "ext-id",
-      onMessage: { addListener: vi.fn() }, // 第 6 輪審查 ES：存活 ping listener
+      onMessage: { addListener: vi.fn() }, // 存活 ping listener
       sendMessage: vi.fn(
         (_message: unknown, callback?: (response?: { success?: boolean }) => void) => {
           if (callback) {
@@ -267,7 +267,7 @@ describe("content script dashboard bridge (DH)", () => {
     expect(postedTypes()).toEqual(["BMAD_EXTENSION_STALE"]);
   });
 
-  // 第 6 輪審查 PA：背景回 success:false 不得回報同步成功
+  // 背景回 success:false 不得回報同步成功
   it("posts SYNC_FAILED (not STALE) when SYNC_TOKEN response is success:false (PA/PX)", async () => {
     await importContent();
     fakeWindow.postMessage.mockClear();
@@ -336,7 +336,7 @@ describe("content script dashboard bridge (DH)", () => {
     expect(fakeWindow.removeEventListener).toHaveBeenCalledWith("message", handler);
   });
 
-  // 第 6 輪審查 DT：未列於 README 的 ...-system.vercel.app 不得掛 token bridge
+  // 未列於 README 的 ...-system.vercel.app 不得掛 token bridge
   it("does not register the bridge on the unlisted ...-system.vercel.app origin", async () => {
     const unlisted = "https://twitch-monitoring-and-statistics-system.vercel.app";
     fakeWindow.location.hostname = new URL(unlisted).hostname;

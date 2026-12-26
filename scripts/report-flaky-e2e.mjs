@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 第 6 輪審查 AEB（rescore-2 #48）：CI retries 降為 1 後，flaky（第一次
+// CI retries 降為 1 後，flaky（第一次
 // 失敗、重試通過）不能被重試藏起來。解析 Playwright json reporter 輸出，
 // 把 status=flaky 的 test 印成 ::warning:: annotation 並寫入
 // GITHUB_STEP_SUMMARY。檔案不存在或解析失敗時印警告而非當成「無 flaky」

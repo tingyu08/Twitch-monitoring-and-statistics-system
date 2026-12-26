@@ -321,7 +321,7 @@ export class ViewerPrivacyController {
 
       // 檢查檔案是否存在
       if (!fs.existsSync(job.downloadPath)) {
-        // updateMany 帶擁有者條件，刪帳 tx 並行刪列時不丟 P2025 變 500（ZX：移 service）
+        // updateMany 帶擁有者條件，刪帳 tx 並行刪列時不丟 P2025 變 500（移 service）
         await dataExportService.markExportJobFileMissing({ jobId: job.id, viewerId: viewer.id });
         sendError(res, 404, "NOT_FOUND", "匯出檔案不存在，請重新匯出");
         return;
@@ -359,7 +359,7 @@ export class ViewerPrivacyController {
       const result = await accountDeletionService.requestDeletion(viewer.id);
 
       if (!result.success) {
-        // VU（ERR-3）：scheduledAt 移入 details，統一 { error, code, details? }
+        // scheduledAt 移入 details，統一 { error, code, details? }
         sendError(res, 400, "BAD_REQUEST", result.message, {
           scheduledAt: result.scheduledAt,
         });
@@ -609,7 +609,7 @@ export class ViewerPrivacyController {
         return;
       }
 
-      // ZX：五支循序查詢移入 service，controller 只做 HTTP 層
+      // 五支循序查詢移入 service，controller 只做 HTTP 層
       res.json(await getViewerDataSummary(viewer.id));
     } catch (error) {
       logger.error("ViewerPrivacy", "獲取資料統計失敗:", error);

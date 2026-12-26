@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { viewerApi, type FollowedChannel } from "@/lib/api/viewer";
 import { buildListenChannelsPayload } from "./viewerDashboard.helpers";
 
-// 第 6 輪審查 ZV：自 viewer/page.tsx 抽出，去重 key 與失敗還原守衛不變。
+// 自 viewer/page.tsx 抽出，去重 key 與失敗還原守衛不變。
 export function useListenChannelsNotification(channelList: FollowedChannel[]) {
   const lastNotifiedChannelsRef = useRef<string>("");
 
@@ -23,7 +23,7 @@ export function useListenChannelsNotification(channelList: FollowedChannel[]) {
 
     /* istanbul ignore next */
     if (liveChannels.length > 0) {
-      // 第 6 輪審查 BO N4：setListenChannels 失敗時（網路錯誤 / 非 2xx）回傳 null，
+      // setListenChannels 失敗時（網路錯誤 / 非 2xx）回傳 null，
       // 成功一律是 { success: true, ... }。失敗要還原去重 key，下次輪詢才會重送；
       // 只在 key 仍是本次值時還原，避免蓋掉等待期間已送出的較新清單。
       const result = await viewerApi.setListenChannels(liveChannels);

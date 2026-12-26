@@ -1,11 +1,11 @@
 /**
- * redis-client.ts 真 Redis 整合測試（第 6 輪審查 WJ / TEST-8）。
+ * redis-client.ts 真 Redis 整合測試。
  *
  * 以前 redis-client.test.ts 全 mock ioredis，7 段 Lua（merge、tag add、
  * bump begin/end/無 phase、fill 版本比對、release lock）從未真的執行，
  * 語法錯也不會紅。本檔比照 pg 整合測試模式：TEST_REDIS_URL 未設就
  * describe.skip；有設就代表預期能連，連不上直接 fail 不 skip。
- * CI 接線（redis:7 service + TEST_REDIS_URL）由協調者加進 ci.yml，
+ * 接線（redis:7 service + TEST_REDIS_URL）由協調者加進 ci.yml，
  * 只設 TEST_REDIS_URL、不要在 job 層設 REDIS_URL，否則其他測試行為會變。
  *
  * 注意：initRedis 首次連線必 INCR 共用世代 key bmad:cache-gen，

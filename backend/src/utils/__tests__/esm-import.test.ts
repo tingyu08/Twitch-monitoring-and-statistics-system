@@ -60,7 +60,7 @@ describe("esm-import helpers", () => {
     expect(fakeImport).toHaveBeenCalledTimes(1);
   });
 
-  // 第 6 輪審查 VW：載入失敗不快取 rejected promise，下一次重新載入
+  // 載入失敗不快取 rejected promise，下一次重新載入
   it("does not cache a rejected import; next call retries", async () => {
     const { mod, fakeImport } = await loadWithFakeImport();
     fakeImport

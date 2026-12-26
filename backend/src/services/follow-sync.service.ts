@@ -1,16 +1,16 @@
 /**
- * 追蹤名單同步核心（第 6 輪審查 UF）
+ * 追蹤名單同步核心
  *
  * cron 版（SyncUserFollowsJob 每小時）與登入版（triggerFollowSyncForUser）
  * 原本各有一份近乎重複的實作且行為分歧，合併至此。cron 入口留在
  * jobs/sync-user-follows.job.ts 當薄包裝（token 取得方式、統計/熔斷/
- * 孤兒清理/EventSub）；登入版 trigger 已於 WI（ARC-7）移入本檔，
- * auth.service 不再需要 import jobs 的 ARC-2 例外。
+ * 孤兒清理/EventSub）；登入版 trigger 已移入本檔，
+ * auth.service 不再需要 import jobs 的分層例外。
  *
  * 合併時統一的行為：
  * - 先讀 DB 既有追蹤、再抓 Twitch（OJ 競態修正，順序不可變），
  *   fetchFollows 必須是函式，由核心讀完 DB 才呼叫。
- * - 清單先全域去重；followedAt 未變的既有追蹤不 upsert（TP）。
+ * - 清單先全域去重；followedAt 未變的既有追蹤不 upsert。
  * - 每 200 筆分塊查頻道/streamer 與寫入；無資料不開頻道交易。
  * - 擁有者已刪除/匿名化即停止：不建頻道、不寫追蹤、不刪除、
  *   不排摘要刷新（先判斷匿名化，再判斷清單完整性）。
@@ -177,10 +177,10 @@ export interface SyncFollowsForOwnerResult {
   fetchedCount: number;
   /** 擁有者已刪除/匿名化而停止同步（未刪除、未排摘要刷新） */
   ownerIneligible: boolean;
-  /** AEX #29：collectionPaused 暫停收集而略過同步（未抓 Twitch、未刪既有追蹤） */
+  /** collectionPaused 暫停收集而略過同步（未抓 Twitch、未刪既有追蹤） */
   collectionPaused: boolean;
   /**
-   * AES（rescore-2 #67）：整批 upsert 失敗或找不到頻道而未寫入的
+   * 整批 upsert 失敗或找不到頻道而未寫入的
    * 追蹤筆數。>0 代表部分失敗，呼叫端不可記成功；下輪同步冪等
    * 重跑同一批（withDbRetry 已先重試）。尾段刪除照常：失敗批的
    * 既有追蹤已在 planChunkWrites 移出刪除集合，不會誤刪。
@@ -198,21 +198,21 @@ export interface SyncFollowsForOwnerOptions {
    */
   fetchFollows: () => Promise<{ items: FollowedChannel[]; status: FollowedChannelsStatus }>;
   /**
-   * 排摘要刷新。VY（PERF-2）：只在本次真的嘗試寫入（新建頻道/追蹤
+   * 排摘要刷新。只在本次真的嘗試寫入（新建頻道/追蹤
    * upsert/刪除）或 forceSummaryRefresh 時呼叫一次；追蹤沒變的每小時
    * 同步不再無條件排摘要重建。已嘗試寫入後中途拋錯也會呼叫後再往上
    * 拋。擁有者匿名化時不呼叫。
    */
   onFollowsWritten: () => void;
   /**
-   * VY：無差異也強制排摘要刷新。摘要刷新失敗放棄或程序在 commit 後
+   * 無差異也強制排摘要刷新。摘要刷新失敗放棄或程序在 commit 後
    * 當機時，gate 後的下一輪看不到差異、不會自行補排；呼叫端應定期
    * （如 cron 每 24 小時、登入路徑）強制一次當兜底。
    */
   forceSummaryRefresh?: boolean;
 }
 
-// 第 6 輪審查 XQ（QUA-1）：syncFollowsForOwner 原 334 行、complexity 32，
+// syncFollowsForOwner 原 334 行、complexity 32，
 // 拆為下列 helper，主函式只留編排（chunk 迴圈、break、尾段複查/刪除、
 // notifyWritten）。逐字搬移：await 順序、Map 跨 chunk 累積與 tx 內
 // mutation、wrote 標記時點、錯誤吞/拋語意均與拆分前一致。
@@ -307,7 +307,7 @@ function planChunkWrites(
     const existingFollow = existingFollowMap.get(follow.broadcasterId);
     if (existingFollow) {
       existingFollowMap.delete(follow.broadcasterId);
-      // 第 6 輪審查 TP：日期沒變就不 upsert，避免每小時鎖全部既有追蹤列
+      // 日期沒變就不 upsert，避免每小時鎖全部既有追蹤列
       if (existingFollow.followedAt?.getTime() !== follow.followedAt.getTime()) {
         followsToUpsert.push(follow);
       }
@@ -330,7 +330,7 @@ function planChunkWrites(
         channelUrl: `https://www.twitch.tv/${follow.broadcasterLogin}`,
       });
     } else if (!channel.isMonitored) {
-      // 第 5 輪審查 AQ：cleanup 競態可能把仍被追蹤的頻道設成
+      // cleanup 競態可能把仍被追蹤的頻道設成
       // isMonitored=false，既有 follow 也要恢復監控，否則永久不監控。
       channelIdsToEnable.add(channel.id);
     }
@@ -455,11 +455,11 @@ async function writeChannelsAndStreamers(params: {
       }
 
       if (channelIdsToEnable.size > 0) {
-        // 第 6 輪審查 EC：重新啟用時清空 lastLiveCheckAt，讓
+        // 重新啟用時清空 lastLiveCheckAt，讓
         // update-live-status 下一輪就查（首次發現只寫 DB，不推開台 toast）。
-        // 第 6 輪審查 EO：一併重設直播快取，萬一停用期間被寫成殭屍
+        // 一併重設直播快取，萬一停用期間被寫成殭屍
         // isLive=true，首查才不會被當成「下播」推播。
-        // 第 6 輪審查 EV：只重設真的停用中的列，避免清掉剛被別的路徑
+        // 只重設真的停用中的列，避免清掉剛被別的路徑
         // 啟用、正在開台的頻道直播快取（先讀後寫競態）。
         await tx.channel.updateMany({
           where: { id: { in: Array.from(channelIdsToEnable) }, isMonitored: false },
@@ -496,7 +496,7 @@ async function upsertChunkFollows(params: {
   for (const follow of followsToUpsert) {
     const channel = existingChannelMap.get(follow.broadcasterId);
     if (!channel) {
-      // AES：靜默遺失同樣計入 writeFailures，不可假成功
+      // 靜默遺失同樣計入 writeFailures，不可假成功
       writeFailures++;
       logger.warn("Jobs", `找不到頻道 ${follow.broadcasterLogin}，跳過追蹤記錄建立`);
       continue;
@@ -505,17 +505,17 @@ async function upsertChunkFollows(params: {
   }
 
   for (const batch of chunkArray(followRows, FOLLOW_UPSERT_BATCH_SIZE)) {
-    // SO：DO UPDATE 同批重複 channelId 會 21000，先去重保留最後一筆
+    // DO UPDATE 同批重複 channelId 會 21000，先去重保留最後一筆
     const rows = Array.from(new Map(batch.map((f) => [f.channelId, f])).values()).map(
       (followData) =>
         Prisma.sql`(${randomUUID()}::text, ${ownerId}::text, ${ownerType}::text, ${followData.channelId}::text, ${followData.followedAt}::timestamptz)`
     );
-    // VY：嘗試寫入前就標記；insertedCount=0 可能只是 retry 時被
+    // 嘗試寫入前就標記；insertedCount=0 可能只是 retry 時被
     // IS DISTINCT guard 擋下（第一次已 commit），仍須排刷新。rows 建構
     // 拋錯時不標記（XQ 辯論：callback 才與原時點嚴格等價）。
     markWrote();
     try {
-      // 第 6 輪審查 EV：每批在 tx 內先 FOR SHARE 鎖追蹤擁有者列檢查
+      // 每批在 tx 內先 FOR SHARE 鎖追蹤擁有者列檢查
       // 資格（M6 invariant），刪帳已 commit 就整批跳過並停止同步，
       // 避免替匿名化使用者重建追蹤清單且永久殘留。retry 包整個 tx。
       const insertedCount = await withDbRetry(() =>
@@ -547,7 +547,7 @@ async function upsertChunkFollows(params: {
       }
       followsCreated += Number(insertedCount);
     } catch (error) {
-      // AES（#67）：整批失敗計入 writeFailures 反映 job 狀態，
+      // 整批失敗計入 writeFailures 反映 job 狀態，
       // 不再只 warn 假成功；其餘批次照常寫入（partial）。
       writeFailures += rows.length;
       logger.warn(
@@ -578,7 +578,7 @@ export async function syncFollowsForOwner(
   };
   let wrote = false;
 
-  // VY（PERF-2）：wrote 為真（或呼叫端強制）才排摘要刷新。wrote 在
+  // wrote 為真（或呼叫端強制）才排摘要刷新。wrote 在
   // 「嘗試寫入前」就設：commit 成功但回應遺失時 retry 會被 IS DISTINCT
   // guard 擋成 0 筆，不能用回傳筆數判斷有沒有寫過。
   const notifyWritten = (): void => {
@@ -593,7 +593,7 @@ export async function syncFollowsForOwner(
   };
 
   try {
-    // AEX（#29）：暫停收集後仍每小時/登入同步追蹤清單是隱私開關
+    // 暫停收集後仍每小時/登入同步追蹤清單是隱私開關
     // 未生效的一環。viewer 型別先查 collectionPaused，暫停就整輪
     // 略過（不抓 Twitch、不刪既有追蹤、不排摘要刷新）；寫入交易內
     // 再以 requireCollectionActive 重查，抓取途中暫停也不寫入。
@@ -611,18 +611,18 @@ export async function syncFollowsForOwner(
         return result;
       }
     }
-    // 第 6 輪審查 OJ：先讀 DB 既有追蹤再抓 Twitch。原 cron 順序先抓
+    // 先讀 DB 既有追蹤再抓 Twitch。原 cron 順序先抓
     // Twitch（多頁耗時）再讀 DB：抓取期間另一路徑新寫入的追蹤會被讀進
     // existing、又不在舊名單裡，差異刪除把剛追蹤的刪掉。先讀 DB 後，
     // 期間新寫入者不在 existing、不會被刪；插入走 ON CONFLICT 重複無害。
-    // XQ：loadExistingFollowMap 留在 try 內，force 模式首讀失敗仍先
+    // loadExistingFollowMap 留在 try 內，force 模式首讀失敗仍先
     // 排刷新再拋錯（catch 的 notifyWritten）。
     const existingFollowMap = await loadExistingFollowMap(ownerId);
 
     const { items: rawFollowedChannels, status: followStatus } = await fetchFollows();
     result.followStatus = followStatus;
     result.fetchedCount = rawFollowedChannels.length;
-    // 第 6 輪審查 BF：Twitch 分頁可能回傳重複 broadcaster，批次
+    // Twitch 分頁可能回傳重複 broadcaster，批次
     // INSERT ... ON CONFLICT 同一 statement 影響同一列兩次會整批失敗，
     // 先全域去重（保留最後一筆）。
     const followedChannels = Array.from(
@@ -649,7 +649,7 @@ export async function syncFollowsForOwner(
         plan.channelsToCreate.size > 0 ||
         plan.channelIdsToEnable.size > 0
       ) {
-        // VY：嘗試寫入前就標記（理由見 notifyWritten）；交易內判定
+        // 嘗試寫入前就標記（理由見 notifyWritten）；交易內判定
         // 匿名化時 notifyWritten 的 ownerIneligible guard 會擋下通知。
         wrote = true;
         const channelTx = await writeChannelsAndStreamers({
@@ -681,7 +681,7 @@ export async function syncFollowsForOwner(
           wrote = true;
         },
       });
-      // XQ：先累加已寫入筆數、設旗標，再 break（第 1 批成功、第 2 批
+      // 先累加已寫入筆數、設旗標，再 break（第 1 批成功、第 2 批
       // 才匿名化時仍回報第 1 批筆數）。
       result.followsCreated += followUpsert.followsCreated;
       result.writeFailures += followUpsert.writeFailures;
@@ -781,7 +781,7 @@ export async function triggerFollowSyncForUser(
       // 抓取統一 getFollowedChannels（上限 2000，同 cron 版）
       fetchFollows: () => twurpleHelixService.getFollowedChannels(viewer.twitchUserId, accessToken),
       onFollowsWritten: () => scheduleSummaryRefresh(viewerId),
-      // WI（VY 殘餘接線）：登入一律 force 摘要刷新。cron force 只覆蓋
+      // 登入一律 force 摘要刷新。cron force 只覆蓋
       // ACTIVE token，失效/久未登入者靠登入這次兜底；已匿名化者核心
       // 仍不排（ownerIneligible gate）。
       forceSummaryRefresh: true,
@@ -795,7 +795,7 @@ export async function triggerFollowSyncForUser(
     }
 
     if (result.writeFailures > 0) {
-      // AES（#67）：部分寫入失敗不印完成；下輪同步冪等重跑
+      // 部分寫入失敗不印完成；下輪同步冪等重跑
       logger.warn(
         "Jobs",
         `⚠️ 追蹤同步部分失敗: 新增 ${result.followsCreated}, 移除 ${result.followsRemoved}, ` +

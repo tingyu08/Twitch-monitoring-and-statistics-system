@@ -304,7 +304,7 @@ describe("auth.ts", () => {
     });
   });
 
-  // WJ（TYP-4）：/api/auth/me 形狀守衛。JWT claims 缺欄位時後端省略，
+  // /api/auth/me 形狀守衛。JWT claims 缺欄位時後端省略，
   // displayName/avatarUrl/channelUrl/twitchUserId 缺席仍須通過。
   describe("isUserInfo / extractUser", () => {
     it("accepts minimal streamer and viewer shapes", () => {

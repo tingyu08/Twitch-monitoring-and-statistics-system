@@ -1,8 +1,8 @@
 import React from "react";
 
-// 第 6 輪審查 ZV：自 viewer/page.tsx 抽出，JSX 與文案不變。
-// ABO：目前頁碼鈕以 aria-current="page" 標示，不只靠紫底顏色（導覽語意、非 toggle，不用 aria-pressed）。
-// ACR：深色 purple-300 hover 底 white/20 僅 3.61、省略號
+// 自 viewer/page.tsx 抽出，JSX 與文案不變。
+// 目前頁碼鈕以 aria-current="page" 標示，不只靠紫底顏色（導覽語意、非 toggle，不用 aria-pressed）。
+// 深色 purple-300 hover 底 white/20 僅 3.61、省略號
 // purple-300/50 疊 body 2.64，改 purple-200（hover 4.69）。
 export function ChannelPagination({
   t,

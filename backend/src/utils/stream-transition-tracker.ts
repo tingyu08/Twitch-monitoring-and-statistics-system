@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 EI：開台/下播推播的共用防抖記錄。
+ * 開台/下播推播的共用防抖記錄。
  *
  * 以前 update-live-status（Helix 輪詢）與 EventSub 各自推 stream.online/offline，
  * 彼此不知道對方推過什麼；Helix 延遲時兩邊會互相覆寫 isLive、重複或反向推播。
@@ -28,15 +28,15 @@ function pruneEventSubOffline(nowMs: number): void {
   }
 }
 
-// 第 6 輪審查 EJ：防抖窗口與 shouldEmit* 從 update-live-status 搬來，EventSub 推播前也要過。
+// 防抖窗口與 shouldEmit* 從 update-live-status 搬來，EventSub 推播前也要過。
 // stream.online 防抖：同一頻道在此窗口內不重複發送通知，避免假 offline/online 造成重複 toast
 export const STREAM_ONLINE_DEBOUNCE_MS = readEnv("STREAM_ONLINE_DEBOUNCE_MS"); // 預設 10 分鐘
-// 第 6 輪審查 CZ/DD：stream.offline 短防抖；開台寫入成功時會重置（見 markStreamOnlineTransition），
+// stream.offline 短防抖；開台寫入成功時會重置（見 markStreamOnlineTransition），
 // 窗口只擋「沒有新的開台寫入卻重複關台」。
 export const STREAM_OFFLINE_DEBOUNCE_MS = readEnv("STREAM_OFFLINE_DEBOUNCE_MS"); // 預設 3 分鐘
 
 /**
- * 第 6 輪審查 EJ：任一來源推 stream.online 前呼叫；窗口內已有任一來源推過就回傳 false。
+ * 任一來源推 stream.online 前呼叫；窗口內已有任一來源推過就回傳 false。
  * 回傳 true 時同時佔用防抖額度。
  */
 export function shouldEmitStreamOnline(channelId: string, nowMs: number = Date.now()): boolean {
@@ -59,7 +59,7 @@ export function shouldEmitStreamOnline(channelId: string, nowMs: number = Date.n
   return true;
 }
 
-/** 第 6 輪審查 EJ：任一來源推 stream.offline 前呼叫（同頻道窗口內只推一次）。 */
+/** 任一來源推 stream.offline 前呼叫（同頻道窗口內只推一次）。 */
 export function shouldEmitStreamOffline(channelId: string, nowMs: number = Date.now()): boolean {
   if (streamOfflineLastEmittedAt.size > MAX_ENTRIES_BEFORE_PRUNE) {
     const staleBefore = nowMs - STREAM_OFFLINE_DEBOUNCE_MS * 2;
@@ -80,7 +80,7 @@ export function shouldEmitStreamOffline(channelId: string, nowMs: number = Date.
 }
 
 /**
- * 第 6 輪審查 EJ：開台已實際寫入 DB（isLive false→true）。下一次關台是新的狀態轉換，
+ * 開台已實際寫入 DB（isLive false→true）。下一次關台是新的狀態轉換，
  * 重置 offline 防抖與 EventSub 下播記錄。不佔 online 防抖額度（由 shouldEmitStreamOnline 決定）。
  */
 export function markStreamOnlineTransition(channelId: string): void {
@@ -89,7 +89,7 @@ export function markStreamOnlineTransition(channelId: string): void {
 }
 
 /**
- * 第 6 輪審查 EJ：EventSub 下播已實際寫入且本次確實推播時才記錄下播時間（供 Helix 寬限判斷）。
+ * EventSub 下播已實際寫入且本次確實推播時才記錄下播時間（供 Helix 寬限判斷）。
  * Helix 已先處理過的晚到下播不可呼叫，否則會擋掉寬限窗口內真正的重新開台。
  */
 export function markEventSubStreamOffline(channelId: string, nowMs: number = Date.now()): void {

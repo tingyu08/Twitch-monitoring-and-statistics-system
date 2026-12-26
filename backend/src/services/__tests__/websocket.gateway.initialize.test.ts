@@ -84,7 +84,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     );
   });
 
-  // 第 6 輪審查 DI：CORS origin 來自 env 正規化後的 frontendOrigin。
+  // CORS origin 來自 env 正規化後的 frontendOrigin。
   it("initialize uses normalized env.frontendOrigin for socket.io CORS", () => {
     const io = createIo();
     (Server as unknown as jest.Mock).mockReturnValue(io);
@@ -106,7 +106,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     }
   });
 
-  // 第 6 輪審查 VR（SEC-7）：connectTimeout 縮短 + allowRequest IP 限流，
+  // connectTimeout 縮短 + allowRequest IP 限流，
   // 正常額度內不擋、超過才拒、不同 IP 互不影響。
   it("initialize sets connectTimeout and allowRequest IP rate limit (VR)", async () => {
     const io = createIo();
@@ -252,7 +252,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
       on: jest.fn(),
       connect: jest.fn().mockResolvedValue(undefined),
       quit: jest.fn().mockResolvedValue(undefined),
-      // 第 6 輪審查 CN：disconnect 丟錯也不能讓 setup 炸掉
+      // disconnect 丟錯也不能讓 setup 炸掉
       disconnect: jest.fn(() => {
         throw new Error("already closed");
       }),
@@ -275,7 +275,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
       "啟用 Redis adapter 失敗，改用單機模式",
       expect.any(Error)
     );
-    // 第 6 輪審查 CN：失敗時關掉 duplicate client，避免背景無限重連洩漏連線
+    // 失敗時關掉 duplicate client，避免背景無限重連洩漏連線
     expect(pubClient.disconnect).toHaveBeenCalledTimes(1);
     expect(subClient.disconnect).toHaveBeenCalledTimes(1);
   });
@@ -348,7 +348,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     expect(logger.warn).toHaveBeenCalledWith("WebSocket", "Redis 訂閱端錯誤", subErr);
   });
 
-  // 第 6 輪審查 CN：斷線期間 close/error 只在狀態轉換時 log，error 節流。
+  // 斷線期間 close/error 只在狀態轉換時 log，error 節流。
   it("attachRedisStateLogging logs only state transitions and throttles errors", () => {
     const handlers: Record<string, (arg?: unknown) => void> = {};
     const client = {

@@ -4,7 +4,7 @@ import { addDays, format, startOfDay, startOfMonth, subDays } from "date-fns";
 
 import { DateRangePicker, MAX_CUSTOM_RANGE_DAYS, nextRange } from "../DateRangePicker";
 
-// 第 6 輪審查 CD：不 mock react-day-picker，用真 DayPicker 驗證「點兩個日期」流程。
+// 不 mock react-day-picker，用真 DayPicker 驗證「點兩個日期」流程。
 // 以前 v9 預設第一次點擊就回傳 { from: d, to: d }，單擊即送出單日並關閉。
 
 // 選擇器預設顯示「今天往前 30 天」那個月；取該月 3 號與 10 號，一定早於今天。
@@ -98,7 +98,7 @@ describe("viewer DateRangePicker (real DayPicker)", () => {
     expect(dayButton(container, lastAllowed)).not.toBeDisabled();
     expect(onRangeSelect).not.toHaveBeenCalled();
   });
-  // ABH：舊深色規則用 :global（一般 style 內瀏覽器整條丟棄）＋v8 class 名，
+  // 舊深色規則用 :global（一般 style 內瀏覽器整條丟棄）＋v8 class 名，
   // 從未生效。逐條驗 selector 在真 DayPicker DOM 上命中（:global/v8 名/未來改名
   // 都會紅），並驗深色月份標題 computed color 真的變亮。
   it("applies dark-mode calendar styles with selectors that match the real DOM (ABH)", async () => {
@@ -119,7 +119,7 @@ describe("viewer DateRangePicker (real DayPicker)", () => {
       // （ABO 加淺/深箭頭 hover 各一條，6→8 條）
       expect(selectors.length).toBeGreaterThanOrEqual(8);
       for (const selector of selectors) {
-        // ABO：逗號 selector 拆開逐個 probe，兩箭頭共用一條規則時
+        // 逗號 selector 拆開逐個 probe，兩箭頭共用一條規則時
         // 改錯其中一個 class 也會紅（CSS 內不可寫 :not(a, b) 免切壞）
         for (const part of selector.split(",")) {
           const probe = part.trim().replace(/:hover/g, "");
@@ -134,7 +134,7 @@ describe("viewer DateRangePicker (real DayPicker)", () => {
     }
   });
 
-  // ABO：月份箭頭深淺色 hover。淺色 selector 在深色 DOM 也命中，只驗存在
+  // 月份箭頭深淺色 hover。淺色 selector 在深色 DOM 也命中，只驗存在
   // 不夠——驗 2 主題 × 2 箭頭「最後一條命中該鈕的 hover 規則」顏色（深色
   // 規則寫在淺色之後，最後一條即實際生效者），深色另驗 accent 調亮；
   // aria-disabled 時不得有任何 hover 規則命中（v9 停用用 aria-disabled）。

@@ -46,7 +46,7 @@ function Harness({ onSelectSession = jest.fn() }: { onSelectSession?: jest.Mock 
   );
 }
 
-// 第 6 輪審查 AAN：遷移 DialogPanel 後的 dialog 語意與鍵盤行為
+// 遷移 DialogPanel 後的 dialog 語意與鍵盤行為
 describe("DaySessionsDialog (AAN)", () => {
   it("exposes dialog semantics and focuses the close button on open", async () => {
     const user = userEvent.setup();
@@ -127,7 +127,7 @@ describe("DaySessionsDialog (AAN)", () => {
     expect(onSelectSession).toHaveBeenCalledWith(sessions[0]);
   });
 
-  // ADJ：壞 session.date 印 "-" 不印 NaN:NaN
+  // 壞 session.date 印 "-" 不印 NaN:NaN
   it("shows dash instead of NaN time for a bad session date", async () => {
     const user = userEvent.setup();
     render(

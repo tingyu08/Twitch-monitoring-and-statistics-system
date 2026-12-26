@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 import { useTranslations } from "next-intl";
 import type { DeletionStatus } from "../types";
 
-/** ADB：DataManagement 刪除鈕 pending 時 aria-describedby 指向此說明。 */
+/** DataManagement 刪除鈕 pending 時 aria-describedby 指向此說明。 */
 export const PENDING_DELETION_MESSAGE_ID = "pending-deletion-message";
 
 interface PendingDeletionBannerProps {
@@ -12,7 +12,7 @@ interface PendingDeletionBannerProps {
   deletionActionInFlight: boolean;
   onCancelDeletion: () => void;
   /**
-   * ADB：橫幅內容卸載（撤銷成功／refresh 後已無 pending）且焦點原本
+   * 橫幅內容卸載（撤銷成功／refresh 後已無 pending）且焦點原本
    * 在橫幅內時，焦點移往此元素（頁面 h1，常駐且有名稱；不移往刪除鈕，
    * 長按 Enter repeat 會誤開刪除對話框）。必須是穩定 ref（useRef），
    * inline 新物件會讓 layout effect cleanup 在每次 rerender 誤搶焦點。
@@ -51,7 +51,7 @@ function PendingDeletionBannerContent({
   const t = useTranslations();
   const contentRef = useRef<HTMLDivElement>(null);
 
-  // ADB：卸載當下判斷焦點是否在橫幅內（layout effect cleanup 在 DOM
+  // 卸載當下判斷焦點是否在橫幅內（layout effect cleanup 在 DOM
   // 移除前跑；一般 effect 太晚）。焦點已移走（使用者點了別處）不搶。
   useLayoutEffect(() => {
     const el = contentRef.current;
@@ -65,7 +65,7 @@ function PendingDeletionBannerContent({
 
   return (
     // 刪除待處理提示（改走 settings.pendingDeletion.* 翻譯）
-    // ACD：舊 bg-yellow-900/50+text-yellow-200 淺色約 2.2/1.9:1、
+    // 舊 bg-yellow-900/50+text-yellow-200 淺色約 2.2/1.9:1、
     // 取消鈕白字疊 yellow-600 約 2.9:1；淺色改 yellow-50/800、
     // 鈕 yellow-700（兩主題，約 4.9:1），深色底/字不變
     <div
@@ -87,7 +87,7 @@ function PendingDeletionBannerContent({
           </p>
         </div>
         <button
-          // ADB：送出中 aria-disabled+guard 保焦點（原生 disabled 掉
+          // 送出中 aria-disabled+guard 保焦點（原生 disabled 掉
           // 焦點、失敗重啟用也不回）；長按 Enter repeat 擋 keydown，
           // 否則完成後 repeat 會再觸發。hook 共用 ref 為第二層。
           aria-disabled={deletionActionInFlight || undefined}

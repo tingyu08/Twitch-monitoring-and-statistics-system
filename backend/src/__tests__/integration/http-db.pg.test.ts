@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WK（TEST-9）：HTTP → 真 PostgreSQL 的端到端整合測試。
+ * HTTP → 真 PostgreSQL 的端到端整合測試。
  *
  * 既有「整合測試」都 mock Prisma/service，路由掛載、middleware、validate、
  * JWT、crypto、快取失效與真 SQL 之間的接線從未一起跑過。本檔用真 App
@@ -83,7 +83,7 @@ function installTwitchNetworkMocks(): void {
       if (!String(url).includes("/oauth2/token")) {
         throw new Error(`未預期的 axios.post：${String(url)}`);
       }
-      // AEL #34：token 參數改走 form body，不再是 query params。
+      // token 參數改走 form body，不再是 query params。
       const params = Object.fromEntries(new URLSearchParams(String(data ?? "")));
       const user = usersByCode.get(params.code ?? "");
       if (!user) {
@@ -364,7 +364,7 @@ describePg("HTTP → 真 PostgreSQL 整合（TEST-9）", () => {
     await syncSummaryStatsFromLifetime(session.viewerId);
   });
 
-  // AEJ（rescore-2 #9/#64）：輕量併發負載——真 App + 真 PG 併發打
+  // 輕量併發負載——真 App + 真 PG 併發打
   // 需登入的 DB endpoint，斷言零 5xx、寬鬆延遲門檻、每回應帶
   // X-Request-Id。抓正確性退化，不是容量測試（見 docs/guides/load-testing.md）。
   // 請求數控制在 api rate limit（100/15min）內。
@@ -433,7 +433,7 @@ describePg("HTTP → 真 PostgreSQL 整合（TEST-9）", () => {
     const executed = await accountDeletionService.executeExpiredDeletions();
     expect(executed).toEqual({ processed: 1, success: 1, failed: 0 });
 
-    // DB：匿名化、tokenVersion +1、Twitch token 列清空，
+    // 匿名化、tokenVersion +1、Twitch token 列清空，
     // 且明文舊 token 真的送去 Twitch 撤銷
     const viewerAfter = await prisma.viewer.findUnique({
       where: { id: session.viewerId },

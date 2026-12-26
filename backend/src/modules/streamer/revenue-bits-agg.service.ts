@@ -10,7 +10,7 @@ import { isStatementTimeoutError } from "../../utils/db-errors";
 import { addUtcDays, startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
 import { maxDateKey, REVENUE_QUERY_TIMEOUT } from "./revenue.helpers";
 
-// AEE（rescore-2 #1）：自 revenue.service 拆出，行為與原版完全相同。
+// 自 revenue.service 拆出，行為與原版完全相同。
 // cheer_daily_agg 日聚合刷新（單一寫入者）：重試、刷新鎖 lease、
 // bootstrap 與近期刷新。ensureFresh 內對 refresh/getLatest 的呼叫經
 // callbacks 回 facade this 分派，既有測試 spy 行為不變。
@@ -20,7 +20,7 @@ const BITS_DAILY_AGG_BOOTSTRAP_TTL_SECONDS = 24 * 60 * 60;
 const BITS_DAILY_AGG_RECENT_REFRESH_DAYS = 3;
 const BITS_DAILY_AGG_MAX_RETRIES = 3;
 const BITS_DAILY_AGG_RETRY_BASE_MS = 250;
-// ZL：agg 刷新鎖 holder lease。合法最壞約 retry 3×(maxWait 6 秒
+// agg 刷新鎖 holder lease。合法最壞約 retry 3×(maxWait 6 秒
 // +tx timeout 15 秒)+退避 ≈63 秒，加無逾時的 latest 查詢餘裕取
 // 120 秒。holder 卡死（prisma 查詢永不返回）時舊寫法鎖與
 // getOrSetWithTags pendingPromises 永不釋放、同 key 請求全接到
@@ -29,7 +29,7 @@ const BITS_DAILY_AGG_RETRY_BASE_MS = 250;
 // 鎖與 pending 一起釋放，下個請求重來。被放棄 operation 以
 // isExpired 停止後續 retry，不與新一輪疊加；已在跑的語句
 // 不受 Prisma tx timeout 取消，仍可能佔連線（殘餘，見
-// pool-config 主池 statement_timeout 60 秒（ADP）為最後防線）。
+// pool-config 主池 statement_timeout 60 秒為最後防線）。
 const BITS_DAILY_AGG_LOCK_LEASE_MS = 120 * 1000;
 
 export interface RevenueBitsDailyAggCallbacks {
@@ -51,8 +51,8 @@ export class RevenueBitsDailyAgg {
     operation: () => Promise<void>,
     isExpired?: () => boolean
   ): Promise<void> {
-    // VW（QUA-7）：手刻重試迴圈收斂到 retryDatabaseOperation；
-    // 共 3 次嘗試、退避 250→500ms、逐次 warn。AEZ：57014
+    // 手刻重試迴圈收斂到 retryDatabaseOperation；
+    // 共 3 次嘗試、退避 250→500ms、逐次 warn。57014
     // （statement_timeout）排除立即重試——重算語句剛被 DB 砍掉，
     // 250ms 後重跑只會再占一輪逾時並拖到 lease；改直接丟
     // TimeoutError，讓 overview stale 回退/504 路徑接手（原始
@@ -65,7 +65,7 @@ export class RevenueBitsDailyAgg {
         backoffMultiplier: 2,
         jitterMs: 0,
         silent: true,
-        // ZL：lease 逾時後不再 retry 被放棄的 operation
+        // lease 逾時後不再 retry 被放棄的 operation
         shouldRetry: (error) => !(isExpired?.() ?? false) && !isStatementTimeoutError(error),
         onRetry: (error, attempt, delayMs) =>
           logger.warn(
@@ -97,7 +97,7 @@ export class RevenueBitsDailyAgg {
 
     await previous;
 
-    // ZL：holder lease（見 BITS_DAILY_AGG_LOCK_LEASE_MS）。
+    // holder lease（見 BITS_DAILY_AGG_LOCK_LEASE_MS）。
     // waiter 不另設逾時：每代 holder 至多佔 lease，佇列逐代排空。
     let expired = false;
     let leaseTimer: NodeJS.Timeout | undefined;
@@ -142,7 +142,7 @@ export class RevenueBitsDailyAgg {
     // WHERE 用 DATE("cheeredDate") 會讓 (streamerId, cheeredDate) 索引
     // 只能用到 streamerId，每次重算都掃該實況主全部歷史 cheer。cheeredDate 寫入時即為
     // UTC 午夜，直接拿欄位跟 startDateKey::date 比較就能走索引範圍掃描。
-    // AEQ #57：寫入/GROUP BY 用 cheeredDate::date，同時相容現行
+    // 寫入/GROUP BY 用 cheeredDate::date，同時相容現行
     // cheer_daily_agg.date 字串欄與 phase 2 的 date 欄；非午夜舊資料
     // 也只會併成同一天，不會讓 ON CONFLICT 同句更新同一列兩次。
     await this.runBitsDailyAggWithRetry(
@@ -234,7 +234,7 @@ export class RevenueBitsDailyAgg {
               latestAggKey && latestAggKey < recentStartKey
                 ? maxDateKey(startDateKey, latestAggKey)
                 : recentStartKey;
-            // ZL：latest 查詢卡到 lease 逾時就不再啟動重算
+            // latest 查詢卡到 lease 逾時就不再啟動重算
             if (!isExpired()) {
               await this.callbacks.refreshBitsDailyAgg(streamerId, refreshFromKey, isExpired);
             }

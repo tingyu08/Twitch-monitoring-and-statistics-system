@@ -33,11 +33,11 @@ function parseLogLevel(value?: string): LogLevel | null {
   return null;
 }
 
-// 第 6 輪審查 DK：Twurple 的 HttpStatusCodeError message/stack 會帶完整請求 URL，
+// Twurple 的 HttpStatusCodeError message/stack 會帶完整請求 URL，
 // token 端點的 query string 內含 client_secret / refresh_token 明文。所有 Error
 // message/stack 與字串參數統一遮罩後才輸出。`\b` 避免誤遮 statusCode= 這類欄位。
 const SECRET_QUERY_PARAM_PATTERN = /\b(client_secret|refresh_token|access_token|code)=[^&\s]+/gi;
-// QN：JSON 格式與 Bearer 格式也要遮
+// JSON 格式與 Bearer 格式也要遮
 const SECRET_JSON_PATTERN =
   /("(?:client_secret|refresh_token|access_token|code|token|password|secret)"\s*:\s*")[^"]*(")/gi;
 const BEARER_PATTERN = /\bBearer\s+[A-Za-z0-9._~+/=-]+/gi;
@@ -51,7 +51,7 @@ export function redactSecrets(value: string): string {
 
 const SECRET_KEY_PATTERN = /secret|token|password|authorization|cookie/i;
 
-// QN：一般物件參數淺層遮罩敏感鍵名，字串值再經 redactSecrets
+// 一般物件參數淺層遮罩敏感鍵名，字串值再經 redactSecrets
 function redactObjectArg(arg: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(arg)) {
@@ -60,7 +60,7 @@ function redactObjectArg(arg: Record<string, unknown>): Record<string, unknown> 
     } else if (typeof value === "string") {
       result[key] = redactSecrets(value);
     } else if (value instanceof Error) {
-      // QX：巢狀 Error 走 normalizeError，避免 inspect 印出 config.headers
+      // 巢狀 Error 走 normalizeError，避免 inspect 印出 config.headers
       result[key] = normalizeError(value, 0);
     } else {
       result[key] = value;
@@ -69,7 +69,7 @@ function redactObjectArg(arg: Record<string, unknown>): Record<string, unknown> 
   return result;
 }
 
-// 第 6 輪審查 ED：Error 只留 name/message/stack 時，undici 的 "fetch failed"
+// Error 只留 name/message/stack 時，undici 的 "fetch failed"
 // 真正原因（cause 內的 ECONNREFUSED 等）會被丟掉。改為白名單保留字串 code、
 // 數字 status/statusCode，並遞迴正規化 cause 與 AggregateError.errors（皆經
 // redactSecrets）。刻意不展開 config/request/response 等欄位，避免帶出憑證。
@@ -152,7 +152,7 @@ export class Logger {
 
   constructor() {
     this.isDevelopment = process.env.NODE_ENV !== "production";
-    // WM：LOG_LEVEL 寬鬆正規化（trim+小寫、非法退 undefined），
+    // LOG_LEVEL 寬鬆正規化（trim+小寫、非法退 undefined），
     // dev/prod 預設仍在此套用；格式/覆寫/靜音同走 readEnv。
     this.defaultMinLevel = readEnv("LOG_LEVEL") || (this.isDevelopment ? "debug" : "info");
     this.categoryLevels = this.parseCategoryLevels(readEnv("LOG_LEVEL_OVERRIDES") || "");
@@ -199,10 +199,10 @@ export class Logger {
     if (!this.shouldLog(level, category)) {
       return;
     }
-    // 第 6 輪審查 DK：呼叫端可能把 error.message 拼進訊息字串，一併遮罩。
+    // 呼叫端可能把 error.message 拼進訊息字串，一併遮罩。
     const message = redactSecrets(rawMessage);
 
-    // AEJ（#64）：有 request context 時 log 帶 requestId 關聯，
+    // 有 request context 時 log 帶 requestId 關聯，
     // 既有欄位不動、只加欄位。背景工作入口已清 context，不會掛錯。
     const requestId = getRequestId();
 
@@ -234,7 +234,7 @@ export class Logger {
     }
 
     const prefix = `[${level.toUpperCase()}] [${category}]${requestId ? ` [req:${requestId}]` : ""}`;
-    // 第 6 輪審查 BC：text 格式也要正規化 Error。直接把原始 Error 交給
+    // text 格式也要正規化 Error。直接把原始 Error 交給
     // console 會經 util.inspect 印出自訂屬性，例如 AxiosError.config
     // 內的 Authorization header，等於把 token/密鑰寫進 log。
     const normalizedArgs = args.map((arg) => normalizeLogArg(arg));
@@ -290,7 +290,7 @@ export const streamerLogger = {
   error: (message: string, ...args: unknown[]) => logger.error("STREAMER", message, ...args),
 };
 
-// RL：Twurple 內建 logger 會直接印 token 端點 URL（含 client_secret/
+// Twurple 內建 logger 會直接印 token 端點 URL（含 client_secret/
 // refresh_token 明文），一律轉進自家 logger 走遮罩
 export function twurpleLoggerOptions(category: string) {
   return {

@@ -1,5 +1,5 @@
 /**
- * ZS：登出交易自 auth.routes logoutHandler 移入 logout.service 後的直接鎖定。
+ * 登出交易自 auth.routes logoutHandler 移入 logout.service 後的直接鎖定。
  * tx 用與全域 prisma 不同的 mock 物件——tx 內誤用全域 prisma 時
  * routes 測試（同一物件當 tx）抓不到，這裡抓得到。
  * deleteRefreshTokenFamilies 不 mock，走真實函式以 $executeRaw 斷言。

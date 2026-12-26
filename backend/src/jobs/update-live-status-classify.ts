@@ -179,7 +179,7 @@ export function classifyBatchChannels(
     }
 
     if (isLive) {
-      // XM/XP：看到在線就記觀察時刻，放在 metadataChanged 判斷外
+      // 看到在線就記觀察時刻，放在 metadataChanged 判斷外
       // （資料全沒變的頻道正是最需要此記錄者）、DB 寫入前（寫入
       // 失敗也算已證實在線，之後下播是真的）；不以 stream.startedAt
       // 過濾——DB 仍是舊場、Helix 已是新場且寫入失敗時，新場下播

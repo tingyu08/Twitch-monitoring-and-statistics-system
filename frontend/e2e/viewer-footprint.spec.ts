@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 import type { components } from "../src/lib/api/openapi-types";
 
-// AEZ：API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
+// API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
 // 重新產生 openapi-types 後編譯期就爆，不靠 e2e 假綠。
 type Schemas = components["schemas"];
 
@@ -122,7 +122,7 @@ test.describe("Viewer Footprint Dashboard", () => {
     // Check for channel name displayed (use exact match to avoid multiple elements)
     await expect(page.getByText("Shroud", { exact: true }).first()).toBeVisible();
 
-    // ZZ：唯一 main 含 h1、唯一 banner（麵包屑 header 在 main 外）
+    // 唯一 main 含 h1、唯一 banner（麵包屑 header 在 main 外）
     await expect(page.getByRole("main")).toHaveCount(1);
     await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toContainText(
       "觀眾足跡總覽"

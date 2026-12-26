@@ -1,5 +1,5 @@
 /**
- * Logout Token Version Service（AAI / ARC-1 最後一處）
+ * Logout Token Version Service
  * checkLogoutTokenVersion 自 auth.middleware 移出，HTTP 層不再直查
  * db/prisma。只供 resolveLogoutUser 登出解析用，不取代 requireAuth
  * 的 getViewerTokenVersion。
@@ -24,7 +24,7 @@ export async function checkLogoutTokenVersion(
   tokenVersion: number | undefined
 ): Promise<boolean> {
   if (tokenVersion === undefined) return false;
-  // AAA：有界逾時，但刻意用 LONG 不用 SHORT——前端 logout proxy
+  // 有界逾時，但刻意用 LONG 不用 SHORT——前端 logout proxy
   // 4 秒就 abort，後端原本會在 DB 慢 5–30 秒時仍跑完並補上撤銷
   // （交易帶版本條件、晚到也安全）；SHORT 會丟掉這次撤銷，只能靠
   // 同瀏覽器 logout_pending 重試。LONG 防永久掛住，也符合

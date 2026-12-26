@@ -5,7 +5,7 @@ export const metadata = {
   description: "了解我們如何收集、使用和保護您的個人資料",
 };
 
-// 第 6 輪審查 ZV：純靜態文案 JSX，非邏輯債；只豁免行數，complexity 照管。
+// 純靜態文案 JSX，非邏輯債；只豁免行數，complexity 照管。
 // ACX 對比：寫死深色漸層（slate-900→purple-900→slate-900）不分主題；
 // to-br 的 50% 色線必經每條水平線一點，內文必壓到純 purple-900，
 // 故以最差站實算：gray-400 小字疊卡 white/5 僅 3.33–3.75、編號徽章
@@ -62,7 +62,7 @@ export default function PrivacyPolicyPage() {
                   <h3 className="font-semibold text-purple-300 mb-2">成就進度</h3>
                   <p className="text-sm text-gray-300">平台專屬的成就徽章解鎖狀態與進度追蹤。</p>
                 </div>
-                {/* 第 6 輪審查 FZ：揭露審計記錄的 IP/User-Agent 收集 */}
+                {/* 揭露審計記錄的 IP/User-Agent 收集 */}
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">隱私操作審計記錄</h3>
                   <p className="text-sm text-gray-300">
@@ -70,7 +70,7 @@ export default function PrivacyPolicyPage() {
                     位址與瀏覽器 User-Agent，用於稽核與帳號安全。這些記錄會包含在資料匯出中。
                   </p>
                 </div>
-                {/* 第 6 輪審查 FE：揭露瀏覽器擴充功能的收集（先前政策未提及） */}
+                {/* 揭露瀏覽器擴充功能的收集（先前政策未提及） */}
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">瀏覽器擴充功能</h3>
                   <p className="text-sm text-gray-300">

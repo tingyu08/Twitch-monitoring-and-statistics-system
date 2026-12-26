@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { test, expect } from "@playwright/test";
 
 /**
- * 全端 E2E（第 6 輪審查 AEB，rescore-2 #41）：真 backend（production
+ * 全端 E2E：真 backend（production
  * 模式 + 真 PostgreSQL/Redis + seed 資料）+ frontend 正式建置，
  * 完全不 mock。設定見 playwright.fullstack.config.ts，本機跑法見
  * e2e/README.md「Full-stack E2E」。

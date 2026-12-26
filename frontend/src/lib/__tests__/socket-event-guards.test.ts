@@ -1,5 +1,5 @@
 /**
- * ADS（rescore-2 #79）：socket 事件 runtime 守衛。鎖定漂移修正：
+ * socket 事件 runtime 守衛。鎖定漂移修正：
  * startedAt null 合法、型別錯誤降 null 不丟事件；stats delta
  * undefined/NaN 擋下（曾把 NaN 寫進頻道快取）。
  */

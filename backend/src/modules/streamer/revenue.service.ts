@@ -15,7 +15,7 @@ export { REVENUE_QUERY_TIMEOUT } from "./revenue.helpers";
 export type { BitsStats, RevenueOverview, SubscriptionStats } from "./revenue.types";
 
 /**
- * 收益服務 facade（AEE，rescore-2 #1 拆分）：實作已依職責拆到同目錄
+ * 收益服務 facade：實作已依職責拆到同目錄
  * 模組，本檔保留 RevenueService 公開 API 與單例，呼叫端零修改；內部
  * 模組不得 import 本檔（避免循環，測試 mock 的也是本檔）。
  * - revenue-bits-agg.service：cheer_daily_agg 日聚合刷新與鎖

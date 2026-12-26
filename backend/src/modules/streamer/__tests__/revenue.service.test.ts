@@ -26,7 +26,7 @@ jest.mock("../../../db/prisma", () => {
   return { prisma: mockPrisma };
 });
 
-// 第 6 輪審查 FB：資格檢查直接 mock 回傳值
+// 資格檢查直接 mock 回傳值
 jest.mock("../../../utils/viewer-eligibility", () => ({
   lockFollowOwnerEligible: jest.fn(),
 }));
@@ -116,7 +116,7 @@ describe("RevenueService", () => {
         }
       ) => {
         const value = await resolver();
-        // OS：mock 模擬 fill 確定寫入，觸發 onFillCommitted
+        // mock 模擬 fill 確定寫入，觸發 onFillCommitted
         if (options?.shouldCache?.(value) !== false) {
           options?.onFillCommitted?.(value);
         }
@@ -124,7 +124,7 @@ describe("RevenueService", () => {
       }
     );
     (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
-    // AAR：世代守衛讀列預設（各測試可覆寫；clearAllMocks 不清實作）
+    // 世代守衛讀列預設（各測試可覆寫；clearAllMocks 不清實作）
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
       status: "active",
       refreshToken: "enc-refresh",
@@ -175,7 +175,7 @@ describe("RevenueService", () => {
     ]);
   });
 
-  // 第 6 輪審查 BU：逾時不再吞成 []，往上丟 QUERY_TIMEOUT 讓 controller 回 504
+  // 逾時不再吞成 []，往上丟 QUERY_TIMEOUT 讓 controller 回 504
   it("getSubscriptionStats rethrows QUERY_TIMEOUT", async () => {
     jest
       .spyOn(service as any, "withQueryTimeout")
@@ -297,7 +297,7 @@ describe("RevenueService", () => {
       { userName: "Unknown", totalBits: 0, eventCount: 2 },
       { userName: "Alice", totalBits: 1500, eventCount: 3 },
     ]);
-    // VR（PERF-9）：一條 SQL 取代 groupBy + 逐人 findFirst
+    // 一條 SQL 取代 groupBy + 逐人 findFirst
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(prisma.cheerEvent.groupBy).not.toHaveBeenCalled();
     expect(prisma.cheerEvent.findFirst).not.toHaveBeenCalled();
@@ -356,7 +356,7 @@ describe("RevenueService", () => {
     expect(op).toHaveBeenCalledTimes(3);
   });
 
-  // AEZ：57014 不立即重試，轉 TimeoutError 讓 stale 回退/504 接手
+  // 57014 不立即重試，轉 TimeoutError 讓 stale 回退/504 接手
   it("runBitsDailyAggWithRetry does not retry statement timeout (AEZ)", async () => {
     const timeout = Object.assign(new Error("canceling statement due to statement timeout"), {
       code: "57014",
@@ -368,7 +368,7 @@ describe("RevenueService", () => {
     expect(op).toHaveBeenCalledTimes(1);
   });
 
-  // 第 6 輪審查 DM：重算要能走 (streamerId, cheeredDate) 索引，不可對欄位套 DATE()
+  // 重算要能走 (streamerId, cheeredDate) 索引，不可對欄位套 DATE()
   it("refreshBitsDailyAgg filters on the raw cheeredDate column so the index is usable", async () => {
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
 
@@ -398,7 +398,7 @@ describe("RevenueService", () => {
     expect(refreshSpy).toHaveBeenNthCalledWith(1, "streamer-1", "2025-01-01", expect.any(Function));
   });
 
-  // 第 6 輪審查 DG：先查短範圍再查長範圍時，長範圍的 bootstrap 不能因為短範圍
+  // 先查短範圍再查長範圍時，長範圍的 bootstrap 不能因為短範圍
   // 已寫入的資料就跳過，必須從長範圍起點重算，否則較早的日子永久少算。
   it("ensureBitsDailyAggFresh rebuilds a longer range after a shorter one (DG)", async () => {
     const cached = new Set<string>();
@@ -429,7 +429,7 @@ describe("RevenueService", () => {
     expect(refreshSpy).toHaveBeenCalledWith("streamer-1", daysAgoKey(90), expect.any(Function));
   });
 
-  // 第 6 輪審查 DF：cheer_daily_agg 只由重算寫入，聚合表最新一天早於 3 天前時
+  // cheer_daily_agg 只由重算寫入，聚合表最新一天早於 3 天前時
   // 要從那天起重算，否則「超過 3 天沒人看收益頁」期間的 cheer 永遠不會進聚合表。
   describe("ensureBitsDailyAggFresh gap fill (DF)", () => {
     const toKey = (d: Date) => d.toISOString().split("T")[0];
@@ -495,7 +495,7 @@ describe("RevenueService", () => {
 
     const pending = service.syncSubscriptionSnapshot("streamer-1");
     jest.advanceTimersByTime(61_000);
-    // PG：PC 整體逾時必須是 TimeoutError 型別（controller 靠型別回 504）
+    // PC 整體逾時必須是 TimeoutError 型別（controller 靠型別回 504）
     const { TimeoutError } = await import("../../../utils/timeout.utils");
     await expect(pending).rejects.toBeInstanceOf(TimeoutError);
     await expect(pending).rejects.toThrow("Subscription sync timed out");
@@ -537,7 +537,7 @@ describe("RevenueService", () => {
     expect(prisma.subscriptionSnapshot.upsert).toHaveBeenCalledTimes(1);
   });
 
-  // 第 6 輪審查 FB：抓資料期間刪帳，晚到快照不寫回匿名列、靜默跳過
+  // 抓資料期間刪帳，晚到快照不寫回匿名列、靜默跳過
   it("_syncSubscriptionSnapshotInner skips upsert when streamer no longer eligible", async () => {
     (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({
       twitchUserId: "broadcaster-1",
@@ -628,12 +628,12 @@ describe("RevenueService", () => {
 
     expect(result).toEqual({ total: 3, tier1: 1, tier2: 1, tier3: 1 });
     expect(importTwurpleApi).toHaveBeenCalledTimes(1);
-    // AAR：快取比對指紋需解密 refresh 一次，但不重建 client
+    // 快取比對指紋需解密 refresh 一次，但不重建 client
     expect(decryptToken).toHaveBeenCalledWith("r");
     expect(encryptToken).not.toHaveBeenCalled();
   });
 
-  // AAR：DB refresh 已被別路徑換新（指紋不符）重建 provider，
+  // DB refresh 已被別路徑換新（指紋不符）重建 provider，
   // 不沿用世代過時的快取 client。
   it("rebuilds cached client when refresh fingerprint changed (AAR)", async () => {
     process.env.TWITCH_CLIENT_ID = "cid";
@@ -744,7 +744,7 @@ describe("RevenueService", () => {
     await expect(service.getBitsStats("streamer-1", 30)).rejects.toThrow("db boom");
   });
 
-  // 第 6 輪審查 BU：沒有真舊值時不再造全 0 fallback（也不寫進 staleKey），直接丟 QUERY_TIMEOUT
+  // 沒有真舊值時不再造全 0 fallback（也不寫進 staleKey），直接丟 QUERY_TIMEOUT
   it("getRevenueOverview validates streamerId and throws QUERY_TIMEOUT when stale missing", async () => {
     await expect(service.getRevenueOverview("")).rejects.toThrow("Invalid streamerId");
 
@@ -811,7 +811,7 @@ describe("RevenueService", () => {
     process.env.TWITCH_CLIENT_SECRET = prevSecret;
   });
 
-  // 第 6 輪審查 IO（GK regression）：列已刪除（count 0）撤銷新 token
+  // 列已刪除（count 0）撤銷新 token
   it("revokes refreshed token when token row was deleted (GK)", async () => {
     const prevId = process.env.TWITCH_CLIENT_ID;
     const prevSecret = process.env.TWITCH_CLIENT_SECRET;
@@ -838,7 +838,7 @@ describe("RevenueService", () => {
     }
     (importTwurpleApi as jest.Mock).mockResolvedValue({ ApiClient: FakeApi });
     (importTwurpleAuth as jest.Mock).mockResolvedValue({ RefreshingAuthProvider: FakeAuth });
-    // AAR：列消失以 findUnique null 判定（missing）
+    // 列消失以 findUnique null 判定（missing）
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue(null);
 
     await (service as any).fetchSubscriptionsWithTwurple("b-deleted", {
@@ -871,7 +871,7 @@ describe("RevenueService", () => {
       addUserForToken = jest.fn().mockResolvedValue(undefined);
     }
 
-    // OY：paginator 改手動 getNext 逐頁
+    // paginator 改手動 getNext 逐頁
     let paginatorServed = false;
     const paginator = {
       getNext: jest.fn(async () => {
@@ -1151,7 +1151,7 @@ describe("RevenueService", () => {
     process.env.TWITCH_CLIENT_SECRET = prevSecret;
   });
 
-  // YF：interval 合法性改由 env-schema 保證（非法退預設），呼叫端守衛移除，
+  // interval 合法性改由 env-schema 保證（非法退預設），呼叫端守衛移除，
   // 這裡改驗證設定值原樣傳給 setInterval 且缺 unref 不 throw。
   it("startTwurpleCleanupTimer uses configured interval and handles missing unref", () => {
     const timerObj = {} as NodeJS.Timeout;
@@ -1168,7 +1168,7 @@ describe("RevenueService", () => {
     setIntervalSpy.mockRestore();
   });
 
-  // YF 接線測試：三個 env 各設不同值，欄位不可對調 key。
+  // 接線測試：三個 env 各設不同值，欄位不可對調 key。
   it("reads twurple cache settings from env on construction", () => {
     const keys = [
       "REVENUE_TWURPLE_CLIENT_TTL_MS",
@@ -1222,7 +1222,7 @@ describe("RevenueService", () => {
     (service as any).bitsDailyAggRefreshLocks.delete("lk");
   });
 
-  // ZL：holder 卡死時 lease 120 秒釋放鎖丟 QUERY_TIMEOUT，
+  // holder 卡死時 lease 120 秒釋放鎖丟 QUERY_TIMEOUT，
   // waiter 才進得來；isExpired 讓被放棄 operation 停止 retry。
   it("withBitsDailyAggRefreshLock lease releases stuck holder and waiter proceeds (ZL)", async () => {
     jest.useFakeTimers();
@@ -1323,7 +1323,7 @@ describe("RevenueService", () => {
 
     expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        // WI（QUA-4）：revenue 落庫補齊 status/failureCount/lastValidatedAt
+        // revenue 落庫補齊 status/failureCount/lastValidatedAt
         data: expect.objectContaining({
           refreshToken: undefined,
           expiresAt: null,
@@ -1514,7 +1514,7 @@ describe("RevenueService", () => {
     await expect(service.getRevenueOverview("streamer-1")).rejects.toThrow("unexpected");
   });
 
-  // XR：fetchSubscriptionsWithTwurple 拆分前的行為鎖定（env 順序、
+  // fetchSubscriptionsWithTwurple 拆分前的行為鎖定（env 順序、
   // addUserForToken 分類、外層 catch 分類、本人排除、型別化錯誤）
   describe("fetchSubscriptionsWithTwurple 分類與計數鎖定 (XR)", () => {
     const prevId = process.env.TWITCH_CLIENT_ID;

@@ -85,7 +85,7 @@ describe("ConsentBanner", () => {
     });
   });
 
-  // AEY（#21）：API 優先於 localStorage——換帳號/自訂設定後未同意者
+  // API 優先於 localStorage——換帳號/自訂設定後未同意者
   // 仍要看到橫幅；已同意（hasConsent）才不顯示。
   it("asks API first: shown flag alone does not suppress banner when not consented", async () => {
     localStorage.setItem("consent_banner_shown", "true");
@@ -94,7 +94,7 @@ describe("ConsentBanner", () => {
     render(<ConsentBannerWrapper />);
 
     await waitFor(() => {
-      expect(screen.getByText(/接受全部/i)).toBeInTheDocument();
+      expect(screen.getByText("acceptAll")).toBeInTheDocument();
     });
     expect(httpClient).toHaveBeenCalled();
   });
@@ -153,7 +153,7 @@ describe("ConsentBanner", () => {
     const acceptBtn = screen.getByText("acceptAll");
     fireEvent.click(acceptBtn);
 
-    // AET（#72）：失敗可見提示（role=alert）+ 可重試，不寫 localStorage
+    // 失敗可見提示（role=alert）+ 可重試，不寫 localStorage
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent("acceptFailed");
     });

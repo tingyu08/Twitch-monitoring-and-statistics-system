@@ -385,7 +385,7 @@ describe("streamer.ts", () => {
     });
   });
 
-  // ABW：設定讀寫後端最壞 Helix 10s＋refresh 重試約 61.2s＋重送
+  // 設定讀寫後端最壞 Helix 10s＋refresh 重試約 61.2s＋重送
   // 10s＝81.2s，前端逾時放寬 90s；search（app token）與 templates
   // （只碰 DB）維持 30s。數字寫字面值鎖住分流。
   describe("stream settings timeouts (ABW)", () => {

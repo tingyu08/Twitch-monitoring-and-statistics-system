@@ -1,5 +1,5 @@
 /**
- * AEJ（rescore-2 #64）：request id 產生/透傳/驗證與 context 關聯。
+ * request id 產生/透傳/驗證與 context 關聯。
  */
 import { requestIdMiddleware, resolveRequestId } from "../request-id.middleware";
 import { getRequestId, runWithoutRequestContext } from "../../utils/request-context";

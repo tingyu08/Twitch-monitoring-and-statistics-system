@@ -6,7 +6,7 @@ import Image from "next/image";
 import type { StreamerVideo } from "@/lib/api/streamer";
 import { formatDateOrDash } from "@/lib/utils/format-date";
 
-// 第 6 輪審查 AAQ：自 videos/page.tsx 逐字抽出（函式行數降至基準 150
+// 自 videos/page.tsx 逐字抽出（函式行數降至基準 150
 // 以下、移出凍結上限表）。回傳 fragment、必須放在 page 的 grid 容器
 // 內（loading/空狀態靠 col-span-full 撐滿整列）。
 export function VideoCards({
@@ -43,7 +43,7 @@ export function VideoCards({
         >
           <a href={v.url} target="_blank" rel="noopener noreferrer" className="block">
             <div className="aspect-video relative bg-black">
-              {/* AAV：thumbnailUrl 可為 null，空 src 會破圖，無縮圖只留黑底與 badge */}
+              {/* thumbnailUrl 可為 null，空 src 會破圖，無縮圖只留黑底與 badge */}
               {v.thumbnailUrl && (
                 <Image
                   src={v.thumbnailUrl}

@@ -29,14 +29,14 @@ const formatBinLabel = (value: number) => {
   return value.toFixed(1);
 };
 
-// 第 6 輪審查 AAW：時區轉換/級距顏色/摘要統計抽模組層純函式（不收 t、
+// 時區轉換/級距顏色/摘要統計抽模組層純函式（不收 t、
 // 由元件組文案，比照 revenueAggregates 慣例），主函式降至 150 行基準以下。
 function toLocalCells(data: HeatmapCell[]): HeatmapCell[] {
   // 取得本地時區偏移 (小時)，例如 TW 為 +8
   const offsetHours = -(new Date().getTimezoneOffset() / 60);
 
   return data.map((cell) => {
-    // 第 6 輪審查 BM：先四捨五入再處理跨日。半小時時區（如印度 +5.5）
+    // 先四捨五入再處理跨日。半小時時區（如印度 +5.5）
     // 若先 wrap 再 round，18 + 5.5 = 23.5 會 round 成 24，落在不存在的
     // 第 24 格而整格消失。dayOfWeek 為 0(Sun) - 6(Sat)。
     const shiftedHour = Math.round(cell.hour + offsetHours);

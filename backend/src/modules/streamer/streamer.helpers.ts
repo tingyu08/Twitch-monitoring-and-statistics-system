@@ -1,4 +1,4 @@
-// ADZ（rescore-2 #1）：跨 streamer 子模組共用的純函式（range 定義與
+// 跨 streamer 子模組共用的純函式（range 定義與
 // 數值正規化）。不 import prisma，lint 自動把關。
 import { addUtcDays, startOfUtcDay } from "../../utils/iso-date";
 import { HourlyStatRange } from "../../types/db-values";
@@ -10,7 +10,7 @@ export function resolveRangeDays(range: string): number {
 }
 
 /**
- * ADQ（rescore-2 #7）：同頁 range（7d/30d/90d）統一定義——含今天共
+ * 同頁 range（7d/30d/90d）統一定義——含今天共
  * days 個 UTC 日曆日（今天只到目前為止），cutoff 為今天 UTC 午夜
  * 往前 (days-1) 天。summary、每日 timeSeries、heatmap、game stats
  * 共用；同一時刻計算時總覽與每日圖場次數加總相等（兩者各自快取

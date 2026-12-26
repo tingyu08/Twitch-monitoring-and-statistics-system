@@ -1,13 +1,12 @@
 /**
- * 觀看時數唯讀對帳 raw SQL 的真 PostgreSQL 整合測試（第 6 輪審查 AEA，
- * rescore-2 #39）。
+ * 觀看時數唯讀對帳 raw SQL 的真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 $queryRaw，只驗回傳形狀與 SQL 字串；reconcileTable 的
  * FLOOR(SUM(watchSeconds)/60)、±1 分鐘容忍邊界、stored 無 daily 時以 0
  * 計、daily 有列但 stored 缺列另計 missing、零時數已關閉日的資格排除
  * （source/日期/暫停/匿名/未同意/collectDailyWatchTime=false）都驗不到
  * 語意。這支在獨立 schema 種精確配對矩陣，走公開入口 run(now)，
- * 並斷言對帳不改任何資料。觀看時數單一來源規則（#52）待使用者決策，
+ * 並斷言對帳不改任何資料。觀看時數單一來源規則待使用者決策，
  * 本批只測現行唯讀行為、不改語意。TEST_POSTGRES_URL 未設時整檔 skip
  * （CI 已設 postgres:17）；本機 PGlite 須 --runInBand，CI 為準。
  */

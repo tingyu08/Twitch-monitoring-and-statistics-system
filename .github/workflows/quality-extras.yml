@@ -1,4 +1,4 @@
-# 視覺回歸與 mutation testing（第 6 輪審查 AEN，rescore-2 #43）。
+# 視覺回歸與 mutation testing。
 # 獨立 workflow 不動 ci.yml 的 e2e 段（AEB 正在改該段）；不擋 deploy，
 # 但 push main 與相關檔變更都會跑，紅燈即代表基準/分數漂移需處理。
 # baseline 更新：手動觸發勾 update_snapshots → 下載 visual-baselines

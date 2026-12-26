@@ -1,6 +1,6 @@
 /**
  * endOpenSessionsForDisabledChannels bulk SQL 真 PostgreSQL 整合測試
- * （第 6 輪審查 WL，ARC-3）。mock 驗不到上限 CASE、duration 與 endedAt
+ * 。mock 驗不到上限 CASE、duration 與 endedAt
  * 一致性、isMonitored 篩選。TEST_POSTGRES_URL 有設定時才執行（CI 已設）。
  * 呼叫端切換待 WI 合併後補，本支先鎖 SQL 語意。
  */

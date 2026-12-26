@@ -4,9 +4,9 @@ info:
   description: |
     Twitch 實況監控與統計平台 API 文檔
 
-    > **注意（第 6 輪審查 UA）**：本文件涵蓋全部現行路由的 method、path 與認證方式
+    > **注意**：本文件涵蓋全部現行路由的 method、path 與認證方式
     > （80 路徑、86 操作，含 `GET /`；Twurple 動態掛載的 `/api/eventsub/*` 見下方註記），
-    > 前端與 extension 在用端點已補 request/response schema（WQ 起前端型別由本文件以 openapi-typescript 產生至 frontend/src/lib/api/openapi-types.ts，改 schema 後須跑 npm --workspace frontend run generate:api-types；request 對照後端 Zod schema、
+    > 前端與 extension 在用端點已補 request/response schema（前端型別由本文件以 openapi-typescript 產生至 frontend/src/lib/api/openapi-types.ts，改 schema 後須跑 npm --workspace frontend run generate:api-types；request 對照後端 Zod schema、
     > response 對照 controller 回傳與前端 lib/api 型別）；管理員診斷端點的巢狀欄位以
     > `backend/src/modules/*/*.routes.ts` 與對應 controller 為準。條件掛載：
     > `/api/monitoring/*` 為舊路徑轉址至 `/api/admin/performance/*`，需 `ENABLE_MONITORING=true`；`GET /api/streamer/{streamerId}/summary` 僅非 production。
@@ -23,10 +23,15 @@ info:
       "code": "MACHINE_READABLE_CODE"
     }
     ```
-    共通規則（不逐操作重複文件化）：本站限流回 429（code `RATE_LIMITED`）；
-    Twitch 上游限流回 429（code `TWITCH_RATE_LIMITED`，AET #71，逐操作文件化）；
+    共通規則（不逐操作重複文件化）：需登入操作 401 專屬 code 三種——
+    無憑證 `UNAUTHORIZED`；憑證無效或過期 `AUTH_TOKEN_INVALID`；
+    tokenVersion 已失效（登出、改版，或 viewer 已不存在/匿名化）
+    `AUTH_TOKEN_INVALIDATED`。例外操作（logout、refresh、socket-token、
+    extension auth-token/heartbeat）的 401 code 集合不同，寫在各自
+    description。本站限流回 429（code `RATE_LIMITED`）；
+    Twitch 上游限流回 429（code `TWITCH_RATE_LIMITED`，逐操作文件化）；
     帶登入 cookie 的狀態改變請求 Origin 非前端 allowlist 時回 403
-    （`CSRF_ORIGIN_REJECTED`，AEL #36，SameSite=Lax 之外的第二層）；
+    （`CSRF_ORIGIN_REJECTED`，SameSite=Lax 之外的第二層）；
     認證服務暫時不可用時 requireAuth 回 503（`SERVICE_UNAVAILABLE`，可重試，
     與 401 失效不同）；非管理員存取管理員端點回 403（`FORBIDDEN`）；
     共用解析層：JSON 損壞回 400（`INVALID_JSON`）、body 過大回 413
@@ -290,7 +295,7 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
-  # ==================== UA 補齊其餘現行路由；VL 補前端在用端點 schema ====================
+  # ==================== 其餘現行路由與前端在用端點 schema ====================
   /auth/twitch/exchange:
     post:
       tags: [Auth]
@@ -337,7 +342,7 @@ paths:
     post:
       tags: [Auth]
       summary: 核發 Socket.IO 連線 token
-      description: 錯誤回應：500 核發失敗（AUTH_SOCKET_TOKEN_FAILED）
+      description: 錯誤回應：401 無 viewer 身分（UNAUTHORIZED）、viewer 不存在（AUTH_USER_NOT_FOUND）或 tokenVersion 已失效（AUTH_TOKEN_INVALIDATED），另含共通規則的 AUTH_TOKEN_INVALID；500 核發失敗（AUTH_SOCKET_TOKEN_FAILED）
       security:
         - cookieAuth: []
       responses:
@@ -356,7 +361,7 @@ paths:
     post:
       tags: [Auth]
       summary: 以 refresh cookie 換發 access token
-      description: 錯誤回應：500 輪換失敗（AUTH_REFRESH_FAILED，cookie 未清、可重試，與 401 失效不同）
+      description: 錯誤回應：401 無 refresh cookie（AUTH_REFRESH_TOKEN_MISSING）、refresh token 無效或過期（AUTH_REFRESH_TOKEN_INVALID），或 tokenVersion/family 已失效（AUTH_TOKEN_INVALIDATED，只有此種會清 cookie）；500 輪換失敗（AUTH_REFRESH_FAILED，cookie 未清、可重試，與 401 失效不同）
       security:
         - refreshCookieAuth: []
       responses:
@@ -1809,6 +1814,7 @@ paths:
     post:
       tags: [Extension]
       summary: 核發 extension JWT
+      description: 錯誤回應：401 無 access cookie（UNAUTHORIZED）、access token 無效或無 viewerId（AUTH_TOKEN_INVALID）、viewer 不存在（AUTH_USER_NOT_FOUND）或 tokenVersion 已失效（AUTH_TOKEN_INVALIDATED）
       security:
         - cookieAuth: []
       responses:
@@ -1827,7 +1833,7 @@ paths:
     post:
       tags: [Extension]
       summary: extension 觀看心跳
-      description: 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或時間戳超前（BAD_REQUEST）；503 關機中或緩衝已滿，可重試（SERVICE_UNAVAILABLE）
+      description: 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或時間戳超前（BAD_REQUEST）；401 無 Bearer token（UNAUTHORIZED）、extension token 無效或過期（AUTH_TOKEN_INVALID）、viewer 不存在（AUTH_USER_NOT_FOUND）或 tokenVersion 已失效（AUTH_TOKEN_INVALIDATED）；503 關機中或緩衝已滿，可重試（SERVICE_UNAVAILABLE）
       security:
         - extensionBearerAuth: []
       requestBody:
@@ -2518,12 +2524,12 @@ components:
       bearerFormat: JWT
       description: Extension 專用 JWT（POST /api/extension/auth-token 核發）
 
-  # YJ：共用錯誤回應。錯誤回應一律 $ref 此處，專屬 code/條件寫
+  # 共用錯誤回應。錯誤回應一律 $ref 此處，專屬 code/條件寫
   # operation description 的「錯誤回應：」段；形狀非 Error 的 8 處
   # 才 inline（health 503、效能 health 503、reset 403、營收匯出
   # 400/500、token 管理 404 兩操作、health/detailed 500）。
-  # YV 補 BadGateway（502，games/search 上游失敗）。
-  # ZP 補 500：InternalError（Error 形狀，72 操作）與
+  # BadGateway（502，games/search 上游失敗）。
+  # 500：InternalError（Error 形狀，72 操作）與
   # AdminInternalError（admin 12 操作 handler 的 success envelope
   # 與驗證/全域層 Error 形狀 anyOf），86 操作全文件化 500。
   responses:
@@ -2537,7 +2543,7 @@ components:
             error: "Bad Request"
             code: "BAD_REQUEST"
     Unauthorized:
-      description: 登入憑證缺少、無效或已失效
+      description: 登入憑證缺少（UNAUTHORIZED）、無效或過期（AUTH_TOKEN_INVALID），或 tokenVersion 已失效（AUTH_TOKEN_INVALIDATED，含 viewer 已不存在/匿名化）；logout、refresh、socket-token、extension 兩操作的 401 code 集合見各自 description
       content:
         application/json:
           schema:
@@ -2670,8 +2676,8 @@ components:
     Error:
       type: object
       required: [error, code]
-      # VU/WX/XI（ERR-3）：統一錯誤格式 { error, code, details? }。
-      # 全後端 JSON 錯誤回應已遷移帶 code（WX），code 改必填；details 選填。
+      # 統一錯誤格式 { error, code, details? }。
+      # 全後端 JSON 錯誤回應已遷移帶 code，code 改必填；details 選填。
       properties:
         error:
           type: string
@@ -2682,7 +2688,7 @@ components:
         details:
           description: 選填的結構化補充（字串、陣列或物件；如驗證錯誤清單、sync 說明字串）
 
-    # YJ/ZO/ZP：營收匯出 400 anyOf 兩形狀、500 共用本 schema。
+    # 營收匯出 400 anyOf 兩形狀、500 共用本 schema。
     # PDF 超過天數上限分支帶 suggestion（suggestion 必填使 400 分支
     # 只代表該分支）；其餘分支（BAD_REQUEST 純 {error, code}、未知
     # 參數 VALIDATION_ERROR 帶 details）走 Error。不把 suggestion
@@ -2702,12 +2708,12 @@ components:
           type: string
           description: PDF 超過天數上限（400）與 PDF 生成失敗（500）分支帶（建議改用 CSV 或縮小範圍）
 
-    # WU：/api/auth/me 單一形狀（原 StreamerInfo/ViewerInfo oneOf 不成立：
+    # /api/auth/me 單一形狀（原 StreamerInfo/ViewerInfo oneOf 不成立：
     # 登入 JWT 一律 role streamer 且同時帶 streamerId/viewerId，真回應
     # 同時符合兩分支）。twitchUserId/displayName 是 JWTPayload 必填欄位
     # 且簽發處必帶；streamerId/viewerId/avatarUrl/channelUrl 在 payload
     # 為選填、缺席時 JSON 省略。consentedAt/consentVersion 必回、可 null。
-    # 前端 WJ 守衛仍寬容（只擋全錯形狀），型別代表合約、守衛不收緊。
+    # 前端守衛仍寬容（只擋全錯形狀），型別代表合約、守衛不收緊。
     AuthMeResponse:
       type: object
       required: [role, twitchUserId, displayName, consentedAt, consentVersion]
@@ -2755,7 +2761,7 @@ components:
         consentVersion:
           type: integer
 
-    # WU：後端兩條映射路徑（summary 列 / fallback）14 欄必回，
+    # 後端兩條映射路徑（summary 列 / fallback）14 欄必回，
     # category 後備 "Uncategorized" 非 null；原全選填+category nullable 為漂移。
     FollowedChannel:
       type: object
@@ -2853,7 +2859,7 @@ components:
           type: integer
           example: 31
 
-    # WU：channel 為 null 時 controller 回 404、summary 後端介面必填，
+    # channel 為 null 時 controller 回 404、summary 後端介面必填，
     # 故 200 回應 channel/summary 必在且非 null（原 nullable/選填為漂移）。
     ViewerChannelStatsResponse:
       type: object
@@ -2870,7 +2876,7 @@ components:
           $ref: "#/components/schemas/ChannelInfo"
         summary:
           $ref: "#/components/schemas/ViewerStatsSummary"
-    # ===== VL：前端/extension 在用端點的 request/response schema =====
+    # ===== 前端/extension 在用端點的 request/response schema =====
     # request 對照 backend Zod schema；response 對照 controller 回傳與 frontend lib/api 型別。
     MessageResponse:
       type: object
@@ -2930,7 +2936,7 @@ components:
         minH: { type: integer, minimum: 1, maximum: 50 }
         maxW: { type: integer, minimum: 1, maximum: 24 }
         maxH: { type: integer, minimum: 1, maximum: 50 }
-        # ABY：static/isDraggable/isResizable 不文件化，路由與 service
+        # static/isDraggable/isResizable 不文件化，路由與 service
         # schema 皆不宣告，送入一律剝除、不落庫。
     DashboardLayoutResponse:
       type: object
@@ -2941,7 +2947,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/DashboardLayoutItem"
-    # WQ：GET pref/status 的 settings 是 consentVersion 字串 + 10 個
+    # GET pref/status 的 settings 是 consentVersion 字串 + 10 個
     # collect* boolean（privacy-consent.service getAllConsentStatus）；
     # PATCH 回的是整列 ViewerPrivacyConsent（ConsentRecord），兩者不同形。
     ConsentSettings:
@@ -3147,7 +3153,7 @@ components:
         averageWatchMinutesPerDay: { type: number }
         firstWatchDate: { type: string, description: 無資料時為空字串 }
         lastWatchDate: { type: string, description: 無資料時為空字串 }
-    # WU：前端有匯出名稱的巢狀形狀抽具名 schema 並補 required
+    # 前端有匯出名稱的巢狀形狀抽具名 schema 並補 required
     # （後端 viewer-message-stats.service 組裝時全欄必回）。
     # lastMessageAt/mostActiveDate 實際為 YYYY-MM-DD（原 date-time 為漂移）。
     MessageStatsSummary:
@@ -3231,7 +3237,7 @@ components:
       properties:
         timestamp: { type: string, format: date-time }
         viewers: { type: number }
-    # WU：channelStats 失敗回 503、channel 為 null 回 404，故 200 時
+    # channelStats 失敗回 503、channel 為 null 回 404，故 200 時
     # channelStats 必在且非 null；其餘三欄子查詢失敗時為 null。
     ChannelDetailResponse:
       type: object
@@ -3253,7 +3259,7 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ViewerTrendPoint"
-        # AES（rescore-2 #66）：messageStats/gameStats/viewerTrends 為
+        # messageStats/gameStats/viewerTrends 為
         # null 代表該子查詢失敗（成功必回物件/陣列，[] 為無資料）；
         # partialFailures 明列失敗區塊。optional：舊快取可能缺欄位。
         partialFailures:
@@ -3261,7 +3267,7 @@ components:
           items:
             type: string
             enum: [messageStats, gameStats, viewerTrends]
-    # WU：巢狀五組與 radarScores 後端組裝全欄必回（正常與空結構路徑
+    # 巢狀五組與 radarScores 後端組裝全欄必回（正常與空結構路徑
     # 一致），補 required；badges 抽具名 LifetimeBadge（前端別名 Badge）。
     # channelDisplayName 僅空結構路徑回、正常路徑不回，維持選填。
     LifetimeBadge:
@@ -3414,7 +3420,7 @@ components:
         minDataDays: { type: integer }
         currentDataDays: { type: integer }
         availableDays: { type: integer }
-    # WQ：對照 getStreamerVideos select（含 id/description/language，
+    # 對照 getStreamerVideos select（含 id/description/language，
     # 前端手寫型別先前漏寫）；公開端點是精簡表 PublicChannelVideo。
     StreamerVideo:
       type: object
@@ -3487,7 +3493,7 @@ components:
         total: { type: integer }
         page: { type: integer }
         totalPages: { type: integer }
-    # WQ：對照 getStreamerClips select（含 id、無 gameId）；公開端點
+    # 對照 getStreamerClips select（含 id、無 gameId）；公開端點
     # 是精簡表 PublicChannelClip（無 embedUrl、creatorName 固定 null）。
     StreamerClip:
       type: object
@@ -3692,7 +3698,7 @@ components:
       type: object
       required: [status, degraded, timestamp, uptime, cached]
       properties:
-        # YE：200 只回 healthy（degraded 以 degraded 欄位表示），
+        # 200 只回 healthy（degraded 以 degraded 欄位表示），
         # unhealthy 只出現在 503 的 HealthUnhealthyResponse。
         status: { type: string, enum: [healthy] }
         degraded: { type: boolean }
@@ -3701,7 +3707,7 @@ components:
         cached: { type: boolean }
     HealthUnhealthyResponse:
       type: object
-      # YE：GET /api/health 503 形狀。首次 DB 檢查失敗不帶 cached，
+      # GET /api/health 503 形狀。首次 DB 檢查失敗不帶 cached，
       # 5 秒失敗快取命中才帶 cached: true，故 cached 選填。
       required: [status, degraded, timestamp, error, code]
       properties:
@@ -3713,7 +3719,7 @@ components:
         cached: { type: boolean }
     DetailedHealthErrorResponse:
       type: object
-      # ZP：GET /api/health/detailed handler catch 形狀（與 200 的
+      # GET /api/health/detailed handler catch 形狀（與 200 的
       # status/timestamp 對稱）；驗證/全域層 500 仍為 Error 形狀，
       # 操作處以 anyOf 並列。
       required: [status, timestamp, error, code]
@@ -3785,7 +3791,7 @@ components:
         data: { type: object, additionalProperties: true }
     AdminErrorResponse:
       type: object
-      # YE：admin handler 手寫錯誤 envelope（刻意保留，見
+      # admin handler 手寫錯誤 envelope（刻意保留，見
       # backend/src/utils/error-response.ts 例外說明），攤平寫不繼承 Error。
       required: [success, error, code]
       properties:

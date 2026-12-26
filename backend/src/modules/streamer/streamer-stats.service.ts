@@ -6,7 +6,7 @@ import { CacheTags } from "../../constants";
 import { channelExists } from "../../services/channel-lookup.service";
 
 /**
- * 第 6 輪審查 ZT：公開統計的 DB 查詢與快取編排自
+ * 公開統計的 DB 查詢與快取編排自
  * streamer-stats.controller 移入本 service（純搬移，查詢順序/次數、
  * 快取鍵、TTL、tags 與回應形狀不變）。回 null 一律代表「頻道/場次
  * 不存在」，由 controller 轉 404；null 不寫入快取。
@@ -208,7 +208,7 @@ const HOURLY_SESSION_SELECT = {
 function buildHourlyFromSession(
   session: HourlySession
 ): Array<{ timestamp: string; viewers: number }> {
-  // ADQ（rescore-2 #6）：只回真實採樣。無 metrics 回空陣列（前端顯示
+  // 只回真實採樣。無 metrics 回空陣列（前端顯示
   // 無採樣空狀態）；舊版用正弦波+亂數依 avg/peak 編造曲線且未標示，
   // 形狀不來自任何觀測，已移除——平均/峰值在趨勢圖與場次列表另有真值。
   return (session.metrics ?? []).map((m) => ({

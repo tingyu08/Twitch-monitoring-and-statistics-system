@@ -1,5 +1,5 @@
 /**
- * ADP（rescore-2 #10）：背景 job 與互動/API 的連線池分離 context。
+ * 背景 job 與互動/API 的連線池分離 context。
  *
  * 單一 PrismaClient、池層路由（見 routed-pool.ts）：批次 job 的
  * run/execute 本體包 runWithBackgroundDb，context 內的查詢走 job 池
@@ -18,7 +18,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 const backgroundDbContext = new AsyncLocalStorage<true>();
 
 export function runWithBackgroundDb<T>(fn: () => Promise<T>): Promise<T> {
-  // AEJ：PrismaPromise 惰性執行（.then 才跑），fn 直接回傳未 await 的
+  // PrismaPromise 惰性執行（.then 才跑），fn 直接回傳未 await 的
   // PrismaPromise 時查詢會在 context 外開始、走錯池（prisma.ts job 池
   // 預熱即此形狀）。在 ALS 範圍內 await 才保證 context 還在。
   return backgroundDbContext.run(true, async () => await fn());

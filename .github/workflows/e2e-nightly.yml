@@ -1,4 +1,4 @@
-# 第 6 輪審查 AEB（rescore-2 #47）：firefox/webkit 以前只在本機跑、
+# firefox/webkit 以前只在本機跑、
 # CI 從不驗，spec 與瀏覽器漂移無聲累積。本 workflow 每日以正式建置
 # （E2E_PROD=1，同 ci.yml e2e job）跑全部 mocked spec 的 firefox 與
 # webkit project；不放進 ci.yml 的 PR/push 全跑（加兩瀏覽器拖慢每個

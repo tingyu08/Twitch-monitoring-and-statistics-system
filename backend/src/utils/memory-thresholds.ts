@@ -24,7 +24,7 @@
 
 import { readEnv } from "../config/env-schema";
 
-// 環境變數覆蓋，或使用預設值（WA：集中宣告於 env-schema；
+// 環境變數覆蓋，或使用預設值（集中宣告於 env-schema；
 // WARNING/CRITICAL/MAX 未設時 schema 回 undefined，預設在此套用，
 // 保留 memory-monitor/sync-videos 的「有沒有設」判斷語意）
 export const MEMORY_THRESHOLDS = {

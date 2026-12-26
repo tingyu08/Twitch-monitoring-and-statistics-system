@@ -1,10 +1,10 @@
 /**
- * YG（YB 殘餘）：完整重算腳本 exit code 對映。
+ * 完整重算腳本 exit code 對映。
  * 以前 runLifetimeStatsUpdate 吞例外、逾時也 exit 0，操作者無從
  * 分辨是否補完；現在 completed=0、其餘 outcome=1、缺旗標=2。
  */
 
-// ZA：main() 以動態 import 載入 prisma/job，jest 帶 --experimental-vm-modules
+// main() 以動態 import 載入 prisma/job，jest 帶 --experimental-vm-modules
 // 時動態 import 走 ESM registry，只註冊 jest.mock 會掃到未轉譯的真檔 TS 而
 // 拋 Unexpected import statement in CJS module。比照 server.test.ts 雙重註冊、
 // 共用同一組 mock fn；不靜態 import 被 mock 模組，避免 factory 在 const

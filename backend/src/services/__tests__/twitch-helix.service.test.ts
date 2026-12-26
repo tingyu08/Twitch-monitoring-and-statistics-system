@@ -103,13 +103,13 @@ describe("TwurpleHelixService", () => {
       RefreshingAuthProvider: mockRefreshingAuthProviderCtor,
     });
 
-    // ON：paginator 改手動 getNext 逐頁
+    // paginator 改手動 getNext 逐頁
     mockChannelsApi.getFollowedChannelsPaginated.mockImplementation(() => ({
       getNext: jest.fn().mockResolvedValue([]),
     }));
 
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
-    // AAR：世代守衛讀列預設（各測試可覆寫；clearAllMocks 不清實作）
+    // 世代守衛讀列預設（各測試可覆寫；clearAllMocks 不清實作）
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
       status: "active",
       refreshToken: "cipher:refresh-token",
@@ -149,7 +149,7 @@ describe("TwurpleHelixService", () => {
         offlineImageUrl: "offline",
         createdAt: creationDate,
       });
-      // ABA 接線：頭像攝入點要檢查 host 是否在前端白名單
+      // 接線：頭像攝入點要檢查 host 是否在前端白名單
       expect(warnUnknownImageHost).toHaveBeenCalledWith("avatar", "profile");
     });
 
@@ -287,7 +287,7 @@ describe("TwurpleHelixService", () => {
       expect(logger.error).toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 FV/FT：Helix 不回應時 Strict 版 15 秒逾時 reject
+    // Helix 不回應時 Strict 版 15 秒逾時 reject
     it("getStreamsByUserIdsStrict rejects with timeout when Helix never responds", async () => {
       jest.useFakeTimers();
       try {
@@ -376,7 +376,7 @@ describe("TwurpleHelixService", () => {
       const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
         onRefresh: jest.Mock;
       };
-      // XV：工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
+      // 工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
       const onRefreshCallback = authProvider.onRefresh.mock.calls[0][0] as (
         userId: string,
         tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
@@ -397,7 +397,7 @@ describe("TwurpleHelixService", () => {
       );
     });
 
-    // 第 6 輪審查 IO（GK regression）：列已刪除（count 0）撤銷新 token
+    // 列已刪除（count 0）撤銷新 token
     it("revokes refreshed token when token row was deleted (GK)", async () => {
       const tokenInfo = {
         accessToken: "access-token",
@@ -409,12 +409,12 @@ describe("TwurpleHelixService", () => {
       const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
         onRefresh: jest.Mock;
       };
-      // XV：工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
+      // 工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
       const onRefreshCallback = authProvider.onRefresh.mock.calls[0][0] as (
         userId: string,
         tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
       ) => void;
-      // AAR：列消失以 findUnique null 判定（missing），不再靠 count=0
+      // 列消失以 findUnique null 判定（missing），不再靠 count=0
       (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue(null);
 
       onRefreshCallback("ignored-user", {
@@ -446,7 +446,7 @@ describe("TwurpleHelixService", () => {
       const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
         onRefresh: jest.Mock;
       };
-      // XV：工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
+      // 工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
       const onRefreshCallback = authProvider.onRefresh.mock.calls[0][0] as (
         userId: string,
         tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
@@ -492,7 +492,7 @@ describe("TwurpleHelixService", () => {
       const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
         onRefresh: jest.Mock;
       };
-      // XV：工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
+      // 工廠 onRefresh 回調為 sync void，呼叫後以 setImmediate flush
       const onRefreshCallback = authProvider.onRefresh.mock.calls[0][0] as (
         userId: string,
         tokenData: { accessToken: string; refreshToken?: string; expiresIn?: number }
@@ -513,7 +513,7 @@ describe("TwurpleHelixService", () => {
       expect(refreshDbErrorCall?.[2]).toBeTruthy();
     });
 
-    // 第 6 輪審查 DJ N1：刷新失敗回調
+    // 刷新失敗回調
     describe("onRefreshFailure (DJ N1)", () => {
       const tokenInfo = {
         accessToken: "access-token",
@@ -522,7 +522,7 @@ describe("TwurpleHelixService", () => {
         tokenId: "token-dj",
       };
 
-      // XV：onRefreshFailure 回調為 sync void，呼叫後以 setImmediate flush
+      // onRefreshFailure 回調為 sync void，呼叫後以 setImmediate flush
       async function getFailureCallback(): Promise<(userId: string, error: Error) => void> {
         await twurpleHelixService.getFollowedChannels("user-dj", undefined, tokenInfo);
         const authProvider = mockRefreshingAuthProviderCtor.mock.results[0].value as {
@@ -544,7 +544,7 @@ describe("TwurpleHelixService", () => {
         onFailure("user-dj", authError);
         await new Promise((resolve) => setImmediate(resolve));
 
-        // AAR：世代守衛標記（工廠集合含 refresh-token-dj）
+        // 世代守衛標記（工廠集合含 refresh-token-dj）
         expect(prisma.twitchToken.updateMany).toHaveBeenCalledWith({
           where: {
             id: "token-dj",
@@ -562,7 +562,7 @@ describe("TwurpleHelixService", () => {
 
       it("only drops the cache (no invalid mark) on non-auth errors", async () => {
         const onFailure = await getFailureCallback();
-        // 第 6 輪審查 DK：Twurple 錯誤 message 帶 token 端點 URL（假值）
+        // Twurple 錯誤 message 帶 token 端點 URL（假值）
         const twurpleError = Object.assign(
           new Error(
             "Encountered HTTP status code 503: Service Unavailable\n\nURL: " +
@@ -603,7 +603,7 @@ describe("TwurpleHelixService", () => {
         );
       });
 
-      // XV：回調內部同步 throw（logger.warn）須被外層 catch 接住記 log，
+      // 回調內部同步 throw（logger.warn）須被外層 catch 接住記 log，
       // 不得變 unhandledRejection；拿掉外層 try 本支應變紅。
       it("logs instead of rejecting when the failure handler itself throws", async () => {
         const onFailure = await getFailureCallback();
@@ -712,7 +712,7 @@ describe("TwurpleHelixService", () => {
       expect(logger.warn).toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 ON：單頁 getNext 卡住逾時回 error，不誤刪追蹤
+    // 單頁 getNext 卡住逾時回 error，不誤刪追蹤
     it("returns error status when a follows page times out", async () => {
       jest.useFakeTimers();
       try {
@@ -733,7 +733,7 @@ describe("TwurpleHelixService", () => {
       }
     });
 
-    // 第 6 輪審查 OP：addUserForToken 卡住逾時回 error，不卡 sync 槽
+    // addUserForToken 卡住逾時回 error，不卡 sync 槽
     it("returns error status when addUserForToken times out", async () => {
       jest.useFakeTimers();
       try {

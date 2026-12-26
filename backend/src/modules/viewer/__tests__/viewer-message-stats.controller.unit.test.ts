@@ -1,7 +1,7 @@
 import type { Response } from "express";
 import type { AuthRequest } from "../../auth/auth.middleware";
 
-// ZX：部分 mock——channelExists 用真實作打 prisma mock，findUnique 參數/順序
+// 部分 mock——channelExists 用真實作打 prisma mock，findUnique 參數/順序
 // 斷言搬移前後不變；只 mock getViewerMessageStats（快取聚合另有 service 測試）
 jest.mock("../viewer-message-stats.service", () => ({
   ...jest.requireActual("../viewer-message-stats.service"),
@@ -117,7 +117,7 @@ describe("ViewerMessageStatsController unit", () => {
     expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 EX：超出範圍年份回 400 且不呼叫 service；只傳一邊合法值照常通過
+  // 超出範圍年份回 400 且不呼叫 service；只傳一邊合法值照常通過
   it.each([
     [{ endDate: "-271821-04-20" }],
     [{ endDate: "-100000-01-01" }],
@@ -161,7 +161,7 @@ describe("ViewerMessageStatsController unit", () => {
     expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });
   });
 
-  // 第 6 輪審查 XB：start>end / 超過 365 天回 400，且不查頻道、不呼叫 service。
+  // start>end / 超過 365 天回 400，且不查頻道、不呼叫 service。
   // XE 後只剩 effective 一段檢查（雙邊時 effective 即 parsed），
   // 雙邊與單邊案例共同鎖定該段的兩個條件。
   it.each([
@@ -271,7 +271,7 @@ describe("ViewerMessageStatsController unit", () => {
     });
   });
 
-  // 第 6 輪審查 XB：頻道不存在回 404，不回 200 假零資料
+  // 頻道不存在回 404，不回 200 假零資料
   it("returns 404 when the channel does not exist", async () => {
     (prisma.channel.findUnique as jest.Mock).mockResolvedValueOnce(null);
     const req = makeReq({
@@ -293,7 +293,7 @@ describe("ViewerMessageStatsController unit", () => {
     expect(getViewerMessageStats).not.toHaveBeenCalled();
   });
 
-  // ZX：存在檢查必須在 stats（快取）之前，且成功路徑真的有查頻道
+  // 存在檢查必須在 stats（快取）之前，且成功路徑真的有查頻道
   it("checks channel existence before calling the stats service", async () => {
     (getViewerMessageStats as jest.Mock).mockResolvedValue({ channelId: "channel1" });
     const req = makeReq({
@@ -313,7 +313,7 @@ describe("ViewerMessageStatsController unit", () => {
     expect(res.json).toHaveBeenCalledWith({ channelId: "channel1" });
   });
 
-  // ZX：存在檢查 throw 回 500 且不呼叫 stats（驗 logger 同一 error 防假綠）
+  // 存在檢查 throw 回 500 且不呼叫 stats（驗 logger 同一 error 防假綠）
   it("returns 500 and skips stats when the channel lookup throws", async () => {
     const dbError = new Error("db down");
     (prisma.channel.findUnique as jest.Mock).mockRejectedValueOnce(dbError);

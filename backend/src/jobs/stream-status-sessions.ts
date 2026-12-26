@@ -1,6 +1,6 @@
 /**
  * AEG 拆分：stream-status session 建立/更新/結束與快取失效。
- * write guard 持有方式、prisma 主池路由（ADP）皆與拆分前相同；
+ * write guard 持有方式、prisma 主池路由皆與拆分前相同；
  * endStreamSessionJob 為原 private endStreamSession，避免與
  * stream-session.service 的 endStreamSession 同名混淆。
  */
@@ -90,7 +90,7 @@ export async function createStreamSession(
         /^\d+$/.test(stream.id) &&
         existingId !== stream.id;
       const reusableExisting = incompatibleExisting ? null : existing;
-      // YL：endedAt 有值才是重開；仍開著的是沿用（如 shared 模式
+      // endedAt 有值才是重開；仍開著的是沿用（如 shared 模式
       // EventSub 已先建場），不可誤報重開/新場次。
       outcome = !reusableExisting
         ? "created"
@@ -235,7 +235,7 @@ export async function endStreamSessionJob(
   endedAtOverride?: Date,
   channel?: { id: string; streamerId?: string | null }
 ): Promise<boolean> {
-  // 結束語意（上限/真平均/條件寫入）集中 stream-session.service（WL）；
+  // 結束語意（上限/真平均/條件寫入）集中 stream-session.service；
   // 重開台切分以新場次 startedAt 結束舊 session 由 endedAtOverride 傳入。
   // 閘門不可重入，由呼叫端（此處）持有。
   const result = await runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, () =>

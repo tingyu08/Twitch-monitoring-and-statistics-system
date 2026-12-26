@@ -1,7 +1,7 @@
 /**
  * 日期顯示工具
  *
- * 第 3 輪審查 L1：後端給的日期是 UTC 的 `YYYY-MM-DD`；用 `new Date()` 再取
+ * L1：後端給的日期是 UTC 的 `YYYY-MM-DD`；用 `new Date()` 再取
  * 本地時間 getMonth()/getDate() 會在 UTC 以西的時區少一天。直接切字串，
  * 不建 Date 物件，任何時區都一樣（與 BitsStats、SubscriptionStats、
  * ViewerTrendsChart 既有的 `value.slice(5)` 寫法一致）。
@@ -23,7 +23,7 @@ export function formatMonthDay(value: string): string {
 }
 
 /**
- * ADJ：守衛只驗日期欄位型別（壞字串放行，Date.parse 守衛會為單筆
+ * 守衛只驗日期欄位型別（壞字串放行，Date.parse 守衛會為單筆
  * 壞日期擋掉整個區塊，且接受非 ISO 格式語意不一致，ACY/ADJ 辯論
  * 共識不加）；呈現層統一在此擋 Invalid Date。非字串一律拒絕：
  * new Date(null) 是 1970、new Date(0) 亦然，會印看似正常的假日期。
@@ -37,7 +37,7 @@ export function parseDateOrNull(value: unknown): Date | null {
 }
 
 /**
- * ADJ：日期欄位顯示，壞值回 "-"（與 MessageStatsSummary/
+ * 日期欄位顯示，壞值回 "-"（與 MessageStatsSummary/
  * TrackingDaysCard 既有空值一致，不回顯任意長的原始壞字串）。
  * timeZone 由呼叫端依欄位語意決定（純日期欄位傳 "UTC" 避免
  * UTC 以西少一天，完整時間戳不傳、以本地日期顯示），與改版前

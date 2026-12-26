@@ -90,7 +90,7 @@ describe("LandingPage", () => {
     });
   });
 
-  // ACL：authUnknown 背景重試期間 loading 為 false，首頁續顯內容
+  // authUnknown 背景重試期間 loading 為 false，首頁續顯內容
   //（429 時登入鈕仍可用），不再整頁載入中卸載。
   describe("authUnknown 背景重試狀態", () => {
     it("429 限流時續顯登入按鈕、不顯示載入中 (ACL)", async () => {
@@ -166,7 +166,7 @@ describe("LandingPage", () => {
         expect(screen.getByText("home.authErrors.callbackException")).toBeInTheDocument();
       });
 
-      // 第 6 輪審查 CN：code 無效/過期時提示重新登入
+      // code 無效/過期時提示重新登入
       mockGet.mockReturnValue("invalid_grant");
       rerender(<LandingPage />);
 
@@ -174,7 +174,7 @@ describe("LandingPage", () => {
         expect(screen.getByText("home.authErrors.invalidGrant")).toBeInTheDocument();
       });
 
-      // 第 6 輪審查 DB：缺 Twitch client ID 等伺服器設定錯誤要有對應提示
+      // 缺 Twitch client ID 等伺服器設定錯誤要有對應提示
       mockGet.mockReturnValue("server_config");
       rerender(<LandingPage />);
 
@@ -182,7 +182,7 @@ describe("LandingPage", () => {
         expect(screen.getByText("home.authErrors.serverConfig")).toBeInTheDocument();
       });
 
-      // 第 6 輪審查 DC：token 交換失敗/逾時要提示重新登入，不落入未知錯誤
+      // token 交換失敗/逾時要提示重新登入，不落入未知錯誤
       mockGet.mockReturnValue("exchange_failed");
       rerender(<LandingPage />);
 
@@ -190,7 +190,7 @@ describe("LandingPage", () => {
         expect(screen.getByText("home.authErrors.exchangeFailed")).toBeInTheDocument();
       });
 
-      // 第 6 輪審查 ZH：登入途中帳號狀態改變要有專屬提示
+      // 登入途中帳號狀態改變要有專屬提示
       mockGet.mockReturnValue("account_state_changed");
       rerender(<LandingPage />);
 

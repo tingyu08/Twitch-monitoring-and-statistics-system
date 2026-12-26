@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 UH：SWR→React Query 後的選項回歸測試——
+ * SWR→React Query 後的選項回歸測試——
  * 圖表 query 必須覆寫全域 refetchOnMount:false（HR：stale 後掛載重驗證；
  * bootstrap 預填鍵靠 setQueryData 的新鮮時間戳 + staleTime 跳過，HX），
  * retry 為 4xx（含 429）不重試、其他最多一次（取代 HZ 的 SWR 三次退避）。
@@ -77,7 +77,7 @@ describe("shouldRetryDashboardQuery (UH)", () => {
     expect(shouldRetryDashboardQuery(0, new Error("network"))).toBe(true);
     expect(shouldRetryDashboardQuery(1, new Error("network"))).toBe(false);
     expect(shouldRetryDashboardQuery(0, null)).toBe(true);
-    // ADS（#80）：守衛擋下的 INVALID_RESPONSE 不重試
+    // 守衛擋下的 INVALID_RESPONSE 不重試
     expect(shouldRetryDashboardQuery(0, { status: 200, code: "INVALID_RESPONSE" })).toBe(false);
   });
 });

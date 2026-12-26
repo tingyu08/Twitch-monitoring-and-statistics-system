@@ -1,10 +1,10 @@
 /**
- * 第 6 輪審查 WA/WM/XX/YF（ARC-5）：後端環境變數集中宣告與驗證。
+ * WA/WM/XX/YF：後端環境變數集中宣告與驗證。
  * WA 第一批 45 個；WM 第二批補 heartbeat/logger/cache/佇列/jitter 等；
  * XX 第三批收尾（summary 刷新佇列、viewer 訊息緩衝、stream-status
  * 殘餘數值與 4 個字串 identity/path）；YF 遷移最後 5 個直讀
  * （revenue Twurple client 快取 3 個、chat bot 2 個，總計 123 個）。
- * AER（rescore-2 #59）：TWITCH_CLIENT_ID/SECRET 與 10 個 cron 表達式
+ * TWITCH_CLIENT_ID/SECRET 與 10 個 cron 表達式
  * 亦收進 schema（字串直通、空/純空白視同未設），消費端一律 readEnv，
  * 不再三種讀法並存；cron 語法仍由 jobs/index 啟動預檢（schema 只
  * import zod 驗不了），secret 的 production 必填仍由 env.ts 把關。
@@ -109,7 +109,7 @@ function booleanField(): z.ZodType<boolean> {
 }
 
 /**
- * 大小寫不敏感布林（WM）：cache-manager 原本以 toLowerCase() === "true"
+ * 大小寫不敏感布林：cache-manager 原本以 toLowerCase() === "true"
  * 判斷，"TRUE" 合法、" true "（帶空白）與 yes/1 為 false。只轉小寫不 trim，
  * 保留帶空白為「認不得」的現行語意；認不得的值由寬鬆分級退回 false 並警告，
  * 不默默改變、也不 fail-fast。
@@ -127,7 +127,7 @@ function caseInsensitiveBooleanField(): z.ZodType<boolean> {
 }
 
 /**
- * 正規化後 enum（WM）：LOG_LEVEL/LOG_FORMAT 原本 trim+toLowerCase 後比對，
+ * 正規化後 enum：LOG_LEVEL/LOG_FORMAT 原本 trim+toLowerCase 後比對，
  * SESSION_WRITE_AUTHORITY 只 toLowerCase。trim 旗標保留各自現行語意；
  * 未設回 undefined，預設由呼叫端或外層 transform 套用。
  */
@@ -150,7 +150,7 @@ const POSITIVE_HINT = "必須是 > 0 的數字";
 
 const FIELDS = {
   // ── 伺服器與 WebSocket ──────────────────────────────────────────────
-  // XX：加整數限制——4000.5 以前 parseInt 截成 4000，改 readEnv 後
+  // 加整數限制——4000.5 以前 parseInt 截成 4000，改 readEnv 後
   // listen 會 throw，須在 validateEnv 就擋下。
   PORT: strict(
     numericField(4000, { min: 0, max: 65535 }).pipe(z.number().int("必須是整數")),
@@ -252,10 +252,10 @@ const FIELDS = {
   SLOW_QUERY_LOG_STATE_MAX_ENTRIES: strict(numericField(5000, { min: 0 }), NON_NEGATIVE_HINT),
   SLOW_QUERY_AGGREGATE_MAX_ENTRIES: strict(numericField(5000, { min: 0 }), NON_NEGATIVE_HINT),
   SLOW_QUERY_LOG_IGNORE: strict(z.string().optional(), "逗號分隔字串"),
-  // AEJ（#9）：效能指標環形視窗大小。調校變數用 lenient，設錯退回
+  // 效能指標環形視窗大小。調校變數用 lenient，設錯退回
   // 預設並警告、不擋啟動；呼叫端取整數並夾 10..10000（heap 460MB）。
   PERF_METRICS_HISTORY_SIZE: lenient(numericField(1000, { min: 0 }), NON_NEGATIVE_HINT, 1000),
-  // AEJ（#9）：效能彙總 log 間隔，0 停用。指標不只留記憶體，
+  // 效能彙總 log 間隔，0 停用。指標不只留記憶體，
   // 定期一行彙總（請求數/5xx 率/p95）讓 log 收集端看得到趨勢。
   PERF_SUMMARY_LOG_INTERVAL_MS: lenient(
     numericField(10 * 60 * 1000, { min: 0, max: TIMER_MAX_MS }),
@@ -285,7 +285,7 @@ const FIELDS = {
     numericField(400, { min: 0, max: TIMER_MAX_MS }),
     NON_NEGATIVE_HINT
   ),
-  // AEY（rescore-2 #21 工程準備）：GDPR 同意模式。login＝現行（登入即
+  // GDPR 同意模式。login＝現行（登入即
   // 寫 consentedAt）；explicit＝登入不寫、等同意橫幅/同意頁主動接受。
   // 預設 login 不變，是否切換待使用者拍板（陷阱與過渡見
   // docs/technical/pending-decisions.md）。打錯字 fail-fast，避免
@@ -359,12 +359,12 @@ const FIELDS = {
     2000
   ),
 
-  // ── WM：佇列上限（0=全部拒收、NaN=上限失效，嚴格 min 1）────────────
+  // ── 佇列上限（0=全部拒收、NaN=上限失效，嚴格 min 1）────────────
   REVENUE_MEMORY_QUEUE_MAX_SIZE: strict(numericField(500, { min: 1 }), "必須是 >= 1 的數字"),
   REVENUE_QUEUE_MAX_WAITING: strict(numericField(500, { min: 1 }), "必須是 >= 1 的數字"),
   EXPORT_QUEUE_MAX_WAITING: strict(numericField(200, { min: 1 }), "必須是 >= 1 的數字"),
 
-  // ── WM：cron jitter（原本 parseInt，NaN 靜默關閉錯峰；寬鬆退預設
+  // ── cron jitter（原本 parseInt，NaN 靜默關閉錯峰；寬鬆退預設
   // 仍保有錯峰，比 fail-fast 合理。0=關閉合法）────────────────────────
   AGGREGATE_DAILY_MESSAGES_CRON_JITTER_MAX_MS: lenient(
     numericField(3000, { min: 0, max: TIMER_MAX_MS }),
@@ -392,7 +392,7 @@ const FIELDS = {
     3000
   ),
 
-  // ── WM：logger（原本 trim+小寫、非法退預設，寬鬆保留）────────────────
+  // ── logger（原本 trim+小寫、非法退預設，寬鬆保留）────────────────
   LOG_LEVEL: lenient(
     normalizedEnumField(["debug", "info", "warn", "error"], { trim: true }),
     "只能是 debug/info/warn/error",
@@ -408,7 +408,7 @@ const FIELDS = {
   LOG_LEVEL_OVERRIDES: strict(z.string().optional(), "逗號分隔字串"),
   LOG_MUTE_CATEGORIES: strict(z.string().optional(), "逗號分隔字串"),
 
-  // ── WM：cache（原本 parsePositiveNumber/parseRatio 退預設+warn，寬鬆；
+  // ── cache（原本 parsePositiveNumber/parseRatio 退預設+warn，寬鬆；
   // parseFloat 部分解析如 "60%" 現在退預設並警告）──────────────────────
   // 百分比不設上限 100：超過 100 等於關閉該壓力級，今天合法。
   CACHE_TTL_MEDIUM_PRESSURE_PERCENT: lenient(
@@ -431,7 +431,7 @@ const FIELDS = {
   CACHE_ADAPTIVE_TTL_ENABLED: lenient(caseInsensitiveBooleanField(), BOOLEAN_HINT, false),
   CACHE_CLEAR_REDIS_NAMESPACE: lenient(caseInsensitiveBooleanField(), BOOLEAN_HINT, false),
 
-  // ── WM：token 驗證 ──────────────────────────────────────────────────
+  // ── token 驗證 ──────────────────────────────────────────────────
   TOKEN_VALIDATION_DELAY_MS: lenient(
     numericField(100, { min: 0, max: TIMER_MAX_MS }),
     NON_NEGATIVE_HINT,
@@ -455,7 +455,7 @@ const FIELDS = {
   // 0 今天代表每次驗證都寫 DB（合法用法），只擋非數字/負數，寬鬆退 72。
   ACTIVE_TOKEN_TOUCH_INTERVAL_HOURS: lenient(numericField(72, { min: 0 }), NON_NEGATIVE_HINT, 72),
 
-  // ── WM：job 熔斷（原本 parsePositiveIntEnv 退預設，寬鬆；min 1+floor
+  // ── job 熔斷（原本 parsePositiveIntEnv 退預設，寬鬆；min 1+floor
   // 擋 0.5 這種原本 parseInt 會變 0 再退預設的值）──────────────────────
   JOB_CIRCUIT_BREAKER_FAILURE_THRESHOLD: lenient(
     numericField(3, { min: 1 }).transform((value) => Math.floor(value)),
@@ -468,7 +468,7 @@ const FIELDS = {
     300000
   ),
 
-  // ── WM：DB 連線池（原本只收正整數、非法退預設，寬鬆；1.5 退預設
+  // ── DB 連線池（原本只收正整數、非法退預設，寬鬆；1.5 退預設
   // 不 floor，timeout 的 5000 上限 clamp 留 pool-config）────────────────
   DB_POOL_MAX: lenient(
     numericField(10).pipe(z.number().int("必須是整數").positive("必須大於 0")),
@@ -480,7 +480,7 @@ const FIELDS = {
     "必須是正整數",
     4000
   ),
-  // ── YU：DB 語句層 timeout（YL 殘餘：guard 內寫入等鎖永不返回）。
+  // ── DB 語句層 timeout（殘餘：guard 內寫入等鎖永不返回）。
   // 0 = app 不送 startup 參數、沿用 role/DB 預設（不是保證停用）；
   // 下限擋把秒當毫秒填（lock 30）與 idle 小於交易 timeout 上限 15s
   // 誤殺合法交易；上限 TIMER_MAX_MS 是 PG 接受的 int4 毫秒上限，
@@ -499,7 +499,7 @@ const FIELDS = {
     "必須是 0 或 20000..2147483647 的整數",
     60000
   ),
-  // ── ADP（rescore-2 #10）：批次 job 獨立連線池 + statement_timeout。
+  // ── 批次 job 獨立連線池 + statement_timeout。
   // job 池預設 6：lifetime 並行度 5 須小於池大小，留 1 條給同批
   // 其他 job；總量預設 10+6=16（單實例、PG 預設 max_connections
   // 100，VPS 若調低須連同 DB_POOL_MAX 一起核對）。statement_timeout
@@ -528,7 +528,7 @@ const FIELDS = {
     540000
   ),
 
-  // ── WM：其他 ────────────────────────────────────────────────────────
+  // ── 其他 ────────────────────────────────────────────────────────
   CHANNEL_UPDATE_MIN_INTERVAL_MS: strict(numericField(15000, { min: 0 }), NON_NEGATIVE_HINT),
   STREAM_ONLINE_DEBOUNCE_MS: strict(numericField(10 * 60 * 1000, { min: 0 }), NON_NEGATIVE_HINT),
   STREAM_OFFLINE_DEBOUNCE_MS: strict(numericField(3 * 60 * 1000, { min: 0 }), NON_NEGATIVE_HINT),
@@ -547,10 +547,10 @@ const FIELDS = {
   // 呼叫端 Math.max(1, …) 夾下限（0 夾成 1 合法）；要擋的是 NaN 穿透
   // Math.max 讓 slice(0, NaN) 為空、到期刪除一筆都不執行。
   ACCOUNT_DELETION_EXECUTION_CONCURRENCY: strict(numericField(4, { min: 0 }), NON_NEGATIVE_HINT),
-  // YN：LIFETIME_PERCENTILE_RECOMPUTE_WINDOW_HOURS 已隨排名視窗閘門
+  // LIFETIME_PERCENTILE_RECOMPUTE_WINDOW_HOURS 已隨排名視窗閘門
   // 一併刪除（見 aggregator updatePercentileRankings）；正式環境殘留
   // 該變數無害，validateEnv 只檢查已宣告的 key。
-  // NaN 會讓多實例 cron 拒絕守衛靜默失效，嚴格（AEP #54）。
+  // NaN 會讓多實例 cron 拒絕守衛靜默失效，嚴格。
   BACKEND_INSTANCE_COUNT: strict(numericField(1, { min: 0 }), NON_NEGATIVE_HINT),
   // bytes 解析："abc"→null 等於無上限、"1m"→1 byte 幾乎全 413（實測），
   // 嚴格限制數字+選填單位；前後空白 bytes 也會誤解析，一併擋下。
@@ -598,7 +598,7 @@ const FIELDS = {
     "依環境決定的預設（production=2、其餘=4）"
   ),
 
-  // ── XX：摘要刷新佇列（NaN/0 會讓 timer 忙碌迴圈、批次永不刷新或
+  // ── 摘要刷新佇列（NaN/0 會讓 timer 忙碌迴圈、批次永不刷新或
   // 無限迴圈、p-limit throw，嚴格；MAX_ATTEMPTS 原本有 fallback 寬鬆）──
   SUMMARY_REFRESH_DEBOUNCE_MS: strict(
     numericField(30000, { min: 0, max: TIMER_MAX_MS }),
@@ -625,7 +625,7 @@ const FIELDS = {
     3
   ),
 
-  // ── XX：viewer 訊息緩衝 / watch-time ────────────────────────────────
+  // ── viewer 訊息緩衝 / watch-time ────────────────────────────────
   // 原本 parseInt 且 <50 退 3000，寬鬆保留；"100abc" 以前 parseInt=100，
   // 現在退預設並警告。
   VIEWER_MESSAGE_BUFFER_MAX: lenient(
@@ -652,7 +652,7 @@ const FIELDS = {
   // 0=每輪採樣是合法用法（stream-status 有 <=1 分支），只擋負數/非數字。
   STREAM_METRIC_SAMPLE_MINUTES: lenient(numericField(10, { min: 0 }), NON_NEGATIVE_HINT, 10),
 
-  // ── XX：字串 identity/path（格式不驗，比照 REDIS_URL；純空白視同
+  // ── 字串 identity/path（格式不驗，比照 REDIS_URL；純空白視同
   // 未設是唯一語意差異）────────────────────────────────────────────────
   EVENTSUB_CALLBACK_URL: strict(z.string().optional(), "字串"),
   EXPORT_STORAGE_PATH: strict(
@@ -661,11 +661,11 @@ const FIELDS = {
   ),
   // 預設（cwd/tmp/...）與隨機產生分別留在呼叫端，未設回 undefined。
   FOLLOW_SYNC_STATE_PATH: strict(z.string().optional(), "字串"),
-  // AER（#60）：心跳 WAL 路徑，未設時用 FOLLOW_SYNC_STATE_PATH 同目錄或 cwd/tmp。
+  // 心跳 WAL 路徑，未設時用 FOLLOW_SYNC_STATE_PATH 同目錄或 cwd/tmp。
   HEARTBEAT_BUFFER_STATE_PATH: strict(z.string().optional(), "字串"),
   INSTANCE_ID: strict(z.string().optional(), "字串"),
 
-  // ── YF：revenue Twurple client 快取（與 Claude 辯論後改寬鬆，
+  // ── revenue Twurple client 快取（與 Claude 辯論後改寬鬆，
   // 推翻 XX 的 strict 建議）────────────────────────────────────────────
   // TTL/MAX 非法（NaN）只讓快取永不過期/上限失效，不弄壞同步功能；
   // Infinity 今天等於永不過期、負數等同立即過期，strict 會擋下今天
@@ -690,7 +690,7 @@ const FIELDS = {
     5 * 60 * 1000
   ),
 
-  // ── YF：chat bot ────────────────────────────────────────────────────
+  // ── chat bot ────────────────────────────────────────────────────
   // trim 在 schema 做（呼叫端以前 ?.trim()||null，語意等價且可測）；
   // 未設/純空白回 undefined，呼叫端轉 null 表示停用聊天監聽。
   TWITCH_CHAT_BOT_STREAMER_ID: strict(
@@ -702,7 +702,7 @@ const FIELDS = {
   // 今天被忽略的無效值就啟動失敗，風險不對稱。NODE_ENV 檢查留呼叫端。
   TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: lenient(booleanField(), BOOLEAN_HINT, false),
 
-  // ── AEX（rescore-2 #63/#32/#33/#31/#27）：待使用者拍板項的工程準備。
+  // ── 待使用者拍板項的工程準備。
   // 全部預設不改變現行行為：告警預設關、session 絕對上限與保留天數
   // 未設=不啟用、頻道清除預設關、exchange secret 預設不強制。
   // 決定點與建議值見 docs/technical/pending-decisions.md。
@@ -742,7 +742,7 @@ const FIELDS = {
   ),
   ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS: strict(booleanField(), BOOLEAN_HINT),
 
-  // ── AER（#59）：Twitch 憑證與 cron 表達式，字串直通 ──────────────
+  // ── Twitch 憑證與 cron 表達式，字串直通 ──────────────
   // 未設/空/純空白回 undefined，預設與必填語意留呼叫端（cron 預設在
   // 各 job、production 必填在 env.ts）。純空白 cron 以前在 jobs/index
   // 預檢就聚合 throw 擋啟動，現在視同未設用預設——刻意反轉：空白
@@ -835,7 +835,7 @@ export function validateEnv(source: NodeJS.ProcessEnv = process.env): string[] {
     }
   }
 
-  // AEX（#32）：EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true 時 production
+  // EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true 時 production
   // 未設 secret 直接 fail-fast。放 validateEnv（db/prisma import 時也
   // 呼叫）而非 env.ts：deploy 換版前預檢只載入 db/prisma，放 env.ts
   // 會等舊容器被換掉才崩。預設 false 維持現行 warn，不掛現行部署；

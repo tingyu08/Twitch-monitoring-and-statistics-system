@@ -28,7 +28,7 @@ async function advance(ms: number) {
   });
 }
 
-// ABE：每次 fetch 各自一個 deferred，才能依序 resolve 舊帳號/新帳號的抓取。
+// 每次 fetch 各自一個 deferred，才能依序 resolve 舊帳號/新帳號的抓取。
 function mockDeferredFetches() {
   const resolvers: Array<(value: { token: string; expiresIn: number }) => void> = [];
   const rejecters: Array<(error: Error) => void> = [];
@@ -308,7 +308,7 @@ describe("useExtensionSync", () => {
     postMessageSpy.mockRestore();
   });
 
-  // 第 6 輪審查 FD：重裝 extension 後再收到 READY 要重新同步；
+  // 重裝 extension 後再收到 READY 要重新同步；
   // 間隔內的重複 READY 不重抓 token（auth-token 限額嚴）
   it("re-syncs on a later READY (reinstall) but throttles rapid repeats (FD)", async () => {
     mockedHttpClient.mockResolvedValue({ token: "jwt", expiresIn: 3600 });
@@ -642,7 +642,7 @@ describe("useExtensionSync", () => {
     expect(beforeLogs()).toBe(1);
   });
 
-  // ABE：fetch 進行中換帳號，新帳號的同步被 in-flight 擋下後，
+  // fetch 進行中換帳號，新帳號的同步被 in-flight 擋下後，
   // 舊 fetch 回來跳過送 token 時必須補抓新帳號，否則要等 READY/24 小時續期。
   it("re-syncs the new user when the account switches during fetch (ABE)", async () => {
     const { resolvers } = mockDeferredFetches();

@@ -2,7 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 
 import type { components } from "../src/lib/api/openapi-types";
 
-// AEZ：API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
+// API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
 // 重新產生 openapi-types 後編譯期就爆，不靠 e2e 假綠。
 type Schemas = components["schemas"];
 
@@ -13,7 +13,7 @@ test.setTimeout(120000);
 
 const LOGIN_BUTTON_NAME = /前往登入|登入|log\s?in|sign\s?in|twitch/i;
 
-// ZR（TEST-2 殘餘）：avatarUrl 必須用 next.config.mjs images 白名單內的網域
+// avatarUrl 必須用 next.config.mjs images 白名單內的網域
 // （static-cdn.jtvnw.net），example.com 會讓 next/image 在 dev 直接 throw、
 // 整頁崩潰。真實 /api/auth/me 同時帶 streamerId 與 viewerId，一併比照。
 const MOCK_STREAMER = {
@@ -38,7 +38,7 @@ const MOCK_VIEWER = {
   consentVersion: 1,
 } satisfies Schemas["AuthMeResponse"];
 
-// ZR：所有 mock 都要帶 contentType application/json。缺了會被 httpClient
+// 所有 mock 都要帶 contentType application/json。缺了會被 httpClient
 // 判為非 JSON 成功回應、合成 502，auth 變成暫時性錯誤重試，儀表板卡在
 // 載入 spinner（Grid 測試原本失敗的根因）。route 後註冊者優先，
 // 故先註冊 /me/** 兜底、再註冊具體端點覆蓋。
@@ -155,7 +155,7 @@ async function mockLoggedOut(page: Page): Promise<void> {
 }
 
 test.describe("跨瀏覽器兼容性測試", () => {
-  // ZR：移除 beforeAll 預熱——webServer 就緒檢查已編譯過 /，預熱還會打
+  // 移除 beforeAll 預熱——webServer 就緒檢查已編譯過 /，預熱還會打
   // 未 mock 的 /api/auth/me，且 catch 攔不住 hook 逾時。
 
   test.describe("首頁渲染", () => {
@@ -184,14 +184,14 @@ test.describe("跨瀏覽器兼容性測試", () => {
     test("實況主儀表板應該正確載入", async ({ page, browserName }) => {
       const unexpected = await mockStreamerDashboard(page);
       await page.goto("/dashboard/streamer");
-      // ZR：原本等 main 其實是等 error.tsx 的 main（假綠），改等
+      // 原本等 main 其實是等 error.tsx 的 main（假綠），改等
       // dashboard-container 與 summary 真資料。ZZ 已補 main 地標，但載入
       // 分支與 error.tsx 也有 main，仍須先等真資料再驗地標唯一。
       await expect(page.getByTestId("dashboard-container")).toBeVisible({ timeout: 15000 });
       await expect(page.getByTestId("summary-section")).toContainText("120.5", {
         timeout: 10000,
       });
-      // ZZ：唯一 main 含標題、唯一 banner（DashboardHeader 在 main 外）
+      // 唯一 main 含標題、唯一 banner（DashboardHeader 在 main 外）
       await expect(page.getByRole("main")).toHaveCount(1);
       await expect(page.getByRole("main").getByTestId("dashboard-title")).toBeVisible();
       await expect(page.getByRole("banner")).toHaveCount(1);
@@ -203,9 +203,9 @@ test.describe("跨瀏覽器兼容性測試", () => {
     test("觀眾儀表板應該正確載入", async ({ page, browserName }) => {
       await mockViewerDashboard(page);
       await page.goto("/dashboard/viewer");
-      // ZR：viewer 頁載入中/錯誤分支也有 <main>，改等真內容標題
+      // viewer 頁載入中/錯誤分支也有 <main>，改等真內容標題
       await expect(page.getByText("已追蹤的頻道")).toBeVisible({ timeout: 15000 });
-      // ZZ：唯一 main、唯一 banner（DashboardHeader 在 main 外）
+      // 唯一 main、唯一 banner（DashboardHeader 在 main 外）
       await expect(page.getByRole("main")).toHaveCount(1);
       await expect(page.getByRole("banner")).toHaveCount(1);
       expect(page.url()).toContain("/dashboard/viewer");
@@ -222,7 +222,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
       await expect(page.getByRole("button", { name: LOGIN_BUTTON_NAME })).toBeVisible({
         timeout: 15000,
       });
-      // VK（TEST-3）：恆真斷言改真斷言；poll 等 React 渲染完成
+      // 恆真斷言改真斷言；poll 等 React 渲染完成
       await expect.poll(() => page.locator('[class*="flex"]').count()).toBeGreaterThan(0);
       console.log(`[${browserName}] Flexbox 檢查通過`);
     });
@@ -230,7 +230,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
     test("Grid 佈局應該正常運作", async ({ page, browserName }) => {
       const unexpected = await mockStreamerDashboard(page);
       await page.goto("/dashboard/streamer");
-      // ZR：骨架屏本身也是 grid，先等 summary 真資料渲染，再驗該 grid
+      // 骨架屏本身也是 grid，先等 summary 真資料渲染，再驗該 grid
       // 的 computed display 與欄數（1280px 視窗 md:grid-cols-3），
       // 只數 class 測不到 CSS 相容性。
       const summarySection = page.getByTestId("summary-section");
@@ -269,7 +269,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
           body: JSON.stringify([] satisfies Schemas["FollowedChannel"][]),
         })
       );
-      // ZR：原本兩次 goto，且登入後首頁會 router.push 到 viewer 與
+      // 原本兩次 goto，且登入後首頁會 router.push 到 viewer 與
       // 第二次 goto 競態；改從 streamer 頁點「觀眾」切換鈕做真客戶端路由。
       await page.goto("/dashboard/streamer");
       await expect(page.getByTestId("dashboard-container")).toBeVisible({ timeout: 15000 });
@@ -308,7 +308,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
     test("互動元素應該有適當的 ARIA 標籤", async ({ page, browserName }) => {
       await mockStreamerDashboard(page);
       await page.goto("/dashboard/streamer");
-      // ZR：sonner Notifications 區塊每頁都有 aria，限定在儀表板容器內
+      // sonner Notifications 區塊每頁都有 aria，限定在儀表板容器內
       const container = page.getByTestId("dashboard-container");
       await expect(container).toBeVisible({ timeout: 15000 });
       await expect
@@ -319,13 +319,13 @@ test.describe("跨瀏覽器兼容性測試", () => {
 
     test("圖片應該有 alt 文字", async ({ page, browserName }) => {
       await mockStreamerDashboard(page);
-      // ZR：首頁沒有任何圖片，原本迴圈從未執行；改在儀表板驗頭像等圖片
+      // 首頁沒有任何圖片，原本迴圈從未執行；改在儀表板驗頭像等圖片
       await page.goto("/dashboard/streamer");
       await expect(page.getByTestId("user-avatar")).toBeVisible({ timeout: 15000 });
       const images = page.locator("img");
       const imageCount = await images.count();
       expect(imageCount).toBeGreaterThan(0);
-      // VK（TEST-3）：每張圖都必須有 alt 屬性（裝飾圖可為空字串），缺 alt 即失敗
+      // 每張圖都必須有 alt 屬性（裝飾圖可為空字串），缺 alt 即失敗
       for (let i = 0; i < imageCount; i++) {
         expect(await images.nth(i).getAttribute("alt")).not.toBeNull();
       }
@@ -338,7 +338,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
       await mockLoggedOut(page);
     });
 
-    // ZR：先等登入鈕（真內容）再量捲動，避免量到載入畫面
+    // 先等登入鈕（真內容）再量捲動，避免量到載入畫面
     async function expectNoHorizontalScroll(page: Page): Promise<void> {
       await expect(page.getByRole("button", { name: LOGIN_BUTTON_NAME })).toBeVisible({
         timeout: 15000,

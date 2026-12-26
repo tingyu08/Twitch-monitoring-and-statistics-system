@@ -41,7 +41,7 @@ describe("runWithWriteGuard", () => {
   it("operation 拋出錯誤時應傳遞錯誤", async () => {
     const operation = jest.fn().mockRejectedValue(new Error("DB error"));
     const promise = runWithWriteGuard("unique-error:write", operation);
-    // XJ：先掛 rejects 斷言再推 timer，避免 rejection 在 await 前無人接。
+    // 先掛 rejects 斷言再推 timer，避免 rejection 在 await 前無人接。
     const assertion = expect(promise).rejects.toThrow("DB error");
     await jest.runAllTimersAsync();
     await assertion;

@@ -44,7 +44,7 @@ jest.mock("../../utils/memory-thresholds", () => ({
   MEMORY_THRESHOLDS: { MAX_MB: 9999 }, // effectively unlimited – skips memory-pressure logic
 }));
 
-// 第 6 輪審查 CW：未設 MEMORY_MAX_MB 時門檻來自 heap_size_limit 比例
+// 未設 MEMORY_MAX_MB 時門檻來自 heap_size_limit 比例
 jest.mock("../../utils/memory-monitor", () => ({
   resolveHeapThresholdsMB: jest.fn(() => ({ warningMB: 9999, criticalMB: 9999 })),
 }));
@@ -229,7 +229,7 @@ describe("syncVideosJob", () => {
     );
     // s2 should still be processed despite s1 failing
     expect(twurpleVideoService.syncVideos).toHaveBeenCalledWith("twitch-s2", "s2");
-    // 第 6 輪審查 DT：error log 不得帶 displayName 明文
+    // error log 不得帶 displayName 明文
     const errorMessage = (logger.error as jest.Mock).mock.calls[0][1] as string;
     expect(errorMessage).not.toContain("Streamer s1");
     expect(errorMessage).toMatch(/streamer=[0-9a-f]{10}/);
@@ -276,7 +276,7 @@ describe("syncVideosJob", () => {
     expect(twurpleVideoService.syncViewerVideos).toHaveBeenCalledWith("c2", "ch-twitch-c2");
   });
 
-  // VU（ERR-2）：影片失敗時剪輯仍要同步，該頻道計 failed 不算成功
+  // 影片失敗時剪輯仍要同步，該頻道計 failed 不算成功
   it("still syncs clips when viewer videos fail and counts the channel as failed", async () => {
     const channels = [makeChannel("c1")];
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce(channels);
@@ -304,7 +304,7 @@ describe("syncVideosJob", () => {
     expect(entry?.lastFailed).toBe(1);
   });
 
-  // VU（ERR-2）：記憶體保護整輪跳過不可顯示成功
+  // 記憶體保護整輪跳過不可顯示成功
   it("records partial when memory guard skips all batches", async () => {
     const realUsage = process.memoryUsage();
     const usageSpy = jest.spyOn(process, "memoryUsage").mockReturnValue({
@@ -411,7 +411,7 @@ describe("syncVideosJob", () => {
 
     expect(logger.warn).toHaveBeenCalledWith("Jobs", expect.stringContaining("已達超時上限"));
   });
-  // AEK（rescore-2 #20c）：續跑 checkpoint
+  // 續跑 checkpoint
   describe("checkpoint resume (AEK)", () => {
     const systemSetting = () => (prisma as any).systemSetting;
 
@@ -462,7 +462,7 @@ describe("syncVideosJob", () => {
   });
 });
 
-// 第 6 輪審查 DD：批次之間不再無條件 full GC，只在 heap 超門檻時觸發
+// 批次之間不再無條件 full GC，只在 heap 超門檻時觸發
 describe("syncVideosJob GC only above memory threshold (review-r6-DD)", () => {
   const originalGc = global.gc;
   let gcMock: jest.Mock;
@@ -515,7 +515,7 @@ describe("syncVideosJob GC only above memory threshold (review-r6-DD)", () => {
   });
 });
 
-// 第 6 輪審查 CW：記憶體門檻改與 memoryMonitor 共用 heap_size_limit 比例
+// 記憶體門檻改與 memoryMonitor 共用 heap_size_limit 比例
 describe("resolveSyncVideosMaxMemoryMB", () => {
   const originalEnv = process.env.MEMORY_MAX_MB;
 

@@ -1,5 +1,5 @@
 /**
- * YU：pool-config 的 lock_timeout / idle_in_transaction_session_timeout
+ * pool-config 的 lock_timeout / idle_in_transaction_session_timeout
  * 真 PostgreSQL 整合測試（TEST_POSTGRES_URL 有設定時才執行，CI 已設
  * postgres service；本機無 PG 時 skip）。
  *

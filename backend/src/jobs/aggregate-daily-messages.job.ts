@@ -7,7 +7,7 @@
  *
  * 排程：每小時執行一次
  *
- * 設計（第 1 輪審查 #2 的共識修復：雙寫聚合造成約 2 倍重複計算）：
+ * 設計：
  * - 歷史問題：即時 flush（viewer-message.repository.ts）與本 job 都用 increment
  *   upsert 寫同一張 daily aggs 表，同一則訊息被算兩次。
  * - 現在只有 flush 寫「開放中」的當天；本 job 只用 replace 重算「已關閉」的完整
@@ -18,7 +18,7 @@
  * - 每天在自己的 transaction 內先 DELETE 該日舊列再 INSERT 重算結果：清掉
  *   cascade 刪除留下的殘列，也清掉 flush 寫入的當日列（原始表才是唯一依據）。
  *   水印在同一 transaction 內逐日推進，中途失敗不必重做已完成的日子。
- * - 第 6 輪審查 VY（PERF-2）：重算前先用單一語句 diff 比對既有 agg 與
+ * -：重算前先用單一語句 diff 比對既有 agg 與
  *   原始表重算結果，完全一致就整日跳過、不寫入。原先每小時無條件
  *   DELETE+INSERT 最近兩個已關閉日，所有列的 updatedAt 每小時被刷新，
  *   每日 lifetime job 以 updatedAt >= now-26h 收集增量配對，等於每天把
@@ -80,7 +80,7 @@ const MAX_DAYS_PER_RUN = 90;
 const ADVISORY_LOCK_KEY_BASE = 100000000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-// 第 6 輪審查 BV：每日聚合 interactive transaction 明確設定 timeout/maxWait
+// 每日聚合 interactive transaction 明確設定 timeout/maxWait
 // （比照 viewer-message.repository），不依賴 Prisma 預設（timeout 5s / maxWait 2s）。
 const AGGREGATE_DAY_TX_OPTIONS = { maxWait: 6000, timeout: 15000 } as const;
 
@@ -126,7 +126,7 @@ interface WatermarkState {
   /** 下一個尚未處理的 UTC 日起點（= 水印值往下取整）；null 表示無可用水印 */
   nextDayStart: Date | null;
   /**
-   * 新 key 的水印值本身是否可用。VY：水印已達該日結束時不重寫（空更新
+   * 新 key 的水印值本身是否可用。水印已達該日結束時不重寫（空更新
    * 防護），但新 key 缺失/損壞/只剩舊 key 時必須寫一次，否則之後每輪
    * 都從舊 key 或 recheck 窗口推算，停機超過窗口會靜默漏日。
    */
@@ -134,7 +134,7 @@ interface WatermarkState {
 }
 
 async function readWatermarkState(now: Date): Promise<WatermarkState> {
-  // YY：唯讀查詢加逾時讓該輪自己結束（每日 tx 寫入不包，交看門狗）
+  // 唯讀查詢加逾時讓該輪自己結束（每日 tx 寫入不包，交看門狗）
   const setting = await withTimeout(
     prisma.systemSetting.findUnique({
       where: { key: LAST_CLOSED_DAY_KEY },
@@ -165,7 +165,7 @@ async function readWatermarkState(now: Date): Promise<WatermarkState> {
 }
 
 /**
- * VY（PERF-2）：單一語句比對某日既有 agg 與原始表重算結果是否一致。
+ * 單一語句比對某日既有 agg 與原始表重算結果是否一致。
  * 單一語句 = 單一快照；flush 在同一交易寫 raw 與 agg，快照內兩邊一致，
  * 無差異跳過寫入是安全的。日期條件放在兩側 CTE 內，FULL OUTER JOIN 後
  * 只比對鍵與七個計數欄；任一側缺列（缺 agg 列/孤兒列/匿名化 viewer 的
@@ -221,23 +221,23 @@ export function buildDailyAggDiffSql(dayStart: Date): Prisma.Sql {
 
 /**
  * 以原始訊息表為唯一依據，修正某一完整 UTC 日的聚合。
- * VY：先 diff（無鎖、單一語句），一致就整日跳過、不動任何列的
+ * 先 diff（無鎖、單一語句），一致就整日跳過、不動任何列的
  * updatedAt；有差異才鎖 viewer 聯集做列級修正——只 DELETE 孤兒列，
  * INSERT ... ON CONFLICT 只更新計數真的不同的列。呼叫前須已取得該日
  * 的 advisory lock；回傳實際變更（刪除+寫入）的列數。
  */
 async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   const dayEnd = addUtcDays(dayStart, 1);
-  // 第 4 輪審查 Z：date/timestamp 是不帶時區的 timestamp，用 UTC 字串參數
+  // date/timestamp 是不帶時區的 timestamp，用 UTC 字串參數
   // ::timestamp 解析，結果不依賴 session TimeZone，也不依賴 pg adapter
   // 怎麼送 Date 參數的型別。DELETE 靠 date 索引（20261211193000 migration）。
   const dayStartStr = dayStart.toISOString().slice(0, 19).replace("T", " ");
   const dayEndStr = dayEnd.toISOString().slice(0, 19).replace("T", " ");
 
-  // VY：diff 在 FOR SHARE 之前——無差異就不寫入，也不需要鎖 viewer 列
+  // diff 在 FOR SHARE 之前——無差異就不寫入，也不需要鎖 viewer 列
   // （原先每小時鎖兩天內所有 viewer，擋住 viewers 的 UPDATE）。回傳
   // 異常（非 false）一律走修正路徑，寧可多寫不可漏修。
-  // AEJ（#9）：慢查詢歸因標籤（其餘 raw 靠 SQL 指紋分開）。
+  // 慢查詢歸因標籤（其餘 raw 靠 SQL 指紋分開）。
   const diffRows = await withQueryLabel("aggregate-daily:diff", () =>
     tx.$queryRaw<Array<{ mismatch: boolean }>>(buildDailyAggDiffSql(dayStart))
   );
@@ -245,10 +245,10 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
     return 0;
   }
 
-  // 第 6 輪審查 EV：INSERT 前先 FOR SHARE 鎖當日訊息的 viewers（M6
+  // INSERT 前先 FOR SHARE 鎖當日訊息的 viewers（M6
   // invariant），只納入未匿名化者；否則刪帳 tx 在聚合 commit 前完成時，
   // 聚合列會替匿名化 viewer 重建且舊天數不再重算、永久殘留。
-  // 第 6 輪審查 OQ：鎖序須與清除/刪帳一致（先鎖 viewer、再動 agg），
+  // 鎖序須與清除/刪帳一致（先鎖 viewer、再動 agg），
   // 否則 DELETE 先鎖 agg 列、再等 viewer FOR SHARE，與先鎖 viewer
   // 再刪 agg 的清除/刪帳交易互等死鎖（被中止者可能是清除/刪帳）。
   // 鎖的範圍涵蓋當日有訊息與當日已有 agg 列的 viewer 聯集（含已
@@ -269,11 +269,11 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
   `
   );
 
-  // QO：動 agg 前依 (viewerId, channelId) 順序 FOR UPDATE 鎖列，與 flush
+  // 動 agg 前依 (viewerId, channelId) 順序 FOR UPDATE 鎖列，與 flush
   // upsert 排序上鎖一致，避免遲到批次與整日修正互等死鎖；VY 列級修正
   // 下這步同時保證 EXCLUDED 快照不會蓋掉剛 commit 的 flush 增量
   // （flush 的 upsert 會等我們 commit 後才累加）。
-  // RI：鎖列與刪除限定鎖到的 viewer（含匿名化者）；鎖後才首次出現的
+  // 鎖列與刪除限定鎖到的 viewer（含匿名化者）；鎖後才首次出現的
   // viewer 新列不刪，INSERT 快照未含他也不會少算永久（下輪 diff 補）。
   const lockedViewerIds = lockedRows.map((row) => row.id);
   let changedRows = 0;
@@ -285,7 +285,7 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
       ORDER BY "viewerId", "channelId"
       FOR UPDATE
     `);
-    // VY：只刪孤兒列（無合格原始訊息：cascade 殘列、flush 寫入但原始
+    // 只刪孤兒列（無合格原始訊息：cascade 殘列、flush 寫入但原始
     // 已刪、匿名化 viewer 的殘留列），其餘列原地保留 id/updatedAt。
     const deletedRows = await tx.$executeRaw(Prisma.sql`
       DELETE FROM viewer_channel_message_daily_aggs a
@@ -389,8 +389,8 @@ async function tryAcquireDayLock(tx: AggregationTx, dayStart: Date): Promise<boo
   return rows[0]?.locked === true;
 }
 
-// QP：單日交易遇死鎖/暫時性錯誤重試一次（QO 排序鎖列降低但不完全消除
-// 與遲到 flush 新鍵插入的互等），不計入熔斷失敗。AEZ：57014 排除——
+// 單日交易遇死鎖/暫時性錯誤重試一次（QO 排序鎖列降低但不完全消除
+// 與遲到 flush 新鍵插入的互等），不計入熔斷失敗。57014 排除——
 // 本重試零延遲，剛被 statement_timeout 砍掉的整日交易立刻重跑只會
 // 再占一輪逾時；本 job 每小時重跑，未完成日下輪自然重做。
 async function runDayTransaction<T>(fn: () => Promise<T>): Promise<T> {
@@ -404,7 +404,7 @@ async function runDayTransaction<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /**
- * VY：水印只在真的需要推進/修復時才寫。recheck 舊日時水印早已超過該日
+ * 水印只在真的需要推進/修復時才寫。recheck 舊日時水印早已超過該日
  * 結束，原先每小時把水印往回寫再往前（空更新）；但水印缺失/損壞/指向
  * 未來（晚於最新已關閉日的結束）時必須無條件寫回，維持自癒——若用
  * SQL 的 WHERE value < EXCLUDED 擋，損壞或未來水印會永遠卡住、停機
@@ -443,7 +443,7 @@ async function processDay(
  * 空白的日子（當天完全沒有訊息）也會推進水印並清掉殘留列。
  */
 export async function aggregateDailyMessages(): Promise<void> {
-  // ADP（rescore-2 #10）：批次 job 走 job 連線池
+  // 批次 job 走 job 連線池
   if (!isBackgroundDbContext()) {
     return runWithBackgroundDb(() => aggregateDailyMessages());
   }
@@ -462,10 +462,10 @@ export async function aggregateDailyMessages(): Promise<void> {
     return;
   }
 
-  // WV（ERR-2）：計數提到 try 外，外層 catch 也能如實記錄。
+  // 計數提到 try 外，外層 catch 也能如實記錄。
   let processedDays = 0;
   let incomplete = false;
-  // YY：卡住看門狗（熔斷略過路徑在上方已 return、不啟動；手動
+  // 卡住看門狗（熔斷略過路徑在上方已 return、不啟動；手動
   // rebuildDailyMessageAggs 不啟動——人工操作合法時長由操作者看著）
   let stage = "讀取水印";
   const disarmWatchdog = armJobStuckWatchdog(
@@ -521,7 +521,7 @@ export async function aggregateDailyMessages(): Promise<void> {
         break;
       }
 
-      // VY：本地水印狀態在該日 transaction commit 後才更新；重試時
+      // 本地水印狀態在該日 transaction commit 後才更新；重試時
       // processDay 讀到的仍是 commit 前的狀態，判斷冪等。
       if (watermarkWritten) {
         watermark.nextDayStart = addUtcDays(dayStart, 1);
@@ -532,7 +532,7 @@ export async function aggregateDailyMessages(): Promise<void> {
       dayCursor = addUtcDays(dayCursor, 1);
     }
 
-    // WV（ERR-2）：還有已關閉日沒處理（鎖被占/達 MAX_DAYS_PER_RUN
+    // 還有已關閉日沒處理（鎖被占/達 MAX_DAYS_PER_RUN
     // 上限）算 incomplete，不可記完整成功。
     if (dayCursor.getTime() <= lastClosedDayStart.getTime()) {
       incomplete = true;
@@ -573,7 +573,7 @@ export async function aggregateDailyMessages(): Promise<void> {
  * 只接受已關閉的完整 UTC 日，且範圍不得早於原始訊息保留期的第一個完整日
  * （更早的原始訊息已被刪除，重建會把正確數字覆寫成較小的錯誤數字）。
  * 不動水印；與排程執行共用 isAggregating 鎖，不會同時執行。
- * VY：與排程共用 diff 跳過/列級修正，insertedRows 為實際變更列數
+ * 與排程共用 diff 跳過/列級修正，insertedRows 為實際變更列數
  * （已一致的日子回 0，不再整日 DELETE+INSERT）。
  */
 export async function rebuildDailyMessageAggs(

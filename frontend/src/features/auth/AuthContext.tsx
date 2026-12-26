@@ -30,9 +30,9 @@ interface AuthContextType {
   loading: boolean;
   error: string | null;
   authUnknown: boolean;
-  // SK：429 限流時登入流程仍可用，首頁不藏登入鈕
+  // 429 限流時登入流程仍可用，首頁不藏登入鈕
   authRateLimited: boolean;
-  // ADD：登出進行中（logout 開始至整頁跳轉；跳轉被中止時約 10 秒後
+  // 登出進行中（logout 開始至整頁跳轉；跳轉被中止時約 10 秒後
   // 復位）。LoggingOutGate 以此取代整頁內容顯示登出中文案，避免各頁
   // 在等待 apiLogout（最長約 6 秒）期間顯示重試中/錯誤/空白或先
   // push 首頁露出登入鈕。
@@ -50,19 +50,19 @@ export function shouldInitializeAuth(isInitialized: boolean, isFetching: boolean
 }
 
 export function resolveViewerId(user: UserInfo | null) {
-  // WU：streamerId/viewerId 在合約上選填，缺席一律回 null
+  // streamerId/viewerId 在合約上選填，缺席一律回 null
   // （extension sync 只認 string | null）。
   return user?.viewerId || user?.streamerId || null;
 }
 
-// 第 6 輪審查 HI：只重試真正的暫時性錯誤。401/403 是登出；
+// 只重試真正的暫時性錯誤。401/403 是登出；
 // "Logging out"、"Invalid response" 等確定性錯誤重試只會
 // 放大 logout POST 並讓畫面多轉數秒
 function isTransientAuthError(err: unknown): boolean {
   return err instanceof HttpClientError
     ? err.status >= 500 || err.status === 429
     : err instanceof TypeError ||
-        // VV（ERR-4）/AET（#70）：逾時只認 code，不再比對 message 文案
+        // VV/逾時只認 code，不再比對 message 文案
         // （不用 instanceof：多支測試 automock httpClient 未匯出該類別）。
         (err as { code?: unknown })?.code === "REQUEST_TIMEOUT";
 }
@@ -71,7 +71,7 @@ function getRetryAfterMs(err: unknown): number {
   return err instanceof HttpClientError ? (err.retryAfterMs ?? 0) : 0;
 }
 
-// 第 6 輪審查 AV：getMe 在 logout 前開始、logout 後才回來時，舊 user
+// getMe 在 logout 前開始、logout 後才回來時，舊 user
 // 不能復活。若 fetch 是在 logout 後開始，getMe 成功會解除登出狀態，
 // captureAuthEpoch() 重新有值，才允許同頁重新登入寫入 user。
 // epoch 初始值是 0，必須以 === null 判斷登出狀態。
@@ -81,7 +81,7 @@ function isAuthStillCurrent(authEpochAtFetchStart: number | null): boolean {
     : isAuthEpochCurrent(authEpochAtFetchStart);
 }
 
-// 第 6 輪審查 HF：暫時性失敗（5xx/網路/逾時）退避重試，
+// 暫時性失敗（5xx/網路/逾時）退避重試，
 // 不把有效 cookie 的使用者當未登入踢回首頁；401/403 才判定登出
 async function getMeWithRetry(): Promise<UserInfo> {
   for (let attempt = 0; ; attempt++) {
@@ -89,7 +89,7 @@ async function getMeWithRetry(): Promise<UserInfo> {
       return await getMe();
     } catch (err) {
       if (!isTransientAuthError(err) || attempt >= 3) throw err;
-      // QQ/QR：429 尊重 retryAfterMs，但超過 10 秒直接進錯誤 UI，
+      // 429 尊重 retryAfterMs，但超過 10 秒直接進錯誤 UI，
       // 不讓 loading 掛十幾分鐘（全域 limiter 視窗最長約 900 秒）
       const retryAfterMs = getRetryAfterMs(err);
       if (retryAfterMs > 10_000) throw err;
@@ -106,7 +106,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authUnknown, setAuthUnknown] = useState(false);
   const [authRateLimited, setAuthRateLimited] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  // ADD：logout 重入守衛（防禦性：登出鈕多隨 user 清空卸載，但
+  // logout 重入守衛（防禦性：登出鈕多隨 user 清空卸載，但
   // consent/settings/DashboardHeader 等入口在 commit 前仍可能重入，
   // 重複送 logout POST 與整頁跳轉）；state 供呈現、ref 供同步判斷。
   const loggingOutRef = useRef(false);
@@ -116,10 +116,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isInitializedRef = useRef(false);
   const isFetchingRef = useRef(false);
 
-  // XD：react-hooks/immutability 禁止 useCallback 內遞迴引用尚未宣告完成
+  // react-hooks/immutability 禁止 useCallback 內遞迴引用尚未宣告完成
   // 的自己（同 useExtensionSync VS），背景重抓改走 ref（layout effect 同步）。
   const fetchUserRef = useRef<(() => Promise<void>) | null>(null);
-  // ACW：背景重抓計時器單鏈化（防禦性）：保存 ref，fetchUser 開頭
+  // 背景重抓計時器單鏈化（防禦性）：保存 ref，fetchUser 開頭
   // 清待觸發計時器（手動 refresh 與計時器自觸發收斂成一條鏈、成功
   // 後不殘留計時器再打 getMe 翻回 authUnknown），卸載時清；mounted
   // 守衛擋 getMeWithRetry 進行中卸載後 catch 又排程。
@@ -136,7 +136,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // ACL：fetchUser 成功時要知道本次是否為 authUnknown 後的延遲解析，
+  // fetchUser 成功時要知道本次是否為 authUnknown 後的延遲解析，
   // 跨分頁登出同步也要讀當下值；用 ref 鏡像避免 fetchUser 依賴
   // authUnknown 而改變 identity（mount effect 會重打、繞過退避）。
   const authUnknownRef = useRef(false);
@@ -158,7 +158,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     try {
       isFetchingRef.current = true;
-      // ACL：loading 只代表初載（初始 true、首次 settle 後恆 false）。
+      // loading 只代表初載（初始 true、首次 settle 後恆 false）。
       // 背景重試再翻 true 會讓首頁/viewer/settings/footprint 整頁
       // 載入中卸載內容（ACI 只修了 channel 頁）；重試期間各頁靠
       // authUnknown 續顯。error 同理只在成功時清，重試開始不動 state。
@@ -170,7 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       if (authUnknownRef.current) {
-        // ACL：延遲解析期間無 auth gate 的 query（viewer 清單、
+        // 延遲解析期間無 auth gate 的 query（viewer 清單、
         // channel-detail；revenue/videos 已於 ACQ 補 gate）可能
         // 已用舊 cookie 把前一位使用者的資料抓進快取（key 多數
         // 不含身分），別分頁換帳號後會續顯舊資料至下次輪詢。
@@ -189,7 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const authStillCurrent = isAuthStillCurrent(authEpochAtFetchStart);
       const transient = isTransientAuthError(err);
       if (authStillCurrent && transient) {
-        // RV/RY：暫時無法確認身分不當登出，authUnknown 擋導頁、背景重抓
+        // 暫時無法確認身分不當登出，authUnknown 擋導頁、背景重抓
         setError(err instanceof Error ? err.message : "Failed to fetch user");
         setAuthUnknown(true);
         setAuthRateLimited(err instanceof HttpClientError && err.status === 429);
@@ -209,7 +209,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setUser(null);
       }
     } finally {
-      // SF/ACZ：epoch 失效＝本分頁已登出（logout/補撤銷遞增 epoch），
+      // epoch 失效＝本分頁已登出（logout/補撤銷遞增 epoch），
       // 成功結果丟棄、失敗不排程；authUnknown 必須恆有進行中 fetch
       // 或待觸發計時器支撐，失效時三旗標一併清，勿殘留「重試中」
       // 卻無重試的矛盾組合（成功路徑先前漏清、catch 只清 authUnknown
@@ -236,7 +236,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     loggingOutRef.current = true;
     setLoggingOut(true);
-    // 先執行本地清理，確保 UI 立即響應。ADD：authUnknown/
+    // 先執行本地清理，確保 UI 立即響應。authUnknown/
     // authRateLimited 一併清（原殘留到整頁跳轉為止，期間顯示「重試
     // 中」文案；目前 authUnknown 時無登出鈕可點，屬防禦性對齊 ACZ
     // 不變量），背景重抓計時器一併停（登出途中觸發會打 getMe 見
@@ -273,14 +273,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 即使 API 調用失敗或超時，也繼續跳轉
     }
 
-    // XD：整頁跳首頁清記憶體/React Query 快取（router.push 會留下舊身分
+    // 整頁跳首頁清記憶體/React Query 快取（router.push 會留下舊身分
     // 快取）；用 replace 不把登出前的 dashboard 留在上一頁，同跨分頁登出路徑。
     window.location.replace("/");
-    // ADD：跳轉被中止（使用者按停止）時文件存活，
+    // 跳轉被中止（使用者按停止）時文件存活，
     // loggingOut 不復位會讓 LoggingOutGate 永久擋住整頁（含首頁
     // 登入鈕的補撤銷路徑）成死路；約 10 秒後復位 ref+state 讓
     // 頁面重新掛載。正常跳轉後文件已換，計時器不會觸發；bfcache
-    // 還原由 useCrossTabAuthSync 的 pageshow reload 收斂（ADH）；不立刻
+    // 還原由 useCrossTabAuthSync 的 pageshow reload 收斂；不立刻
     // 復位以免登入鈕在跳轉前閃現。
     loggingOutResetTimerRef.current = setTimeout(() => {
       loggingOutRef.current = false;

@@ -1,4 +1,4 @@
-// 第 6 輪審查 DJ N2：同類 WARN 每個時間窗一筆，下次記錄帶抑制計數。
+// 同類 WARN 每個時間窗一筆，下次記錄帶抑制計數。
 
 jest.mock("../logger", () => ({
   logger: { debug: jest.fn(), info: jest.fn(), warn: jest.fn(), error: jest.fn() },

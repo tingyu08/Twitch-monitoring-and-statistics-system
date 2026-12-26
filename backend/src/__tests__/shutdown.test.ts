@@ -113,7 +113,7 @@ describe("runGracefulShutdown (H4)", () => {
     expect(steps.find((s) => s.step === "drain-messages")?.ok).toBe(false);
   });
 
-  // 第 6 輪審查 BQ：丟棄資料標 ok:false 並以 error 記錄，不再是 INFO + ok。
+  // 丟棄資料標 ok:false 並以 error 記錄，不再是 INFO + ok。
   it("marks the drain step failed and logs an error when data is dropped", async () => {
     const { logger } = jest.requireMock("../utils/logger") as {
       logger: { info: jest.Mock; error: jest.Mock };
@@ -140,7 +140,7 @@ describe("runGracefulShutdown (H4)", () => {
     expect(logger.info).not.toHaveBeenCalledWith("Server", expect.stringContaining("丟棄"));
   });
 
-  // 第 6 輪審查 OL：步驟 2/4 卡住不得擋 drain 與 $disconnect。
+  // 步驟 2/4 卡住不得擋 drain 與 $disconnect。
   it.each([
     ["shutdownChat", "stop-chat"],
     ["shutdownGateway", "close-websocket"],
@@ -168,7 +168,7 @@ describe("runGracefulShutdown (H4)", () => {
   });
 });
 
-// 第 6 輪審查 BQ：uncaughtException 關機後必須以非 0 結束。
+// uncaughtException 關機後必須以非 0 結束。
 describe("graceful shutdown exit codes (BQ)", () => {
   let logSpy: jest.SpyInstance;
   let errorSpy: jest.SpyInstance;
@@ -226,7 +226,7 @@ describe("graceful shutdown exit codes (BQ)", () => {
     expect(exit).toHaveBeenCalledWith(1);
   });
 
-  // 第 6 輪審查 OL：任一步驟失敗（含逾時）SIGTERM 也以 1 結束。
+  // 任一步驟失敗（含逾時）SIGTERM 也以 1 結束。
   it("exits with 1 when a shutdown step failed", async () => {
     const { exit, proc } = setup(() =>
       Promise.resolve({ steps: [{ step: "stop-chat", ok: false }] })

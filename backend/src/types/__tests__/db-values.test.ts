@@ -1,16 +1,16 @@
 /**
- * db-values 與 schema.prisma 註解一致性（第 6 輪審查 VW / TYP-5）。
+ * db-values 與 schema.prisma 註解一致性。
  * schema 註解格式固定為 `// GroupName: "a" | "b"`；比對集合相等，
  * 並斷言匹配到的欄位數，避免解析失敗卻默默通過。
  *
- * 第 6 輪審查 ZU：另外重放全部 migration 解析 CHECK 約束的最終
+ * 另外重放全部 migration 解析 CHECK 約束的最終
  * 定義（DROP 後同名 ADD 覆蓋、DROP 移除），與常數比對。只解析
  * 單一 migration 會在日後新增值時逼人改已套用的舊檔（checksum
  * 不符），所以比對的是全部 migration 套用後的最終狀態；實際生效
  * （pg_constraint、非法寫入 23514）由 db-check-constraints.pg.test.ts
  * 在真 PostgreSQL 驗證。
  *
- * 第 6 輪審查 AAD：數值範圍 CHECK 同樣重放比對
+ * 數值範圍 CHECK 同樣重放比對
  * NUMERIC_RANGE_CHECKS，並解析 schema 全部 Int/Float 欄位做
  * 完整性檢查（每欄恰在清單或附理由的排除清單）；migrations
  * README 的盤點查詢由常數產生後逐行比對，避免漏欄無提示。

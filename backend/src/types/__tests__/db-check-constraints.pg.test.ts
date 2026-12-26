@@ -1,5 +1,5 @@
 /**
- * DB CHECK 約束真 PostgreSQL 整合測試（第 6 輪審查 ZU / TYP-5）。
+ * DB CHECK 約束真 PostgreSQL 整合測試。
  *
  * 靜態一致性由 db-values.test.ts 重放 migration 解析鎖定；這支在
  * TEST_POSTGRES_URL 有設定時才執行（CI 已設 postgres service），
@@ -7,7 +7,7 @@
  * - 查 pg_constraint 斷言 70 個約束存在、convalidated：值集合
  *   9 個等於 db-values 常數（稽核兩表 action 與 videos.type
  *   刻意無約束，由完整集合相等一併涵蓋），數值範圍 61 個
- *   （AAD）以 pg_get_expr 取出運算式代入邊界值、邊界外一格、
+ *   以 pg_get_expr 取出運算式代入邊界值、邊界外一格、
  *   NULL、NaN、±Infinity 求值，不比對定義字串；
  * - 非法寫入回 23514 且 constraint 名稱正確，合法對照可寫入；
  * - 非法既有值情境：整支重跑 20261226020000 migration，該欄約束

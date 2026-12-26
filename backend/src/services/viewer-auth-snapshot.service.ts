@@ -4,7 +4,7 @@ import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { CacheTags } from "../constants";
 import { readEnv } from "../config/env-schema";
 
-// MN：多實例撤銷延遲上限與 tokenVersion 快取一致（原600）
+// 多實例撤銷延遲上限與 tokenVersion 快取一致（原600）
 const VIEWER_AUTH_SNAPSHOT_TTL_SECONDS = readEnv("VIEWER_AUTH_SNAPSHOT_TTL_SECONDS");
 
 export interface ViewerAuthSnapshot {
@@ -43,7 +43,7 @@ const SNAPSHOT_SELECT = {
   collectionPaused: true,
 } as const;
 
-// 第 6 輪審查 AW：auth snapshot 只用本機快取，不讀寫 Redis。Redis 寫入是
+// auth snapshot 只用本機快取，不讀寫 Redis。Redis 寫入是
 // fire-and-forget 且熔斷時可能被靜默丟棄，舊 tokenVersion 可能在 circuit
 // 恢復後被讀回；localOnly 加上 CacheManager fill token 失效，才能保證
 // 登出後的新請求不會合併到登出前的 fill，也不會把舊 snapshot 寫回。
@@ -52,7 +52,7 @@ export async function getViewerAuthSnapshotById(
 ): Promise<ViewerAuthSnapshot | null> {
   return cacheManager.getOrSetWithTags<ViewerAuthSnapshot | null>(
     byIdKey(viewerId),
-    // AAA：比照 ZW getViewerTokenVersion，逾時包在 factory 內——
+    // 比照 ZW getViewerTokenVersion，逾時包在 factory 內——
     // DB 卡死時 fill reject 清除 pending，下次呼叫重新查詢，不會
     // 合併到卡死的 fill；throw 原樣傳播，呼叫端 catch 回 500／
     // socket auth failed，不回 null 假裝未登入（null 才 401）。
@@ -78,7 +78,7 @@ export async function getViewerAuthSnapshotByTwitchUserId(
 ): Promise<ViewerAuthSnapshot | null> {
   return cacheManager.getOrSetWithTags<ViewerAuthSnapshot | null>(
     byTwitchIdKey(twitchUserId),
-    // AAA：同 ById，factory 內 SHORT 逾時防 pending 黏 key；
+    // 同 ById，factory 內 SHORT 逾時防 pending 黏 key；
     // throw 不回 null（viewer-privacy 各 handler catch 回 500，
     // null 才 401，不假裝未登入）。
     async () =>
@@ -101,12 +101,12 @@ export async function getViewerAuthSnapshotByTwitchUserId(
  * 600 秒 snapshot；numeric key 本身快取 60 秒且只存本機。
  */
 export async function getViewerTokenVersion(viewerId: string): Promise<number | null> {
-  // QI：null 無法被 get() 與 miss 區分，用 -1 sentinel 負快取已刪 viewer，
+  // null 無法被 get() 與 miss 區分，用 -1 sentinel 負快取已刪 viewer，
   // 避免持未過期 JWT 的已刪帳號每請求打 DB
   const version = await cacheManager.getOrSetWithTags<number>(
     getViewerTokenVersionCacheKey(viewerId),
     async () => {
-      // ZW：逾時包在 factory 內（不可包在 getOrSetWithTags 外）——
+      // 逾時包在 factory 內（不可包在 getOrSetWithTags 外）——
       // 本查詢在 requireAuth 路徑上（含 /api/health/detailed、
       // /distributed 前置），舊版無逾時：DB 卡死時請求永不返回，
       // 且 pending promise 黏住 cache key，DB 恢復後同一 viewer
@@ -133,7 +133,7 @@ export async function getViewerTokenVersion(viewerId: string): Promise<number | 
 /**
  * tokenVersion 已在 DB 遞增後，同步刪除三個 auth key。
  *
- * 第 6 輪審查 AW：有了 fill token 失效，delete 已足以阻止登出前 in-flight
+ * 有了 fill token 失效，delete 已足以阻止登出前 in-flight
  * 的舊 snapshot/tokenVersion 寫回，不再需要把新 snapshot 寫入快取；只刪不寫
  * 也避免 refresh 的 DB 讀取與 consent/pause 更新交錯時把舊欄位寫回 600 秒。
  * 呼叫端必須在 DB 寫入完成後、回應送出前呼叫，並傳入所有相關 twitchUserId

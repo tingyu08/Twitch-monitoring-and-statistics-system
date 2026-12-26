@@ -7,7 +7,7 @@ import { getLifetimeStats } from "@/lib/api/lifetime-stats";
 
 import ViewerFootprintPage from "../page";
 
-// ACQ（ACL 殘餘）：authUnknown 重試成功那一幀，user 已是 viewer 但
+// authUnknown 重試成功那一幀，user 已是 viewer 但
 // footprint effect 還沒跑 setLoading(true)、stats 仍 null，舊 render
 // 順序落入「無資料」閃一幀。RTL rerender 會 flush effect，事後斷言
 // 看不到那一幀；改用真 AuthProvider 走事故路徑，並以 Profiler

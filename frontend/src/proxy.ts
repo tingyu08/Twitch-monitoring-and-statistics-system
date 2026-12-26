@@ -13,7 +13,7 @@ const intlMiddleware = createMiddleware({
   localePrefix: "as-needed",
 });
 
-// 第 6 輪審查 WR（SEC-1）：CSP nonce + strict-dynamic 以 Report-Only 先行。
+// CSP nonce + strict-dynamic 以 Report-Only 先行。
 // 每請求產生 nonce，政策經 Content-Security-Policy-Report-Only 送出
 // （不擋、只報告），既有強制 CSP（next.config 靜態版）不變。切換為強制
 // 的條件與步驟見 frontend/csp.js 檔頭註解。
@@ -54,7 +54,7 @@ export const config = {
     "/((?!api|auth|_next|_vercel|.*\\..*).*)",
     // 也匹配根路由
     "/",
-    // WR：登入失敗頁需 nonce/Report-Only（proxy 內繞過 next-intl）
+    // 登入失敗頁需 nonce/Report-Only（proxy 內繞過 next-intl）
     "/auth/error",
   ],
 };

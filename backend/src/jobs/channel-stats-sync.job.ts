@@ -38,7 +38,7 @@ const JOB_CIRCUIT_BREAKER_NAME = "channel-stats-sync";
 export interface ChannelStatsSyncResult {
   synced: number;
   failed: number;
-  /** VU（ERR-2）：Twitch 查無此帳號（已刪除/封禁）；不算成功也不算失敗。 */
+  /** Twitch 查無此帳號（已刪除/封禁）；不算成功也不算失敗。 */
   notFound: number;
 }
 
@@ -50,7 +50,7 @@ export class ChannelStatsSyncJob {
    */
   private scheduledTask: ScheduledTask | null = null;
 
-  /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
+  /** 停止排程（優雅關機用）；不等待執行中的那一輪。 */
   stop(): void {
     stopCronTask(this.scheduledTask);
     this.scheduledTask = null;
@@ -73,7 +73,7 @@ export class ChannelStatsSyncJob {
    * 執行頻道統計同步
    */
   async execute(): Promise<ChannelStatsSyncResult> {
-    // ADP（rescore-2 #10）：批次 job 走 job 連線池
+    // 批次 job 走 job 連線池
     if (!isBackgroundDbContext()) {
       return runWithBackgroundDb(() => this.execute());
     }
@@ -97,7 +97,7 @@ export class ChannelStatsSyncJob {
       notFound: 0,
     };
     let lastError: unknown;
-    // YY：卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
+    // 卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
     let stage = "讀取頻道清單";
     const disarmWatchdog = armJobStuckWatchdog(
       JOB_CIRCUIT_BREAKER_NAME,
@@ -106,7 +106,7 @@ export class ChannelStatsSyncJob {
     );
 
     try {
-      // Get all channels（YY：唯讀查詢加逾時讓該輪自己結束）
+      // Get all channels（唯讀查詢加逾時讓該輪自己結束）
       const channels = await withTimeout(
         prisma.channel.findMany({
           where: { isMonitored: true },
@@ -125,7 +125,7 @@ export class ChannelStatsSyncJob {
 
       if (channels.length === 0) {
         logger.info("ChannelStatsSync", "目前沒有需要同步的頻道");
-        // VU（ERR-2）：空清單也要記錄，否則 health 一直顯示上次的失敗
+        // 空清單也要記錄，否則 health 一直顯示上次的失敗
         recordJobRun(JOB_CIRCUIT_BREAKER_NAME, { succeeded: 0, failed: 0 });
         return result;
       }
@@ -134,7 +134,7 @@ export class ChannelStatsSyncJob {
       // P0 Fix: 使用批次處理同步頻道統計
       for (let i = 0; i < channels.length; i += BATCH_SIZE) {
         const batch = channels.slice(i, i + BATCH_SIZE);
-        // VU（ERR-2）：每批獨立 try/catch。getChannelInfoByIds 現在會在
+        // 每批獨立 try/catch。getChannelInfoByIds 現在會在
         // Twitch API 故障時 throw（helix 嚴格版）；一批失敗整批計 failed
         // 並繼續下一批，不中止整輪、也不跳過只依賴 DB 的 updateDailyStats。
         let channelInfoByTwitchId: Awaited<
@@ -184,7 +184,7 @@ export class ChannelStatsSyncJob {
         }
       }
 
-      // AEQ（#57）：channel_daily_stats 為只寫不讀彙總，已停寫（表與
+      // channel_daily_stats 為只寫不讀彙總，已停寫（表與
       // schema @@ignore 先保留，刪表待下一批部署，見 migrations README）。
 
       // 優化日誌：避免 "failed" 關鍵字導致日誌顯示為紅色
@@ -199,7 +199,7 @@ export class ChannelStatsSyncJob {
         logger.info("ChannelStatsSync", summary);
       }
 
-      // VU（ERR-2）：業務成敗記 job-status；熔斷器只代表 transient DB
+      // 業務成敗記 job-status；熔斷器只代表 transient DB
       // 連線，呼叫方式維持不變。
       recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
         succeeded: result.synced,
@@ -252,7 +252,7 @@ export class ChannelStatsSyncJob {
     } | null
   ): Promise<"synced" | "notFound"> {
     if (!channelInfo) {
-      // VU（ERR-2）：API 故障已在批次層 throw 計 failed；走到這裡的
+      // API 故障已在批次層 throw 計 failed；走到這裡的
       // null 是帳號不存在（刪除/封禁）。不算 synced（以前假成功），
       // 也不算 failed（否則被 ban 的頻道讓 health 永遠黃燈），另列 notFound。
       logger.warn(
@@ -274,11 +274,11 @@ export class ChannelStatsSyncJob {
           data: { channelName: channelInfo.login },
         })
       );
-      // 第 6 輪審查 VC：只改 login、顯示名稱/頭像未變時，下方 streamer
+      // 只改 login、顯示名稱/頭像未變時，下方 streamer
       // 更新分支不會清快取，清單/詳細頁會繼續給舊帳號名（立即觀看連舊址）。
       await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS).catch((): undefined => undefined);
       await cacheManager.invalidateTag(`channel:${channel.id}`).catch((): undefined => undefined);
-      // 第 6 輪審查 CK：監聽表以名稱為鍵，舊名稱不再出現在監控名單中，
+      // 監聽表以名稱為鍵，舊名稱不再出現在監控名單中，
       // 不會被 auto-join 對帳停掉；直播中的項目也不會被驅逐，會永遠占名額。
       // 改名後主動釋放舊名稱，新名稱由下一輪 auto-join 加入。失敗不影響改名。
       try {
@@ -288,7 +288,7 @@ export class ChannelStatsSyncJob {
       }
     }
 
-    // TH：外部實況主改名/換頭像同步到 streamers，否則讀取端優先舊值永不更新
+    // 外部實況主改名/換頭像同步到 streamers，否則讀取端優先舊值永不更新
     const streamer = channel.streamer;
     if (
       streamer &&
@@ -298,7 +298,7 @@ export class ChannelStatsSyncJob {
         (channelInfo.avatarUrl && streamer.avatarUrl !== channelInfo.avatarUrl))
     ) {
       const updated = await prisma.streamer.updateMany({
-        where: { id: streamer.id, twitchUserId: streamer.twitchUserId }, // TI：刪帳後不寫回匿名列
+        where: { id: streamer.id, twitchUserId: streamer.twitchUserId }, // 刪帳後不寫回匿名列
         data: {
           displayName: channelInfo.displayName,
           ...(channelInfo.avatarUrl ? { avatarUrl: channelInfo.avatarUrl } : {}),

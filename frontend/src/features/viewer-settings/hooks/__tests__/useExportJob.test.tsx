@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 VX（QUA-8）：useExportJob 自 settings page 拆出後的
+ * useExportJob 自 settings page 拆出後的
  * 輪詢單元測試，鎖住拆分前行為（既有頁面測試未覆蓋的分支）：
  * 30 次仍 processing、expired、429 無 retryAfterMs 不計連續失敗。
  */
@@ -38,7 +38,7 @@ function setup({ strict = false }: { strict?: boolean } = {}) {
     const tree = <QueryClientProvider client={client}>{children}</QueryClientProvider>;
     return strict ? <StrictMode>{tree}</StrictMode> : tree;
   };
-  // ABM：setMessage 型別放寬為 Dispatch<SetStateAction<...>>，harness 忠實模擬
+  // setMessage 型別放寬為 Dispatch<SetStateAction<...>>，harness 忠實模擬
   // React setState：函式以目前值求值，結果與目前值 Object.is 相同則不記錄
   // （React bail out），其餘斷言不變。
   let current: SettingsMessage | null = null;
@@ -147,7 +147,7 @@ describe("useExportJob (VX)", () => {
   });
 });
 
-// ABC（ZV 殘餘）：拆分前特徵測試，鎖輪詢 outcome 化前後的精確訊息序列與時序。
+// 拆分前特徵測試，鎖輪詢 outcome 化前後的精確訊息序列與時序。
 describe("useExportJob characterization (ABC)", () => {
   const poll = () => getExportJobStatus as jest.Mock;
   const create = () => createExportJob as jest.Mock;
@@ -530,7 +530,7 @@ describe("useExportJob characterization (ABC)", () => {
   });
 });
 
-// ABI（ABC 殘餘）：3 秒清訊息計時器取消、建立中卸載守衛、handleDownload 狀態碼。
+// 3 秒清訊息計時器取消、建立中卸載守衛、handleDownload 狀態碼。
 describe("useExportJob message timer / unmount / download (ABI)", () => {
   const poll = () => getExportJobStatus as jest.Mock;
   const create = () => createExportJob as jest.Mock;
@@ -692,7 +692,7 @@ describe("useExportJob message timer / unmount / download (ABI)", () => {
   );
 });
 
-// ABM（ABI 殘餘）：下載文案分流與連點防重入、晚回不覆寫新匯出。
+// 下載文案分流與連點防重入、晚回不覆寫新匯出。
 describe("useExportJob download copy / re-entry (ABM)", () => {
   const create = () => createExportJob as jest.Mock;
   const download = () => fetchWithRefresh as jest.Mock;
@@ -779,7 +779,7 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
     });
     expect(download()).toHaveBeenCalledTimes(1);
     expect(result.current.isDownloading).toBe(true);
-    // ACP：開始訊息只送一次（setMessage 在防重入檢查之後）
+    // 開始訊息只送一次（setMessage 在防重入檢查之後）
     expect(messages).toEqual([COMPLETED, DOWNLOADING]);
 
     resolveDownload({ ok: true, blob: async () => new Blob(["x"]) });
@@ -831,7 +831,7 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
     expect(messages).toEqual([COMPLETED, DOWNLOADING, COMPLETED, null]);
   });
 
-  // ACP：下載開始/成功訊息播報（原成功不送訊息、開始只清不播）。
+  // 下載開始/成功訊息播報（原成功不送訊息、開始只清不播）。
   it("announces download start and completion, clearing after 3 seconds", async () => {
     download().mockResolvedValue({ ok: true, blob: async () => new Blob(["x"]) });
     const { result, messages } = setup();
@@ -895,7 +895,7 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
   });
 });
 
-// ABR（ABM 殘餘）：下載 401/403 文案分流、handleExport 防重入。
+// 下載 401/403 文案分流、handleExport 防重入。
 describe("useExportJob download auth copy / export re-entry (ABR)", () => {
   const create = () => createExportJob as jest.Mock;
   const poll = () => getExportJobStatus as jest.Mock;
@@ -1080,7 +1080,7 @@ describe("useExportJob download auth copy / export re-entry (ABR)", () => {
   });
 });
 
-// ABV（ABR 殘餘）：輪詢 401 立即停+登入失效文案；403/404 維持重試鎖現狀（ABZ）。
+// 輪詢 401 立即停+登入失效文案；403/404 維持重試鎖現狀。
 describe("useExportJob poll session expiry (ABV)", () => {
   const create = () => createExportJob as jest.Mock;
   const poll = () => getExportJobStatus as jest.Mock;
@@ -1163,7 +1163,7 @@ describe("useExportJob poll session expiry (ABV)", () => {
     expect(messages).toEqual([PROCESSING, SESSION_EXPIRED]);
   });
 
-  // ABZ：404 同 403 維持重試（刪帳空窗下一輪轉 401、代理暫時錯誤
+  // 404 同 403 維持重試（刪帳空窗下一輪轉 401、代理暫時錯誤
   // 重試可撐，真終局立即停只省約 8 秒），鎖打滿 5 次落 FAILED。
   it.each([403, 404])(
     "keeps retrying on %s until the consecutive failure limit",

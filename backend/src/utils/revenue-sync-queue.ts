@@ -14,7 +14,7 @@ const config: QueueAdapterConfig<RevenueSyncJobData> = {
   queueName: "revenue-sync",
   logName: "RevenueQueue",
   concurrency: 2,
-  // AES（rescore-2 #68）：每日快照重試涵蓋約 17 小時（attempts 12 /
+  // 每日快照重試涵蓋約 17 小時（attempts 12 /
   // 30s 指數退避，總退避 30*(2^11-1)s），00:20 UTC 入列者當天
   // 17:25 UTC 前仍在重試補當天快照，隔天補不回來；重試存 Redis，
   // 重啟不遺失。記憶體佇列 maxRetries 由 adapter 換算 attempts-1。

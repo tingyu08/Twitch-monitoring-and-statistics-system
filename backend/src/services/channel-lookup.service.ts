@@ -1,7 +1,7 @@
 import { prisma } from "../db/prisma";
 
 /**
- * 第 6 輪審查 ZT：頻道存在檢查自各 stats controller 抽出共用
+ * 頻道存在檢查自各 stats controller 抽出共用
  * （streamer 公開統計、viewer 訊息統計），controller 不再直查 DB。
  * 只選 id，查詢形狀與抽出前一致。
  */
@@ -14,7 +14,7 @@ export async function channelExists(channelId: string): Promise<boolean> {
 }
 
 /**
- * AED（rescore-2 #5）：頻道名 → channelId 的 DB 查詢形狀共用
+ * 頻道名 → channelId 的 DB 查詢形狀共用
  * （原 twitch-chat-heat、heartbeat-ingest-channel、viewer-message-lookup
  * 三份）。只抽查詢本身：各呼叫端的快取（LRU/負快取/TTL/sentinel）與
  * 錯誤處理（吞錯回 null / 往外拋）語意不同，原地保留不硬併。

@@ -25,9 +25,9 @@ function LandingPageContent() {
   }, [loading, user, router, locale]);
 
   const handleLogin = async () => {
-    // TG：logout_pending 時先補撤銷，失敗留在首頁保留旗標重試
+    // logout_pending 時先補撤銷，失敗留在首頁保留旗標重試
     if (!(await startLoginRedirect())) {
-      setLoginBlocked(true); // TJ：補撤銷失敗要提示，不可無反應
+      setLoginBlocked(true); // 補撤銷失敗要提示，不可無反應
     }
   };
 
@@ -68,13 +68,13 @@ function LandingPageContent() {
                     authError
                   )
                 ? t("home.authErrors.callbackException")
-                : authError === "invalid_grant" // 第 6 輪審查 CN
+                : authError === "invalid_grant" // CN
                   ? t("home.authErrors.invalidGrant")
-                  : authError === "server_config" // 第 6 輪審查 DB
+                  : authError === "server_config" // DB
                     ? t("home.authErrors.serverConfig")
-                    : authError === "exchange_failed" // 第 6 輪審查 DC：交換失敗/逾時
+                    : authError === "exchange_failed" // 交換失敗/逾時
                       ? t("home.authErrors.exchangeFailed")
-                      : authError === "account_state_changed" // 第 6 輪審查 ZH：登入途中帳號狀態改變
+                      : authError === "account_state_changed" // 登入途中帳號狀態改變
                         ? t("home.authErrors.accountStateChanged")
                         : t("home.authErrors.unknown")}
           </p>

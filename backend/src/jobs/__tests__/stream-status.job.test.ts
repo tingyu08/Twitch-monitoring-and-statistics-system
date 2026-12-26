@@ -17,7 +17,7 @@ jest.mock("node-cron", () => ({
 
 jest.mock("../../db/prisma", () => ({
   prisma: {
-    // 第 6 輪審查 EU：createStreamSession 改 interactive transaction
+    // createStreamSession 改 interactive transaction
     $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
       const { prisma: mockPrisma } = jest.requireMock("../../db/prisma") as {
         prisma: unknown;
@@ -120,7 +120,7 @@ describe("StreamStatusJob resilience", () => {
       degraded: false,
     });
     expect(prisma.channel.findMany).not.toHaveBeenCalled();
-    // WV：熔斷跳過不記錄，保留 unknown
+    // 熔斷跳過不記錄，保留 unknown
     expect(jobEntry("stream-status")?.lastOutcome).toBe("unknown");
   });
 
@@ -134,7 +134,7 @@ describe("StreamStatusJob resilience", () => {
     expect(result.degraded).toBe(true);
     expect(result.checked).toBe(0);
     expect(prisma.channel.findMany).not.toHaveBeenCalled();
-    // WV：整輪沒跑記 failure，不停在舊 success
+    // 整輪沒跑記 failure，不停在舊 success
     expect(jobEntry("stream-status")?.lastOutcome).toBe("failure");
     expect(jobEntry("stream-status")?.lastError?.code).toBe("MEMORY_LIMIT");
   });
@@ -283,7 +283,7 @@ describe("StreamStatusJob resilience", () => {
 
     expect(result.skipped).toBe(1);
     expect(result.degraded).toBe(true);
-    // WV：Helix 全掛（無 fresh 成功）整輪 failure，不可假成功
+    // Helix 全掛（無 fresh 成功）整輪 failure，不可假成功
     expect(jobEntry("stream-status")?.lastOutcome).toBe("failure");
     expect(jobEntry("stream-status")?.lastFailed).toBe(1);
     expect(result.endedSessions).toBe(0);
@@ -331,7 +331,7 @@ describe("StreamStatusJob resilience", () => {
   });
 
   it("writes the true metrics average to avgViewers when ending a session (BM N3)", async () => {
-    // 第 6 輪審查 BM：直播中 avgViewers 以 EMA 近似（此例現值 10），下播時改寫
+    // 直播中 avgViewers 以 EMA 近似（此例現值 10），下播時改寫
     // stream_metrics 的 AVG(viewerCount)
     const job = new StreamStatusJob();
     const startedAt = new Date(Date.now() - 2 * 3600 * 1000);
@@ -367,12 +367,12 @@ describe("StreamStatusJob resilience", () => {
     const result = await job.execute();
 
     expect(result.endedSessions).toBe(1);
-    // 第 6 輪審查 KB（JW regression）：session 結束清 channel tag
+    // session 結束清 channel tag
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channel:c1");
     expect(prisma.streamMetric.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({ where: { streamSessionId: "s1" } })
     );
-    // WL：結束走 stream-session.service 條件寫入 endedAt IS NULL
+    // 結束走 stream-session.service 條件寫入 endedAt IS NULL
     expect(prisma.streamSession.updateMany).toHaveBeenCalledWith({
       where: { id: "s1", endedAt: null },
       data: {
@@ -422,7 +422,7 @@ describe("StreamStatusJob resilience", () => {
   });
 
   describe("restart detection (BN)", () => {
-    // 第 6 輪審查 BN：兩次輪詢間重開台不得併入舊 session
+    // 兩次輪詢間重開台不得併入舊 session
     const oldStartedAt = new Date("2026-03-11T10:00:00.000Z");
     const liveChannel = {
       id: "c1",
@@ -522,7 +522,7 @@ describe("StreamStatusJob resilience", () => {
       expect(result).toEqual(expect.objectContaining({ online: 1, offline: 0, endedSessions: 1 }));
     });
 
-    // UP：快照離線、佇列等待期間重開台（DB 已改直播中）不得 stopListening，
+    // 快照離線、佇列等待期間重開台（DB 已改直播中）不得 stopListening，
     // 舊場以新 startedAt 結束
     it("UP: restart during queue wait does not stop listening", async () => {
       const newStartedAt = new Date("2026-03-11T13:00:00.000Z");
@@ -544,7 +544,7 @@ describe("StreamStatusJob resilience", () => {
       expect(result).toEqual(expect.objectContaining({ online: 1, offline: 0, endedSessions: 1 }));
     });
 
-    // UP：重查與快照未變（舊場 isLive、Helix 已離線）照常結束與停監聽
+    // 重查與快照未變（舊場 isLive、Helix 已離線）照常結束與停監聽
     it("UP: unchanged live snapshot still ends session and stops listening", async () => {
       (prisma.channel.findUnique as jest.Mock).mockResolvedValue({
         isLive: true,
@@ -684,7 +684,7 @@ describe("StreamStatusJob resilience", () => {
     });
   });
 
-  // 第 6 輪審查 CK：採樣分鐘以本輪觸發時間判斷，處理途中跨分鐘不影響
+  // 採樣分鐘以本輪觸發時間判斷，處理途中跨分鐘不影響
   describe("metric sampling uses the run trigger time (CK)", () => {
     const startedAt = new Date("2026-03-11T09:00:00.000Z");
     const makeChannel = (n: number) => ({
@@ -893,7 +893,7 @@ describe("StreamStatusJob resilience", () => {
 
       expect(result.checked).toBe(2);
       expect(result.online).toBe(1);
-      // YL：warn 印已處理 1/2 與逾時跳過數，不可寫「繼續」（無續跑）
+      // warn 印已處理 1/2 與逾時跳過數，不可寫「繼續」（無續跑）
       const { logger } = jest.requireMock("../../utils/logger");
       const warnText = (logger.warn as jest.Mock).mock.calls.map((c) => c[1]).join("\n");
       expect(warnText).toContain("已處理 1/2 個頻道");
@@ -970,7 +970,7 @@ describe("StreamStatusJob resilience", () => {
 
       const result = await new StreamStatusJob().execute();
 
-      // YL：停用中止不計 online/newSessions，進 notFound 不降級
+      // 停用中止不計 online/newSessions，進 notFound 不降級
       expect(result.online).toBe(0);
       expect(result.newSessions).toBe(0);
       expect(result.reopenedSessions).toBe(0);
@@ -1099,7 +1099,7 @@ describe("StreamStatusJob resilience", () => {
 
       const result = await new StreamStatusJob().execute();
 
-      // YL：重開舊場計 reopenedSessions，不計 newSessions
+      // 重開舊場計 reopenedSessions，不計 newSessions
       expect(result.newSessions).toBe(0);
       expect(result.reopenedSessions).toBe(1);
       expect(result.online).toBe(1);

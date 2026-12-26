@@ -12,7 +12,7 @@ jest.mock("../../../db/prisma", () => ({
   prisma: {
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn(),
-    // 第 6 輪審查 EV：寫入段包 interactive tx，mock 執行 callback（tx 即 prisma mock）
+    // 寫入段包 interactive tx，mock 執行 callback（tx 即 prisma mock）
     $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
       const { prisma: mockPrisma } = jest.requireMock("../../../db/prisma") as { prisma: unknown };
       return fn(mockPrisma);
@@ -24,13 +24,13 @@ jest.mock("../../../db/prisma", () => ({
     privacyAuditLog: { create: jest.fn() },
     viewerChannelDailyStat: {
       findMany: jest.fn(),
-      // WB（PERF-1）：daily 加總改 groupBy + 獨立快取
+      // daily 加總改 groupBy + 獨立快取
       groupBy: jest.fn(),
     },
     viewerChannelSummary: {
       findMany: jest.fn(),
     },
-    // AEQ（#56）：留言數改讀 aggs
+    // 留言數改讀 aggs
     viewerChannelMessageDailyAgg: {
       findMany: jest.fn(),
     },
@@ -182,7 +182,7 @@ describe("viewer.service", () => {
       );
 
       expect(cache.getOrSetWithTags).toHaveBeenCalledTimes(1);
-      // AEI：標題寫 with cache tags，補驗 tags 內容
+      // 標題寫 with cache tags，補驗 tags 內容
       expect(cache.getOrSetWithTags.mock.calls[0][3]).toEqual([
         "viewer:viewer-1",
         "channel:c1",
@@ -209,7 +209,7 @@ describe("viewer.service", () => {
       expect(result.timeRange).toEqual({
         startDate: "2026-01-01",
         endDate: "2026-01-31",
-        days: 31, // SK：含首尾
+        days: 31, // 含首尾
       });
       expect(result.channel).toEqual({
         id: "c1",
@@ -380,7 +380,7 @@ describe("viewer.service", () => {
       expect(result.dailyStats).toHaveLength(366);
     });
 
-    // AEI：原 fallback 專測改寫——正式碼不再遷就缺 getOrSetWithTags 的
+    // 原 fallback 專測改寫——正式碼不再遷就缺 getOrSetWithTags 的
     // mock，保留 BE 滾動視窗剛好 7 點的迴歸斷言（全後端僅此處驗證）。
     it("rolling 7-day window yields exactly 7 daily points (BE)", async () => {
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
@@ -390,7 +390,7 @@ describe("viewer.service", () => {
 
       expect(cache.getOrSetWithTags).toHaveBeenCalledTimes(1);
       expect(result.channel).toBeNull();
-      // 第 6 輪審查 BE：滾動視窗正規化後剛好 7 天，不再多出第一天 0。
+      // 滾動視窗正規化後剛好 7 天，不再多出第一天 0。
       expect(result.dailyStats).toHaveLength(7);
       expect(result.timeRange.days).toBe(7);
       expect(result.dailyStats.every((d: { watchHours: number }) => d.watchHours === 0)).toBe(true);
@@ -469,7 +469,7 @@ describe("viewer.service", () => {
       );
     });
 
-    // 第 6 輪審查 DR N1：頻道不存在時不寫快取與 tag（controller 回 404）。
+    // 頻道不存在時不寫快取與 tag（controller 回 404）。
     it("does not cache results for a non-existent channel (review-r6-DR)", async () => {
       prisma.viewerChannelDailyStat.findMany.mockResolvedValue([]);
       prisma.channel.findUnique.mockResolvedValue(null);
@@ -642,7 +642,7 @@ describe("viewer.service", () => {
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
     });
 
-    // 第 6 輪審查 DS N1：請求路徑不再打 Helix 校正，直播狀態直接採用 channels 表 COALESCE 結果
+    // 請求路徑不再打 Helix 校正，直播狀態直接採用 channels 表 COALESCE 結果
     it("uses summary rows live status without calling Helix", async () => {
       prisma.$queryRaw.mockResolvedValue([
         {
@@ -1546,7 +1546,7 @@ describe("viewer.service", () => {
           isLive: false,
           viewerCount: 0,
           streamStartedAt: null,
-          // AEP #53：壞日期改放仍參與 diff 的 lastWatched
+          // 壞日期改放仍參與 diff 的 lastWatched
           // （streamStartedAt 已停維護，放那裡什麼都測不到）
           lastWatched: "invalid-date",
           totalWatchMin: 4,
@@ -1562,7 +1562,7 @@ describe("viewer.service", () => {
       const result = await getFollowedChannels("viewer-invalid-date");
 
       expect(result).toHaveLength(1);
-      // SV：只允許 advisory lock，無寫入
+      // 只允許 advisory lock，無寫入
       expect(
         prisma.$executeRaw.mock.calls.every(([q]: any[]) =>
           q.strings.join(" ").includes("pg_advisory_xact_lock")
@@ -1576,7 +1576,7 @@ describe("viewer.service", () => {
       prisma.$executeRaw.mockRejectedValueOnce(new Error("write error"));
 
       await expect(syncSummaryStatsFromLifetime("viewer-1")).resolves.toBeUndefined();
-      // AET（#75）：降級改 warn 可見，不再只記 debug
+      // 降級改 warn 可見，不再只記 debug
       expect(log.warn).toHaveBeenCalledWith(
         "ViewerService",
         "從 lifetime_stats 同步摘要統計失敗（降級顯示舊摘要）",
@@ -1615,7 +1615,7 @@ describe("viewer.service", () => {
 
       await getFollowedChannels("viewer-dz-merge");
 
-      // WB：daily 加總改走 groupBy 獨立快取，清單 SQL 不再嵌全歷史 SUM，
+      // daily 加總改走 groupBy 獨立快取，清單 SQL 不再嵌全歷史 SUM，
       // 但 GREATEST 合併語意不變
       expect(prisma.viewerChannelDailyStat.groupBy).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1628,7 +1628,7 @@ describe("viewer.service", () => {
       expect(summarySql).toMatch(/GREATEST\([\s\S]*"dailyWatchMin"[\s\S]*vcs\."totalWatchMin"/);
     });
 
-    // 第 6 輪審查 WB（PERF-1）：daily 加總快取只掛 viewer tag，
+    // daily 加總快取只掛 viewer tag，
     // VIEWER_CHANNELS 被直播狀態變動清掉時不重跑全歷史加總
     it("daily watch aggregate cache is tagged only with viewer (第 6 輪審查 WB)", async () => {
       prisma.viewerChannelDailyStat.groupBy.mockResolvedValue([
@@ -1675,7 +1675,7 @@ describe("viewer.service", () => {
       expect(summaryQuery.values).toContain("2026-02-01T00:00:00.000Z");
     });
 
-    // 第 6 輪審查 VC：已有 summary 的觀眾新觀看/留言頻道只在來源表，
+    // 已有 summary 的觀眾新觀看/留言頻道只在來源表，
     // 讀取查詢須聯集 lifetime/daily/follows 補齊，不能只讀 summary。
     it("fetchSummaryRows unions source channels missing from summary (第 6 輪審查 VC)", async () => {
       prisma.$queryRaw.mockResolvedValueOnce([
@@ -1872,7 +1872,7 @@ describe("viewer.service", () => {
       expect(prisma.$executeRaw).toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 CT：寫入失敗要往外丟，讓 job 端能排回 pending 重試
+    // 寫入失敗要往外丟，讓 job 端能排回 pending 重試
     it("refreshViewerChannelSummaryForViewer rejects when the summary write fails", async () => {
       prisma.$queryRaw.mockResolvedValue([
         {
@@ -1901,7 +1901,7 @@ describe("viewer.service", () => {
       expect(cache.invalidateTag).not.toHaveBeenCalledWith("viewer:viewer-write-fail");
     });
 
-    // 第 6 輪審查 CT：新增列改 upsert，並發刷新搶先插入同一主鍵時不再整批失敗
+    // 新增列改 upsert，並發刷新搶先插入同一主鍵時不再整批失敗
     it("refreshViewerChannelSummaryForViewer inserts with ON CONFLICT upsert", async () => {
       prisma.$queryRaw.mockResolvedValue([
         {
@@ -1976,7 +1976,7 @@ describe("viewer.service", () => {
 
       await warmViewerChannelsCache(2);
 
-      // 第 6 輪審查 DU：log 帶 hashLogId，不帶 viewerId 明文
+      // log 帶 hashLogId，不帶 viewerId 明文
       const { hashLogId } = jest.requireActual("../../../utils/log-hash");
       expect(log.warn).toHaveBeenCalledWith(
         "ViewerService",

@@ -59,7 +59,7 @@ jest.mock("../../services/viewer-message.repository", () => ({
   viewerMessageRepository: { invalidateViewerLookupCache: jest.fn() },
 }));
 
-// 第 6 輪審查 CC：帳號刪除會一併刪匯出暫存目錄
+// 帳號刪除會一併刪匯出暫存目錄
 jest.mock("../data-export.service", () => ({
   dataExportService: { removeExportTempDirsForJobs: jest.fn().mockResolvedValue(0) },
 }));
@@ -72,7 +72,7 @@ jest.mock("../../utils/logger", () => ({
   },
 }));
 
-// 第 6 輪審查 FG：刪帳後清 viewer/streamer tag 快取
+// 刪帳後清 viewer/streamer tag 快取
 jest.mock("../../utils/cache-manager", () => ({
   cacheManager: { invalidateTag: jest.fn().mockResolvedValue(1) },
 }));
@@ -98,9 +98,9 @@ describe("AccountDeletionService", () => {
     process.env.TWITCH_CLIENT_ID = "test-client-id";
     global.fetch = jest.fn().mockResolvedValue({ ok: true }) as unknown as typeof fetch;
     jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as unknown as void);
-    // 第 6 輪審查 GD：claim pending→executing 預設成功
+    // claim pending→executing 預設成功
     (prisma.deletionRequest.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
-    // 第 6 輪審查 TO：請求/撤銷與稽核同交易，預設 tx 直接以 prisma 本身執行
+    // 請求/撤銷與稽核同交易，預設 tx 直接以 prisma 本身執行
     (prisma.$transaction as jest.Mock).mockImplementation(
       async (cb: (tx: typeof prisma) => Promise<unknown>) => cb(prisma)
     );
@@ -401,7 +401,7 @@ describe("AccountDeletionService", () => {
           updateMany: jest.fn().mockResolvedValue({ count: 1 }),
           findMany: jest.fn().mockResolvedValue([{ id: "c1" }]),
         },
-        // 第 6 輪審查 EH：實況主側模板與訂閱快照在 tx 內刪除
+        // 實況主側模板與訂閱快照在 tx 內刪除
         streamerSettingTemplate: { deleteMany: jest.fn().mockResolvedValue({ count: 2 }) },
         subscriptionSnapshot: { deleteMany: jest.fn().mockResolvedValue({ count: 7 }) },
         video: { deleteMany: jest.fn().mockResolvedValue({ count: 3 }) },
@@ -423,7 +423,7 @@ describe("AccountDeletionService", () => {
         userFollow: { deleteMany: jest.fn().mockResolvedValue({ count: 6 }) },
         extensionHeartbeatDedup: { deleteMany: jest.fn().mockResolvedValue({ count: 9 }) },
         viewerMessageClearMarker: { deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
-        // 第 3 輪審查 M9：匯出 rows 改在 tx 內用 DELETE … RETURNING 刪，
+        // M9：匯出 rows 改在 tx 內用 DELETE … RETURNING 刪，
         // 不再事先讀清單（讀清單與 tx 之間完成的匯出會變孤兒）。
         $queryRaw: jest.fn(async (sql: { strings: string[] }) =>
           sql.strings.join("").includes("twitch_tokens")
@@ -495,7 +495,7 @@ describe("AccountDeletionService", () => {
           },
         })
       );
-      // AEQ #57 phase 1：ignored legacy 欄位只在刪帳以 raw SQL scrub
+      // phase 1：ignored legacy 欄位只在刪帳以 raw SQL scrub
       const executeSql = (tx.$executeRaw as jest.Mock).mock.calls
         .map((call: unknown[]) => {
           const arg = call[0] as { strings?: string[] };
@@ -505,16 +505,16 @@ describe("AccountDeletionService", () => {
       expect(executeSql).toContain("UPDATE streamers SET email = NULL");
       expect(executeSql).toContain("UPDATE channel_daily_stats");
       expect(executeSql).toContain("UPDATE cheer_events SET message = NULL");
-      // 第 6 輪審查 ET：source 一併改 external，否則 cleanup 永遠不會停用
+      // source 一併改 external，否則 cleanup 永遠不會停用
       expect(tx.channel.updateMany).toHaveBeenCalledWith({
         where: { streamerId: "streamer-1" },
         data: { streamerId: null, source: "external" },
       });
-      // 第 6 輪審查 EH：streamer 列只匿名化不刪，不會 cascade，必須明確刪除
+      // streamer 列只匿名化不刪，不會 cascade，必須明確刪除
       expect(tx.streamerSettingTemplate.deleteMany).toHaveBeenCalledWith({
         where: { streamerId: "streamer-1" },
       });
-      // 第 6 輪審查 LK：自己頻道 cheer 全刪、別人頻道的以原 twitchUserId 匿名化
+      // 自己頻道 cheer 全刪、別人頻道的以原 twitchUserId 匿名化
       expect(tx.cheerEvent.deleteMany).toHaveBeenCalledWith({
         where: { streamerId: "streamer-1" },
       });
@@ -557,10 +557,10 @@ describe("AccountDeletionService", () => {
         },
       });
       expect(tx.extensionHeartbeatDedup.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
-      // 第 6 輪審查 OF：OA 清除標記隨刪帳一併刪除（cascade 不觸發）
+      // OA 清除標記隨刪帳一併刪除（cascade 不觸發）
       expect(tx.viewerMessageClearMarker.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
-      // 第 3 輪審查 M9：tx 內 DELETE … RETURNING，一次刪 rows 並拿回路徑。
-      expect(tx.$queryRaw).toHaveBeenCalledTimes(3); // SM：含標記 tx 鎖列
+      // M9：tx 內 DELETE … RETURNING，一次刪 rows 並拿回路徑。
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(3); // 含標記 tx 鎖列
       expect(tx.$queryRaw).toHaveBeenCalledWith(
         expect.objectContaining({
           strings: expect.arrayContaining([expect.stringContaining('DELETE FROM "export_jobs"')]),
@@ -569,7 +569,7 @@ describe("AccountDeletionService", () => {
       );
       expect(tx.viewerDashboardLayout.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
       expect(tx.viewerPrivacyConsent.delete).toHaveBeenCalledWith({ where: { viewerId } });
-      // 第 6 輪審查 GD：tx 外先 claim executing，tx 內標記 executed
+      // tx 外先 claim executing，tx 內標記 executed
       expect(prisma.deletionRequest.updateMany).toHaveBeenCalledWith({
         where: {
           viewerId,
@@ -602,10 +602,10 @@ describe("AccountDeletionService", () => {
       expect(viewerMessageRepository.invalidateViewerLookupCache).toHaveBeenCalledWith(
         "twitch-123"
       );
-      // 第 6 輪審查 FG：個人統計快取一併失效（viewer + streamer tag）
+      // 個人統計快取一併失效（viewer + streamer tag）
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith(`viewer:${viewerId}`);
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith("streamer:streamer-1");
-      // TG：他人摘要列 scrub 後失效列表快取，且 tx 內有 scrub UPDATE
+      // 他人摘要列 scrub 後失效列表快取，且 tx 內有 scrub UPDATE
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
       expect(tx.$executeRaw).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -792,7 +792,7 @@ describe("AccountDeletionService", () => {
       expect(fs.promises.unlink).not.toHaveBeenCalled();
     });
     it("unlinks export files returned by the in-transaction DELETE … RETURNING, including jobs completed after deletion started", async () => {
-      // 第 3 輪審查 M9：舊做法在 tx 外先讀清單，一個在讀清單與 tx 之間才
+      // M9：舊做法在 tx 外先讀清單，一個在讀清單與 tx 之間才
       // 完成的匯出（讀的時候 downloadPath 還是 null）會變孤兒；tx 內
       // DELETE … RETURNING 會等它的 row lock、重新評估後刪掉最新版本，
       // 回傳的路徑包含它。
@@ -844,13 +844,13 @@ describe("AccountDeletionService", () => {
       const result = await service.executeAnonymization(viewerId);
 
       expect(prisma.exportJob.findMany).not.toHaveBeenCalled();
-      expect(tx.$queryRaw).toHaveBeenCalledTimes(3); // SM：含標記 tx 鎖列
+      expect(tx.$queryRaw).toHaveBeenCalledTimes(3); // 含標記 tx 鎖列
       expect(fs.promises.unlink).toHaveBeenCalledTimes(1);
       expect(fs.promises.unlink).toHaveBeenCalledWith("/tmp/exports/late.zip");
       expect(result.deletedCounts).toEqual(
         expect.objectContaining({ exportJobs: 2, exportFilesDeleted: 1 })
       );
-      // 第 6 輪審查 CC：RETURNING 帶回 id，commit 後清掉對應的匯出暫存目錄
+      // RETURNING 帶回 id，commit 後清掉對應的匯出暫存目錄
       //（含中途被 kill、沒有 downloadPath 的 job）。
       expect(tx.$queryRaw).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -979,7 +979,7 @@ describe("AccountDeletionService", () => {
       );
       expect(logger.error).toHaveBeenCalledWith(
         "AccountDeletion",
-        // 第 6 輪審查 DP：viewerId 以短 hash 記錄
+        // viewerId 以短 hash 記錄
         `匿名化失敗 (viewer=${hashLogId("viewer-2")}): already anonymized`
       );
     });

@@ -3,7 +3,7 @@ import { env } from "../../config/env";
 import { decryptToken } from "../../utils/crypto.utils";
 import { logger } from "../../utils/logger";
 import { warnUnknownImageHost } from "../../utils/image-host-warn";
-import { hashLogId } from "../../utils/log-hash"; // 第 6 輪審查 EH：streamerId/broadcasterId 不寫明文 log
+import { hashLogId } from "../../utils/log-hash"; // streamerId/broadcasterId 不寫明文 log
 import {
   BadRequestError,
   NotFoundError,
@@ -35,7 +35,7 @@ export interface ChannelInfo {
 }
 
 /**
- * AET（#71）：429 的 Retry-After 秒數。Helix 限流給 Ratelimit-Reset
+ * 429 的 Retry-After 秒數。Helix 限流給 Ratelimit-Reset
  * （epoch 秒）而非 Retry-After，兩者都認，換算後夾在 1–60 秒；
  * 都沒有/不合法回 undefined（不送 header）。
  */
@@ -88,7 +88,7 @@ export class StreamerSettingsService {
     if (!streamer) {
       return null;
     }
-    // 第 6 輪審查 CP N2：實況主存在但沒有 active token（已被標 invalid 或從未授權）
+    // 實況主存在但沒有 active token（已被標 invalid 或從未授權）
     // 代表需要重新登入 Twitch，不再回 null 讓 controller 誤報 404/500。
     if (streamer.twitchTokens.length === 0) {
       logger.warn(
@@ -129,11 +129,11 @@ export class StreamerSettingsService {
           ...(options.body ? { "Content-Type": "application/json" } : {}),
         },
         ...(options.body ? { body: options.body } : {}),
-        // 第 6 輪審查 FT：fetch 逾時，避免 handler 掛住約 300 秒
+        // fetch 逾時，避免 handler 掛住約 300 秒
         signal: AbortSignal.timeout(10000),
       });
 
-    // AET（#71）：只包 fetch 本身（網路/逾時→502 上游失敗）；
+    // 只包 fetch 本身（網路/逾時→502 上游失敗）；
     // 解密/DB 錯誤不在此包，維持 500。
     const sendOrUpstreamError = async (token: string): Promise<Response> => {
       try {
@@ -149,12 +149,12 @@ export class StreamerSettingsService {
         "StreamerSettings",
         `Token expired for streamer ${hashLogId(streamerId)}, attempting refresh...`
       );
-      // 第 3 輪審查 H2：try 只包刷新。原本 try 同時包刷新與刷新後的重送，
+      // H2：try 只包刷新。原本 try 同時包刷新與刷新後的重送，
       // 刷新成功、重送時網路錯誤也會被誤判成 token 失效。
       try {
         accessToken = await this.refreshAndSaveToken(tokenRecord.id, tokenRecord.refreshToken);
       } catch (refreshError) {
-        // AAR：期間被手動 REVOKED，下個請求本來就挑不到 ACTIVE，
+        // 期間被手動 REVOKED，下個請求本來就挑不到 ACTIVE，
         // 直接回重新授權 403，不當暫時失敗。
         if (refreshError instanceof TokenRevokedError) {
           throw new TwitchReauthRequiredError(
@@ -166,7 +166,7 @@ export class StreamerSettingsService {
         // getTokensNeedingRefresh 再撈到它）；暫時性失敗不改狀態。
         if (isRefreshTokenInvalidError(refreshError)) {
           logger.error("StreamerSettings", "Refresh token invalid, marking token invalid");
-          // AAR：世代守衛標記（RB 的列消失不拋 P2025 由 outcome
+          // 世代守衛標記（RB 的列消失不拋 P2025 由 outcome
           // missing 承接）；別路徑已換新 pair（superseded）不標、
           // 回 generic 暫時錯誤，下個請求挑新 pair，不誤報重新授權。
           const outcome = await markTokenInvalidIfCurrent(
@@ -177,7 +177,7 @@ export class StreamerSettingsService {
           if (outcome === "superseded") {
             throw new Error("Token expired and refresh failed. Please re-authenticate.");
           }
-          // 第 6 輪審查 CP N2：refresh token 已死 → 需重新授權（403 + code）。
+          // refresh token 已死 → 需重新授權（403 + code）。
           throw new TwitchReauthRequiredError(
             "Token expired and refresh failed. Please re-authenticate."
           );
@@ -188,7 +188,7 @@ export class StreamerSettingsService {
       response = await sendOrUpstreamError(accessToken);
     }
 
-    // 第 6 輪審查 CP N2：沒有 refresh token 可換、或換完 Twitch 仍回 401
+    // 沒有 refresh token 可換、或換完 Twitch 仍回 401
     // （例如缺 channel:manage:broadcast scope），都只能靠重新登入解決。
     if (response.status === 401) {
       throw new TwitchReauthRequiredError();
@@ -198,7 +198,7 @@ export class StreamerSettingsService {
   }
 
   /**
-   * 內部方法：刷新 Token 並更新資料庫（第 3 輪審查 H2：共用 helper，
+   * 內部方法：刷新 Token 並更新資料庫（2：共用 helper，
    * 避免兩邊各寫一份、其中一份漏寫 expiresAt）。
    */
   private async refreshAndSaveToken(
@@ -231,7 +231,7 @@ export class StreamerSettingsService {
     );
 
     if (!response.ok) {
-      // AET（#71）：上游狀態映射 429/502，不再籠統 500。
+      // 上游狀態映射 429/502，不再籠統 500。
       throw new TwitchUpstreamError(`Twitch API error: ${response.status}`, {
         upstreamStatus: response.status,
         retryAfterMs: twitchRetryAfterMs(response.headers),
@@ -291,10 +291,10 @@ export class StreamerSettingsService {
     );
 
     if (!response.ok) {
-      // AET（#71）：讀 error body 失敗不可蓋掉原本的 status 分類。
+      // 讀 error body 失敗不可蓋掉原本的 status 分類。
       const errorText = await response.text().catch(() => "");
       logger.error("StreamerSettings", "updateChannelInfo error:", errorText);
-      // 第 6 輪審查 BK N5：Twitch 對內容本身的 4xx（無效 tag / game_id / 標題等）
+      // Twitch 對內容本身的 4xx（無效 tag / game_id / 標題等）
       // 包成 BadRequestError，controller 才能回 400 而不是 500。401/403（授權）
       // 與 429（限流）不是使用者輸入問題，維持一般錯誤。
       if (
@@ -322,7 +322,7 @@ export class StreamerSettingsService {
 
   /**
    * 搜尋遊戲分類
-   * 第 3 輪審查 M6：改用 app access token（`search/categories` 支援 app
+   * M6：改用 app access token（`search/categories` 支援 app
    * token）。之前用任意一位使用者的 OAuth token，會消耗別人的 token 與
    * rate limit 額度，那筆 token 過期時所有人搜尋都靜默回空陣列。
    */
@@ -337,7 +337,7 @@ export class StreamerSettingsService {
     try {
       provider = await twurpleAuthService.getAppAuthProvider();
     } catch (error) {
-      // 第 6 輪審查 LP：上游/設定失敗不可偽裝成查無結果，丟錯讓前端顯示搜尋失敗
+      // 上游/設定失敗不可偽裝成查無結果，丟錯讓前端顯示搜尋失敗
       logger.warn("StreamerSettings", "Missing Twitch credentials for game search", error);
       throw new Error("Game search unavailable");
     }
@@ -346,7 +346,7 @@ export class StreamerSettingsService {
       fetch(
         `https://api.twitch.tv/helix/search/categories?query=${encodeURIComponent(query)}&first=10`,
         {
-          // 第 6 輪審查 LP：Helix 半開連線不可無限等待（同 FT）
+          // Helix 半開連線不可無限等待（同 FT）
           signal: AbortSignal.timeout(10000),
           headers: {
             // Client-Id 必須和 token 來自同一個 client，否則回 401。
@@ -357,7 +357,7 @@ export class StreamerSettingsService {
       );
 
     try {
-      // ACC：取 app token 無自有逾時（Twurple 底層 fetch 無 signal，
+      // 取 app token 無自有逾時（Twurple 底層 fetch 無 signal，
       // undici 預設約 300 秒），卡死遠超前端 search 30 秒。兩次都包
       // MEDIUM 10 秒（與 categories fetch 一致）；最壞
       // 10+10+10+10=40 秒超前端 30 秒，但 app token 無輪替傷害、
@@ -392,13 +392,13 @@ export class StreamerSettingsService {
       return (data.data || []).map((game: { id: string; name: string; box_art_url: string }) => {
         const boxArtUrl =
           game.box_art_url?.replace("{width}", "52").replace("{height}", "72") || "";
-        // ABA：box art host 不在前端白名單時記 warn（只加 log、行為不變）
+        // box art host 不在前端白名單時記 warn（只加 log、行為不變）
         warnUnknownImageHost("boxArt", boxArtUrl);
         return { id: game.id, name: game.name, boxArtUrl };
       });
     } catch (error) {
-      // 第 6 輪審查 DK：getAppAccessToken 失敗時 Twurple 錯誤含 token 端點 URL
-      // （client_secret 明文），只記 name/statusCode。ACC：自家
+      // getAppAccessToken 失敗時 Twurple 錯誤含 token 端點 URL
+      // （client_secret 明文），只記 name/statusCode。自家
       // TimeoutError 的 message 是固定字串、多記以分哪段逾時
       // （categories 的 AbortSignal 逾時 name 同為 TimeoutError，
       // 但非自家類別、不記其 message）。

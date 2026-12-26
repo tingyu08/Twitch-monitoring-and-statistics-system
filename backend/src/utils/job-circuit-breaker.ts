@@ -16,7 +16,7 @@ export type JobCircuitSnapshot = {
 
 const states = new Map<string, JobCircuitState>();
 
-// PO/WM：env 非數字/非正數時退回預設（env-schema 寬鬆分級），
+// env 非數字/非正數時退回預設（env-schema 寬鬆分級），
 // NaN 會讓熔斷永遠不觸發。
 const DEFAULT_FAILURE_THRESHOLD = readEnv("JOB_CIRCUIT_BREAKER_FAILURE_THRESHOLD");
 const DEFAULT_PAUSE_MS = readEnv("JOB_CIRCUIT_BREAKER_PAUSE_MS");
@@ -36,7 +36,7 @@ function getState(jobName: string): JobCircuitState {
 }
 
 export function isTransientDbConnectivityError(error: unknown): boolean {
-  // 第 6 輪審查 HQ：與 db-retry 共用 code 型分類，涵蓋 adapter-pg
+  // 與 db-retry 共用 code 型分類，涵蓋 adapter-pg
   // 改寫的 P1001/P1017/P1008
   return isTransientDbError(error);
 }

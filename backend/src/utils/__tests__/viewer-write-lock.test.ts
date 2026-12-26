@@ -17,7 +17,7 @@ describe("lockViewerWrites", () => {
 
     await lockViewerWrites(tx, ["v2", "v1", "v2", "v10"]);
 
-    // UW：單一語句以 unnest 展開排序去重後的 id 陣列取鎖，
+    // 單一語句以 unnest 展開排序去重後的 id 陣列取鎖，
     // 不再逐一往返；陣列順序即取鎖順序。
     expect(calls).toHaveLength(1);
     expect(calls[0].strings.join(" ")).toContain("pg_advisory_xact_lock");

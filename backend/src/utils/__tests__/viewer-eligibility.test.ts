@@ -1,4 +1,4 @@
-// 第 6 輪審查 EV：刪帳競態資格檢查（M6 invariant）共用 helper
+// 刪帳競態資格檢查（M6 invariant）共用 helper
 import { lockFollowOwnerEligible, lockViewerEligible } from "../viewer-eligibility";
 
 function makeTx(rows: Array<{ id: string }>) {

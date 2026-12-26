@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WF（SEC-6）：把 twitch_tokens 存量密文重加密到現行金鑰。
+ * 把 twitch_tokens 存量密文重加密到現行金鑰。
  *
  * 金鑰輪換流程（見 utils/crypto.utils.ts 檔頭）：
  * 1. VIEWER_TOKEN_ENCRYPTION_KEY=新金鑰、

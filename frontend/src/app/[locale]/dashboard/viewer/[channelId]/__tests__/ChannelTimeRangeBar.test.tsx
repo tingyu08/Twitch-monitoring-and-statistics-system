@@ -18,7 +18,7 @@ const baseProps = {
   onCustomRangeChange: jest.fn(),
 };
 
-// ACN：rangeError 優先 claim——主動操作回饋不可被常駐 chunk 卡
+// rangeError 優先 claim——主動操作回饋不可被常駐 chunk 卡
 // 在槽位時間窗內吞掉，搶槽後舊持有者 role 移除、只播 rangeError。
 describe("ChannelTimeRangeBar rangeError 播報（ACN）", () => {
   it("steals the alert slot from a resident general holder", () => {

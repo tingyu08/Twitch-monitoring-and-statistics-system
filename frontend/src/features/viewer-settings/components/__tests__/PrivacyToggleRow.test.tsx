@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { PrivacyToggleRow } from "../PrivacyToggleRow";
 
 /**
- * ADB：儲存中 busy 改 aria-disabled+guard 保焦點（原生 disabled 掉焦點）；
+ * 儲存中 busy 改 aria-disabled+guard 保焦點（原生 disabled 掉焦點）；
  * 未載入/未生效維持原生 disabled；說明+Impact 警告以 describedby 關聯。
  * jsdom 不模擬 disabled 掉焦點，故同時斷言 aria-disabled 與 not disabled，
  * 只斷言 toHaveFocus 會假綠。

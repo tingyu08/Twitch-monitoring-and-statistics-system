@@ -42,7 +42,7 @@ export const CacheTags = {
   // Viewer
   VIEWER_STATS: "viewer:stats",
   VIEWER_CHANNELS: "viewer:channels",
-  // AEK（rescore-2 #12）：全站共用直播中頻道快照，開關台/換遊戲只清此 tag，
+  // 全站共用直播中頻道快照，開關台/換遊戲只清此 tag，
   // 不再清所有觀眾的追蹤清單快取。
   LIVE_CHANNELS_SNAPSHOT: "channels:live-snapshot",
   VIEWER_BFF: "viewer:bff",
@@ -54,10 +54,10 @@ export const CacheTags = {
 // Stats ranges — shared cap for viewer statistics date ranges
 // ---------------------------------------------------------------------------
 
-/** 第 3 輪審查 M1：自訂日期範圍與 days 參數的上限（天數）共用，
+/** M1：自訂日期範圍與 days 參數的上限（天數）共用，
  * 避免一端改、另一端漏。 */
 export const MAX_STATS_RANGE_DAYS = 365;
-// RI：原始訊息保留天數共用常數（聚合重建下限與 data-retention 清除須一致）
+// 原始訊息保留天數共用常數（聚合重建下限與 data-retention 清除須一致）
 export const RAW_MESSAGE_RETENTION_DAYS = 90;
 
 // ---------------------------------------------------------------------------

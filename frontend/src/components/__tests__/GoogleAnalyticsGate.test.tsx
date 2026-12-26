@@ -1,5 +1,5 @@
 /**
- * GoogleAnalyticsGate 測試（第 6 輪審查 AEY，rescore-2 #28）
+ * GoogleAnalyticsGate 測試
  * 預設（requireConsent=false）行為不變直接載入；開啟時未同意不載入，
  * 收到同意事件才載入。
  */

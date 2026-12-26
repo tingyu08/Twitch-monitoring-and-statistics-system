@@ -1,5 +1,5 @@
 /**
- * AEK（rescore-2 #12）：直播快照疊加語意
+ * 直播快照疊加語意
  */
 jest.mock("../../db/prisma", () => ({
   prisma: { channel: { findMany: jest.fn() } },
@@ -8,7 +8,7 @@ jest.mock("../../db/prisma", () => ({
 jest.mock("../../utils/cache-manager", () => ({
   cacheManager: {
     invalidateTag: jest.fn().mockResolvedValue(1),
-    // AEZ：舊 mock 缺此方法，測試靠 TypeError 假綠、db down 未執行
+    // 舊 mock 缺此方法，測試靠 TypeError 假綠、db down 未執行
     getOrSetWithTags: jest.fn((_key: string, factory: () => Promise<unknown>) => factory()),
   },
   CacheTTL: { SHORT: 30, MEDIUM: 180 },

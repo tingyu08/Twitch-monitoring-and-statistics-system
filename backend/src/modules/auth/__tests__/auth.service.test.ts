@@ -30,7 +30,7 @@ jest.mock("../../../config/env", () => ({
 jest.mock("../../../utils/cache-manager", () => ({
   cacheManager: {
     delete: jest.fn(),
-    // 第 6 輪審查 LF：channel upsert 成功後失效 streamer tag
+    // channel upsert 成功後失效 streamer tag
     invalidateTag: jest.fn().mockResolvedValue(undefined),
   },
 }));
@@ -48,7 +48,7 @@ jest.mock("../../../utils/logger", () => ({
   },
 }));
 
-// 第 6 輪審查 VW：用真實 retryDatabaseOperation（外層補償重試也走它），
+// 用真實 retryDatabaseOperation（外層補償重試也走它），
 // 只包一層 jest.fn 供斷言 options；直通 mock 會讓外層重試消失。
 jest.mock("../../../utils/db-retry", () => ({
   retryDatabaseOperation: jest.fn(
@@ -63,7 +63,7 @@ jest.mock("../../../utils/crypto.utils", () => ({
   ),
 }));
 
-// 第 6 輪審查 FA：資格檢查直接 mock 回傳值，不 mock $queryRaw
+// 資格檢查直接 mock 回傳值，不 mock $queryRaw
 jest.mock("../../../utils/viewer-eligibility", () => ({
   lockViewerEligible: jest.fn(),
   lockFollowOwnerEligible: jest.fn(),
@@ -167,7 +167,7 @@ describe("auth.service", () => {
 
   let nodeEnvSnapshot: string | undefined;
 
-  // 第 6 輪審查 LH：背景撤銷是 void 且 fake timers 下 setImmediate 不可用，
+  // 背景撤銷是 void 且 fake timers 下 setImmediate 不可用，
   // 統一 flush 足夠 microtask，避免逐一數 await 造成假綠
   const flushMicrotasks = async () => {
     for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -185,11 +185,11 @@ describe("auth.service", () => {
     (prisma.streamer.upsert as jest.Mock).mockResolvedValue(streamerRecord);
     (prisma.viewer.upsert as jest.Mock).mockResolvedValue(viewerRecord);
     (prisma.viewer.update as jest.Mock).mockResolvedValue(viewerRecord);
-    // 第 6 輪審查 LA：DELETE ... RETURNING 回舊 token 列
+    // DELETE ... RETURNING 回舊 token 列
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([
       { accessToken: "enc:old-access", refreshToken: "enc:old-refresh" },
     ]);
-    // 第 6 輪審查 LD：登入失敗撤銷前查現存 token 列，預設無現存列
+    // 登入失敗撤銷前查現存 token 列，預設無現存列
     (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({ id: "streamer-1" });
     (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({ id: "viewer-1" });
     (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([]);
@@ -221,7 +221,7 @@ describe("auth.service", () => {
         refreshToken: "signed-refresh",
       });
 
-      // AEY（#69）：token 交換與 userinfo 共用 35 秒登入 OAuth deadline
+      // token 交換與 userinfo 共用 35 秒登入 OAuth deadline
       expect(exchangeCodeForToken).toHaveBeenCalledWith("oauth-code", {
         redirectUri: "https://default.example.com/callback",
         deadlineAt: expect.any(Number),
@@ -251,7 +251,7 @@ describe("auth.service", () => {
       expect(prisma.viewer.update).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 LI：channel upsert 成功後失效 streamer tag（LF）
+    // channel upsert 成功後失效 streamer tag
     it("invalidates streamer cache tag after channel upsert (LF)", async () => {
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
@@ -273,7 +273,7 @@ describe("auth.service", () => {
 
       expect(encryptToken).toHaveBeenCalledWith("access-token");
       expect(encryptToken).toHaveBeenCalledWith("refresh-token");
-      // 第 6 輪審查 FA：互動式 tx + 資格鎖（viewer 先、streamer 後）
+      // 互動式 tx + 資格鎖（viewer 先、streamer 後）
       expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
         maxWait: 6000,
         timeout: 15000,
@@ -287,12 +287,12 @@ describe("auth.service", () => {
       expect((lockViewerEligible as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
         (lockFollowOwnerEligible as jest.Mock).mock.invocationCallOrder[0]
       );
-      // 第 6 輪審查 LA：舊 token 送撤銷，清單不含新 token
+      // 舊 token 送撤銷，清單不含新 token
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith([
         "enc:old-access",
         "enc:old-refresh",
       ]);
-      // 第 6 輪審查 KH/KU：lookup 快取在 tx commit 後才刪（token 寫入之後）
+      // lookup 快取在 tx commit 後才刪（token 寫入之後）
       expect(cacheManager.delete).toHaveBeenCalledWith("lookup:viewer:tu-1");
       expect((prisma.twitchToken.create as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
         (cacheManager.delete as jest.Mock).mock.invocationCallOrder[0]
@@ -357,7 +357,7 @@ describe("auth.service", () => {
       );
     });
 
-    // 第 6 輪審查 CR：不再請求 user:read:email，也不寫入 Streamer.email；
+    // 不再請求 user:read:email，也不寫入 Streamer.email；
     // 即使 Twitch 回應仍帶 email（例如舊 token 還有該 scope）也不落地。
     it("never writes email to Streamer even if Twitch returns one", async () => {
       (fetchTwitchUser as jest.Mock).mockResolvedValueOnce({
@@ -417,7 +417,7 @@ describe("auth.service", () => {
     });
 
     it("retries channel upsert and then succeeds", async () => {
-      // 第 6 輪審查 LC：第一次 $executeRaw 是登入 advisory lock，
+      // 第一次 $executeRaw 是登入 advisory lock，
       // WF 後接 refresh family 順刪/建立兩次，之後才是 channel upsert
       (prisma.$executeRaw as jest.Mock)
         .mockResolvedValueOnce(1)
@@ -431,7 +431,7 @@ describe("auth.service", () => {
       await jest.runAllTimersAsync();
 
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(6); // LC advisory lock + WF family 2 次 + 3 次 channel upsert
-      // 第 6 輪審查 ET：登入 upsert 必須把頻道標回 platform 並重新啟用，
+      // 登入 upsert 必須把頻道標回 platform 並重新啟用，
       // 停用轉啟用時四個直播快取欄位以 CASE 重設（引用舊列 isMonitored）。
       // calls[0]=advisory lock、[1..2]=WF family、[3..5]=channel upsert 三次
       const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[4][0] as {
@@ -450,7 +450,7 @@ describe("auth.service", () => {
       }
       expect(logger.warn).toHaveBeenCalled();
       expect(logger.info).toHaveBeenCalledWith("Auth", "Channel upserted (attempt 3/5)");
-      // 第 6 輪審查 CU：登入流程的 log 不得帶使用者顯示名稱
+      // 登入流程的 log 不得帶使用者顯示名稱
       const allLogArgs = [
         ...(logger.info as jest.Mock).mock.calls,
         ...(logger.warn as jest.Mock).mock.calls,
@@ -460,7 +460,7 @@ describe("auth.service", () => {
     });
 
     it("logs permanent error when channel upsert keeps failing", async () => {
-      // 第 6 輪審查 LC：第一次是登入 advisory lock，WF family 兩次後
+      // 第一次是登入 advisory lock，WF family 兩次後
       // channel upsert 全失敗
       (prisma.$executeRaw as jest.Mock)
         .mockResolvedValueOnce(1)
@@ -479,7 +479,7 @@ describe("auth.service", () => {
       );
     });
 
-    // 第 6 輪審查 FA：登入與刪帳競態——資格不合格時不寫 token、登入失敗
+    // 登入與刪帳競態——資格不合格時不寫 token、登入失敗
     it("fails login without writing token when viewer was anonymized mid-login", async () => {
       (lockViewerEligible as jest.Mock).mockResolvedValue(false);
 
@@ -487,20 +487,20 @@ describe("auth.service", () => {
         LoginAccountStateError
       );
       expect(prisma.twitchToken.create).not.toHaveBeenCalled();
-      // 第 6 輪審查 LH：未寫入的新 token 必須背景撤銷（access+refresh 兩者）
+      // 未寫入的新 token 必須背景撤銷（access+refresh 兩者）
       await flushMicrotasks();
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith([
         "enc:access-token",
         "enc:refresh-token",
       ]);
       expect(signAccessToken).not.toHaveBeenCalled();
-      // 第 6 輪審查 KH/KU：tx 失敗不刪 lookup 快取
+      // tx 失敗不刪 lookup 快取
       expect(cacheManager.delete).not.toHaveBeenCalled();
-      // 第 6 輪審查 LI：登入失敗不失效 streamer 快取
+      // 登入失敗不失效 streamer 快取
       expect(cacheManager.invalidateTag).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 LB：舊 refresh 與新 token 同值時不撤銷該值，只撤舊 access
+    // 舊 refresh 與新 token 同值時不撤銷該值，只撤舊 access
     it("does not revoke replaced token whose value equals the new token (LB)", async () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
         { accessToken: "enc:old-access", refreshToken: "enc:refresh-token" },
@@ -511,18 +511,18 @@ describe("auth.service", () => {
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:old-access"]);
     });
 
-    // 第 6 輪審查 LC：登入 tx 先取 per-streamer advisory lock 再刪舊 token
+    // 登入 tx 先取 per-streamer advisory lock 再刪舊 token
     it("takes login advisory lock before deleting replaced tokens (LC)", async () => {
       await handleStreamerTwitchCallback("oauth-code");
 
-      // WF：advisory lock + refresh family 順刪過期 + 建立，共 3 次
+      // advisory lock + refresh family 順刪過期 + 建立，共 3 次
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
       const lockOrder = (prisma.$executeRaw as jest.Mock).mock.invocationCallOrder[0];
       const deleteOrder = (prisma.$queryRaw as jest.Mock).mock.invocationCallOrder[0];
       expect(lockOrder).toBeLessThan(deleteOrder);
     });
 
-    // 第 6 輪審查 LD：fetchTwitchUser 失敗時 streamer 未知，只撤 access
+    // fetchTwitchUser 失敗時 streamer 未知，只撤 access
     it("revokes only access token when fetchTwitchUser fails (LD)", async () => {
       (fetchTwitchUser as jest.Mock).mockRejectedValueOnce(new Error("twitch down"));
 
@@ -531,7 +531,7 @@ describe("auth.service", () => {
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:access-token"]);
     });
 
-    // 第 6 輪審查 LD：現存列 refresh 與新 token 同值時不撤該值
+    // 現存列 refresh 與新 token 同值時不撤該值
     it("does not revoke failed-login refresh matching existing row (LD)", async () => {
       (lockViewerEligible as jest.Mock).mockResolvedValueOnce(false);
       (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
@@ -545,7 +545,7 @@ describe("auth.service", () => {
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:access-token"]);
     });
 
-    // 第 6 輪審查 LD：catch 查詢失敗退回只撤 access，原錯誤照拋
+    // catch 查詢失敗退回只撤 access，原錯誤照拋
     it("falls back to access-only revoke when existing-token query fails (LD)", async () => {
       (lockViewerEligible as jest.Mock).mockResolvedValueOnce(false);
       (prisma.twitchToken.findMany as jest.Mock).mockRejectedValue(new Error("db down"));
@@ -557,7 +557,7 @@ describe("auth.service", () => {
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:access-token"]);
     });
 
-    // 第 6 輪審查 LB：舊 token 解密失敗無法確認不同值，保守不撤銷
+    // 舊 token 解密失敗無法確認不同值，保守不撤銷
     it("does not revoke replaced token that fails to decrypt (LB)", async () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
         { accessToken: "enc:old-access", refreshToken: null },
@@ -578,7 +578,7 @@ describe("auth.service", () => {
         code: "ACCOUNT_STATE_CHANGED",
       });
       expect(prisma.twitchToken.create).not.toHaveBeenCalled();
-      // 第 6 輪審查 LH：同 viewer anonymized 路徑，未寫入的新 token 兩者都撤銷
+      // 同 viewer anonymized 路徑，未寫入的新 token 兩者都撤銷
       await flushMicrotasks();
       expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith([
         "enc:access-token",
@@ -586,7 +586,7 @@ describe("auth.service", () => {
       ]);
     });
 
-    // 第 6 輪審查 LH：LD 主路徑——現存列與新 token 不同值時新 access+refresh 都撤銷
+    // LD 主路徑——現存列與新 token 不同值時新 access+refresh 都撤銷
     it("revokes both new tokens when existing row differs (LD main path)", async () => {
       (lockViewerEligible as jest.Mock).mockResolvedValueOnce(false);
       (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
@@ -603,14 +603,14 @@ describe("auth.service", () => {
       ]);
     });
 
-    // 第 6 輪審查 FA：channel 補償晚到且 streamer 已匿名化時跳過、不重試
+    // channel 補償晚到且 streamer 已匿名化時跳過、不重試
     it("skips channel upsert compensation when streamer no longer eligible", async () => {
       await handleStreamerTwitchCallback("oauth-code");
       // 登入本身合格；補償執行前帳號被刪除
       (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
       await jest.runAllTimersAsync();
 
-      // 第 6 輪審查 LC：登入 advisory lock + WF family 順刪/建立共 3 次，
+      // 登入 advisory lock + WF family 順刪/建立共 3 次，
       // channel 補償未執行（補償若執行會再多 $executeRaw）
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
       expect(logger.info).toHaveBeenCalledWith(
@@ -620,7 +620,7 @@ describe("auth.service", () => {
       expect(logger.warn).not.toHaveBeenCalledWith("Auth", expect.stringContaining("retrying"));
     });
 
-    // 第 6 輪審查 VW：內層短重試用預設 isTransientDbError（code 分類，
+    // 內層短重試用預設 isTransientDbError（code 分類，
     // 不再比對 SQLite 的 database is locked／busy）；外層補償重試
     // 以 !isDataError 決定，資料錯誤只試一次不白等。
     it("uses code-based retry classifiers, not SQLite messages", async () => {

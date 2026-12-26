@@ -1,4 +1,4 @@
-# 第 6 輪審查 UC（code review 缺點：相依掃描）：Dependabot 為主、audit workflow 為輔。
+# Dependabot 為主、audit workflow 為輔。
 # npm 只需根目錄一筆（workspaces 共用 lockfile）；低頻+合組，避免 lockfile 變更頻繁觸發後端部署。
 version: 2
 updates:
@@ -28,7 +28,7 @@ updates:
     directory: /
     schedule:
       interval: monthly
-  # SEC-4（ACS）：Dockerfile 的 base image 已釘 node:22.24.0@digest，
+  # （ACS）：Dockerfile 的 base image 已釘 node:22.24.0@digest，
   # 由 docker 生態維護更新 PR（tag 與 digest 一起改，合併前確認 digest
   # 有跟著變，docker-build job 也會比對映像版本防假升級）。
   # 必須擋 node major：不擋的話 Dependabot 只提最高版本（24/26），

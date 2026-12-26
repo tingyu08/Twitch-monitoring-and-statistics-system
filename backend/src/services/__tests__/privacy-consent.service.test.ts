@@ -57,7 +57,7 @@ describe("PrivacyConsentService", () => {
     await expect(service.createDefaultConsent(viewerId)).resolves.toEqual(consentRow);
   });
 
-  // TZ：tx 內撞 P2002 直接拋出（交易已中止，同 tx 後備必 25P02），外層重跑整個 tx
+  // tx 內撞 P2002 直接拋出（交易已中止，同 tx 後備必 25P02），外層重跑整個 tx
   it("rethrows P2002 when called with a transaction client", async () => {
     const tx = {
       viewerPrivacyConsent: {

@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 ZK：admin token 批次端點 strict 驗證（真 validateRequest）。
+ * admin token 批次端點 strict 驗證（真 validateRequest）。
  * 既有 token-management.routes.test.ts 把 validateRequest mock 成放行，
  * 拒絕行為必須在這裡用真 middleware 驗，避免假綠。
  * recover-invalid/validate-all 原本無驗證，?dryRun=true 會真刷新/真驗證。

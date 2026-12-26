@@ -258,7 +258,7 @@ describe("StreamerDashboardPage", () => {
     mockAuthLoading = true;
     render(<StreamerDashboard />);
     expect(document.querySelector(".animate-spin")).toBeTruthy();
-    // ZZ：載入分支也要有唯一 main 地標
+    // 載入分支也要有唯一 main 地標
     expect(screen.getByRole("main")).toContainElement(
       document.querySelector(".animate-spin") as HTMLElement
     );
@@ -273,14 +273,14 @@ describe("StreamerDashboardPage", () => {
       jest.runAllTimers();
     });
     expect(screen.getByText("dashboardLoadFailed")).toBeInTheDocument();
-    // ACD：裸 red-400 淺底約 2.5:1
+    // 裸 red-400 淺底約 2.5:1
     expect(screen.getByText("dashboardLoadFailed")).toHaveClass(
       "text-red-700",
       "dark:text-red-300"
     );
     expect(screen.getByText("dashboardLoadFailed")).not.toHaveClass("dark:text-red-400");
     expect(screen.getByText("dashboardLoadFailed")).not.toHaveClass("text-red-400");
-    // ZZ：錯誤分支唯一 main 且含真內容
+    // 錯誤分支唯一 main 且含真內容
     expect(screen.getByRole("main")).toContainElement(screen.getByText("dashboardLoadFailed"));
     expect(mockPush).toHaveBeenCalledWith("/");
 
@@ -293,7 +293,7 @@ describe("StreamerDashboardPage", () => {
     expect(mockWarn).toHaveBeenCalled();
   });
 
-  // ACN：整頁錯誤走 alert 槽位播報（role 在內層 div、main 地標
+  // 整頁錯誤走 alert 槽位播報（role 在內層 div、main 地標
   // 保留）；主動登出（gate 已有 user）不誤播載入失敗
   it("announces the full-page error only when no streamer identity was obtained", async () => {
     mockAuthUser = null;
@@ -327,7 +327,7 @@ describe("StreamerDashboardPage", () => {
     await waitFor(() => {
       expect(document.querySelector(".animate-spin")).toBeTruthy();
     });
-    // ZZ：偏好未載入分支唯一 main
+    // 偏好未載入分支唯一 main
     expect(screen.getByRole("main")).toContainElement(
       document.querySelector(".animate-spin") as HTMLElement
     );
@@ -340,13 +340,13 @@ describe("StreamerDashboardPage", () => {
     await waitFor(() => {
       expect(screen.getByTestId("streamer-header-stub")).toBeInTheDocument();
     });
-    // ZZ：主畫面唯一 main 含標題，header 與設定 modal 在 main 外
+    // 主畫面唯一 main 含標題，header 與設定 modal 在 main 外
     const main = screen.getByRole("main");
     expect(main).toContainElement(screen.getByTestId("dashboard-title"));
     expect(main).not.toContainElement(screen.getByTestId("streamer-header-stub"));
     expect(main).not.toContainElement(screen.getByTestId("settings-closed"));
 
-    // UH：bootstrap 成功以 setQueryData 預填（含 summary），不 invalidate
+    // bootstrap 成功以 setQueryData 預填（含 summary），不 invalidate
     expect(mockSetQueryData).toHaveBeenCalledWith(
       ["streamer", "time-series", "30d", "day"],
       [{ date: "2026-03-01", totalHours: 1, sessionCount: 1 }]
@@ -401,7 +401,7 @@ describe("StreamerDashboardPage", () => {
     );
     expect(screen.getByTestId("user-avatar")).toHaveAttribute("alt", "Profile");
     expect(screen.getByText('welcome:{"name":"Test Streamer"}')).toBeInTheDocument();
-    // AAL 特徵：DisplayPreferences 收到 uiPrefs、toggle 傳遞（ADF：compact prop 已刪）
+    // AAL 特徵：DisplayPreferences 收到 uiPrefs、toggle 傳遞（compact prop 已刪）
     expect(displayPreferencesProps.preferences).toEqual({
       showSummaryCards: true,
       showTimeSeriesChart: true,
@@ -416,8 +416,8 @@ describe("StreamerDashboardPage", () => {
     await user.click(screen.getByRole("button", { name: "range-7d" }));
     expect(screen.getByText("games:7d")).toBeInTheDocument();
 
-    // ACD：登出鈕裸 red-300 疊 red-500/20 淺色約 1.4:1，比照 ViewerUserHeader；
-    // ACM：hover 淺 4.43/深 base 3.95、hover 3.68，改 hover:text-red-800
+    // 登出鈕裸 red-300 疊 red-500/20 淺色約 1.4:1，比照 ViewerUserHeader；
+    // hover 淺 4.43/深 base 3.95、hover 3.68，改 hover:text-red-800
     // 與 dark:text-red-200（淺 hover 5.78、深 5.23/4.88）
     expect(screen.getByTestId("logout-button")).toHaveClass(
       "bg-red-100",
@@ -461,7 +461,7 @@ describe("StreamerDashboardPage", () => {
 
     await waitFor(() => {
       expect(mockWarn).toHaveBeenCalled();
-      // UH：bootstrap 失敗降級，invalidate 讓各 query 自行重抓
+      // bootstrap 失敗降級，invalidate 讓各 query 自行重抓
       expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["streamer"] });
     });
     expect(screen.getAllByText("loadingCharts").length).toBeGreaterThan(0);
@@ -554,7 +554,7 @@ describe("StreamerDashboardPage", () => {
         ["streamer", "summary", "30d"],
         expect.anything()
       );
-      // ADS（#80）：正向斷言其餘三段有寫入、未走降級 invalidate，
+      // 正向斷言其餘三段有寫入、未走降級 invalidate，
       // 避免守衛擋下時假綠（null summary 等同缺席、不是驗證失敗）。
       expect(mockSetQueryData).toHaveBeenCalledWith(["streamer", "heatmap", "30d"], {
         range: "30d",
@@ -573,14 +573,14 @@ describe("StreamerDashboardPage", () => {
       expect(mockInvalidateQueries).not.toHaveBeenCalled();
     });
 
-    // SF：bootstrap 完成前圖表顯示 loading，等完成後才出現空狀態
+    // bootstrap 完成前圖表顯示 loading，等完成後才出現空狀態
     await waitFor(() => {
       expect(screen.getByText("noStreamData")).toBeInTheDocument();
     });
     expect(screen.getAllByText("loadingCharts").length).toBeGreaterThan(1);
   });
 
-  // ADS（rescore-2 #80）：任一段形狀錯誤整批不寫快取、走降級 invalidate
+  // 任一段形狀錯誤整批不寫快取、走降級 invalidate
   it("does not write cache when a bootstrap section fails validation", async () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: true,
@@ -614,7 +614,7 @@ describe("StreamerDashboardPage", () => {
     expect(mockWarn).toHaveBeenCalledWith("Dashboard bootstrap failed", expect.anything());
   });
 
-  // 第 6 輪審查 DB：bootstrap 卡住時要逾時並走降級（各圖表 query 自行重抓）
+  // bootstrap 卡住時要逾時並走降級（各圖表 query 自行重抓）
   it("aborts a hanging bootstrap after the timeout and falls back to per-chart fetching", async () => {
     let bootstrapSignal: AbortSignal | undefined;
     (global.fetch as jest.Mock).mockImplementationOnce(
@@ -711,7 +711,7 @@ describe("StreamerDashboardPage", () => {
   });
 
   // AAL 特徵：authUnknown 時不導頁、不顯示錯誤、維持載入；
-  // ACW：比照 wrapper/settings/footprint 顯示重試文案而非無字 spinner
+  // 比照 wrapper/settings/footprint 顯示重試文案而非無字 spinner
   it("does not redirect or show an error while auth is unknown", async () => {
     mockAuthUser = null;
     mockAuthUnknown = true;
@@ -739,7 +739,7 @@ describe("StreamerDashboardPage", () => {
     });
   });
 
-  // ACW：gate 轉錯誤（登出）後圖表 query 停用，比照 revenue/videos
+  // gate 轉錯誤（登出）後圖表 query 停用，比照 revenue/videos
   // 內容卸載停抓；gate user 不清（ACN alert 判斷不受影響）
   it("disables chart queries after logout flips the gate to error", async () => {
     const { rerender } = render(<StreamerDashboard />);
@@ -753,7 +753,7 @@ describe("StreamerDashboardPage", () => {
     expect(chartEnabledCalls[chartEnabledCalls.length - 1]).toBe(false);
   });
 
-  // ACW：bootstrap 途中登出，bootstrap 之後才 resolve 不得寫快取、
+  // bootstrap 途中登出，bootstrap 之後才 resolve 不得寫快取、
   // 圖表不得在錯誤畫面下首次啟用
   it("does not seed cache or enable charts when logout happens mid-bootstrap", async () => {
     let resolveBootstrap: ((value: unknown) => void) | undefined;

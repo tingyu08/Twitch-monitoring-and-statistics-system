@@ -12,7 +12,7 @@ export default function ViewerConsentPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const apiErrorMessage = useApiErrorMessage();
-  // ACW：送出途中離開頁面（上一頁）後，await 回來不再導頁/setState
+  // 送出途中離開頁面（上一頁）後，await 回來不再導頁/setState
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -28,7 +28,7 @@ export default function ViewerConsentPage() {
       await viewerApi.submitConsent(true);
       if (mountedRef.current) router.push("/dashboard/viewer");
     } catch (err) {
-      // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化
+      // 原直接顯示英文 message，改依 code/status 在地化
       if (mountedRef.current) setError(apiErrorMessage(err));
     } finally {
       if (mountedRef.current) setSubmitting(false);
@@ -39,7 +39,7 @@ export default function ViewerConsentPage() {
     await logout();
   };
 
-  // ACL：身分暫時無法確認（authUnknown）時比照其他頁顯示重試中，
+  // 身分暫時無法確認（authUnknown）時比照其他頁顯示重試中，
   // 不導回首頁；確定未登入/非 viewer 才導頁（移出 render 進 effect）。
   const shouldRedirectHome = !loading && !authUnknown && (!user || !isViewer);
   useEffect(() => {

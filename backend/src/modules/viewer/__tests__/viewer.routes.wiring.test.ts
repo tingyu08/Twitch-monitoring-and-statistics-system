@@ -158,7 +158,7 @@ describe("viewer.routes wiring", () => {
       const { viewerApiRoutes } = require("../viewer.routes");
 
       expect(viewerApiRoutes).toBe(routerMock);
-      // 第 6 輪審查 DR N1：:channelId 統一格式驗證
+      // :channelId 統一格式驗證
       expect(param).toHaveBeenCalledWith("channelId", expect.any(Function));
       expect(requireAuth).toHaveBeenCalledTimes(24);
       expect(requireAuth).toHaveBeenNthCalledWith(1, ["viewer"]);
@@ -221,7 +221,7 @@ describe("viewer.routes wiring", () => {
         { schema: consentSchema },
         viewerController.consent
       );
-      // ZK：讀取端點 strict query，驗證在 noCache 後（400 帶 no-store）
+      // 讀取端點 strict query，驗證在 noCache 後（400 帶 no-store）
       expect(get).toHaveBeenCalledWith(
         "/stats/:channelId",
         authMiddleware,
@@ -243,14 +243,14 @@ describe("viewer.routes wiring", () => {
         { schema: messageStatsQuerySchema },
         messageStatsController.getMessageStats
       );
-      // ZK：dashboard-layout DELETE 與 GET 拆 schema（query+body strict）
+      // dashboard-layout DELETE 與 GET 拆 schema（query+body strict）
       expect(del).toHaveBeenCalledWith(
         "/dashboard-layout/:channelId",
         authMiddleware,
         { schema: deleteDashboardLayoutSchema },
         layoutController.resetLayout
       );
-      // 第 6 輪審查 CH N1：/channels 先過專屬 viewerChannelsLimiter
+      // /channels 先過專屬 viewerChannelsLimiter
       expect(get).toHaveBeenCalledWith(
         "/channels",
         expect.any(Function),
@@ -259,7 +259,7 @@ describe("viewer.routes wiring", () => {
         viewerController.getChannels
       );
 
-      // PP：私人 GET 端點皆須掛 noCache（同 PL）
+      // 私人 GET 端點皆須掛 noCache（同 PL）
       for (const path of ["/pref/status", "/privacy/deletion-status"]) {
         expect(get).toHaveBeenCalledWith(path, authMiddleware, noCache, expect.any(Function));
       }
@@ -289,7 +289,7 @@ describe("viewer.routes wiring", () => {
         { schema: deleteAccountSchema },
         expect.any(Function)
       );
-      // ZG：cancel-deletion 原本無驗證，掛上 strict 空 query/body schema
+      // cancel-deletion 原本無驗證，掛上 strict 空 query/body schema
       expect(post).toHaveBeenCalledWith(
         "/privacy/cancel-deletion",
         authMiddleware,
@@ -308,7 +308,7 @@ describe("viewer.routes wiring", () => {
         { schema: listenChannelsSchema },
         expect.any(Function)
       );
-      // VF：清全部訊息掛尾斜線 guard + strict 空 query/body 驗證，
+      // 清全部訊息掛尾斜線 guard + strict 空 query/body 驗證，
       // 帶 channelId 想清單一頻道的誤用直接 400，不刪光全部
       expect(del).toHaveBeenCalledWith(
         "/privacy/messages",
@@ -317,7 +317,7 @@ describe("viewer.routes wiring", () => {
         { schema: clearAllMessagesSchema },
         expect.any(Function)
       );
-      // UV：opt-all 掛 strict 空 body 驗證，帶欄位想全關的呼叫直接 400
+      // opt-all 掛 strict 空 body 驗證，帶欄位想全關的呼叫直接 400
       expect(post).toHaveBeenCalledWith(
         "/pref/opt-all",
         authMiddleware,

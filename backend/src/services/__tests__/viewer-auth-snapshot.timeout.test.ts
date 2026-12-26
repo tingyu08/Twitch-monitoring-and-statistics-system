@@ -1,5 +1,5 @@
 /**
- * ZW：getViewerTokenVersion 逾時必須包在 cache factory 內。
+ * getViewerTokenVersion 逾時必須包在 cache factory 內。
  * 用真 cacheManager（只 mock prisma）鎖兩件事：DB 卡死 5 秒
  * reject、下一次呼叫重新查詢（pending 不黏住 key）。若逾時
  * 移到 getOrSetWithTags 外層，第二次呼叫會合併到卡死的
@@ -50,7 +50,7 @@ describe("getViewerTokenVersion timeout (ZW)", () => {
   });
 });
 
-// AAA：ById/ByTwitch 同 ZW 模式——factory 內 SHORT 逾時，throw
+// ById/ByTwitch 同 ZW 模式——factory 內 SHORT 逾時，throw
 // 不回 null，pending 清除後下次重新查詢。尺寸鎖兩側（timeoutMs），
 // 只推進滿額時間抓不到 SHORT 被改小。
 describe("viewer auth snapshot timeout (AAA)", () => {

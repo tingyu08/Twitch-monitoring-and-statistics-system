@@ -3,7 +3,7 @@ import { logger } from "../utils/logger";
 import { readEnv } from "../config/env-schema";
 import { BufferedMessage, FlushMessage } from "./viewer-message.types";
 
-// ADM（rescore-2 #1）：自 viewer-message.repository 拆出，行為與原版完全相同。
+// 自 viewer-message.repository 拆出，行為與原版完全相同。
 // 訊息 fingerprint 計算與已持久化去重表。
 
 const MESSAGE_DEDUP_TTL_MS = readEnv("VIEWER_MESSAGE_DEDUP_TTL_MS");

@@ -1,5 +1,5 @@
 /**
- * Extension Controller（WG / ARC-1 後僅 HTTP 層）
+ * Extension Controller
  * 心跳領域邏輯（驗證/dedup/buffer/flush 交易/關機排水）已移至
  * heartbeat-ingest.service；本檔只做 auth 檢查與結果 → HTTP 映射。
  *

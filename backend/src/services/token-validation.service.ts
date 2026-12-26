@@ -19,7 +19,7 @@ import { TokenStatus, type TokenStatusType } from "../types/db-values";
 import { API_TIMEOUT_MS, TimeoutError, withTimeout } from "../utils/timeout.utils";
 import { isInfrastructureError } from "../utils/db-errors";
 
-// Token 狀態常量集中於 types/db-values（VW / TYP-5），此處 re-export 保持既有匯入不變
+// Token 狀態常量集中於 types/db-values，此處 re-export 保持既有匯入不變
 export { TokenStatus, type TokenStatusType };
 
 interface ValidationResult {
@@ -28,13 +28,13 @@ interface ValidationResult {
   message: string;
   shouldRetry: boolean;
   /**
-   * 第 3 輪審查 H2：暫時性失敗（網路錯誤、5xx、429、其他非 401 回應）。
+   * H2：暫時性失敗（網路錯誤、5xx、429、其他非 401 回應）。
    * transient 結果不計入失敗次數、不改 DB 狀態；呼叫端在回傳前把 status
    * 改成 DB 現狀，避免管理員看到一個只是網路斷線的 token 被顯示為 invalid。
    * 只有 401 才是真正的驗證失敗。
    */
   transient: boolean;
-  /** 第 6 輪審查 IR：token 列不存在，admin 路由據此回 404 */
+  /** token 列不存在，admin 路由據此回 404 */
   notFound?: boolean;
 }
 
@@ -55,7 +55,7 @@ class TokenValidationService {
   private readonly TOKENS_NEEDING_REFRESH_LIMIT = readEnv("TOKENS_NEEDING_REFRESH_LIMIT");
   private readonly ACTIVE_TOKEN_TOUCH_INTERVAL_MS =
     readEnv("ACTIVE_TOKEN_TOUCH_INTERVAL_HOURS") * 60 * 60 * 1000;
-  // AAO：recover-invalid 防重入守衛（見 recoverInvalidTokensWithRefresh）
+  // recover-invalid 防重入守衛（見 recoverInvalidTokensWithRefresh）
   private currentRecoverPromise: Promise<{
     total: number;
     recovered: number;
@@ -65,7 +65,7 @@ class TokenValidationService {
   private recoverStartedAt: Date | null = null;
 
   private getValidationConcurrencyLimit(): number {
-    // WM：每次呼叫讀的時機不變；未設/非法回 undefined，套 prod/dev 預設。
+    // 每次呼叫讀的時機不變；未設/非法回 undefined，套 prod/dev 預設。
     return readEnv("TOKEN_VALIDATION_CONCURRENCY") ?? this.DEFAULT_VALIDATION_CONCURRENCY;
   }
 
@@ -79,7 +79,7 @@ class TokenValidationService {
   ): Promise<void> {
     const workerCount = Math.max(1, Math.min(this.getValidationConcurrencyLimit(), batch.length));
     let nextIndex = 0;
-    // AAF：首查逾時（TimeoutError）代表 DB 語句被放棄但仍占池連線，
+    // 首查逾時（TimeoutError）代表 DB 語句被放棄但仍占池連線，
     // 逐筆 catch 繼續會讓每個 worker 反覆放棄查詢吃光池子（比照
     // auto-join YY 遇 TimeoutError 中止整輪），且全卡時 job 會以
     // success:true 結束假裝完成。改設旗標停拿新 token、等其他
@@ -138,7 +138,7 @@ class TokenValidationService {
           Authorization: `OAuth ${accessToken}`,
         },
         validateStatus: (status) => status < 500, // 允許 401 等狀態碼，我們自行處理
-        // 第 6 輪審查 BC：axios 預設無逾時，連線卡住會讓 validate-tokens
+        // axios 預設無逾時，連線卡住會讓 validate-tokens
         // job 的 currentRunPromise 永遠不 resolve，後續排程全部停擺。
         timeout: 10_000,
       });
@@ -183,7 +183,7 @@ class TokenValidationService {
       }
 
       // 其他錯誤（429、其他 4xx、5xx 雖被 validateStatus 放行才到這裡）：
-      // 第 3 輪審查 H2：全部當暫時性失敗，不計入失敗次數。
+      // H2：全部當暫時性失敗，不計入失敗次數。
       return {
         isValid: false,
         status: TokenStatus.INVALID,
@@ -192,7 +192,7 @@ class TokenValidationService {
         transient: true,
       };
     } catch (error) {
-      // 第 6 輪審查 BC：絕不能把原始 AxiosError 丟給 logger。text 格式
+      // 絕不能把原始 AxiosError 丟給 logger。text 格式
       // 經 util.inspect 會印出 error.config.headers.Authorization，
       // 等於把解密後的 Twitch token 明文寫進 docker logs。只記安全欄位。
       logger.error("Token Validation", "Failed to validate token", {
@@ -205,7 +205,7 @@ class TokenValidationService {
         status: TokenStatus.INVALID,
         message: error instanceof Error ? error.message : "Unknown error",
         shouldRetry: true, // 網路錯誤可重試
-        transient: true, // 第 3 輪審查 H2：網路錯誤不算驗證失敗
+        transient: true, // H2：網路錯誤不算驗證失敗
       };
     }
   }
@@ -214,7 +214,7 @@ class TokenValidationService {
    * 驗證並更新資料庫中的 Token 狀態
    */
   async validateAndUpdateToken(tokenId: string): Promise<ValidationResult> {
-    // AAF：首查純讀包 LONG（非 SHORT）——本方法與批次 job 共用，
+    // 首查純讀包 LONG（非 SHORT）——本方法與批次 job 共用，
     // AAA stats 用 SHORT 的前提是與 job 無共用尺寸；SHORT 在表級
     // 鎖等待時每 worker 約 5 秒放棄一條、連線要到 lock_timeout
     // 20 秒才釋放，3 workers 可占滿池 10 條。LONG 大於
@@ -241,7 +241,7 @@ class TokenValidationService {
       };
     }
 
-    // AAR：讀到手動 REVOKED 直接回報，不打 Twitch、不刷新、不寫入
+    // 讀到手動 REVOKED 直接回報，不打 Twitch、不刷新、不寫入
     // ——access 還有效或 refresh 還能換都不復活手動狀態；失敗計數
     // 路徑同理不可把 REVOKED 寫成 INVALID。
     if (token.status === TokenStatus.REVOKED) {
@@ -281,7 +281,7 @@ class TokenValidationService {
         });
       }
     } else if (result.transient) {
-      // 第 3 輪審查 H2：暫時性失敗不計入失敗次數、不改狀態；回傳的 status
+      // H2：暫時性失敗不計入失敗次數、不改狀態；回傳的 status
       // 改成 DB 現狀，避免管理員看到 invalid。
       logger.warn("Token Validation", `Token ${tokenId} validation transient failure`, {
         message: result.message,
@@ -300,14 +300,14 @@ class TokenValidationService {
           transient: false,
         };
       } catch (refreshError) {
-        // AAO：owner 查詢逾時（被放棄連線仍占池）不可吞成 transient
+        // owner 查詢逾時（被放棄連線仍占池）不可吞成 transient
         // 讓批次逐筆繼續放棄；rethrow 由批次旗標中止整批，單顆
         // admin validate 回 500。非逾時 DB 錯誤照舊 transient。
         // ACC flight 120 秒上限同屬 TimeoutError、同路中止。
         if (refreshError instanceof TimeoutError) {
           throw refreshError;
         }
-        // AAR：刷新期間被手動 REVOKED，回 revoked 非 transient，
+        // 刷新期間被手動 REVOKED，回 revoked 非 transient，
         // job 不誤計 failed/partial。
         if (refreshError instanceof TokenRevokedError) {
           return {
@@ -377,7 +377,7 @@ class TokenValidationService {
       const newFailureCount = token.failureCount + 1;
       const newStatus = newFailureCount >= this.MAX_FAILURE_COUNT ? result.status : token.status;
 
-      // AAR：CAS 帶讀到的 access 密文/status/failureCount，並行
+      // CAS 帶讀到的 access 密文/status/failureCount，並行
       // 計數不遺失、不蓋 REVOKED 或別路徑新 pair；count=0 不重讀。
       await prisma.twitchToken.updateMany({
         where: {
@@ -410,7 +410,7 @@ class TokenValidationService {
     valid: number;
     invalid: number;
     transient: number;
-    /** WV（ERR-2）：validateAndUpdateToken 拋錯（解密/DB 等）筆數；
+    /** validateAndUpdateToken 拋錯（解密/DB 等）筆數；
      *  這些也計入 invalid（既有語意不變），但呼叫端須與「已判定失效」
      *  區分，否則金鑰設錯會被 job-status 記成成功。 */
     errored: number;
@@ -428,7 +428,7 @@ class TokenValidationService {
     let cursorId: string | undefined;
 
     while (true) {
-      // AAF：分頁純讀單獨包 LONG（整體含逐筆寫入不包外層）。無前端
+      // 分頁純讀單獨包 LONG（整體含逐筆寫入不包外層）。無前端
       // latency 壓力，誤逾時代價是整批每日 job 失敗，遠大於 admin
       // 查詢重試；比照 sync-user-follows 同表分頁 LONG。throw 冒泡
       // job catch 記 failure 並釋放 currentRunPromise，不再卡住
@@ -438,7 +438,7 @@ class TokenValidationService {
         prisma.twitchToken.findMany({
           where: {
             status: TokenStatus.ACTIVE,
-            // 第 6 輪審查 GY：keyset 分頁，游標列被刪（重新登入）不會回空提早結束
+            // keyset 分頁，游標列被刪（重新登入）不會回空提早結束
             ...(cursorId ? { id: { gt: cursorId } } : {}),
           },
           select: {
@@ -466,7 +466,7 @@ class TokenValidationService {
           if (result.isValid) {
             valid++;
           } else if (result.transient) {
-            // 第 3 輪審查 H2：暫時性失敗不算 invalid。
+            // H2：暫時性失敗不算 invalid。
             transient++;
             errors.push(`Token ${token.id} (${token.ownerType}): ${result.message} (transient)`);
           } else {
@@ -511,7 +511,7 @@ class TokenValidationService {
   }
 
   /**
-   * 一次性修復被誤標為 invalid 的 Token（第 3 輪審查 H2）。
+   * 一次性修復被誤標為 invalid 的 Token。
    *
    * 正式環境裡已經被這個 bug 誤標成 invalid 的 token，排程不會自己恢復
    * （只掃 active）。由 admin 端點手動觸發：對有 refreshToken 的 invalid
@@ -553,7 +553,7 @@ class TokenValidationService {
     stillInvalid: number;
     skipped: number;
   }> {
-    // AAF：開頭純讀包 SHORT（整體含逐筆 refresh 寫入不包外層）。
+    // 開頭純讀包 SHORT（整體含逐筆 refresh 寫入不包外層）。
     // admin 手動單次查詢、不在迴圈內、此查詢逾時 throw 時尚無任何
     // 寫入，路由回 500 重試安全，比照 needs-refresh SHORT，不必
     // 比照 validate-all 分頁 LONG。
@@ -580,7 +580,7 @@ class TokenValidationService {
         await refreshAndPersistToken(token.id, token.refreshToken as string);
         recovered++;
       } catch (error) {
-        // AAO：逾時（被放棄連線仍占池）或基礎設施 DB 錯誤（鎖表
+        // 逾時（被放棄連線仍占池）或基礎設施 DB 錯誤（鎖表
         // 55P03／池逾時等）中止整輪，不逐筆 skipped 繼續——鎖表時
         // 200 顆各等 20 秒超過一小時，persist 失敗續跑還可能再
         // 丟一組已旋轉 pair。已 recovered 的列不會再被撈到，重跑
@@ -617,7 +617,7 @@ class TokenValidationService {
    * 標記 Token 為特定狀態
    */
   async markTokenStatus(tokenId: string, status: TokenStatusType, reason?: string): Promise<void> {
-    // AAF：刻意不包外層逾時。withTimeout 不取消語句，被放棄的
+    // 刻意不包外層逾時。withTimeout 不取消語句，被放棄的
     // update 之後仍可能 commit；此處值由管理員指定，晚到的
     // active 可能蓋掉後來設的 revoked（「重試冪等」只在同 status
     // 下成立），且 reason 只在 update 成功後寫 log、不存 DB，晚到
@@ -662,7 +662,7 @@ class TokenValidationService {
         ? this.TOKENS_NEEDING_REFRESH_LIMIT
         : 500;
 
-    // AAA：唯一呼叫端是 admin GET /needs-refresh（cron 不呼叫），
+    // 唯一呼叫端是 admin GET /needs-refresh（cron 不呼叫），
     // SHORT 有界逾時；twitch_tokens 有 @@index([status]) 且約一個
     // 帳號一列，不需放大。throw 由路由既有 catch 回 500，不回空
     // 清單假裝無 token 需刷新。
@@ -700,7 +700,7 @@ class TokenValidationService {
    * 獲取 Token 狀態統計
    */
   async getTokenStats(): Promise<Record<string, number>> {
-    // AAA：唯一呼叫端是 admin GET /stats（經 getTokenStatusStats
+    // 唯一呼叫端是 admin GET /stats（經 getTokenStatusStats
     // 委派；cron validateTokensJob 不呼叫本方法，與 job 無共用
     // 尺寸問題），SHORT 有界逾時——@@index([status]) 且約一個
     // 帳號一列，groupBy 不需放大。throw 由路由既有 catch 回

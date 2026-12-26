@@ -8,7 +8,7 @@ import {
 import type { FlushBatchResult } from "./viewer-message.types";
 
 /**
- * AEQ（rescore-2 #58）：flush commit 後的推播與快取失效自
+ * flush commit 後的推播與快取失效自
  * viewer-message-persistence（repository 層）抽出。repository 只負責
  * 落地與 watch-time 待辦，推播經建構注入的 handler 執行（預設即本函式，
  * singleton 與既有測試行為不變）。
@@ -41,7 +41,7 @@ export async function notifyViewerStatsAfterFlush(result: FlushBatchResult): Pro
     }
   }
 
-  // AEK（rescore-2 #14）：有限並行 allSettled 全部嘗試，失敗只計數
+  // 有限並行 allSettled 全部嘗試，失敗只計數
   // log 不往外拋（資料已 commit，維持不重排語意）。
   const invalidations = await mapBoundedParallelSettled(
     Array.from(affectedViewerIds),

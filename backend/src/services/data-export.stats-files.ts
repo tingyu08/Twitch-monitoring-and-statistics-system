@@ -154,7 +154,7 @@ export async function generateMessageAggFiles(
 }
 
 /**
- * AEF #30：逐則互動事件與擴充功能觀看段落串流匯出。聊天內文/badges/
+ * 逐則互動事件與擴充功能觀看段落串流匯出。聊天內文/badges/
  * emotes 從不落地（viewer-message.repository 固定寫空值），故只匯出
  * 頻道/類型/時間/bits；dedup key 為內部去重識別碼，不匯出。
  * 分頁逐頻道做 (timestamp, id) keyset，對齊 (viewerId, channelId,

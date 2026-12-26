@@ -1,10 +1,10 @@
 /**
- * DB String 狀態／來源欄位的集中常數（第 6 輪審查 VW / TYP-5）。
+ * DB String 狀態／來源欄位的集中常數。
  *
  * schema.prisma 這些欄位維持 String（不用 Prisma enum：改型別會讓
  * 非法舊值在 migration cast 時整支失敗）；DB 層由 migration
  * 20261226020000_add_db_value_check_constraints 的 CHECK 約束強制
- * 值集合（第 6 輪審查 ZU），Prisma 型別本身仍是 string，as const
+ * 值集合，Prisma 型別本身仍是 string，as const
  * 聯集保護寫入／比較處。
  * schema 註解格式固定為 `// GroupName: "a" | "b"`，由
  * __tests__/db-values.test.ts 比對集合相等，並重放全部 migration
@@ -21,7 +21,7 @@
  * 刪帳/同意/匯出交易回滾）；videos.type 是 Twitch API 原樣寫入
  * 的外部值集合，同樣不加。這三處只靠本檔常數與 schema 註解鎖定。
  *
- * 數值欄位範圍（第 6 輪審查 AAD）：NUMERIC_RANGE_CHECKS 是
+ * 數值欄位範圍：NUMERIC_RANGE_CHECKS 是
  * migration 20261226030000_add_numeric_range_check_constraints
  * 的單一來源（61 欄、20 表，每欄一個 <table>_<column>_check）；
  * 沒列入的數值欄位在 NUMERIC_RANGE_EXCLUSIONS 附理由。
@@ -163,7 +163,7 @@ export function numericRangeConstraintName(table: string, column: string): strin
 }
 
 /**
- * 數值範圍 CHECK 清單（AAD）。上限只加定義性邊界（dayOfWeek、
+ * 數值範圍 CHECK 清單。上限只加定義性邊界（dayOfWeek、
  * hour、百分位、心跳秒數）；activeDaysLast30/90 不加上限
  * （窗口定義曾改且現行程式可能算出 31，理由見 migration
  * 檔頭），其餘計數只加非負。順序與 migration 的表順序一致

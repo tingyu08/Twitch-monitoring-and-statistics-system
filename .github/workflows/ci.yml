@@ -1,40 +1,15 @@
-# SEC-4（第 6 輪審查 ABT/ACS/ADE）釘版規則，format job 有守衛擋寫回浮動：
-# - uses: 釘 commit SHA、行尾只寫 patch 版本（Dependabot 靠它更新，
-#   版本後勿加字）。查 SHA：gh api repos/actions/checkout/git/ref/tags/v7.0.1
-#   --jq .object（type 若為 tag 而非 commit，須再解參照）。
-# - image: 釘 digest，tag 與 digest 必須一起改：兩者並存時只有 digest
-#   生效，只改 tag 不會換版也不報錯。Dependabot 不更新 workflow 內的
-#   image（postgres/redis/playwright），由 pin-check.yml 每月排程掃全部
-#   workflow 比對現行 digest、漂移就變紅並印出新值，人工改回各檔（最後查證
-#   2026-12-26，三者皆與釘住值一致）。查法（本機無 Docker 也可）：
-#   Docker Hub 頂層 digest 用 hub.docker.com/v2/repositories/library/
-#   <repo>/tags/<tag> 的 JSON 頂層 digest 欄位（勿取 images[] 內的
-#   單一架構 digest）；MCR 用 HEAD mcr.microsoft.com/v2/playwright/
-#   manifests/<tag>（Accept 須含 OCI index 與 manifest list）讀
-#   Docker-Content-Digest。playwright image 版本須與 frontend 的
-#   @playwright/test 一致（Dependabot 已 ignore 該套件）：pin-check
-#   只警告新版，升級須 package+lockfile+image 同批人工做。
-# - runs-on: 釘 ubuntu-26.04（ADE：ubuntu-latest 已於 2026-11 遷移至
-#   26.04，釘住避免下次遷移漸進期間同 run 不同 job 落在不同 OS、或
-#   無預警弄紅 deploy；只釘 OS 大版，image 內工具仍每週浮動，backend
-#   job 的 Runner image notice 供追查。label 被 GitHub deprecate 時
-#   須人工升版，pin-check 月查順便看 runner-images 公告）。
-# - Node 版本跟執行目標走：backend 讀 Dockerfile 精確版；frontend/
-#   e2e/e2e-fullstack/extension 不進映像，用 22+check-latest 提早暴露新
-#   22.x（e2e-fullstack 內的 backend 亦同，理由見該 job 註解）；
-#   format/audit 是純工具且 audit 擋部署，用 runner toolcache 的 22.x，
-#   不加 check-latest（新版 Node 不該擋住不跑該版本的部署，ACS 共識）。
-#   Node 22 維護至 2027-04-30，升版時改 ci.yml 6 處與 e2e-nightly.yml
-#   1 處 node-version: 22 與
-#   Dockerfile（backend 自動跟上），2027 年初起月查追蹤。
-# - 不引入 Renovate（ADE 評估）：雖能更新 workflow image digest，但需
-#   contents+workflows 寫入權，能改 workflow 的 bot 有機會取走 repo
-#   層級的部署金鑰，與 SEC-4 目的相反；三個 image 用 pin-check 足夠。
-# ACS 將三個 action 由 v4（node20 runtime）升至 v7（node24）：
-# checkout v7 阻擋 pull_request_target/workflow_run checkout fork PR
-# （本 repo 無此觸發）、setup-node v5 起 packageManager 欄位會觸發
-# 自動 cache（本 repo 無此欄位）、upload-artifact v7 的 archive 為
-# opt-in；其餘 breaking 逐項對照本 repo 用法皆不觸發。
+# 釘版規則（format job 守衛擋浮動寫回）：
+# - uses: 釘 commit SHA，行尾只寫 patch 版本（Dependabot 靠它更新，版本後勿加字）。
+#   查 SHA：gh api repos/<owner>/<repo>/git/ref/tags/<tag> --jq .object（type 為 tag 時再解參照）。
+# - image: 釘 digest，tag 與 digest 必須一起改——並存時只有 digest 生效，只改 tag 不換版也不報錯。
+#   Dependabot 不更新 workflow image（postgres/redis/playwright），pin-check.yml 月掃比對、漂移變紅並印新值。
+#   playwright image 須與 frontend @playwright/test 同版（Dependabot 已 ignore）：升級須 package+lockfile+image 同批人工做。
+# - runs-on: 釘 ubuntu-26.04，避免 latest 遷移期間同 run 不同 job 落在不同 OS 或無預警弄紅 deploy；
+#   只釘 OS 大版，image 工具仍浮動（backend job 的 Runner image notice 供追查）；label 被 deprecate 時人工升版。
+# - Node 跟執行目標走：backend 讀 Dockerfile 精確版；不進映像的 frontend/e2e/extension 用 22+check-latest 提早暴露新版；
+#   format/audit 純工具（audit 擋部署）用 toolcache 22.x 不加 check-latest，新版 Node 不該擋不跑該版本的部署。
+#   Node 22 維護至 2027-04-30，升版時 grep 全部 workflow 的 node-version 與 Dockerfile 一併改。
+# - 不用 Renovate：它需 contents+workflows 寫入權，能改 workflow 的 bot 有機會取走 repo 部署金鑰；三個 image 用 pin-check 足夠。
 name: CI
 
 on:
@@ -50,7 +25,7 @@ permissions:
   actions: read
 
 jobs:
-  # 第 6 輪審查 UC：Prettier 格式檢查（獨立 job，不擋 deploy needs）
+  # Prettier 格式檢查（獨立 job，不擋 deploy needs）
   format:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -63,13 +38,11 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Prettier check
         run: npm run format:check
-      # SEC-4（ADE）：釘版守衛，擋 *-latest runner、未釘 SHA 的 uses:、
-      # 未釘 digest 的 image: 寫回 workflow（規則見檔頭）。ADI 追加：
-      # @playwright/test 精確版必須與 e2e image tag 同版（只改一邊
-      # 瀏覽器 revision 對不上、e2e 才會紅，這裡先擋）。AEB：playwright
-      # image 現在散在 ci.yml 與 e2e-nightly.yml，版本檢查掃全部 workflow
-      # 並 sort -u（多版本時字串自然不等、變紅）；uses: 守衛補上無 dash
-      # 的寫法（upload-artifact 那種 step 內 uses: 以前沒被守到）。
+      - name: Check comment tickets
+        run: node scripts/check-comment-tickets.mjs
+      # 釘版守衛（規則見檔頭）：擋 *-latest runner、未釘 SHA 的 uses:（含 step 內無 dash 寫法）、
+      # 未釘 digest 的 image:。@playwright/test 須與全部 workflow 的 e2e image tag 同版
+      # （只改一邊瀏覽器 revision 對不上），掃全部 workflow 並 sort -u，多版本自然不等而變紅。
       - name: Check workflow pinning
         run: |
           fail=0
@@ -85,7 +58,7 @@ jobs:
             fail=1
           fi
           [ "$fail" = 0 ] || { echo "::error::workflow 有未釘版的 runner/action/image，見上方行號與 ci.yml 檔頭"; exit 1; }
-  # SEC-3：production 相依漏洞掃描，high 以上未豁免就變紅。
+  # production 相依漏洞掃描，high 以上未豁免就變紅。
   # 例外走 .github/audit-allowlist.json 的有期限豁免（expires + reason，
   # 過期自動失效），格式見 scripts/audit-production-deps.mjs。
   # 本 job 是 deploy-backend 的 needs，PR 上也會跑（紅燈擋合併與部署）。
@@ -117,7 +90,7 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
-      # 第 6 輪審查 WO（WJ TEST-8 接線）：真 Redis Lua 整合測試
+      # 真 Redis Lua 整合測試
       # （redis-client.redis.test.ts）需要真的 Redis；只在 Test step 設
       # TEST_REDIS_URL，不要在 job 層設 REDIS_URL，否則其他測試行為會變。
       redis:
@@ -131,12 +104,9 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # SEC-4（ACS）：backend 測試跑正式環境實際的 Node 版本。Dockerfile
-      # 已釘 node:22.24.0@digest，以它為唯一來源讀版本，不再用
-      # node-version: 22 + check-latest（那會測比正式環境新的 22.x，
-      # 新版有問題時擋住不跑該版本的部署、通過也不保證釘住版沒問題；
-      # Dockerfile 升 major 時測試也自動跟上）。frontend/extension/e2e
-      # 不進這個映像，維持 22 + check-latest。
+      # backend 測試跑正式環境的 Node 版本：以 Dockerfile 釘住的 node 版為唯一來源。
+      # 用 22+check-latest 會測比正式環境新的 22.x（新版有問題擋住不跑該版本的部署、
+      # 通過也不保證釘住版沒問題）；Dockerfile 升版時測試自動跟上。
       - name: Read Node version from Dockerfile
         id: node
         run: |
@@ -150,7 +120,7 @@ jobs:
       # log 要登入才看得到，版本號寫成 notice 才能從 API 讀到
       - name: Report Node version
         run: echo "::notice title=Node version::$(node -v)"
-      # SEC-4（ADE）：runner image 每週更新、label 只釘 OS 大版；印出
+      # runner image 每週更新、label 只釘 OS 大版；印出
       # 實際 image 版本，紅燈時能分辨是 image 更新還是程式問題。
       - name: Report runner image
         run: echo "::notice title=Runner image::${ImageOS:-unknown} ${ImageVersion:-unknown}"
@@ -171,7 +141,7 @@ jobs:
       - name: Typecheck
         working-directory: backend
         run: npx tsc --noEmit -p tsconfig.json
-      # 第 6 輪審查 IM：測試檔也要型別檢查，否則刪 export 後的死 import 抓不到
+      # 測試檔也要型別檢查，否則刪 export 後的死 import 抓不到
       - name: Typecheck tests
         working-directory: backend
         run: npx tsc -p tsconfig.test.json
@@ -180,19 +150,14 @@ jobs:
         run: npm run lint
       # github-actions reporter 把失敗的測試寫成 annotation：公開 repo 的 log 要登入才看得到，
       # annotation 則任何人都能從 API 讀到
-      # 第 6 輪審查 WY：no-skipped-tests reporter 讓任何 skipped/todo test
+      # no-skipped-tests reporter 讓任何 skipped/todo test
       # 都變紅。pg/redis 整合測試靠 TEST_POSTGRES_URL/TEST_REDIS_URL 啟用，
       # 變數名打錯或 env 被刪會靜默 skip 全綠；本機不掛此 reporter，
       # 無 PostgreSQL/Redis 時照常 skip。
-      # 第 6 輪審查 UJ：覆蓋率 ratchet 門檻（只升不降）。門檻寫在這裡而非
-      # backend/jest.config.js，避免改 backend/ 觸發部署判定。
-      # 2026-12-25 ZA 批次全套整合驗證本機實測調升（基底 f45172b5，
-      # pg/redis 測試本機 skip 72 支、CI 會跑，覆蓋率只會更高、此為下限）：
-      # statements 93.15 / branches 86.97 / functions 92.94 / lines 93.90；
-      # 門檻 = 無條件捨去後 statements/functions/lines 減 2、branches 減 3
-      # （與 frontend/extension 同一公式，緩衝吸收正當重構的比例變動）。
-      # deploy 依賴本 job，不因 CI 實測更高就收緊緩衝；下次取 CI 實測
-      # 以同公式再算。覆蓋率提升後同步調高，不要調低求綠。
+      # 覆蓋率 ratchet 門檻（只升不降）。寫在這裡而非 backend/jest.config.js，
+      # 避免改 backend/ 觸發部署判定。門檻公式：實測無條件捨去後
+      # statements/functions/lines 減 2、branches 減 3（緩衝吸收正當重構的比例變動）；
+      # 覆蓋率提升後同步調高，不要調低求綠。
       - name: Test
         working-directory: backend
         env:
@@ -204,7 +169,7 @@ jobs:
           --coverageThreshold='{"global":{"statements":91,"branches":83,"functions":90,"lines":91}}'
           --reporters=default --reporters=github-actions
           --reporters=../scripts/no-skipped-tests-reporter.cjs
-      # 第 6 輪審查 AEN（rescore-2 #44）：逐檔覆蓋下限。全域門檻擋不住
+      # 逐檔覆蓋下限。全域門檻擋不住
       # 新增零覆蓋檔被平均稀釋；逐檔 lines >= 80%，既有低覆蓋檔以
       # scripts/coverage-baseline.json 逐檔基準為下限（只升不降）。
       # jest 預設 coverage reporters 含 json，coverage-final.json 已產出。
@@ -234,13 +199,13 @@ jobs:
       - name: Typecheck
         working-directory: frontend
         run: npx tsc --noEmit
-      # 第 6 輪審查 WY：e2e 與 playwright.config.ts 不在主 tsconfig 內，
+      # e2e 與 playwright.config.ts 不在主 tsconfig 內，
       # 用獨立 tsconfig.e2e.json 檢查（types 只留 node，漏 import
       # expect/test 才抓得到）。
       - name: Typecheck e2e
         working-directory: frontend
         run: npx tsc --noEmit -p tsconfig.e2e.json
-      # 第 6 輪審查 WW：OpenAPI 型別漂移防線。openapi.yaml 改了沒重產、
+      # OpenAPI 型別漂移防線。openapi.yaml 改了沒重產、
       # 或手改產生檔就變紅。放 Typecheck 後：tsc 先驗已提交的那份，
       # 產生器才覆寫工作區，漏提交不會被產生器補出來假綠。
       # git diff 對未追蹤或打錯的路徑不報錯，先用 ls-files 擋。
@@ -258,25 +223,25 @@ jobs:
       - name: Lint
         working-directory: frontend
         run: npm run lint
-      # 第 6 輪審查 UJ：--coverage 啟用 frontend/jest.config.mjs 的
+      # --coverage 啟用 frontend/jest.config.mjs 的
       # collectCoverageFrom 與 coverageThreshold ratchet 門檻（只升不降）。
       - name: Test
         working-directory: frontend
-        # 第 6 輪審查 WY：同 backend，CI 不准有 skipped/todo test
+        # 同 backend，CI 不准有 skipped/todo test
         run: >-
           npm test -- --coverage
           --reporters=default --reporters=github-actions
           --reporters=../scripts/no-skipped-tests-reporter.cjs
-      # 第 6 輪審查 AEN（rescore-2 #44）：逐檔覆蓋下限，同 backend 說明。
+      # 逐檔覆蓋下限，同 backend 說明。
       - name: Per-file coverage gate
         run: >-
           node scripts/check-per-file-coverage.mjs
           --coverage frontend/coverage/coverage-final.json
           --prefix frontend/src
-      # 第 6 輪審查 CM：tsc/jest 抓不到 build 期錯誤（server/client 邊界、prerender、
+      # tsc/jest 抓不到 build 期錯誤（server/client 邊界、prerender、
       # next.config），CI 也要實際 next build。只驗證能建置，後端 origin 用假值；
       # build 放最後，避免它改寫 next-env.d.ts 影響上面的 typecheck。
-      # 第 6 輪審查 KN：next/font/google 在 build 期要連網抓字型，CI 曾因此
+      # next/font/google 在 build 期要連網抓字型，CI 曾因此
       # 暫時性失敗（本機 Node 22 乾淨安裝完整 CI 順序可重現通過）；失敗自動重跑一次，
       # 真的建置錯誤第二次仍會紅，不會被掩蓋。
       - name: Build
@@ -287,37 +252,23 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: https://api.ci.example.invalid
           NEXT_TELEMETRY_DISABLED: "1"
         run: npx next build || npx next build
-      # 第 6 輪審查 WO（VY PERF-4 接線）、ADW 修假綠：bundle 預算防線。
-      # 逐路由改讀 Turbopack 的 diagnostics/route-bundle-stats.json；
-      # stats 缺失、零路由、覆蓋不足或 chunk 對不上時腳本直接失敗，
-      # 不再 warning 跳過。預算已以 Turbopack 實測校準（見腳本檔頭），
-      # 之後只降不升；紅燈先看量測值，不要直接調高數字求綠。
+      # bundle 預算防線：逐路由讀 Turbopack 的 diagnostics/route-bundle-stats.json；
+      # stats 缺失、零路由、覆蓋不足或 chunk 對不上時腳本直接失敗，不 warning 跳過。
+      # 預算以 Turbopack 實測校準（見腳本檔頭）、只降不升；紅燈先看量測值，不要調高數字求綠。
       # frontend 不在 deploy needs，本 step 是警報而非部署閘門。
       - name: Bundle budget
         working-directory: frontend
         run: node scripts/check-bundle-budget.js
 
-  # 第 6 輪審查 IF：Playwright e2e 之前從未在 CI 跑，spec 會無聲漂移。
-  # 先跑不依賴後端的 security-headers（不 mock）與 privacy（mock 其斷言端點）。
-  # 第 6 輪審查 VK（TEST-2）：auth、viewer-auth、viewer-footprint、
-  # viewer-stats、display-preferences 不用 networkidle、等待方式穩定
-  # （expect 自動等待），自 e2e-extended 移入本阻擋 job。
-  # 第 6 輪審查 VS：dashboard-navigation、dashboard-charts 已改
-  # expect 自動等待（不再 networkidle），一併移入本阻擋 job，
-  # e2e-extended 非阻擋 job 移除。
-  # 第 6 輪審查 WY/ZR：不再逐一列 spec 檔名（新增 spec 不會跑、改名無聲
-  # 消失），跑 e2e/ 下全部。cross-browser 曾因 mock 缺 contentType 被
-  # testIgnore 排除，ZR 修好後 chromium 一併進本阻擋 job。
-  # 第 6 輪審查 AEB（rescore-2 #47/#48）：改跑正式建置（build 獨立 step、
-  # E2E_PROD=1 用 next start，不再測 dev server）；後端 origin 由假主機
-  # 改為 localhost:4000（無後端在聽，未 mock 請求快速失敗、不等 DNS）；
-  # retries 降為 1，flaky 由 report-flaky-e2e.mjs 標記。firefox/webkit
-  # 由 e2e-nightly.yml 每日全跑（PR 只在 e2e 相關路徑變更時跑），不拖慢
-  # 每個 PR；真後端全端路徑見下方 e2e-fullstack job。
+  # Playwright e2e（阻擋 job）：跑 e2e/ 下全部 spec，不逐一列檔名
+  # （列檔名會讓新增 spec 不跑、改名無聲消失）。正式建置 + E2E_PROD=1 next start，
+  # 不測 dev server；後端 origin 用 localhost:4000（無後端在聽，未 mock 請求快速失敗、不等 DNS）；
+  # retries=1，flaky 由 report-flaky-e2e.mjs 標記。firefox/webkit 由 e2e-nightly.yml 每日全跑
+  # （PR 只在 e2e 相關路徑變更時跑）；真後端全端路徑見 e2e-fullstack job。
   e2e:
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    # 第 6 輪審查 KQ：runner 上 playwright install --with-deps 連續失敗
+    # runner 上 playwright install --with-deps 連續失敗
     # （apt 系統相依安裝），改用 Playwright 官方 image，瀏覽器與系統相依
     # 都預裝；image 版本必須與 @playwright/test 版本一致，升級時一起改。
     container:
@@ -332,8 +283,8 @@ jobs:
           cache: npm
       - name: Install frontend dependencies
         run: npm ci --workspace frontend --include-workspace-root
-      # AEB：正式建置獨立 step（build 失敗 log 才看得到，不塞 webServer）；
-      # next/font/google 連網抓字型曾暫時性失敗，失敗重跑一次（同 KN）。
+      # 正式建置獨立 step（build 失敗 log 才看得到，不塞 webServer）；
+      # next/font/google 連網抓字型可能暫時性失敗，失敗重跑一次（同 frontend build）。
       # env 與下方 E2E step 必須一致：NEXT_PUBLIC_* 在 build 時烘進產物。
       - name: Build frontend (production)
         working-directory: frontend
@@ -352,7 +303,7 @@ jobs:
           NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
           NEXT_TELEMETRY_DISABLED: "1"
         run: npx playwright test --project=chromium
-      # AEB：flaky（重試後通過）標記成 warning + step summary，不靠重試藏。
+      # flaky（重試後通過）標記成 warning + step summary，不靠重試藏。
       - name: Report flaky e2e
         if: always()
         run: node scripts/report-flaky-e2e.mjs frontend/test-results/results.json
@@ -365,13 +316,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # 第 6 輪審查 AEB（rescore-2 #41）：全端 e2e。真 backend（production
-  # 模式）+ 真 PostgreSQL/Redis（service container，digest 同 backend
-  # job）+ seed 資料 + frontend 正式建置，spec 完全不 mock
-  # （frontend/e2e-fullstack/，設定 playwright.fullstack.config.ts）。
-  # push/PR 都跑；不進 deploy needs（與 e2e job 同級，紅燈擋合併不擋
-  # 已合併的部署）。job 在 playwright container 內跑（KQ 理由同 e2e
-  # job），service 以 hostname postgres/redis 連、ports 不生效。
+  # 全端 e2e：真 backend（production）+ 真 PostgreSQL/Redis（service container，
+  # digest 同 backend job）+ seed + frontend 正式建置，spec 不 mock
+  # （frontend/e2e-fullstack/）。push/PR 都跑；不進 deploy needs（紅燈擋合併不擋已合併部署）。
+  # 在 playwright container 內跑（同 e2e job），service 以 hostname postgres/redis 連、ports 不生效。
   # Node 用 22+check-latest 而非 Dockerfile 精確版：本 job 驗的是前後端
   # 串接，正式 Node 版本已由 backend/docker-build job 守（檔頭例外）。
   # 密鑰每次隨機產生寫入 GITHUB_ENV（拋棄式 CI DB，不寫死進 repo）；
@@ -480,7 +428,7 @@ jobs:
       - name: Lint
         working-directory: extension
         run: npm run lint
-      # 第 6 輪審查 WO（VZ TEST-6 接線）：--coverage 啟用
+      # --coverage 啟用
       # extension/vitest.config.ts 的 thresholds ratchet 門檻（只升不降）。
       - name: Test
         working-directory: extension
@@ -489,12 +437,12 @@ jobs:
       - name: Build
         working-directory: extension
         # vite.config.ts 在 build 時要求 VITE_API_BASE_URL（https、無 path），
-        # CI 只驗證能建置，用假 origin 即可（第 5 輪審查 AL）。
+        # CI 只驗證能建置，用假 origin 即可。
         env:
           VITE_API_BASE_URL: https://ci.example.invalid
         run: npm run build
 
-  # 第 6 輪審查 CM：部署相關的 shell 測試（入口腳本、latest-main 守衛）。
+  # 部署相關的 shell 測試（入口腳本、latest-main 守衛）。
   # deploy_entry.sh 需人工安裝到 VPS，CI 無法驗證線上那份；這裡只驗 repo 內的版本。
   deploy-scripts:
     runs-on: ubuntu-26.04
@@ -505,21 +453,18 @@ jobs:
         run: sh deploy/vps/__tests__/deploy_entry.test.sh
       - name: Test latest-main guard
         run: sh deploy/vps/__tests__/ci_latest_guard.test.sh
-      # 第 6 輪審查 VR（TEST-10）：部署決策（Detect backend changes）的
+      # 部署決策（Detect backend changes）的
       # shell 邏輯用假 curl 測結論組合，沒過同樣不部署。
       - name: Test deploy changes detection
         run: sh deploy/vps/__tests__/ci_deploy_changes.test.sh
-      # 第 6 輪審查 WY：release tar 清單（Deploy 與 docker-build 共用）
+      # release tar 清單（Deploy 與 docker-build 共用）
       - name: Test release tar
         run: sh deploy/vps/__tests__/release_tar.test.sh
 
-  # 第 6 輪審查 WY：CI 以前從未建置 Docker 映像，Dockerfile 壞（或
-  # dependabot 的 base image PR）要到 VPS 部署才發現。用與 Deploy 完全
-  # 相同的 release tar 解開建置（直接 docker build . 會假綠：VPS 只收到
-  # tar 清單內的檔案），不推送、不用 cache（乾淨 build 才抓得到 base
-  # image/apt/npm 的問題），並在映像內跑 smoke test 驗 prune 後相依。
-  # 每次都跑且納入 deploy needs：paths filter 讓 job 被 skip 時 deploy
-  # 也會被 skip（needs skipped 時預設 if success() 不成立）。
+  # 建置 Docker 映像驗 Dockerfile 與 base image。用與 Deploy 相同的 release tar 解開建置
+  # （直接 docker build . 會假綠：VPS 只收到 tar 清單內的檔案），不推送、不用 cache
+  # （乾淨 build 才抓得到 base image/apt/npm 問題），映像內跑 smoke test 驗 prune 後相依。
+  # 每次都跑且納入 deploy needs：paths filter 讓 job 被 skip 時 deploy 也會被 skip。
   docker-build:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
@@ -531,14 +476,12 @@ jobs:
           mkdir "$RUNNER_TEMP/release"
           tar -xf "$RUNNER_TEMP/release.tar" -C "$RUNNER_TEMP/release"
           cd "$RUNNER_TEMP/release"
-          # --pull 確保釘住的 base digest 有拉下來（與 VPS build 行為一致；
-          # SEC-4 ACS 起 FROM 釘 digest，--pull 不再換到更新的 base）；失敗重跑一次
-          # 比照 frontend next build，第二次沿用已完成的 layer，
-          # 真的建置錯誤第二次仍會紅。
+          # --pull 確保釘住的 base digest 有拉下來（FROM 釘 digest，--pull 不會換到更新的 base）；
+          # 失敗重跑一次，第二次沿用已完成的 layer，真的建置錯誤第二次仍會紅。
           docker build --pull -t twitch-ci . || docker build --pull -t twitch-ci .
           docker image inspect -f 'image size: {{.Size}} bytes' twitch-ci
-      # SEC-4（ACS）：防 tag/digest 假升級——只改 Dockerfile 的 tag 沒改
-      # digest 時映像內 node 版本不會變，這裡比對 tag 與實際版本，不同就紅。
+      # 防 tag/digest 假升級：只改 Dockerfile tag 沒改 digest 時映像內 node 版本不變，
+      # 這裡比對 tag 與實際版本，不同就紅。
       - name: Verify image Node version matches Dockerfile tag
         run: |
           want=$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64} AS base$/\1/p' Dockerfile)
@@ -558,7 +501,7 @@ jobs:
             -e APP_JWT_SECRET=ci-jwt-secret-at-least-32-characters \
             -e VIEWER_TOKEN_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
             twitch-ci node - < deploy/vps/image_smoke.cjs
-      # 第 6 輪審查 YX：image_smoke 只載入 dist 模組，不驗 prisma CLI。
+      # image_smoke 只載入 dist 模組，不驗 prisma CLI。
       # migrate deploy 需要 schema-engine binary，它由 @prisma/engines
       # postinstall 下載到 node_modules/@prisma/engines/（failSilent，
       # 下載失敗 build 不會紅）；多階段建置若漏複製、或引擎根本沒下載，
@@ -576,7 +519,7 @@ jobs:
             twitch-ci npx prisma migrate diff --from-empty \
               --to-schema prisma/schema.prisma --script)
           printf '%s\n' "$out" | grep -q 'CREATE TABLE'
-      # AEY（rescore-2 #23）：非 root 開關驗證。正式映像預設仍 root；
+      # 非 root 開關驗證。正式映像預設仍 root；
       # 另建 RUNTIME_USER=node 映像，驗可寫目錄可寫、程式碼不可寫、
       # prisma 離線指令以 node 身分可跑。切換步驟見 deploy/vps/README.md。
       - name: Non-root runtime image check (RUNTIME_USER=node)
@@ -596,18 +539,18 @@ jobs:
 
   deploy-backend:
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
-    # 第 6 輪審查 UT：部署守衛（latest-main、deploy_entry）的 shell 測試沒過就不部署，
+    # 部署守衛（latest-main、deploy_entry）的 shell 測試沒過就不部署，
     # 否則改壞守衛的提交仍會用壞守衛上線、重跑舊 run 可能靜默降版。
-    # 第 6 輪審查 WY：docker-build 也納入，映像建不起來或 smoke 失敗
+    # docker-build 也納入，映像建不起來或 smoke 失敗
     # 就不送上 VPS（入口先 build 再換版，舊容器雖不受影響，但白佔部署鎖）。
-    # AEY（rescore-2 #42）：frontend/e2e 不進 needs 是既有記錄決定
+    # frontend/e2e 不進 needs 是既有記錄決定
     # （check-latest 新版 Node 不擋部署、bundle 預算是警報、e2e 紅燈
     # 擋合併不擋已合併部署；且 Vercel 前端不等此 workflow，擋後端
     # 反而加大前後端版本落差）。是否改閘門待使用者拍板，選項見
     # docs/technical/pending-decisions.md，本批不改 needs。
     needs: [backend, deploy-scripts, audit, docker-build]
     runs-on: ubuntu-26.04
-    # AEY（rescore-2 #35）：部署綁 GitHub Environment。名稱用
+    # 部署綁 GitHub Environment。名稱用
     # vps-production 避開 Vercel Git 整合可能建立的 Production
     # （環境名稱不分大小寫）。宣告先行：GitHub 自動建立環境、
     # repo secrets 仍可用、不擋部署；使用者後續把 VPS_DEPLOY_KEY
@@ -616,14 +559,14 @@ jobs:
     # （每次 push main 都要核准、等待 job 可能佔部署佇列），
     # 建議只限制 main 分支。
     environment: vps-production
-    # 第 6 輪審查 CM：VPS 最壞路徑 = 等部署鎖 30 + 建置 + 健康 3 + 觀察 1.5 + 健康 3
+    # VPS 最壞路徑 = 等部署鎖 30 + 建置 + 健康 3 + 觀察 1.5 + 健康 3
     # + 回滾健康 3 分鐘，40 分會在回滾途中砍掉 ssh。拉到 60；入口腳本也已改成斷線後
     # 仍會跑完健康檢查／回滾並寫 VPS 上的 ~/twitch-deploy.log（需人工安裝新版入口）。
     timeout-minutes: 60
     concurrency:
       group: deploy-twitch-vps
       cancel-in-progress: false
-      # 第 6 輪審查 LG：queue 預設 single 只留一個 pending，新排入的 deploy job 會取消
+      # queue 預設 single 只留一個 pending，新排入的 deploy job 會取消
       # 既有 pending。若最新提交 C 先排入、較舊的 B 後排入（backend CI 完成順序顛倒），
       # C 會被取消、B 又被下方 latest 守衛跳過 → 最新提交永遠沒部署且 run 顯示綠燈。
       # queue: max 允許最多 100 個 pending 依 FIFO 排隊，B 被守衛跳過、C 照常部署。
@@ -636,7 +579,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      # 第 6 輪審查 CE：只讓 main 最新提交上線。重跑舊 run、或兩個 run 的 deploy job 搶到
+      # 只讓 main 最新提交上線。重跑舊 run、或兩個 run 的 deploy job 搶到
       # concurrency 鎖的順序顛倒時，舊提交會把較新的版本蓋掉（靜默降版，且之後只改文件的
       # push 會以這次「成功部署」為基準而不會自癒）。此步驟在 concurrency 鎖內執行，比較
       # 遠端 main 與本 run 的 GITHUB_SHA，不同就略過；較新的提交有自己的 run 負責部署。
@@ -653,7 +596,7 @@ jobs:
           if [ "$latest" = "$GITHUB_SHA" ]; then
             echo "latest=true" >> "$GITHUB_OUTPUT"
           else
-            # 第 6 輪審查 CF：改用 ::warning 並寫入 run 摘要。若較新提交的 backend CI 失敗，
+            # 用 ::warning 並寫入 run 摘要。若較新提交的 backend CI 失敗，
             # 它不會部署，本提交也被略過 → 線上仍是更舊的版本，而本 run 仍顯示成功。
             # 不在此查 Actions API 判斷較新 run 的結果（它可能還在跑，等待又會佔住部署鎖），
             # 改為明確標示「未部署」，由人工確認（處理方式見 deploy/vps/README.md）。
@@ -667,7 +610,7 @@ jobs:
       # 只改文件或前端時不必重啟後端（重啟會讓聊天機器人斷線、EventSub 重新訂閱）。
       # 比較基準是「上一次真的部署成功的版本」，不是上一次 push：CI 失敗的 push 不會部署，
       # 若只跟上一次 push 比，那些 push 裡的後端變更在下一次只改文件的 push 時會被當成
-      # 「沒變更」而永遠不上線（1e1be94 就是這樣：CI 綠了卻什麼都沒部署）
+      # 「沒變更」而永遠不上線（CI 綠了卻什麼都沒部署）
       - name: Detect backend changes
         id: changes
         if: steps.latest.outputs.latest == 'true'
@@ -690,7 +633,7 @@ jobs:
           while read -r run_id sha; do
             [ -n "$run_id" ] || continue
             [ "$run_id" = "$GITHUB_RUN_ID" ] && continue
-            # RN：查 jobs 失敗直接部署，不跳過找更舊基準（revert 可能不上線）
+            # 查 jobs 失敗直接部署，不跳過找更舊基準（revert 可能不上線）
             if ! deployed=$(curl -fsSL -H "$auth" "$api/actions/runs/$run_id/jobs?filter=all&per_page=100" \
               | jq -r '[.jobs[] | select(.name == "deploy-backend") | .steps[]
                      | select(.name == "Deploy to VPS")] | map(.conclusion // "unknown") | join(",")'); then
@@ -698,7 +641,7 @@ jobs:
               echo "deploy=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            # SI：只有全部 skipped（或沒執行）才往前找；skipped,failure
+            # 只有全部 skipped（或沒執行）才往前找；skipped,failure
             # 這類混合結論屬狀態不明，直接部署
             if echo ",$deployed," | grep -q ',success,'; then
               base=$sha
@@ -716,7 +659,7 @@ jobs:
           if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "找不到上一次成功部署的版本，部署"
             echo "deploy=true" >> "$GITHUB_OUTPUT"
-          # 第 6 輪審查 CA：deploy/vps/ 不再送上 VPS（入口腳本需人工安裝），不列入比對
+          # deploy/vps/ 不送上 VPS（入口腳本需人工安裝），不列入比對
           elif git diff --quiet "$base" "$GITHUB_SHA" -- backend Dockerfile .dockerignore package.json package-lock.json frontend/package.json extension/package.json; then
             echo "自上次部署（$base）以來 backend/、Dockerfile 沒有變更，略過部署"
             echo "deploy=false" >> "$GITHUB_OUTPUT"
@@ -737,12 +680,12 @@ jobs:
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           echo "$VPS_HOST $VPS_HOST_KEY" > ~/.ssh/known_hosts
-          # VD：印 repo 版入口 sha256 前 12 碼，與 VPS 部署 log 的入口 sha 比對，
+          # 印 repo 版入口 sha256 前 12 碼，與 VPS 部署 log 的入口 sha 比對，
           # 不一致表示入口腳本未人工重裝（CI 無法驗證 VPS 上那份）
           echo "repo 入口腳本 sha256:$(sha256sum deploy/vps/deploy_entry.sh | cut -c1-12)"
           # 這把金鑰在 VPS 上被 forced command 綁死在 ~/bin/twitch-deploy-entry（人工安裝的
-          # deploy/vps/deploy_entry.sh），只能從 stdin 送 tar。第 6 輪審查 CA：入口只把 tar
-          # 當建置來源解開，不執行其中任何腳本、不自我更新，所以不再送 deploy/vps/；
+          # deploy/vps/deploy_entry.sh），只能從 stdin 送 tar。入口只把 tar
+          # 當建置來源解開，不執行其中任何腳本、不自我更新，所以不送 deploy/vps/；
           # 修改 deploy_entry.sh 不會經由這裡生效，需人工到 VPS 重新安裝。
           # release tar 清單唯一來源是 deploy/vps/release_tar.sh（與
           # docker-build job 共用，含 REVISION 與 backend/exports 排除）。

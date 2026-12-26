@@ -14,7 +14,7 @@ function Thrower(): never {
   throw new Error("Loading chunk 123 failed");
 }
 
-// 第 6 輪審查 ABX：next/dynamic 只有 React.lazy+Suspense、無 error
+// next/dynamic 只有 React.lazy+Suspense、無 error
 // boundary，chunk 失敗原本冒泡整頁 error.tsx。局部 boundary 須接住
 // render throw 與 lazy rejection、顯示 fallback、回報帶 section，
 // 且不影響 boundary 外的兄弟內容。
@@ -89,7 +89,7 @@ describe("SectionErrorBoundary (ABX)", () => {
   });
 });
 
-// ACB：render 錯誤卡住到 reload 的修復——resetKeys 變化（新資料
+// render 錯誤卡住到 reload 的修復——resetKeys 變化（新資料
 // 到達）自動重置；chunk 錯誤不重置（remount 只再 throw 快取
 // rejection）；resetKeys 不變時父層 re-render 不重試。
 describe("SectionErrorBoundary resetKeys (ACB)", () => {

@@ -13,7 +13,7 @@ jest.mock("@/lib/report-client-error", () => ({
 
 const mockReload = reloadPage as jest.Mock;
 
-// 第 6 輪審查 ABX：錯誤卡高度/外觀與 dynamic loading fallback 一致、
+// 錯誤卡高度/外觀與 dynamic loading fallback 一致、
 // 按鈕是整頁 reload（React.lazy rejected 狀態快取，remount 無效），
 // 文案用既有 key：errorTitle + error.retry（重新整理）。
 describe("ChartChunkBoundary (ABX)", () => {
@@ -34,7 +34,7 @@ describe("ChartChunkBoundary (ABX)", () => {
     expect(card).toHaveClass("theme-card");
     expect(card).toHaveClass("h-[352px]");
     expect(screen.getByText("streamer.charts.states.errorTitle")).toBeInTheDocument();
-    // ACD：裸 red-400 淺底約 2.6:1（revenue 深底靠 main.dark 走深色版）
+    // 裸 red-400 淺底約 2.6:1（revenue 深底靠 main.dark 走深色版）
     const title = screen.getByText("streamer.charts.states.errorTitle");
     expect(title).toHaveClass("text-red-700", "dark:text-red-200");
     expect(title).not.toHaveClass("dark:text-red-400");
@@ -72,7 +72,7 @@ describe("ChartChunkBoundary (ABX)", () => {
   });
 });
 
-// ACB：共用 chunk 失敗多張錯誤卡同時掛載時只播報一次（alert
+// 共用 chunk 失敗多張錯誤卡同時掛載時只播報一次（alert
 // 槽位）；持有者卸載後新卡可播報；announce=false（dialog 內）
 // 不參與槽位。withChartBoundary resetProps 讓 render 錯誤在新
 // 資料到達時自動恢復、chunk 錯誤不假恢復。
@@ -157,7 +157,7 @@ describe("ChartChunkBoundary alert 槽位與 resetProps (ACB)", () => {
   });
 });
 
-// ACF：錯誤卡移到 boundary 外（reset 再 throw 不重掛、不重播、
+// 錯誤卡移到 boundary 外（reset 再 throw 不重掛、不重播、
 // 焦點不掉）、alert 槽位時間窗接手（常駐卡之後的獨立錯誤仍
 // 播報）、resetSignal 外部恢復訊號。
 describe("ChartChunkBoundary ACF", () => {
@@ -220,7 +220,7 @@ describe("ChartChunkBoundary ACF", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
   });
 
-  // ACK：延遲 throw 的預期語意（自抓資料面板：reset 後先 spinner
+  // 延遲 throw 的預期語意（自抓資料面板：reset 後先 spinner
   // 健康 commit 收卡、資料到達才 throw）——新卡重掛重新播報，
   // 這是使用者觸發路徑的正確回饋，不做寬限（見 HOC 註解查證）。
   it("延遲 throw（先健康 commit 才壞）：收卡後新卡重新播報", () => {

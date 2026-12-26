@@ -2,14 +2,14 @@ import { httpClient } from "./httpClient";
 import type { components } from "./openapi-types";
 
 /**
- * 隱私端點回應型別（第 6 輪審查 VJ / TYP-3）。
+ * 隱私端點回應型別。
  *
  * 形狀對照後端 viewer-privacy.controller.ts 的 res.json(...)：
  * 後端改欄位名時，前端使用處會先在編譯期爆掉，不再靠 any 默默吃掉。
  */
 
 /**
- * WU（TEST-7/TYP-2 殘餘）：型別改由 openapi.yaml 產生（見 streamer.ts
+ * 型別改由 openapi.yaml 產生（見 streamer.ts
  * 慣例），本檔只保留前端名稱別名與 WJ 守衛。ConsentSettings 是
  * consentVersion 字串 + 10 個 collect* boolean（WE 拆分後形狀）。
  */
@@ -40,7 +40,7 @@ export type PrivacySettingsResponse = Schemas["PrivacySettingsResponse"];
 export type DataSummaryResponse = Schemas["DataSummaryResponse"];
 
 /**
- * WJ（TYP-4）：隱私端點回應的手寫型別守衛（frontend 無 zod）。
+ * 隱私端點回應的手寫型別守衛（frontend 無 zod）。
  * 只驗 UI 依賴的欄位、允許額外欄位與部分欄位缺席（e2e mock 與後端
  * 變體都可能只回子集）；optional 欄位存在才驗型別。守衛過嚴的代價
  * 是把已成功的隱私操作顯示成失敗（尤其 delete-account 後端已受理
@@ -136,7 +136,7 @@ export function isDeleteAccountResponse(data: unknown): data is DeleteAccountRes
 }
 
 /**
- * 隱私端點呼叫（第 6 輪審查 VQ / ARC-6：設定頁改 useQuery/useMutation，
+ * 隱私端點呼叫（設定頁改 useQuery/useMutation，
  * 抓取集中在這裡）。呼叫形狀與遷移前頁面內 httpClient 相同。
  */
 export function getConsentSettings(signal?: AbortSignal): Promise<ConsentSettingsResponse> {

@@ -7,7 +7,7 @@ jest.mock("sonner", () => ({
   toast: { warning: jest.fn() },
 }));
 
-// 第 6 輪審查 DH：content script 回報 extension 失效時提示重新整理
+// content script 回報 extension 失效時提示重新整理
 describe("ExtensionStaleNotice", () => {
   beforeEach(() => {
     jest.clearAllMocks();

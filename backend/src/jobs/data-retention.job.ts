@@ -31,10 +31,10 @@ const JOB_STATUS_NAME = "data-retention";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// WA（ARC-5）：以下三個為寬鬆欄位（非法退預設、啟動時警告），
+// 以下三個為寬鬆欄位（非法退預設、啟動時警告），
 // 預設值集中宣告於 config/env-schema.ts。
 
-// ADP（rescore-2 #13）：台北時間每日凌晨 3 點執行。程序 TZ=UTC，
+// 台北時間每日凌晨 3 點執行。程序 TZ=UTC，
 // 自訂 DATA_RETENTION_CRON_EXPRESSION 亦以 Asia/Taipei 解讀
 // （部署前確認 VPS 未以 UTC 語意自訂此值）。
 const DATA_RETENTION_CRON = readEnv("DATA_RETENTION_CRON_EXPRESSION") ?? "0 3 * * *";
@@ -45,7 +45,7 @@ const DATA_RETENTION_MESSAGE_DELETE_BATCH_SIZE = readEnv(
 const STREAM_METRIC_RAW_RETENTION_DAYS = readEnv("STREAM_METRIC_RAW_RETENTION_DAYS");
 // 每批合併的「場次 × 小時」區段數
 const STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE = readEnv("STREAM_METRIC_DOWNSAMPLE_BATCH_SIZE");
-// 第 6 輪審查 BT：降採樣水印（ISO 字串，整點）；此時間之前的 stream_metrics 都已合併完
+// 降採樣水印（ISO 字串，整點）；此時間之前的 stream_metrics 都已合併完
 export const STREAM_METRIC_DOWNSAMPLE_WATERMARK_KEY = "stream_metrics_downsampled_before";
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -59,7 +59,7 @@ export class DataRetentionJob {
   private readonly BATCH_DELAY_MS = 200;
 
   /**
-   * 第 6 輪審查 BT：原本每天、每批都對「截止日前的全部歷史」GROUP BY，成本隨表
+   * 原本每天、每批都對「截止日前的全部歷史」GROUP BY，成本隨表
    * 無限成長，且批次間重複掃同一批已合併的列。改成水印增量：
    * - system_settings 記「此時間之前都已降採樣完」（整點），每次只處理
    *   [水印, 截止整點)，切成一天一個視窗，配合 timestamp 索引只掃視窗內的列。
@@ -112,7 +112,7 @@ export class DataRetentionJob {
         await new Promise((resolve) => setTimeout(resolve, this.BATCH_DELAY_MS));
       }
 
-      // 第 6 輪審查 OX：多實例並行同視窗時，落敗者批次刪到 0 列會
+      // 多實例並行同視窗時，落敗者批次刪到 0 列會
       // 提早 break；推進水印前確認視窗內已無多列區段，否則勝者崩潰
       // 後剩餘區段因水印越過永不降採樣。仍有剩餘就停在本視窗，
       // 下輪重跑（SQL 冪等）。
@@ -129,7 +129,7 @@ export class DataRetentionJob {
           "DataRetention",
           "stream_metrics 降採樣視窗仍有未合併區段（可能他實例處理中），水印不推進"
         );
-        // WV（ERR-2）：沒做完正常返回也要讓 job-status 看見 incomplete。
+        // 沒做完正常返回也要讓 job-status 看見 incomplete。
         return { merged: totalMerged, hasRemaining: true };
       }
 
@@ -199,7 +199,7 @@ export class DataRetentionJob {
    */
   private scheduledTask: ScheduledTask | null = null;
 
-  /** 第 4 輪審查 AB：停止排程（優雅關機用）；不等待執行中的那一輪。 */
+  /** 停止排程（優雅關機用）；不等待執行中的那一輪。 */
   stop(): void {
     stopCronTask(this.scheduledTask);
     this.scheduledTask = null;
@@ -222,7 +222,7 @@ export class DataRetentionJob {
       { timezone: "Asia/Taipei" }
     );
 
-    // 第 6 輪審查 CC：啟動時先清一次逾時的匯出暫存目錄（上次 process 在匯出
+    // 啟動時先清一次逾時的匯出暫存目錄（上次 process 在匯出
     // 途中被 kill 留下的明文個資），不必等到每日排程；方法本身不丟錯。
     void dataExportService.sweepStaleExportTempDirs().catch((error: unknown) => {
       logger.error("DataRetention", "啟動時清理匯出暫存目錄失敗", error);
@@ -234,7 +234,7 @@ export class DataRetentionJob {
    * 執行資料保留任務
    */
   async execute(): Promise<void> {
-    // ADP（rescore-2 #10）：批次 job 走 job 連線池
+    // 批次 job 走 job 連線池
     if (!isBackgroundDbContext()) {
       return runWithBackgroundDb(() => this.execute());
     }
@@ -246,14 +246,14 @@ export class DataRetentionJob {
     this.isRunning = true;
     logger.info("DataRetention", "開始執行資料保留任務...");
 
-    // 第 6 輪審查 CU：4 個步驟各自 try/catch，前一步失敗（例如帳號刪除拋錯）
+    // 4 個步驟各自 try/catch，前一步失敗（例如帳號刪除拋錯）
     // 不再跳過 90 天訊息清除與降採樣；最後依失敗步驟總結，有失敗記 error。
     const failedSteps: string[] = [];
     let stepCount = 0;
-    // WV（ERR-2）：帳號刪除 inner failed>0 讓該步驟算失敗一步（不混
+    // 帳號刪除 inner failed>0 讓該步驟算失敗一步（不混
     // 筆數單位）；降採樣有剩餘算 incomplete。
     let accountDeletionFailed = false;
-    // AET（#75）：匯出清檔失敗比照帳號刪除，計入 partial 失敗一步。
+    // 匯出清檔失敗比照帳號刪除，計入 partial 失敗一步。
     let exportCleanupFailed = false;
     let downsampleIncomplete = false;
     let lastError: unknown;
@@ -270,7 +270,7 @@ export class DataRetentionJob {
       }
     };
 
-    // YY：卡住看門狗（各步驟含寫入不包逾時，卡住交看門狗；stage
+    // 卡住看門狗（各步驟含寫入不包逾時，卡住交看門狗；stage
     // 記目前步驟供 log 定位）
     const disarmWatchdog = armJobStuckWatchdog(JOB_STATUS_NAME, DAILY_JOB_STUCK_MS, () => stage);
     try {
@@ -314,7 +314,7 @@ export class DataRetentionJob {
         logger.info("DataRetention", `清理了 ${deletedViewerMessageCount} 則過期訊息`);
       });
 
-      // 第 6 輪審查 OF：OA 清除標記全表清理。緩衝純記憶體，7 天前的
+      // OA 清除標記全表清理。緩衝純記憶體，7 天前的
       // marker 不可能再擋到任何訊息；只靠下次清除順刪會永久留存。
       await runStep("清除標記清理", async () => {
         const sevenDaysAgo = new Date(Date.now() - 7 * DAY_MS);
@@ -323,7 +323,7 @@ export class DataRetentionJob {
         });
         logger.info("DataRetention", `清理了 ${deleted.count} 筆過期清除標記`);
 
-        // WN（ARC-11，方案 C-3）：watch-time 重算待辦超過 7 天界線
+        // watch-time 重算待辦超過 7 天界線
         // 一併清理。補撈只載入 date >= 今天(UTC)-6 天的列（更舊的
         // 重算沒有清除標記 GREATEST 保護），過期列不刪會永久留存。
         const now = new Date();
@@ -338,7 +338,7 @@ export class DataRetentionJob {
         logger.info("DataRetention", `清理了 ${deletedQueue} 筆過期 watch-time 重算待辦`);
       });
 
-      // WF（SEC-2）：refresh family 過期清理。不再回來登入的人
+      // refresh family 過期清理。不再回來登入的人
       // 只靠登入時順刪會永久留列；刪帳匿名化不刪 viewer 列，
       // FK cascade 不觸發，也靠這裡在過期後清掉。
       await runStep("refresh family 清理", async () => {
@@ -346,7 +346,7 @@ export class DataRetentionJob {
         logger.info("DataRetention", `清理了 ${deleted} 筆過期 refresh family`);
       });
 
-      // AEX #31/#27：保留清理與孤兒頻道清除（env 未設/關閉時
+      // 保留清理與孤兒頻道清除（env 未設/關閉時
       // 函式直接回 0、不發 SQL，預設行為不變）
       await runStep("保留清理（cheer 身分/稽核 IP/孤兒頻道）", async () => {
         await cleanupCheerIdentityRetention();

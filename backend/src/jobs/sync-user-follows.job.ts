@@ -6,7 +6,7 @@
  *
  * cron 版與登入版的同步核心在 services/follow-sync.service.ts
  * （登入版 triggerFollowSyncForUser 亦在該檔）；摘要刷新佇列與
- * 維護狀態在 services/summary-refresh-queue.service.ts（WI/ARC-7），
+ * 維護狀態在 services/summary-refresh-queue.service.ts，
  * handler 由 ./summary-refresh-wiring 註冊。本檔只留 cron 包裝：
  * token 取得、統計/熔斷、孤兒頻道清理。
  */
@@ -50,7 +50,7 @@ const CONCURRENCY_LIMIT = 5;
 const TOKEN_QUERY_BATCH_SIZE = 200;
 const DB_JITTER_MAX_MS = readEnv("SYNC_USER_FOLLOWS_DB_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "sync-user-follows";
-// WI（VY 殘餘接線）：摘要強制刷新間隔。用 23.5 小時而非 24：cron 每小時
+// 摘要強制刷新間隔。用 23.5 小時而非 24：cron 每小時
 // 一輪且帶 0-5 秒 jitter，24 小時門檻可能差幾秒拖到第 25 小時才 force。
 const SUMMARY_FORCE_REFRESH_INTERVAL_MS = 23.5 * 60 * 60 * 1000;
 
@@ -84,7 +84,7 @@ function emptySyncUserFollowsResult(): SyncUserFollowsResult {
 
 export class SyncUserFollowsJob {
   private isRunning = false;
-  // WI：上次 force 摘要刷新的時間（記憶體即可：重啟首輪 force 一次，
+  // 上次 force 摘要刷新的時間（記憶體即可：重啟首輪 force 一次，
   // 成本上限回到 VY 前每小時全刷；持久化會被維護狀態 Lua 丟欄位）。
   private lastForceSummaryRefreshAt: number | null = null;
 
@@ -120,7 +120,7 @@ export class SyncUserFollowsJob {
    * 執行追蹤名單同步
    */
   async execute(options?: { forceSummaryRefresh?: boolean }): Promise<SyncUserFollowsResult> {
-    // ADP（rescore-2 #10）：批次 job 走 job 連線池
+    // 批次 job 走 job 連線池
     if (!isBackgroundDbContext()) {
       return runWithBackgroundDb(() => this.execute(options));
     }
@@ -139,7 +139,7 @@ export class SyncUserFollowsJob {
       return emptySyncUserFollowsResult();
     }
 
-    // YY：卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
+    // 卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
     let stage = "讀取使用者清單";
     const disarmWatchdog = armJobStuckWatchdog(
       JOB_CIRCUIT_BREAKER_NAME,
@@ -153,7 +153,7 @@ export class SyncUserFollowsJob {
       const usersWithFollowScope = await this.getUsersWithFollowScope();
       logger.debug("Jobs", `找到 ${usersWithFollowScope.length} 個有追蹤權限的使用者`);
 
-      // WI（VY 殘餘接線）：首輪（啟動後第一次）與距上次 force 超過
+      // 首輪（啟動後第一次）與距上次 force 超過
       // 23.5 小時的那輪，無差異也強制排摘要刷新當兜底（刷新失敗放棄/
       // commit 後當機遺失時，gate 後看不到差異不會自行補排）。時間戳
       // 在使用者清單讀取成功後才更新：清單讀取失敗（DB 錯誤）不消耗
@@ -213,7 +213,7 @@ export class SyncUserFollowsJob {
           if (taskResult.success) {
             // 清單抓取失敗（error）算失敗：upsert 的資料保留，但不計入已處理；
             // 清單被截斷（truncated）算成功，但另外計數（每輪都可能發生，不能算失敗）。
-            // AES（#67）：整批寫入失敗（writeFailures>0）算失敗，
+            // 整批寫入失敗（writeFailures>0）算失敗，
             // 不可記 usersProcessed 讓 job-status 假成功
             if (taskResult.followStatus === "error" || taskResult.writeFailures > 0) {
               result.usersFailed++;
@@ -254,7 +254,7 @@ export class SyncUserFollowsJob {
           `耗時 ${result.executionTimeMs}ms`
       );
 
-      // VU（ERR-2）：業務成敗記 job-status（以前 usersFailed>0 也只記
+      // 業務成敗記 job-status（以前 usersFailed>0 也只記
       // 熔斷器 success，health 看不到）；熔斷器呼叫維持不變。
       recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
         succeeded: result.usersProcessed,
@@ -310,7 +310,7 @@ export class SyncUserFollowsJob {
     // 注意：統一登入後，streamer token 也會有 viewerId
     let streamerCursorId: string | undefined;
     while (true) {
-      // YY：唯讀分頁查詢在 retry 內層加逾時（TimeoutError 非 transient
+      // 唯讀分頁查詢在 retry 內層加逾時（TimeoutError 非 transient
       // 不重試，比照 YR）；寫入路徑不包，卡住交看門狗。
       const streamerTokens = await this.withDbRetry(() =>
         withTimeout(
@@ -512,7 +512,7 @@ export class SyncUserFollowsJob {
           },
         });
         if (result.count > 0) {
-          // WL（ARC-3）：關 session 統一走 stream-session.service 上限版
+          // 關 session 統一走 stream-session.service 上限版
           // （中斷過久以最後 metric 結束，avgViewers 以真平均覆寫）。
           await endOpenSessionsForDisabledChannels(tx, orphanedIds);
         }
@@ -547,7 +547,7 @@ export class SyncUserFollowsJob {
   }
 
   /**
-   * 獲取目前監控中的頻道總數（YY：只供 log/回傳，逾時或失敗
+   * 獲取目前監控中的頻道總數（只供 log/回傳，逾時或失敗
    * 不可讓已做完的一輪變 partial/failure，catch 後 warn 回 0）
    */
   private async getMonitoredChannelCountSafe(): Promise<number> {

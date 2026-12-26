@@ -100,7 +100,7 @@ describe("TimeRangeSelector", () => {
     expect(mockOnRangeChange).toHaveBeenCalledWith("all");
   });
 
-  // ACA：loading 用 aria-disabled 而非原生 disabled——被聚焦的預設鈕變原生
+  // loading 用 aria-disabled 而非原生 disabled——被聚焦的預設鈕變原生
   // disabled 會掉焦點到 body 且無還原；aria-disabled 保留焦點、guard 擋觸發。
   it("marks preset buttons aria-disabled (not native disabled) when disabled", () => {
     render(
@@ -150,7 +150,7 @@ describe("TimeRangeSelector", () => {
     expect(mockOnRangeChange).not.toHaveBeenCalled();
   });
 
-  // ACA：resetKey 須透傳 DateRangePicker（失敗退回清選取，中途漏傳會假綠）
+  // resetKey 須透傳 DateRangePicker（失敗退回清選取，中途漏傳會假綠）
   it("passes resetKey through to DateRangePicker", () => {
     const { rerender } = render(
       <TimeRangeSelector
@@ -214,7 +214,7 @@ describe("TimeRangeSelector", () => {
     expect(screen.getByText("custom")).toBeInTheDocument();
   });
 
-  // 第 6 輪審查 BW：只有 currentRange 是 custom 時選擇器才算 active，切回預設會重設。
+  // 只有 currentRange 是 custom 時選擇器才算 active，切回預設會重設。
   it("passes active to DateRangePicker based on currentRange", () => {
     const { rerender } = render(
       <TimeRangeSelector
@@ -235,7 +235,7 @@ describe("TimeRangeSelector", () => {
     expect(screen.getByTestId("date-range-picker")).toHaveAttribute("data-active", "false");
   });
 
-  // ACI：customRange 須透傳 DateRangePicker appliedRange（標籤顯示生效範圍）
+  // customRange 須透傳 DateRangePicker appliedRange（標籤顯示生效範圍）
   it("passes customRange through as appliedRange", () => {
     const customRange = { startDate: new Date("2025-03-03"), endDate: new Date("2025-03-10") };
     const { rerender } = render(
@@ -265,7 +265,7 @@ describe("TimeRangeSelector", () => {
     expect(screen.getByTestId("date-range-picker")).toHaveAttribute("data-applied-start", "");
   });
 
-  // ACI：roving tabindex——已選顆唯一 Tab 停點（已選非第一顆才分得出
+  // roving tabindex——已選顆唯一 Tab 停點（已選非第一顆才分得出
   // fallback）；custom 無已選時第一顆為停點。
   it("uses roving tabindex with the checked radio (or first when custom) as tab stop", () => {
     const { rerender } = render(
@@ -289,7 +289,7 @@ describe("TimeRangeSelector", () => {
     radios.forEach((radio) => expect(radio).toHaveAttribute("aria-checked", "false"));
   });
 
-  // ACI：方向鍵移動並選取（有 state 的 harness 才驗得到 aria-checked 同步），
+  // 方向鍵移動並選取（有 state 的 harness 才驗得到 aria-checked 同步），
   // wrap/Home/End，每次按鍵 callback 只呼叫一次。
   it("moves focus and selection with arrow keys, Home and End", async () => {
     const user = userEvent.setup();
@@ -336,7 +336,7 @@ describe("TimeRangeSelector", () => {
     expect(onRangeChange).toHaveBeenCalledTimes(6);
   });
 
-  // ACI：起算點是有焦點那顆而非已選顆（失敗退回後焦點≠已選，從已選起算
+  // 起算點是有焦點那顆而非已選顆（失敗退回後焦點≠已選，從已選起算
   // 再按右鍵永遠回到同一顆、到不了更右選項）。
   it("starts arrow navigation from the focused radio, not the checked one", async () => {
     const user = userEvent.setup();
@@ -355,7 +355,7 @@ describe("TimeRangeSelector", () => {
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: /days90/ }));
   });
 
-  // ACI：修飾鍵不攔截（Alt+← 瀏覽器上一頁）；disabled 鎖定時 preventDefault
+  // 修飾鍵不攔截（Alt+← 瀏覽器上一頁）；disabled 鎖定時 preventDefault
   // 防捲頁但不移焦不選。
   it("ignores modified arrow keys and locks navigation while disabled", () => {
     const { rerender } = render(
@@ -387,7 +387,7 @@ describe("TimeRangeSelector", () => {
     expect(document.activeElement).toBe(days30);
   });
 
-  // ACI：Tab 只停已選 radio 一顆，下一停是日期選擇器
+  // Tab 只停已選 radio 一顆，下一停是日期選擇器
   it("tabs from the checked radio straight to the date picker", async () => {
     const user = userEvent.setup();
     render(

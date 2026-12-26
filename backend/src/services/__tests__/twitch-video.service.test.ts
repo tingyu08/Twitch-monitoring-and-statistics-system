@@ -197,7 +197,7 @@ function makeSdkClip(
 // Build a fully-functional tx mock that operates on its own internal state
 function makeTxMock(initialVideos: unknown[] = [], initialClips: unknown[] = []) {
   const tx = {
-    // 第 6 輪審查 GV：資格鎖 + upsert 走 tx
+    // 資格鎖 + upsert 走 tx
     $queryRaw: jest.fn().mockResolvedValue([{ id: "streamer-1" }]),
     $executeRaw: (...args: unknown[]) => (prisma.$executeRaw as jest.Mock)(...args),
     viewerChannelVideo: {
@@ -246,14 +246,14 @@ describe("TwurpleVideoService", () => {
 
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
       expect(logger.error).not.toHaveBeenCalled();
-      // ABA 接線：VOD 縮圖攝入點要檢查 host（尺寸替換後的值）
+      // 接線：VOD 縮圖攝入點要檢查 host（尺寸替換後的值）
       expect(warnUnknownImageHost).toHaveBeenCalledWith(
         "videoThumbnail",
         "https://thumb/320x180.jpg"
       );
     });
 
-    // 第 6 輪審查 DF：直播中同步的 VOD 之後再同步時要更新 duration（與 url/publishedAt）
+    // 直播中同步的 VOD 之後再同步時要更新 duration（與 url/publishedAt）
     it("upsert updates duration, url and publishedAt on conflict", async () => {
       mockCallApi.mockResolvedValueOnce({ data: [makeRawVideo()], pagination: {} });
 
@@ -266,7 +266,7 @@ describe("TwurpleVideoService", () => {
       expect(updateClause).toMatch(/"publishedAt" = excluded\."publishedAt"/);
     });
 
-    // 第 6 輪審查 IA（HV regression）：剪輯完整抓取才差異刪除
+    // 剪輯完整抓取才差異刪除
     it("diff-deletes clips not in fetched list on complete fetch (HV)", async () => {
       mockCallApi.mockResolvedValueOnce({
         data: [makeRawClip({ id: "clip-1" }), makeRawClip({ id: "clip-2" })],
@@ -275,7 +275,7 @@ describe("TwurpleVideoService", () => {
 
       await service.syncClips("user-1", "streamer-1");
 
-      // ABA 接線：剪輯縮圖攝入點要檢查 host
+      // 接線：剪輯縮圖攝入點要檢查 host
       expect(warnUnknownImageHost).toHaveBeenCalledWith(
         "clipThumbnail",
         expect.stringContaining("https://thumb/")
@@ -366,7 +366,7 @@ describe("TwurpleVideoService", () => {
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     });
 
-    // 第 6 輪審查 IA（HV regression）：完整抓取才差異刪除
+    // 完整抓取才差異刪除
     it("diff-deletes videos not in fetched list on complete fetch (HV)", async () => {
       mockCallApi
         .mockResolvedValueOnce({
@@ -377,7 +377,7 @@ describe("TwurpleVideoService", () => {
 
       await service.syncVideos("user-1", "streamer-1");
 
-      // 第 6 輪審查 OJ：差異刪除加 7 天 scrapedAt 寬限（比照 clips）
+      // 差異刪除加 7 天 scrapedAt 寬限（比照 clips）
       expect(prisma.video.deleteMany).toHaveBeenCalledWith({
         where: {
           streamerId: "streamer-1",
@@ -438,7 +438,7 @@ describe("TwurpleVideoService", () => {
       );
     });
 
-    // 第 6 輪審查 NT：Helix 不回應時 15 秒逾時往外丟，不卡住整輪同步
+    // Helix 不回應時 15 秒逾時往外丟，不卡住整輪同步
     it("times out when Helix never responds (NT)", async () => {
       jest.useFakeTimers();
       try {
@@ -573,7 +573,7 @@ describe("TwurpleVideoService", () => {
       const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
       const joined = sqlArg.values.join(" ");
       expect(joined).toContain("https://thumb/320x180.jpg");
-      // ABA 接線：viewer VOD 縮圖攝入點要檢查 host
+      // 接線：viewer VOD 縮圖攝入點要檢查 host
       expect(warnUnknownImageHost).toHaveBeenCalledWith(
         "videoThumbnail",
         "https://thumb/320x180.jpg"
@@ -641,7 +641,7 @@ describe("TwurpleVideoService", () => {
       expect(logger.error).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 IA（HV regression）：剪輯完整抓取才差異刪除
+    // 剪輯完整抓取才差異刪除
     it("diff-deletes clips not in fetched list on complete fetch (HV)", async () => {
       mockCallApi.mockResolvedValueOnce({
         data: [makeRawClip({ id: "clip-1" }), makeRawClip({ id: "clip-2" })],
@@ -754,7 +754,7 @@ describe("TwurpleVideoService", () => {
 
       await service.syncViewerClips("channel-1", "twitch-user-1");
 
-      // ABA 接線：viewer 剪輯縮圖攝入點要檢查 host
+      // 接線：viewer 剪輯縮圖攝入點要檢查 host
       expect(warnUnknownImageHost).toHaveBeenCalledWith(
         "clipThumbnail",
         expect.stringContaining("https://thumb/")
@@ -764,7 +764,7 @@ describe("TwurpleVideoService", () => {
       const joined = sqlArg.values.join(" ");
       expect(joined).toContain("clip-1");
       expect(joined).toContain("channel-1");
-      // TY：不存剪輯者名稱（刪帳清不掉）
+      // 不存剪輯者名稱（刪帳清不掉）
       expect(sqlArg.values).not.toContain("Creator");
       expect(logger.error).not.toHaveBeenCalled();
     });
@@ -785,7 +785,7 @@ describe("TwurpleVideoService", () => {
         {
           id: "db-clip-1",
           twitchClipId: "clip-1",
-          creatorName: null, // TY：同步固定寫 null
+          creatorName: null, // 同步固定寫 null
           title: "Test Clip",
           url: "https://clips.twitch.tv/clip-1",
           thumbnailUrl: "https://thumb/320x180.jpg",

@@ -1,5 +1,5 @@
 /**
- * Heartbeat buffer WAL（AER，rescore-2 #60）：已回 200 的心跳在回應前
+ * Heartbeat buffer WAL：已回 200 的心跳在回應前
  * append 落盤，程序強制終止（SIGKILL/OOM）後下次啟動復原重放，
  * 不再只靠記憶體 buffer + 優雅關機 drain。
  *

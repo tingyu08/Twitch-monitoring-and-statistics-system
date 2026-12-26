@@ -1,5 +1,5 @@
 /**
- * ADS（rescore-2 #79）：Socket.IO 事件 runtime 守衛。
+ * Socket.IO 事件 runtime 守衛。
  *
  * 編譯期契約（socket-events.ts，與 backend 逐字鏡像）管不到分開部署的
  * 版本差（前端 Vercel、後端 VPS、舊分頁連新後端），handler 入口先收

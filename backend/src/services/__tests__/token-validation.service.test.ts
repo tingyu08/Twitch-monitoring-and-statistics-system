@@ -33,11 +33,11 @@ jest.mock("../../utils/crypto.utils", () => ({
   decryptToken: jest.fn((t: string) => `decrypted_${t}`),
 }));
 
-// 第 3 輪審查 H2：token-refresh 是共用模組，在此 mock 掉（真的 refresh 邏輯
+// H2：token-refresh 是共用模組，在此 mock 掉（真的 refresh 邏輯
 // 由 token-refresh.test.ts 覆蓋）。isRefreshTokenInvalidError 照真的邏輯寫。
 jest.mock("../token-refresh", () => ({
   refreshAndPersistToken: jest.fn(),
-  // VK（ERR-5）：照真邏輯以型別判斷
+  // 照真邏輯以型別判斷
   isRefreshTokenInvalidError: (error: unknown) =>
     error instanceof jest.requireActual("../../utils/errors").RefreshTokenInvalidError,
 }));
@@ -151,7 +151,7 @@ describe("validateToken", () => {
     expect(result.isValid).toBe(false);
     expect(result.shouldRetry).toBe(true);
     expect(result.message).toContain("500");
-    // 第 3 輪審查 H2：5xx 是暫時性失敗，不是驗證失敗。
+    // H2：5xx 是暫時性失敗，不是驗證失敗。
     expect(result.transient).toBe(true);
   });
 
@@ -183,7 +183,7 @@ describe("validateToken", () => {
 
     expect(config.validateStatus(499)).toBe(true);
     expect(config.validateStatus(500)).toBe(false);
-    // 第 6 輪審查 BC：無逾時會卡死 validate-tokens job。
+    // 無逾時會卡死 validate-tokens job。
     expect(config.timeout).toBe(10_000);
   });
 
@@ -196,7 +196,7 @@ describe("validateToken", () => {
     expect(result.shouldRetry).toBe(true);
     expect(result.message).toBe("Network error");
     expect(logger.error).toHaveBeenCalled();
-    // 第 3 輪審查 H2：網路錯誤是暫時性失敗。
+    // H2：網路錯誤是暫時性失敗。
     expect(result.transient).toBe(true);
   });
 
@@ -300,7 +300,7 @@ describe("validateAndUpdateToken", () => {
     const result = await tokenValidationService.validateAndUpdateToken("token-1");
 
     expect(result.isValid).toBe(true);
-    // AAR：touch CAS 帶讀到的 access 密文與 status
+    // touch CAS 帶讀到的 access 密文與 status
     expect(mockedUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "token-1", accessToken: "encrypted_access", status: TokenStatus.ACTIVE },
@@ -340,7 +340,7 @@ describe("validateAndUpdateToken", () => {
     const result = await tokenValidationService.validateAndUpdateToken("token-1");
 
     expect(result.isValid).toBe(false);
-    // AAR：失敗計數 CAS 帶讀到的 access/status/failureCount
+    // 失敗計數 CAS 帶讀到的 access/status/failureCount
     expect(mockedUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
@@ -407,7 +407,7 @@ describe("validateAndUpdateToken", () => {
       })
     );
   });
-  // 第 3 輪審查 H2：401 先試 refresh，靠刷新結果決定狀態。
+  // H2：401 先試 refresh，靠刷新結果決定狀態。
   it("refreshes the token on 401 and returns valid when refresh succeeds", async () => {
     const token = makeToken({ refreshToken: "enc-refresh", failureCount: 2 });
     mockedFindUnique.mockResolvedValue(token);
@@ -445,7 +445,7 @@ describe("validateAndUpdateToken", () => {
     expect(result.isValid).toBe(false);
     expect(result.status).toBe(TokenStatus.INVALID);
     expect(result.transient).toBe(false);
-    // AAR：世代守衛標記，where 帶列上 refresh 密文 CAS + 非 REVOKED
+    // 世代守衛標記，where 帶列上 refresh 密文 CAS + 非 REVOKED
     expect(mockedUpdateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "token-1", refreshToken: "enc-refresh", status: { not: "revoked" } },
@@ -454,7 +454,7 @@ describe("validateAndUpdateToken", () => {
     );
   });
 
-  // AAR：讀到手動 REVOKED 直接回報，不打 Twitch、不刷新、不寫入
+  // 讀到手動 REVOKED 直接回報，不打 Twitch、不刷新、不寫入
   // （access 有效也不復活、失敗計數不把 REVOKED 寫成 INVALID）。
   it("returns REVOKED without validating when the row is manually revoked (AAR)", async () => {
     mockedFindUnique.mockResolvedValue(
@@ -472,7 +472,7 @@ describe("validateAndUpdateToken", () => {
     expect(mockedUpdateMany).not.toHaveBeenCalled();
   });
 
-  // AAR：refresh-invalid 標記 superseded（別路徑已換新 pair）回
+  // refresh-invalid 標記 superseded（別路徑已換新 pair）回
   // transient，job 不誤計 invalid；被 REVOKED 回 revoked 非 transient。
   it.each([
     [
@@ -502,7 +502,7 @@ describe("validateAndUpdateToken", () => {
     expect(mockedUpdateMany).not.toHaveBeenCalled();
   });
 
-  // AAR：刷新期間被 REVOKED（TokenRevokedError）回 revoked 非 transient
+  // 刷新期間被 REVOKED（TokenRevokedError）回 revoked 非 transient
   it("returns REVOKED when refresh hits a manual revoke (AAR)", async () => {
     mockedFindUnique.mockResolvedValue(makeToken({ refreshToken: "enc-refresh" }));
     mockedAxios.get.mockResolvedValue({
@@ -533,7 +533,7 @@ describe("validateAndUpdateToken", () => {
     expect(mockedUpdate).not.toHaveBeenCalled();
   });
 
-  // AAO：refresh owner 查詢逾時原樣 rethrow（批次旗標中止整批、
+  // refresh owner 查詢逾時原樣 rethrow（批次旗標中止整批、
   // 單顆 admin 500），不吞成 transient、不寫 DB。
   it("rethrows TimeoutError from refresh instead of returning transient (AAO)", async () => {
     const token = makeToken({ refreshToken: "enc-refresh", failureCount: 1 });
@@ -562,7 +562,7 @@ describe("validateAndUpdateToken", () => {
     expect(result.status).toBe(TokenStatus.ACTIVE);
     expect(mockedUpdate).not.toHaveBeenCalled();
   });
-  // AAF：首查卡死 LONG 逾時 throw（單顆路由回 500，不假裝
+  // 首查卡死 LONG 逾時 throw（單顆路由回 500，不假裝
   // notFound/invalid）；逾時後查詢才回來也不得繼續驗證/寫入，
   // 分辨「只包讀取」與「包住整支函式」。
   it("throws TimeoutError (LONG) when token lookup hangs and does not continue after late resolve (AAF)", async () => {
@@ -685,13 +685,13 @@ describe("validateAllActiveTokens", () => {
 
     expect(result.total).toBe(1);
     expect(result.invalid).toBe(1);
-    // WV：拋錯另計 errored，供 job 區分已判定失效
+    // 拋錯另計 errored，供 job 區分已判定失效
     expect(result.errored).toBe(1);
     expect(result.errors.length).toBeGreaterThan(0);
     expect(result.errors[0]).toContain("t-err");
   });
 
-  // AAF：分頁 findMany 卡死 LONG 逾時 throw 整批（job 記 failure
+  // 分頁 findMany 卡死 LONG 逾時 throw 整批（job 記 failure
   // 釋放守衛），不進 workers、不回空統計假裝完成。
   it("throws TimeoutError (LONG) when page lookup hangs (AAF)", async () => {
     jest.useFakeTimers();
@@ -712,7 +712,7 @@ describe("validateAllActiveTokens", () => {
     }
   });
 
-  // AAF：只包分頁讀取、不包整支——axios 驗證花 40 秒（> LONG）
+  // 只包分頁讀取、不包整支——axios 驗證花 40 秒（> LONG）
   // 仍正常完成，分辨整支包 LONG 的假綠。
   it("does not time out the whole run when validation itself takes over LONG (AAF)", async () => {
     jest.useFakeTimers();
@@ -750,7 +750,7 @@ describe("validateAllActiveTokens", () => {
     }
   });
 
-  // AAF：批次首查逾時設旗標中止——等其他 worker 收尾後才 throw，
+  // 批次首查逾時設旗標中止——等其他 worker 收尾後才 throw，
   // 不再拿新 token；直接 rethrow 會在 30 秒就 reject（t2 未收尾）。
   it("aborts batch on lookup TimeoutError after other workers finish (AAF)", async () => {
     jest.useFakeTimers();
@@ -813,7 +813,7 @@ describe("validateAllActiveTokens", () => {
     }
   });
 
-  // AAO：refresh owner 逾時同樣走批次旗標——等其他 worker 收尾後
+  // refresh owner 逾時同樣走批次旗標——等其他 worker 收尾後
   // 才 throw，不再拿新 token（t3 從未查詢）。
   it("aborts batch on refresh TimeoutError after other workers finish (AAO)", async () => {
     jest.useFakeTimers();
@@ -1159,7 +1159,7 @@ describe("validateAllActiveTokens", () => {
     expect(result.total).toBe(200);
     expect(result.valid).toBe(200);
     expect(result.invalid).toBe(0);
-    // 第 6 輪審查 HJ（GY regression）：keyset 分頁，第二批以 where.id.gt
+    // keyset 分頁，第二批以 where.id.gt
     // 接續上一批最後一筆，不得退回 cursor/skip
     expect(mockedFindMany).toHaveBeenCalledTimes(2);
     const secondCall = mockedFindMany.mock.calls[1][0];
@@ -1264,7 +1264,7 @@ describe("getTokensNeedingRefresh", () => {
     expect(result).toHaveLength(0);
   });
 
-  // AAA：findMany 卡死 SHORT 逾時 throw，不回空清單假裝無需刷新
+  // findMany 卡死 SHORT 逾時 throw，不回空清單假裝無需刷新
   it("throws TimeoutError (SHORT) when findMany hangs", async () => {
     jest.useFakeTimers();
     try {
@@ -1342,7 +1342,7 @@ describe("getTokenStats", () => {
     expect(result).toEqual({});
   });
 
-  // AAA：groupBy 卡死 SHORT 逾時 throw，不回空統計假裝健康
+  // groupBy 卡死 SHORT 逾時 throw，不回空統計假裝健康
   it("throws TimeoutError (SHORT) when groupBy hangs", async () => {
     jest.useFakeTimers();
     try {
@@ -1395,7 +1395,7 @@ describe("recoverInvalidTokensWithRefresh", () => {
     expect(mockedRefreshAndPersistToken).not.toHaveBeenCalled();
   });
 
-  // AAF：開頭 findMany 卡死 SHORT 逾時 throw（路由 500、尚無寫入）；
+  // 開頭 findMany 卡死 SHORT 逾時 throw（路由 500、尚無寫入）；
   // 逾時後才回來也不得在背景旋轉 refresh token。
   it("throws TimeoutError (SHORT) when lookup hangs and does not refresh after late resolve (AAF)", async () => {
     jest.useFakeTimers();
@@ -1425,7 +1425,7 @@ describe("recoverInvalidTokensWithRefresh", () => {
     }
   });
 
-  // AAO：一般 refresh 失敗放中間仍續跑（skipped 不中止）。
+  // 一般 refresh 失敗放中間仍續跑（skipped 不中止）。
   it("continues after a generic refresh failure in the middle (AAO)", async () => {
     mockedFindMany.mockResolvedValue([
       { id: "t1", refreshToken: "enc-r1" },
@@ -1443,7 +1443,7 @@ describe("recoverInvalidTokensWithRefresh", () => {
     expect(mockedRefreshAndPersistToken).toHaveBeenCalledTimes(3);
   });
 
-  // AAO：逾時／基礎設施 DB 錯誤中止整輪，後面的 token 不再刷新，
+  // 逾時／基礎設施 DB 錯誤中止整輪，後面的 token 不再刷新，
   // 中止前統計記 log（recovered=1）。
   it.each([
     ["TimeoutError", new TimeoutError("refreshAndPersistToken owner lookup timed out", 30_000)],

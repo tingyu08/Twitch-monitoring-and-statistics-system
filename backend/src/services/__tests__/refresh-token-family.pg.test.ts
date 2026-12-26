@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WF（SEC-2）：refresh 輪換真 PostgreSQL 測試。
+ * refresh 輪換真 PostgreSQL 測試。
  * 驗證 migration 建表、原子輪換 SQL、並行同代次收斂、重用分級。
  */
 jest.mock("../../db/prisma", () =>

@@ -1,7 +1,7 @@
 import { logger } from "./logger";
 
 /**
- * 第 6 輪審查 CF：BullMQ 的 Queue / Worker 是 EventEmitter，沒掛 "error" listener 時
+ * BullMQ 的 Queue / Worker 是 EventEmitter，沒掛 "error" listener 時
  * 連線錯誤會繞過 logger（Worker 直接 console.error，Redis 斷線時每次重連都印一次而洗版）。
  * 這裡提供節流後的 error handler：同一來源、同一錯誤訊息每個時間窗只記一次，
  * 下次記錄時附上期間被略過的次數。

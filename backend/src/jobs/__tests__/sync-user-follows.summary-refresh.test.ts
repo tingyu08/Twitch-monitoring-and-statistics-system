@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 CC：追蹤摘要刷新失敗要放回 pending 重試（有上限），
+ * 追蹤摘要刷新失敗要放回 pending 重試（有上限），
  * 關機 flush 時進行中的 viewer id 也要寫進持久化狀態。
  */
 
@@ -101,7 +101,7 @@ describe("follow-sync summary refresh maintenance", () => {
     expect(t.inFlightSummaryRefreshViewerIds.size).toBe(0);
     expect(lastPersistedPendingIds()).toEqual(["v-fail"]);
     expect(t.hasSummaryRefreshTimer()).toBe(true);
-    // NW：原子寫入——先寫 .tmp-<pid> 暫存檔再 rename 到狀態檔
+    // 原子寫入——先寫 .tmp-<pid> 暫存檔再 rename 到狀態檔
     const lastWritePath = writeFileMock.mock.calls[
       writeFileMock.mock.calls.length - 1
     ][0] as string;
@@ -149,7 +149,7 @@ describe("follow-sync summary refresh maintenance", () => {
     expect(lastPersistedPendingIds()).toEqual([]);
   });
 
-  // 第 6 輪審查 CT：上一輪 flush 未結束時，第二次觸發不重疊執行；新 pending 留待下一輪
+  // 上一輪 flush 未結束時，第二次觸發不重疊執行；新 pending 留待下一輪
   it("does not run overlapping flushes and re-arms the timer for viewers added meanwhile", async () => {
     let release: () => void = () => undefined;
     refreshMock.mockImplementationOnce(
@@ -179,7 +179,7 @@ describe("follow-sync summary refresh maintenance", () => {
     expect(t.pendingSummaryRefreshViewerIds.size).toBe(0);
   });
 
-  // 第 6 輪審查 CK：lifetime job 摘要刷新失敗的 viewer 經此排入 pending 重試
+  // lifetime job 摘要刷新失敗的 viewer 經此排入 pending 重試
   it("queueViewerSummaryRefresh adds the viewer to pending, persists it and arms the timer", async () => {
     queueViewerSummaryRefresh("v-lifetime");
     await settle();

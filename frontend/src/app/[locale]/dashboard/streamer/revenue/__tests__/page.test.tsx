@@ -10,7 +10,7 @@ import RevenuePage from "../page";
 import { HttpClientError, RequestTimeoutError } from "@/lib/api/httpClient";
 import zhMessages from "../../../../../../../messages/zh-TW.json";
 
-// 第 6 輪審查 WD（TEST-5）：收益頁原無頁面測試。圖表用真元件（next/dynamic
+// 收益頁原無頁面測試。圖表用真元件（next/dynamic
 // 不 mock、loader 路徑/export 名寫錯會紅），只 mock recharts 渲染層與
 // httpClient 邊界；overview 資料用前後端共用 fixture（後端合約測試斷言
 // 真回應等於同一份，後端改欄位名兩邊一起紅）。
@@ -40,7 +40,7 @@ jest.mock("@/lib/api/getApiUrl", () => ({
 
 const mockMessages = zhMessages as Record<string, unknown>;
 
-// 第 6 輪審查 AAQ：翻譯 mock 驗 namespace 存在於 zh-TW.json（子元件
+// 翻譯 mock 驗 namespace 存在於 zh-TW.json（子元件
 // 拆分後寫錯 namespace 不再假綠）
 jest.mock("next-intl", () => ({
   useTranslations: (namespace?: string) => {
@@ -59,7 +59,7 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush }),
 }));
 
-// ACQ：頁面經 StreamerAuthGate 讀 auth。session 物件須穩定 ref
+// 頁面經 StreamerAuthGate 讀 auth。session 物件須穩定 ref
 // （每 render 新物件會讓 gate effect 無限 setState）；預設 streamer，
 // ACQ 案例改寫 mockSession 模擬 authUnknown/未登入後再解析。
 const mockStreamerSession = {
@@ -143,7 +143,7 @@ function renderPage() {
     </QueryClientProvider>
   );
   const result = rtlRender(wrap());
-  // ACQ：auth 解析前後重 render 用同一 QueryClient
+  // auth 解析前後重 render 用同一 QueryClient
   return { ...result, rerenderPage: () => result.rerender(wrap()) };
 }
 
@@ -175,14 +175,14 @@ describe("RevenuePage 圖表與分頁（真圖表）", () => {
     expect(screen.getByText("87.5%")).toBeInTheDocument();
     expect(screen.getByText("12.5%")).toBeInTheDocument();
     expect(screen.getByTestId("pie-chart")).toBeInTheDocument();
-    // ZZ：唯一 main 含 h1；圖示返回連結要有可讀名稱
+    // 唯一 main 含 h1；圖示返回連結要有可讀名稱
     expect(screen.getByRole("main")).toContainElement(
       screen.getByRole("heading", { level: 1, name: "title" })
     );
     expect(screen.getByRole("link", { name: "backToDashboard" })).toBeInTheDocument();
   });
 
-  // 第 6 輪審查 AAG：天數選單標籤、分頁選取狀態、匯出揭露狀態
+  // 天數選單標籤、分頁選取狀態、匯出揭露狀態
   it("labels the days select and exposes tab/export state (AAG)", async () => {
     renderPage();
     await screen.findByText("$700.00");
@@ -248,7 +248,7 @@ describe("RevenuePage 同步", () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  // ACF：overview render throw（mock httpClient 不跑 validate，
+  // overview render throw（mock httpClient 不跑 validate，
   // 直接注入缺 subscriptions/bits 的形狀；真路徑自 ACV 起已被
   // 守衛擋下，此處模擬守衛未預見的壞形狀）面板被 boundary 錯誤卡取代、
   // query inactive；同步成功須移除 inactive 快取並以 epoch
@@ -375,7 +375,7 @@ describe("RevenuePage 匯出", () => {
     expect(clicks[0].download).toBe("revenue-report-7days.pdf");
   });
 
-  // WD：匯出進行中改 days，檔名天數必須與實際匯出內容（請求當下的
+  // 匯出進行中改 days，檔名天數必須與實際匯出內容（請求當下的
   // days）一致，不能變成新天數。
   it("匯出進行中改 days，檔名仍是請求當下的天數", async () => {
     const { clicks } = stubDownload();
@@ -415,7 +415,7 @@ describe("RevenuePage 匯出", () => {
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 AAQ：拆 RevenueExportMenu 前特徵測試
+  // 拆 RevenueExportMenu 前特徵測試
   it("匯出選單二次點擊關閉且不匯出，選格式後選單關閉", async () => {
     stubDownload();
     renderPage();
@@ -450,7 +450,7 @@ describe("RevenuePage 匯出", () => {
     const exportButton = screen.getByRole("button", { name: "export" });
     await userEvent.click(exportButton);
     await userEvent.click(screen.getByRole("button", { name: /CSV/ }));
-    // AAQ：選單 state 內移後 pending 經 notifyManager 非同步傳回，
+    // 選單 state 內移後 pending 經 notifyManager 非同步傳回，
     // disabled 斷言須 waitFor（舊碼同 commit、新碼差一個 macrotask）
     await waitFor(() => expect(exportButton).toBeDisabled());
 
@@ -492,7 +492,7 @@ describe("RevenuePage 匯出", () => {
   });
 });
 
-// ACQ（ACL 殘餘）：auth 未確認前不抓 revenue、sync/export 鈕不存在，
+// auth 未確認前不抓 revenue、sync/export 鈕不存在，
 // 解析成 streamer 後才掛載面板抓資料；未登入顯示 gate 錯誤不抓。
 describe("RevenuePage auth gate (ACQ)", () => {
   it("authUnknown 期間顯示重試文案、不抓、無 sync 鈕；解析後才抓", async () => {
@@ -520,7 +520,7 @@ describe("RevenuePage auth gate (ACQ)", () => {
       expect(screen.getByText("dashboardFetchFailed")).toBeInTheDocument();
       expect(mockHttpClient).not.toHaveBeenCalled();
 
-      // ACQ：導頁計時器 cleanup，卸載後推進時間不得 push
+      // 導頁計時器 cleanup，卸載後推進時間不得 push
       unmount();
       act(() => {
         jest.advanceTimersByTime(2000);

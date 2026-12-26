@@ -1,4 +1,4 @@
-// AEE（rescore-2 #1）：自 revenue.service 拆出，行為與原版完全相同。
+// 自 revenue.service 拆出，行為與原版完全相同。
 // 收益公開型別集中於此，facade re-export，呼叫端零修改。
 
 export interface SubscriptionStats {

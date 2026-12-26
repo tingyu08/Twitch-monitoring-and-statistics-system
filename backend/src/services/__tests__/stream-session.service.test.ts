@@ -1,4 +1,4 @@
-// 第 6 輪審查 WL（ARC-3）：結束場次統一 stream-session.service。
+// 結束場次統一 stream-session.service。
 // 上限語意以原 stream-status job 版為準；正常場次結果不得改變。
 jest.mock("../../db/prisma", () => ({
   prisma: {

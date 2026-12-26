@@ -10,7 +10,7 @@ interface SettingsMessageBannerProps {
 }
 
 /**
- * ACU：常駐雙 live region 取代 ACP 的 key={message.type} 橫幅。
+ * 常駐雙 live region 取代 ACP 的 key={message.type} 橫幅。
  * 舊做法首則訊息（或清除後再送）是整顆 role=status 節點插入，
  * 部分 SR/瀏覽器組合不播；同 type 同文案連發（3 秒清除窗內連續
  * toggle 都 settingsSaved）DOM 文字不變、無 mutation，一樣不播。

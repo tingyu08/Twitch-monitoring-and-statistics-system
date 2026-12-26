@@ -173,7 +173,7 @@ describe("MessageParser.parseGiftSubscription", () => {
     expect(parsed.emotes).toBeNull();
   });
 
-  // 第 6 輪審查 DT：受贈者名稱不得寫進贈送者的 messageText
+  // 受贈者名稱不得寫進贈送者的 messageText
   it("messageText 不含受贈者名稱", () => {
     const parsed = MessageParser.parseGiftSubscription("user_1", "Alice", "Charlie");
     expect(parsed.messageText).toBe("Gifted sub");

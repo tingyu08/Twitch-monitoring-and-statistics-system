@@ -13,7 +13,7 @@ import { logger } from "../../utils/logger";
 export interface ExtensionAuthRequest extends Request {
   extensionUser?: {
     viewerId: string;
-    // 第 1 輪審查 #8：middleware 已查過 snapshot，直接掛上來，handler 不用再查一次
+    // #8：middleware 已查過 snapshot，直接掛上來，handler 不用再查一次
     collectionPaused?: boolean;
   };
 }
@@ -70,7 +70,7 @@ export async function extensionAuthMiddleware(
 
     next();
   } catch (error) {
-    // 第 6 輪審查 BX：補 log，不再無聲回 500
+    // 補 log，不再無聲回 500
     logger.error("ExtensionAuth", "extensionAuthMiddleware failed", error);
     sendError(res, 500, "INTERNAL_ERROR", "Authentication error");
   }

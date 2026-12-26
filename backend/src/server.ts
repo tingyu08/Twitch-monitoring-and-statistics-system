@@ -31,7 +31,7 @@ import {
 import { TokenStatus } from "./types/db-values";
 import { readEnv } from "./config/env-schema";
 
-const PORT = readEnv("PORT"); // XX：不再直讀，env-schema 統一驗證
+const PORT = readEnv("PORT"); // 不再直讀，env-schema 統一驗證
 const JOB_START_RETRY_DELAY_MS = 5 * 60 * 1000;
 const JOB_START_MAX_RETRIES = 12;
 
@@ -68,13 +68,13 @@ function scheduleStartupImmediate(callback: () => void | Promise<void>): NodeJS.
   return handle;
 }
 
-// ZE：啟動看門狗門檻（與 Claude 辯論定值）。只標記 degraded 讓
+// 啟動看門狗門檻（與 Claude 辯論定值）。只標記 degraded 讓
 // health 看得見、不中斷啟動；晚到成功 markStartupSuccess 清除。
 // backgroundInit 合法上限約 warmup 22 秒＋initRedis 總時限 30 秒
 // （ZE 新增）＋動態 import，2 分鐘只抓未知卡點（LOADING 已被
 // 30 秒總時限封頂、觸發不到這支）。twitch init 路徑最壞為
 // token 查詢／addUserForToken 逾時×3 attempt＋退避＋Helix
-// healthCheck（ZN 後 own channel join 已移出 init、驗證成功
+// healthCheck（own channel join 已移出 init、驗證成功
 // 後非同步補做，不再擋看門狗），5 分鐘門檻覆蓋；分散式另有
 // 協調器啟動逾時，頂滿可能短暫誤報、成功自動清除。eventsub 的 markAsReady 失敗路徑約 26 分鐘
 // （5 attempt×undici 約 300 秒＋退避），10 分鐘讓它在連卡兩次時
@@ -140,7 +140,7 @@ function startJobsWithMemoryGuard(attempt: number = 1): void {
     if (cronStarted) {
       logger.info("Server", "定時任務已啟動（含記憶體保護重試）");
     } else {
-      // AEP #54：多實例宣告拒絕 cron，不可再印「已啟動」誤導判讀
+      // 多實例宣告拒絕 cron，不可再印「已啟動」誤導判讀
       logger.error("Server", "定時任務未啟動：多實例宣告下 cron 被拒絕（見 Jobs log）");
     }
     return;
@@ -163,7 +163,7 @@ function startJobsWithMemoryGuard(attempt: number = 1): void {
 // 以前崩潰後也 exit(0)，Docker restart policy 與監控都看不到異常。
 const shutdownTrigger = createGracefulShutdownTrigger({
   onStart: clearPendingStartupTasks,
-  // AET（#74）：排水期限 8s < 強制退出 9.5s < Docker grace 10s，
+  // 排水期限 8s < 強制退出 9.5s < Docker grace 10s，
   // 尾段（queues/disconnect/log）有緩衝不被同刻截斷。
   forceExitMs: SHUTDOWN_FORCE_EXIT_MS,
   exit: (code) => process.exit(code),
@@ -196,7 +196,7 @@ const shutdownTrigger = createGracefulShutdownTrigger({
 // 註冊信號處理器與未捕獲錯誤處理（SIGTERM/SIGINT → 0、uncaughtException → 1）
 registerShutdownProcessHandlers(process, shutdownTrigger.trigger);
 
-// AER（#60）：listen 前啟用心跳 WAL 並復原遺留心跳，第一次 flush
+// listen 前啟用心跳 WAL 並復原遺留心跳，第一次 flush
 // 的快照重寫才不會蓋掉舊資料。
 initHeartbeatBufferWal();
 
@@ -204,7 +204,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
   logger.info("Server", `伺服器運行於 http://0.0.0.0:${PORT}`);
   logger.info("Server", `環境: ${process.env.NODE_ENV || "development"}`);
 
-  // AEQ（#58）：記憶體監控改顯式啟動（原 import 時 production 自動啟動）。
+  // 記憶體監控改顯式啟動（原 import 時 production 自動啟動）。
   // 生產 15 秒、開發 60 秒，間隔與原行為相同。
   memoryMonitor.start(process.env.NODE_ENV === "production" ? 15000 : 60000);
 
@@ -228,14 +228,14 @@ httpServer.listen(PORT, "0.0.0.0", () => {
       }
 
       // 0.05 嘗試連線 Redis（連不上則自動 fallback 到 In-Memory 模式）
-      // ZE：initRedis 已加 30 秒總時限（見 redis-client）——Redis
+      // initRedis 已加 30 秒總時限（見 redis-client）——Redis
       // 卡 LOADING 時 ready check 原本無總時限、connect() 不返回
       // 會擋住下方 jobs／Twitch／EventSub 排程且 health 看不到；
       // 逾時降級續行比照既有連不上 fallback，背景續連成功由
       // ready 事件恢復。Redis 降級不標 backgroundInit failure
       // （快取降級是既有模式，公開 health 不因此 degraded；
       // admin performance 的 circuit breaker stats 含 ready 旗標
-      // 可分辨 LOADING 卡住）。啟動看門狗（ZE）另覆蓋三元件慢/
+      // 可分辨 LOADING 卡住）。啟動看門狗另覆蓋三元件慢/
       // 卡的可見性。ZN 後殘餘：IRC socket 已開但一直未註冊
       // （驗證成功事件不來）無自動恢復，靠 isUnavailable 可見；
       // 分散式單邊連不到 DB 時雙監聽持續到恢復後約 30 秒心跳
@@ -243,7 +243,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
       const { initRedis } = await import("./utils/redis-client");
       await initRedis();
 
-      // 第 6 輪審查 VZ：warmup/initRedis 進行中關機時，onStart 清 pending
+      // warmup/initRedis 進行中關機時，onStart 清 pending
       // 排程的當下後續 timer 還沒建立，不在這裡檢查就會在關機流程中又
       // 排下快取預熱、jobs、Twitch、EventSub 的啟動。
       if (shutdownTrigger.isShuttingDown()) {
@@ -251,7 +251,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
         return;
       }
 
-      // WN（ARC-11，方案 C-3）：排程補撈 DB 裡崩潰/部署遺留的
+      // 排程補撈 DB 裡崩潰/部署遺留的
       // watch-time 重算待辦（只排 timer，flush 時才查 DB）。
       viewerMessageRepository.resumePersistedWatchTimeTargets();
 
@@ -321,7 +321,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
           // 先啟動協調器（分散式鎖心跳），自動 join 自己頻道才取得到鎖
           await chatListenerManager.start();
           await unifiedTwitchService.initialize();
-          // AEQ（#58）：auto-join 改由組合根顯式啟動（原 unified 內啟動）；
+          // auto-join 改由組合根顯式啟動（原 unified 內啟動）；
           // 初始化途中已關機就不排程，避免 stopAllJobs 後又被排上。
           if (!shutdownTrigger.isShuttingDown()) {
             startAutoJoinLiveChannelsJob();
@@ -347,7 +347,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
         const initEventSub = async (): Promise<void> => {
           // 關機中不重試初始化
           if (shutdownTrigger.isShuttingDown()) return;
-          // ZE：每 attempt arm 看門狗——markAsReady 連卡兩次
+          // 每 attempt arm 看門狗——markAsReady 連卡兩次
           // （約 615 秒）先標 degraded，不等約 26 分鐘失敗路徑
           // 自己 throw；重試 attempt 已在失敗集合時再 arm 只多
           // 一筆 log，成功 markStartupSuccess 清除。
@@ -374,7 +374,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
         logger.info("Server", "EventSub 未啟用 (請設定 EVENTSUB_ENABLED=true 以啟用)");
       }
 
-      // ZE：排程全部排完即 backgroundInit 完成——看門狗曾觸發
+      // 排程全部排完即 backgroundInit 完成——看門狗曾觸發
       // 時晚到成功在此清除 degraded（以前成功從不 markSuccess，
       // 看門狗標記會永久殘留）。
       markStartupSuccess("backgroundInit");

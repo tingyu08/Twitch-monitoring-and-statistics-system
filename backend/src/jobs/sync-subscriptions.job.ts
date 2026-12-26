@@ -22,7 +22,7 @@ import { AccountType, TokenStatus } from "../types/db-values";
 
 // 每個實況主的超時時間（毫秒）- 60 秒
 const PER_STREAMER_TIMEOUT_MS = 60 * 1000;
-// ZF：sync 後的清快取+prewarm 總逾時。內層 DB 查詢各有 20 秒
+// sync 後的清快取+prewarm 總逾時。內層 DB 查詢各有 20 秒
 // withQueryTimeout、Redis 指令各有 2 秒 commandTimeout，正常最壞
 // 約 40-60 秒；但 pending fill 合併、agg refresh 鎖鏈等未預期 await
 // 永不返回時，concurrency 2 的 slot 會被永久占住、waiting 只增不減。
@@ -32,7 +32,7 @@ const PER_STREAMER_TIMEOUT_MS = 60 * 1000;
 const CACHE_PREWARM_TIMEOUT_MS = 60 * 1000;
 const CACHE_PREWARM_TIMEOUT_MESSAGE = "REVENUE_CACHE_PREWARM_TIMEOUT";
 
-// AES（rescore-2 #68）：producer 的 success 只代表入列，worker 實際
+// producer 的 success 只代表入列，worker 實際
 // 成敗另記 sync-subscriptions-worker（不可寫回 producer 名稱：每名
 // 只留最後一筆，單人失敗會蓋掉整輪入列結果）。以 UTC 日彙總每位
 // 實況主最新狀態：成功=succeeded、不可重試（非 Affiliate/無 token
@@ -71,7 +71,7 @@ function recordWorkerOutcome(streamerId: string, outcome: WorkerOutcome, error?:
   });
 }
 
-/** AEQ（#58）：訂閱同步/prewarm 實作在 modules/streamer，jobs 不得 import
+/** 訂閱同步/prewarm 實作在 modules/streamer，jobs 不得 import
  * modules；由組合根 workers.ts 注入 revenueService（同一實例，in-flight
  * 去重與 controller 路徑共用）。 */
 export interface RevenueSyncDeps {
@@ -90,7 +90,7 @@ export async function processRevenueSyncJob(
 ): Promise<void> {
   const { streamerId } = data;
 
-  // VW（QUA-7）：統一 withTimeout，訊息維持 Timeout after 60s（測試斷言）
+  // 統一 withTimeout，訊息維持 Timeout after 60s（測試斷言）
   const syncPromise = deps.syncSubscriptionSnapshot(streamerId);
   try {
     await withTimeout(
@@ -99,7 +99,7 @@ export async function processRevenueSyncJob(
       `Timeout after ${PER_STREAMER_TIMEOUT_MS / 1000}s`
     );
   } catch (error) {
-    // AES（#68）：同步段失敗如實記 worker 狀態；可重試者靠佇列
+    // 同步段失敗如實記 worker 狀態；可重試者靠佇列
     // 指數退避當天補跑（attempts 12，約 17 小時窗）
     recordWorkerOutcome(
       streamerId,
@@ -120,8 +120,8 @@ export async function processRevenueSyncJob(
   recordWorkerOutcome(streamerId, "succeeded");
 
   // cron sync 後先清舊快取再 prewarm，否則使用者看到
-  // 的是 sync 前的舊數字直到 TTL 到期。ZF：整段序列包總逾時，
-  // 只吞自己的逾時（AET #70：專屬錯誤碼比對，內層 TimeoutError
+  // 的是 sync 前的舊數字直到 TTL 到期。整段序列包總逾時，
+  // 只吞自己的逾時（專屬錯誤碼比對，內層 TimeoutError
   // 同型別不可只 instanceof 判斷），其他錯誤照舊往外拋走佇列重試。
   try {
     await withTimeout(
@@ -160,7 +160,7 @@ export async function processRevenueSyncJob(
 const SYNC_SUBSCRIPTIONS_CRON = readEnv("SYNC_SUBSCRIPTIONS_CRON") ?? "20 0 * * *";
 const CRON_JITTER_MAX_MS = readEnv("SYNC_SUBSCRIPTIONS_CRON_JITTER_MAX_MS");
 const JOB_CIRCUIT_BREAKER_NAME = "sync-subscriptions";
-// YY：卡住看門狗。本 job 無重入守衛，入列迴圈卡住時不
+// 卡住看門狗。本 job 無重入守衛，入列迴圈卡住時不
 // record、不排補跑，當天快照靜默遺失。ZF 後 producer 已有
 // commandTimeout 與 ready 閘門各 5 秒，單台入列有界；台數多時
 // 序列逾時仍可累加。20 分鐘遠高於合法入列時間；不可取 30 分鐘——
@@ -208,16 +208,16 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
 
   logger.info("Jobs", "開始執行 Sync Subscriptions Job...");
 
-  // WV（ERR-2）：計數提到 try 外，外層 catch 也能如實記錄。
+  // 計數提到 try 外，外層 catch 也能如實記錄。
   // 本 job 只負責入列，success 代表入列成功（實際同步在 queue worker）。
   let addedCount = 0;
   let rejectedCount = 0;
   let errorCount = 0;
   let lastEnqueueError: unknown;
-  // YY：卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
+  // 卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
   const disarmWatchdog = armJobStuckWatchdog(JOB_CIRCUIT_BREAKER_NAME, JOB_STUCK_MS);
   try {
-    // 獲取所有有效 Token 的實況主（YY：唯讀查詢在 retry 內層加
+    // 獲取所有有效 Token 的實況主（唯讀查詢在 retry 內層加
     // 逾時，卡住走 catch 記 failure 並排 30 分鐘補跑，當天快照
     // 還補得回來；TimeoutError 非 transient 不重試）
     const streamers = await retryDatabaseOperation(() =>
@@ -281,7 +281,7 @@ async function runSyncSubscriptionsOnce(onlyIds?: string[]): Promise<void> {
       // 佇列滿被拒者 30 分鐘後只補這些（整批重跑會再被塞滿）
       scheduleCatchUp(rejectedIds);
     }
-    // WV（ERR-2）：佇列滿被拒算 skipped（已排補跑，整輪 partial）；
+    // 佇列滿被拒算 skipped（已排補跑，整輪 partial）；
     // getStatus 失敗只供 log、不降級，否則每日 job 黃一整天。
     recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
       succeeded: addedCount,

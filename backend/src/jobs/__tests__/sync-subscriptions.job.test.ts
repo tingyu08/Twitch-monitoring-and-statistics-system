@@ -95,7 +95,7 @@ describe("sync-subscriptions resilience", () => {
     expect(prisma.streamer.findMany).not.toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 DT：佇列已滿的 warn log 不得帶一般登入使用者的 displayName 明文
+  // 佇列已滿的 warn log 不得帶一般登入使用者的 displayName 明文
   it("does not log displayName when the queue rejects a job", async () => {
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([
       { id: "s1", displayName: "SecretDisplayName" },
@@ -106,13 +106,13 @@ describe("sync-subscriptions resilience", () => {
 
     const warnCalls = (logger.warn as jest.Mock).mock.calls.map((c) => String(c[1]));
     expect(warnCalls.some((m) => m.includes("佇列已滿"))).toBe(true);
-    // WV：佇列滿被拒算 skipped，整輪 partial
+    // 佇列滿被拒算 skipped，整輪 partial
     expect(jobEntry("sync-subscriptions")?.lastOutcome).toBe("partial");
     expect(jobEntry("sync-subscriptions")?.lastSkipped).toBe(1);
     expect(warnCalls.join("\n")).not.toContain("SecretDisplayName");
   });
 
-  // 第 6 輪審查 HJ（GT regression）：getStatus 失敗不能跳過補跑排程
+  // getStatus 失敗不能跳過補跑排程
   it("still schedules retry when getStatus throws", async () => {
     const setTimeoutSpy = jest.spyOn(global, "setTimeout");
     try {
@@ -131,7 +131,7 @@ describe("sync-subscriptions resilience", () => {
     }
   });
 
-  // 第 6 輪審查 GS/GO：入列連線錯誤記 failure 不記 success
+  // 入列連線錯誤記 failure 不記 success
   it("records failure when enqueue throws", async () => {
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([{ id: "s1", displayName: "Name" }]);
     (revenueSyncQueue.add as jest.Mock).mockRejectedValueOnce(new Error("redis down"));
@@ -140,7 +140,7 @@ describe("sync-subscriptions resilience", () => {
 
     expect(recordJobFailure).toHaveBeenCalled();
     expect(recordJobSuccess).not.toHaveBeenCalled();
-    // WV：全部入列拋錯整輪 failure
+    // 全部入列拋錯整輪 failure
     expect(jobEntry("sync-subscriptions")?.lastOutcome).toBe("failure");
     expect(jobEntry("sync-subscriptions")?.lastFailed).toBe(1);
   });
@@ -156,7 +156,7 @@ describe("sync-subscriptions resilience", () => {
     expect(jobEntry("sync-subscriptions")?.lastSucceeded).toBe(1);
   });
 
-  // 第 6 輪審查 IC（HY regression）：熔斷跳過也要排補跑
+  // 熔斷跳過也要排補跑
   it("schedules catch-up when circuit breaker skips run (HY)", async () => {
     const setTimeoutSpy = jest.spyOn(global, "setTimeout");
     try {
@@ -168,7 +168,7 @@ describe("sync-subscriptions resilience", () => {
     }
   });
 
-  // 第 6 輪審查 IC（HY regression）：讀 DB 失敗也要排補跑
+  // 讀 DB 失敗也要排補跑
   it("schedules catch-up when findMany fails (HY)", async () => {
     const setTimeoutSpy = jest.spyOn(global, "setTimeout");
     try {
@@ -181,7 +181,7 @@ describe("sync-subscriptions resilience", () => {
     }
   });
 
-  // 第 6 輪審查 IC：補跑不重複排程
+  // 補跑不重複排程
   it("does not schedule duplicate catch-up (HY)", async () => {
     const setTimeoutSpy = jest.spyOn(global, "setTimeout");
     try {
@@ -195,7 +195,7 @@ describe("sync-subscriptions resilience", () => {
     }
   });
 
-  // YY：findMany 卡住 30 秒逾時走 catch，記 failure 並排補跑，
+  // findMany 卡住 30 秒逾時走 catch，記 failure 並排補跑，
   // 當天快照不靜默遺失
   it("schedules catch-up when findMany hangs past the read timeout (YY)", async () => {
     jest.useFakeTimers();
@@ -215,7 +215,7 @@ describe("sync-subscriptions resilience", () => {
     }
   });
 
-  // 第 6 輪審查 LU：逾時後背景同步完成要補清收益快取
+  // 逾時後背景同步完成要補清收益快取
   it("clears revenue cache after background sync completes post-timeout (LU)", async () => {
     jest.useFakeTimers();
     try {
@@ -243,7 +243,7 @@ describe("sync-subscriptions resilience", () => {
     }
   });
 
-  // ZF：清快取卡住不可永久占住佇列 slot；逾時吞掉不 throw，
+  // 清快取卡住不可永久占住佇列 slot；逾時吞掉不 throw，
   // 不觸發整 job 重試重做已寫入快照
   it("releases slot when deleteRevenueCache hangs past post-sync timeout (ZF)", async () => {
     jest.useFakeTimers();
@@ -265,7 +265,7 @@ describe("sync-subscriptions resilience", () => {
     }
   });
 
-  // ZF：prewarm 卡住同理（best-effort 段總逾時）
+  // prewarm 卡住同理（best-effort 段總逾時）
   it("releases slot when prewarmRevenueCache hangs past post-sync timeout (ZF)", async () => {
     jest.useFakeTimers();
     try {
@@ -282,7 +282,7 @@ describe("sync-subscriptions resilience", () => {
     }
   });
 
-  // ZF：後段非逾時錯誤照舊往外拋走佇列重試（只吞自己的逾時）
+  // 後段非逾時錯誤照舊往外拋走佇列重試（只吞自己的逾時）
   it("rethrows non-timeout post-sync errors (ZF)", async () => {
     (cacheManager.deleteRevenueCache as jest.Mock).mockRejectedValueOnce(
       new Error("cache exploded")
@@ -290,7 +290,7 @@ describe("sync-subscriptions resilience", () => {
     await expect(queueProcessor({ streamerId: "s-err" })).rejects.toThrow("cache exploded");
   });
 
-  // AES（#68）：worker 實際成敗記 sync-subscriptions-worker，
+  // worker 實際成敗記 sync-subscriptions-worker，
   // producer 入列成功不代表快照成功
   it("records worker partial while retry pending, failure on final attempt (AES)", async () => {
     (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(

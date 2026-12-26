@@ -1,5 +1,5 @@
 /**
- * AEK（rescore-2 #14）：有限並行 allSettled helper
+ * 有限並行 allSettled helper
  */
 import { mapBoundedParallelSettled } from "../bounded-parallel";
 

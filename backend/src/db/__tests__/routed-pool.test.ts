@@ -1,5 +1,5 @@
 /**
- * ADP（rescore-2 #10）：RoutedPool 依 ALS context 路由主池/job 池。
+ * RoutedPool 依 ALS context 路由主池/job 池。
  * 用不連線的真 pg.Pool（lazy）並 stub connect/query/end 驗證路由，
  * 不需要真 DB。
  */

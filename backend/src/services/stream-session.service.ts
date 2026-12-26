@@ -1,5 +1,5 @@
 /**
- * Stream Session 結束的唯一實作（第 6 輪審查 WL，ARC-3）。
+ * Stream Session 結束的唯一實作。
  *
  * 結束場次原本有三份語意不同的實作：stream-status job（有 lastMetric
  * 上限）、Twurple EventSub offline（無上限、endedAt 可早於 startedAt）、

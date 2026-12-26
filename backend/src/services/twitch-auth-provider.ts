@@ -50,7 +50,7 @@ export async function createRefreshingAuthProvider(options: RefreshingAuthProvid
   const knownRefreshTokens = new Set<string | null>([options.initialRefreshToken]);
   let latestRefreshToken: string | null = options.initialRefreshToken;
 
-  // XJ：onRefresh 回調型別回傳 void，async 函式內部已 try/catch 吞錯，
+  // onRefresh 回調型別回傳 void，async 函式內部已 try/catch 吞錯，
   // 以 void 明示不 await（Twurple 本就不 await 回調）。
   const handleRefresh = async (
     _userId: string,

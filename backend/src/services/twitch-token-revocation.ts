@@ -2,12 +2,12 @@
  * Twitch Token 撤銷（共用模組）
  *
  * 盡力向 Twitch 撤銷 token（best-effort，失敗不擋呼叫端）。
- * 第 2 輪審查 M1：登出也要撤銷 Twitch 端 token（不只刪 DB 列），否則
+ * M1：登出也要撤銷 Twitch 端 token（不只刪 DB 列），否則
  * Twitch 刷新 token（confidential client 不過期）殘留在備份等處仍可用。
  * 與帳號刪除共用：原本在 account-deletion.service.ts 的同名函式移過來。
  *
  * 注意：DB 裡的 token 列由呼叫端自行刪除，這裡只讓 Twitch 端的 token 失效。
- * 第 6 輪審查 GE：呼叫端同時傳 access 與 refresh token 逐一撤銷。
+ * 呼叫端同時傳 access 與 refresh token 逐一撤銷。
  * access token 約 4 小時過期，過期 token 撤銷回 400 且 refresh token
  * （confidential client 不過期）仍有效；撤銷 refresh token 才能真正斷開。
  * 函式本身不會 reject（每筆 token 各包 try/catch，clientId 缺失時直接 return）。
@@ -31,7 +31,7 @@ export async function revokeTwitchTokensBestEffort(encryptedAccessTokens: string
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ client_id: clientId, token: accessToken }),
-        // 第 2 輪審查 M1：fetch 沒有逾時，Twitch 端卡住時呼叫端會一直掛著。
+        // M1：fetch 沒有逾時，Twitch 端卡住時呼叫端會一直掛著。
         signal: AbortSignal.timeout(5000),
       });
       if (!response.ok) {
@@ -47,7 +47,7 @@ export async function revokeTwitchTokensBestEffort(encryptedAccessTokens: string
   }
 }
 
-// 第 6 輪審查 GK：刷新寫回時列已被登出/刪帳刪除，新 token 無人撤銷。
+// 刷新寫回時列已被登出/刪帳刪除，新 token 無人撤銷。
 // 寫回失敗（P2025/count=0）的呼叫端用明文新 token 立即撤銷。
 export async function revokePlainTokensBestEffort(
   accessToken: string,
@@ -65,7 +65,7 @@ export interface TokenOwnerRef {
   twitchUserId?: string | null;
 }
 
-// 第 6 輪審查 WZ：擁有者反查與現存 token 值收集自
+// 擁有者反查與現存 token 值收集自
 // revokeRefreshedTokensAfterRowDeleted 抽出（純搬移）。兩者都必須在
 // 呼叫端原 try 內 await：查詢/解密失敗要拋回原 catch 只撤 access，
 // 不可逐列 catch 跳過解密失敗（可能誤撤新登入列仍在用的 refresh）。
@@ -113,7 +113,7 @@ async function collectExistingTokenValues(
 }
 
 /**
- * 第 6 輪審查 UZ：刷新寫回 count=0（列已被重新登入換掉/登出/刪帳）時
+ * 刷新寫回 count=0（列已被重新登入換掉/登出/刪帳）時
  * 撤銷新 token 前，先查擁有者現存的 token 列濾掉同值（LB 情境：Twitch
  * refresh token 可能沿用同值，新登入列若持有同一個 refresh，誤撤會讓
  * 新列失效、使用者被迫再登入）。擁有者未知、查詢失敗或現存列解密失敗

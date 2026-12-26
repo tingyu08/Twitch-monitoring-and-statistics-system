@@ -1,5 +1,5 @@
 /**
- * Prisma 資料庫錯誤分類（第 2 輪審查 M5）。
+ * Prisma 資料庫錯誤分類。
  *
  * 用途：判斷一筆寫入失敗是「資料本身有問題（毒丸，可以丟棄）」還是
  * 「連線／暫時性問題（絕對不能丟，只能重排）」。
@@ -31,7 +31,7 @@ const DATA_ERROR_CODES = new Set([
   "P2023", // 資料不一致
 ]);
 
-/** 從錯誤物件裡挖出 SQLSTATE（RL：含 adapter-pg 7.7 實際形狀）。ADU 起 export 供 viewer 摘要錯誤分類共用。 */
+/** 從錯誤物件裡挖出 SQLSTATE（含 adapter-pg 7.7 實際形狀）。ADU 起 export 供 viewer 摘要錯誤分類共用。 */
 export function sqlStateCode(error: unknown): string | null {
   const e = error as {
     meta?: unknown;
@@ -69,7 +69,7 @@ export function isDataError(error: unknown): boolean {
   if (typeof code === "string") {
     if (code === "P2010") {
       const sqlState = sqlStateCode(error);
-      // 第 6 輪審查 BY：54000（program_limit_exceeded，例如索引列超過 btree 大小
+      // 54000（program_limit_exceeded，例如索引列超過 btree 大小
       // 上限）對同一筆資料重試永遠失敗，也算資料錯誤；否則單筆毒丸會被無限重排。
       return (
         sqlState !== null &&
@@ -78,7 +78,7 @@ export function isDataError(error: unknown): boolean {
     }
     if (DATA_ERROR_CODES.has(code)) return true;
   }
-  // RL：raw 查詢只有 originalCode 的形狀
+  // raw 查詢只有 originalCode 的形狀
   const sqlState = sqlStateCode(error);
   return (
     sqlState !== null &&
@@ -104,7 +104,7 @@ const INFRASTRUCTURE_ERROR_CODES = new Set([
 ]);
 
 /**
- * pg-pool 取得連線逾時（第 6 輪審查 KR）：錯誤沒有 code，訊息固定為
+ * pg-pool 取得連線逾時：錯誤沒有 code，訊息固定為
  * "timeout exceeded when trying to connect"，adapter-pg 不會映射成
  * P2024 而是原樣丟出（可能再被 Prisma 包一層，故用 includes 比對）。
  * 這條訊息只可能是連線池問題、不可能是資料毒丸。
@@ -113,7 +113,7 @@ export function isPoolAcquireTimeout(error: unknown): boolean {
   return (
     error instanceof Error &&
     (error.message.toLowerCase().includes("timeout exceeded when trying to connect") ||
-      // SG：新建連線逾時同樣在 BEGIN 前（完整句比對，不放寬）
+      // 新建連線逾時同樣在 BEGIN 前（完整句比對，不放寬）
       error.message.toLowerCase().includes("connection terminated due to connection timeout"))
   );
 }
@@ -121,24 +121,24 @@ export function isPoolAcquireTimeout(error: unknown): boolean {
 /**
  * 是否為確定的基礎設施／連線類錯誤。
  * 未知錯誤（沒有錯誤碼）回傳 false：仍拆到單筆，這樣碰到沒有錯誤碼的毒丸時，
- * 同批的其他筆仍能寫入。例外是 pg-pool 取連線逾時（KR）：pool 滿時若不
+ * 同批的其他筆仍能寫入。例外是 pg-pool 取連線逾時：pool 滿時若不
  * 提早中止，bisect 會拆到單筆、每筆再等一次池逾時，長時間卡住 flush。
  */
 export function isInfrastructureError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   if (typeof code === "string" && INFRASTRUCTURE_ERROR_CODES.has(code)) return true;
-  // YU：lock_timeout（55P03）整表被鎖時逐筆二分只會每筆再等一次
+  // lock_timeout（55P03）整表被鎖時逐筆二分只會每筆再等一次
   // lock_timeout（200 筆約 399 次），必須提早中止。raw query 外層
   // code 是 P2010、SQLSTATE 藏在 meta/cause，故走 sqlStateCode；
   // 只認 55P03 不放寬其他 SQLSTATE（毒丸仍要拆到單筆）。
   if (code === "55P03" || sqlStateCode(error) === "55P03") return true;
-  // ADP：statement_timeout（57014）同理，整批語句已被 DB 中止，
+  // statement_timeout（57014）同理，整批語句已被 DB 中止，
   // 逐筆二分只會每筆再等一輪逾時，必須提早中止。
   if (code === "57014" || sqlStateCode(error) === "57014") return true;
   return isPoolAcquireTimeout(error);
 }
 
-/** ADP：是否為 statement_timeout 中止（57014），供 db-retry 排除立即重試。 */
+/** 是否為 statement_timeout 中止（57014），供 db-retry 排除立即重試。 */
 export function isStatementTimeoutError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
   return code === "57014" || sqlStateCode(error) === "57014";
@@ -152,7 +152,7 @@ export function errorCodeOf(error: unknown): string | undefined {
 
 /**
  * 可重試的暫時性錯誤代碼（連線類 + transaction 衝突/逾時）。
- * ADP：statement_timeout 啟用後 57014 列入 transient——語意是
+ * statement_timeout 啟用後 57014 列入 transient——語意是
  * 「可重排」：訊息 flush／watch-time 重算不消耗丟棄次數（DB 停滯
  * 數分鐘不該永久丟訊息）。但不可立即重試（剛砍掉的長語句馬上
  * 再跑只會再占一輪逾時），db-retry 預設 shouldRetry 已排除
@@ -174,7 +174,7 @@ const TRANSIENT_ERROR_CODES = new Set([
 ]);
 
 /**
- * 是否為可重試的暫時性 DB 錯誤（第 6 輪審查 HQ）。
+ * 是否為可重試的暫時性 DB 錯誤。
  * 以 error.code / SQLSTATE 判斷為主；訊息比對只保留無 code 的
  * socket 類錯誤，不再用 "400"/"404" 等數字子字串（會誤判 P2002
  * 這類確定性錯誤、且漏掉 adapter-pg 改寫的 P1001/P1017/P1008）。

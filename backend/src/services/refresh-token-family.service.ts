@@ -6,7 +6,7 @@ import { logger } from "../utils/logger";
 import { readEnv } from "../config/env-schema";
 
 /**
- * 第 6 輪審查 WF（SEC-2）：refresh token 輪換與重用偵測。
+ * refresh token 輪換與重用偵測。
  *
  * 每次登入建一個 family（refresh_token_families 一列），refresh JWT 帶
  * fid + gen。換發時 generation 原子 +1，舊 token 立刻失效；cookie 外洩者
@@ -30,7 +30,7 @@ export const REFRESH_ROTATION_GRACE_SECONDS = 60;
 const REFRESH_FAMILY_TTL_DAYS = 7;
 
 /**
- * AEX（#33）：session 絕對上限（工程準備）。SESSION_ABSOLUTE_MAX_DAYS
+ * session 絕對上限（工程準備）。SESSION_ABSOLUTE_MAX_DAYS
  * 未設 = 無上限（現行滑動 7 天）；有設時 family 自 createdAt 起
  * 超過上限即不可再換發（expiresAt 取兩者較小值，診斷分支同樣擋，
  * 避免正常到期被誤判重用）。建議值 30 天待使用者確認，見
@@ -147,7 +147,7 @@ export async function rotateRefreshTokenFamily(input: {
     row.tokenVersion !== tokenVersion ||
     row.isAnonymized ||
     row.expiresAt.getTime() <= row.dbNow.getTime() ||
-    // AEX #33：絕對上限到期是正常到期，回 invalid 不可落入重用判定
+    // 絕對上限到期是正常到期，回 invalid 不可落入重用判定
     (absDays !== undefined &&
       row.createdAt.getTime() + absDays * 24 * 60 * 60 * 1000 <= row.dbNow.getTime()) ||
     gen > row.generation

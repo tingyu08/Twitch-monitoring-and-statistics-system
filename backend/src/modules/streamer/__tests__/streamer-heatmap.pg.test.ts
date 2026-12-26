@@ -1,5 +1,5 @@
 /**
- * 熱力圖查詢的真 PostgreSQL 整合測試（第 6 輪審查 VM，TEST-1）。
+ * 熱力圖查詢的真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 prisma，buildHeatmapFromSessionsSql 的 recursive CTE
  * 小時切分、channel_hourly_stats 聚合表 persist/load 與場次 updatedAt
@@ -66,7 +66,7 @@ function cellValue(
 
 describePg("熱力圖 getStreamerHeatmap（PostgreSQL）", () => {
   beforeAll(async () => {
-    // AEN（#45）：歸零 fallback 計數，之後每條主路徑斷言計數仍為 0，
+    // 歸零 fallback 計數，之後每條主路徑斷言計數仍為 0，
     // 主 SQL 壞掉改走 JS fallback（數值相同）時本檔會紅而非假綠。
     resetHeatmapWarnThrottleForTests();
     // 雙保險：fallback/聚合失敗都會 warn，spy 斷言全程無 StreamerHeatmap 警告
@@ -125,7 +125,7 @@ describePg("熱力圖 getStreamerHeatmap（PostgreSQL）", () => {
     // 10 天前場次的星期/小時格在 7d 內沒有其他場次時為 0（與昨天同星期才可能非 0，
     // 10 天前與 3 天前同星期，本測試 3 天前無場次）
     expect(cellValue(heatmap.data, 10, 10)).toBe(0);
-    // ABN：max/min 已移除合約，改驗非零 cells 全集（比極值更強）
+    // max/min 已移除合約，改驗非零 cells 全集（比極值更強）
     const nonzero = heatmap.data
       .map((cell) => cell.value)
       .filter((value) => value > 0)

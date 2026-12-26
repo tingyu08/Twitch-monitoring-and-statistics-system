@@ -19,7 +19,7 @@ export const validateRequest =
     try {
       // 驗證 body
       if (schema.body) {
-        // 第 6 輪審查 VF／ZC：全域只有 express.json（預設 type 只認
+        // 全域只有 express.json（預設 type 只認
         // application/json）解析 body，非 JSON 的 body（如 curl -d 預設
         // urlencoded、application/vnd.api+json 等 +json 型別）不會被
         // 解析、req.body 為 undefined，strict 空物件 schema 會誤放行
@@ -43,7 +43,7 @@ export const validateRequest =
 
       // 驗證 query
       if (schema.query) {
-        // 第 6 輪審查 BQ：Express 5 的 req.query 是 prototype 上只有 getter 的
+        // Express 5 的 req.query 是 prototype 上只有 getter 的
         // 屬性，直接賦值在 strict mode 會丟 TypeError（必定 500）。改在 req
         // 實例上 defineProperty 覆寫，呼叫端照舊讀 req.query 拿到解析後的值
         //（選這個而不是 res.locals，是為了與既有讀 req.query 的 handler 相容）。
@@ -64,7 +64,7 @@ export const validateRequest =
       next();
     } catch (error) {
       if (error instanceof ZodError) {
-        // VU（ERR-3）：統一 { error, code, details }，一處涵蓋所有驗證端點
+        // 統一 { error, code, details }，一處涵蓋所有驗證端點
         return sendError(
           res,
           400,
@@ -77,7 +77,7 @@ export const validateRequest =
         );
       }
 
-      // 其他錯誤（第 6 輪審查 BQ：以前靜默回 500，現在記錄原始錯誤；
+      // 其他錯誤（：以前靜默回 500，現在記錄原始錯誤；
       // 回應維持固定訊息，不洩漏細節）
       logger.error("Validation", "請求驗證時發生非預期錯誤", error);
       return sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");

@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 YJ：非 401 無 body schema 錯誤回應的真回應驗證
+ * 非 401 無 body schema 錯誤回應的真回應驗證
  * （與 401 全掃分檔，限流額度分開）。涵蓋 callback 400/403、
  * client-error 400/413/415/429（413 由全域 error handler 產生，
  * 必須真 app）、stream-hourly 400、pref/opt-all 400、revenue
@@ -29,13 +29,13 @@ import {
 import { signAccessToken } from "../utils/jwt.utils";
 import { TimeoutError } from "../utils/timeout.utils";
 
-process.env.ENABLE_MONITORING = "true"; // ZO：monitoring/reset 條件掛載，建構時讀
+process.env.ENABLE_MONITORING = "true"; // monitoring/reset 條件掛載，建構時讀
 process.env.REDIS_URL = "";
 process.env.REDIS_URI = "";
 process.env.REDIS_CONNECTION_STRING = "";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const app = (require("../app") as typeof import("../app")).default;
-// YV：spy 目標須在清空 Redis 變數後才載入（同 app），統一經此 helper
+// spy 目標須在清空 Redis 變數後才載入（同 app），統一經此 helper
 // require，避免每處重複 eslint-disable。
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const loadModule = <T>(modulePath: string): T => require(modulePath) as T;
@@ -93,7 +93,7 @@ describe("client-error 錯誤回應符合 openapi schema（YJ）", () => {
     expectResponseMatchesSchema(doc, "post", "/api/client-error", 413, res.body);
   });
 
-  // 第 6 輪審查 ZC：+json 不被 express.json 解析，有 body 卻未解析回
+  // +json 不被 express.json 解析，有 body 卻未解析回
   // 415（與 text/plain 同路），不得當空 body 進 schema 驗證。須排在
   // 429 測試之前，否則 client-error 額度已用完。
   it("Content-Type 為 +json 回 415 UNSUPPORTED_MEDIA_TYPE（ZC）", async () => {
@@ -158,7 +158,7 @@ describe("stream-hourly / pref 400 符合 openapi schema（YJ）", () => {
   });
 });
 
-// 第 6 輪審查 ZC：strict 空物件端點帶 +json body 以前被當空 body
+// strict 空物件端點帶 +json body 以前被當空 body
 // 放行——DELETE privacy/messages 帶 channelId 會刪全部（不可逆）、
 // opt-all 帶 enabled=false 會全同意。真 app 鎖定回 415 不進 handler
 // （415 屬 info 共通規則、不逐操作文件化，故不驗 response schema）。
@@ -184,7 +184,7 @@ describe("+json body 不得繞過 strict 空物件 schema（ZC）", () => {
   });
 });
 
-// 第 6 輪審查 ZG：consent/pref/privacy 改狀態端點補 strict query——
+// consent/pref/privacy 改狀態端點補 strict query——
 // 參數放錯到 query 以前靜默忽略照樣執行（opt-all?enabled=false 全同意、
 // delete-account?confirm=false 照排刪帳、cancel-deletion 原本連 body
 // 都不驗）。真 app 鎖定回 400 VALIDATION_ERROR 不進 handler（400 已
@@ -299,7 +299,7 @@ describe("revenue export 400 各分支符合 anyOf 兩形狀（YJ/ZO）", () => 
     expectResponseMatchesSchema(doc, "get", "/api/streamer/revenue/export", 400, res.body);
   });
 
-  // ZO：strict query 未知參數回 VALIDATION_ERROR 帶 details，
+  // strict query 未知參數回 VALIDATION_ERROR 帶 details，
   // 舊 RevenueExportErrorResponse 單形狀容不下 details，改 anyOf。
   it("export?fromat=pdf 未知參數回 400 VALIDATION_ERROR 帶 details", async () => {
     const res = await request(app)
@@ -336,7 +336,7 @@ describe("revenue export 400 各分支符合 anyOf 兩形狀（YJ/ZO）", () => 
   });
 });
 
-// YV：不帶 streamerId 的合法 token（role streamer 過 requireAuth
+// 不帶 streamerId 的合法 token（role streamer 過 requireAuth
 // 角色檢查，但 templates/revenue 的 streamer 檢查回 403）。
 const noStreamerCookie = `auth_token=${signAccessToken({
   twitchUserId: "222",
@@ -457,7 +457,7 @@ describe("revenue 五 GET 錯誤回應符合 openapi schema（YV）", () => {
   it.each([
     ["getSubscriptionStats", "/api/streamer/revenue/subscriptions"],
     ["getBitsStats", "/api/streamer/revenue/bits"],
-    // ZM：top-supporters 新增外層逾時與 504 文件化
+    // top-supporters 新增外層逾時與 504 文件化
     ["getTopSupporters", "/api/streamer/revenue/top-supporters"],
   ] as const)("GET %s 查詢逾時回 504 QUERY_TIMEOUT", async (methodName, url) => {
     const { revenueService } = loadModule<typeof import("../modules/streamer/revenue.service")>(
@@ -491,7 +491,7 @@ describe("revenue 五 GET 錯誤回應符合 openapi schema（YV）", () => {
     expectResponseMatchesSchema(doc, "get", "/api/streamer/revenue/export", 504, res.body);
   });
 
-  // ZM：CSV 分支資料查詢逾時同回 504（spy 匯出 service 邊界，
+  // CSV 分支資料查詢逾時同回 504（spy 匯出 service 邊界，
   // controller 外層 catch 分支真跑；streamer-1 匯出計入限流
   // 本檔共 5 次、低於 10 次/15 分上限）
   it("export CSV 分支查詢逾時回 504 QUERY_TIMEOUT", async () => {
@@ -606,7 +606,7 @@ describe("admin tokens 400 Error／404 Admin 形狀符合 openapi schema（YV/ZI
   });
 });
 
-// ZD：viewer token 帶 viewerId、不帶 tokenVersion（requireAuth 不查
+// viewer token 帶 viewerId、不帶 tokenVersion（requireAuth 不查
 // DB）；privacy handler 以 twitchUserId 查 snapshot，spy 該邊界。
 const viewerCookie = `auth_token=${signAccessToken({
   viewerId: "viewer-1",
@@ -804,7 +804,7 @@ describe("viewer 錯誤回應符合 openapi schema（ZD）", () => {
       "../utils/data-export-queue"
     );
     jest.spyOn(dataExportQueue, "add").mockResolvedValue(null as never);
-    // AAB：入列失敗標記改 updateMany 帶 processing 條件（原 spy update）
+    // 入列失敗標記改 updateMany 帶 processing 條件（原 spy update）
     const markFailed = jest
       .spyOn(loadPrisma().exportJob, "updateMany")
       .mockResolvedValue({ count: 1 } as never);
@@ -979,7 +979,7 @@ describe("公開 streamer 錯誤回應符合 openapi schema（ZD）", () => {
   });
 });
 
-// ZO：strict 驗證新文件化 400 九筆真回應（admin 白名單 cookie；
+// strict 驗證新文件化 400 九筆真回應（admin 白名單 cookie；
 // monitoring/reset 靠檔首 ENABLE_MONITORING 掛載）。
 describe("ZO 新文件化 400 真回應符合 openapi schema", () => {
   const originalAllowlist = process.env.ADMIN_TWITCH_USER_IDS;

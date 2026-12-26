@@ -26,7 +26,7 @@ const BATCH_SIZE = 50;
 const TARGET_QUERY_BATCH_SIZE = 2000;
 const TARGET_FLUSH_SIZE = 5000;
 
-// 第 6 輪審查 EZ：stale 查詢的載入上限。首次部署/停機/連續逾時後不一致
+// stale 查詢的載入上限。首次部署/停機/連續逾時後不一致
 // 配對可接近全表，無 LIMIT 會整份載入記憶體（heap 上限 460MB）且 stale
 // 處理只用 60% 時間預算、載入大多白做。已按 updatedAt ASC 排序，沒輪到
 // 的隔天優先，不會 starvation。常數即可：這是記憶體安全閥，不是運維調參。
@@ -35,10 +35,10 @@ const STALE_TARGET_LIMIT = 20000;
 // P0 Fix: 限制並行度，避免同時發送過多 DB 查詢
 const CONCURRENCY_LIMIT = 5;
 // 只管每日增量 cron：全量（fullUpdate）是離線腳本人工確認後執行，
-// 不受時限截斷（YG，見 runLifetimeStatsUpdate）。
+// 不受時限截斷（見 runLifetimeStatsUpdate）。
 const MAX_RUNTIME_MS = readEnv("LIFETIME_UPDATE_MAX_RUNTIME_MS");
 
-// 第 6 輪審查 WS：完成檢查點。增量窗口原本固定回看 26 小時，漏跑一輪
+// 完成檢查點。增量窗口原本固定回看 26 小時，漏跑一輪
 // （部署剛好卡在 02:00 前後、逾時未處理完）後，超出窗口的配對
 // trackingDays/longestStreakDays/排名就停在舊值（stale collector 只補
 // activeDays/streak）。改為把「上次完整跑完的增量輪次開始時刻」存進
@@ -78,7 +78,7 @@ async function collectTargetsFromDailyStats(
     if (shouldStop()) break;
 
     const rows = await prisma.viewerChannelDailyStat.findMany({
-      // 第 6 輪審查 HC：keyset 分頁，游標列被刪不提早結束
+      // keyset 分頁，游標列被刪不提早結束
       where: { ...where, ...(cursorId ? { id: { gt: cursorId } } : {}) },
       select: {
         id: true,
@@ -147,12 +147,12 @@ async function collectTargetsFromMessageAgg(
 }
 
 /**
- * 第 4 輪審查 AA + 第 5 輪審查 AJ：增量更新只挑 26 小時內有變動的配對，
+ * AA +：增量更新只挑 26 小時內有變動的配對，
  * 但 currentStreakDays / activeDaysLast30 / activeDaysLast90 是「相對於現在」
  * 的欄位：viewer 停看之後沒有新資料，這些值永遠不會下降。
  * - streak 將斷：currentStreakDays > 0 且最後活動日（daily_stats ∪ message_daily_aggs
  *   的最大 date）早於昨天 UTC 午夜（或沒有活動）。重算後 streak 歸零就自然離開集合。
- *   第 6 輪審查 DU：以前用 lastWatchedAt 判斷，但 CJ 之後 lastWatchedAt 只計觀看日，
+ *   以前用 lastWatchedAt 判斷，但 CJ 之後 lastWatchedAt 只計觀看日，
  *   streak 卻是「任何活動日」，純聊天的連續天數會被每天誤判 stale；改用與 aggregator
  *   streak 相同的 active_dates 定義。
  * - activeDays 不一致：直接用與 aggregator 相同定義重算最近 90 天的
@@ -165,14 +165,14 @@ async function collectStaleTargets(
   targets: Set<string>,
   shouldStop: () => boolean = () => false
 ): Promise<boolean> {
-  // WV（ERR-2）：回傳是否達 STALE_TARGET_LIMIT（可能還有剩餘未收集）。
+  // 回傳是否達 STALE_TARGET_LIMIT（可能還有剩餘未收集）。
   let limitReached = false;
   const now = new Date();
   const todayUtcMidnight = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const yesterdayUtcMidnight = new Date(todayUtcMidnight - 24 * 60 * 60 * 1000);
 
   if (!shouldStop()) {
-    // 第 6 輪審查 BU：以前 -30/-90 天配 >= 是 31/91 天；改用與 aggregator 相同的
+    // 以前 -30/-90 天配 >= 是 31/91 天；改用與 aggregator 相同的
     // getActiveDaysWindowStarts（-29/-89 天，含今天剛好 30/90 天），定義一致才不會誤判 stale
     const { thirtyDaysAgo, ninetyDaysAgo } = getActiveDaysWindowStarts(now);
     const mismatched = await withQueryLabel("update-lifetime-stats:mismatched", () =>
@@ -238,7 +238,7 @@ interface CheckpointState {
 }
 
 /**
- * 第 6 輪審查 WS：讀取完成檢查點並算出 backfill 回看起點。
+ * 讀取完成檢查點並算出 backfill 回看起點。
  * 缺失/損壞/未來值一律回看滿 4 天直到第一次成功推進：若退回 26 小時，
  * 首次部署第一輪失敗（檢查點仍缺失）後第二輪成功推進，會把第一輪的
  * 失敗區間蓋掉。有效檢查點早於 4 天上限時截斷並 warn 缺口範圍，
@@ -285,7 +285,7 @@ async function readCheckpoint(startTime: number, freshFrom: Date): Promise<Check
 }
 
 export const updateLifetimeStatsJob = (): ScheduledTask => {
-  // ADP（rescore-2 #13）：台北時間每天 02:30 執行。程序 TZ=UTC，
+  // 台北時間每天 02:30 執行。程序 TZ=UTC，
   // 須明示 timezone，否則實際是台北上午 10:30 與尖峰搶連線；
   // 02:30 避開 sync-videos 的 18:00 UTC（台北 02:00）整點，
   // 20 分鐘時限內跑完、趕在 data-retention 03:00 前。
@@ -301,7 +301,7 @@ export const updateLifetimeStatsJob = (): ScheduledTask => {
   );
 };
 
-// 第 6 輪審查 XK：runLifetimeStatsUpdate 拆分（eslint complexity/max-lines
+// runLifetimeStatsUpdate 拆分（eslint complexity/max-lines
 // 豁免移除）。跨階段可變狀態封裝為 state（每輪新建、建在 try 外供 catch
 // 讀計數）；limit 在 try 內 importPLimit 後以參數傳入，不可移出 try
 // （載入失敗時 isRunning 須能重置、failed 須 +1）。集合欄位 readonly，
@@ -315,7 +315,7 @@ interface LifetimeRunState {
   // fresh/backfill 處理到的頻道（stale 加入前快照）：排名失敗只有這些
   // 頻道擋推進，stale-only 頻道擋了下輪也不會再被選中、沒有好處。
   readonly changedChannels: Set<string>;
-  // 第 6 輪審查 WS：檢查點不推進的原因（僅增量模式使用）。fresh/backfill
+  // 檢查點不推進的原因（僅增量模式使用）。fresh/backfill
   // 收集或處理截斷、配對失敗、changed 頻道排名失敗/截斷都會擋推進；
   // stale（值仍不一致、隔天 mismatch query 會再選中）與摘要（失敗或
   // 逾時未處理者皆已排 follow-sync 重試佇列，YB）不擋。排名無重試
@@ -323,7 +323,7 @@ interface LifetimeRunState {
   // 到 4 天上限丟缺口，且 stale-only 觀眾不會因擋推進被再選中。
   readonly checkpointBlockReasons: string[];
   checkpointState: CheckpointState | null;
-  // WV（ERR-2）：job-status 計數（單位=配對）。排名/摘要失敗、stale
+  // job-status 計數（單位=配對）。排名/摘要失敗、stale
   // 未跑完、檢查點寫入失敗不混入 failed 單位，改以 incomplete 降 partial。
   processed: number;
   pairFailed: number;
@@ -334,7 +334,7 @@ interface LifetimeRunState {
   lastError: unknown;
 }
 
-// 第 6 輪審查 WS：回傳失敗數與是否截斷，供檢查點推進判定；
+// 回傳失敗數與是否截斷，供檢查點推進判定；
 // 全域 timedOut 維持既有 log 語意（stale/backfill 截斷也算部分完成）。
 async function processTargets(
   state: LifetimeRunState,
@@ -349,7 +349,7 @@ async function processTargets(
     return { failedCount, truncated };
   }
 
-  // AEK（rescore-2 #20a）：原每批 50 配對 allSettled 屏障 + 批間
+  // 原每批 50 配對 allSettled 屏障 + 批間
   // sleep 200ms，慢配對讓其餘並行槽空等；且 stale 目標依
   // updatedAt 排序、相鄰常為同一觀眾，5 條並行互等同一把
   // per-viewer advisory lock。改同觀眾循序、跨觀眾經 limit 並行
@@ -379,13 +379,13 @@ async function processTargets(
           lifetimeStatsAggregator.aggregateStats(viewerId, channelId, {
             preventDecreases: !state.fullUpdate,
           });
-        // YG：全量長跑中一次暫時性交易逾時不該讓整輪重來（重算
+        // 全量長跑中一次暫時性交易逾時不該讓整輪重來（重算
         // 冪等，可安全重試）；增量隔天會再選中，不加重試負擔。
         await (state.fullUpdate ? retryDatabaseOperation(aggregate) : aggregate());
         state.affectedChannels.add(channelId);
         state.affectedViewers.add(viewerId);
       } catch (error) {
-        // 第 4 輪審查 AA：一個配對失敗不要中止整個 job，記錄即可。
+        // 一個配對失敗不要中止整個 job，記錄即可。
         failedCount += 1;
         state.pairFailed += 1;
         state.lastError = error;
@@ -421,7 +421,7 @@ async function processTargets(
 
 async function runFullUpdate(state: LifetimeRunState, limit: LimitRunner): Promise<void> {
   const targets = new Set<string>();
-  // YN（YG 殘餘量化，與 Claude 辯論定案保留字串 Set）：processedPairs
+  // processedPairs
   // 跨 flush/跨 daily 與 message 兩來源去重，整輪保留。實測（Node
   // --expose-gc、50 萬筆）約 325B/配對（雙 UUID 字串 73 字元＋Set
   // 條目）：10 萬組約 32MB、50 萬組約 155MB、100 萬組約 310MB；
@@ -439,7 +439,7 @@ async function runFullUpdate(state: LifetimeRunState, limit: LimitRunner): Promi
     if (targets.size === 0 || state.shouldStop()) {
       return;
     }
-    // 第 6 輪審查 DO：collector 持有的是同一個 targets 參照，換新 Set 會讓
+    // collector 持有的是同一個 targets 參照，換新 Set 會讓
     // collector 之後繼續寫進已被取走的舊 Set，第一次 flush 之後的配對全被丟掉；
     // 改為複製後清空同一個 Set。
     const toProcess = new Set(targets);
@@ -508,7 +508,7 @@ async function runBackfillPhase(
     const backfillShouldStop = () =>
       Date.now() - state.startTime > MAX_RUNTIME_MS * BACKFILL_BUDGET_RATIO;
     const backfillWhere = { updatedAt: { gte: lookbackFrom, lt: freshFrom } };
-    // 第 6 輪審查 XU：backfill 收集拋錯比照 stale 降級續跑，不可跳過
+    // backfill 收集拋錯比照 stale 降級續跑，不可跳過
     // 後續 stale/排名/摘要（fresh 已寫入卻沒排名會留下半套狀態，補跑
     // 本就不可吃掉 fresh 與 stale）；檢查點仍不推進，下輪重跑涵蓋缺口。
     // 必須 allSettled 等兩個 collector 都結束才 clear：Promise.all 提前
@@ -567,7 +567,7 @@ async function runStalePhase(
   targets: Set<string>,
   backfillTargets: Set<string>
 ): Promise<void> {
-  // 第 4 輪審查 AA/AF + 第 5 輪 AJ：stale 配對（streak/activeDays
+  // AA/AF + 第 5 輪 AJ：stale 配對（streak/activeDays
   // 隨時間下降）在 changed 配對之後處理，但只用總時間上限的 60%：
   // 排名與摘要刷新共用同一個 shouldStop，stale 把時間吃完會害
   // changed 配對的排名/摘要也被截斷。stale 沒處理完的部分值仍
@@ -576,7 +576,7 @@ async function runStalePhase(
   const staleTargets = new Set<string>();
   try {
     if (staleShouldStop()) {
-      // WV（ERR-2）：已過 60% 預算直接不查 stale，不可算完整成功。
+      // 已過 60% 預算直接不查 stale，不可算完整成功。
       state.staleIncomplete = true;
     }
     if (await collectStaleTargets(staleTargets, staleShouldStop)) {
@@ -585,7 +585,7 @@ async function runStalePhase(
   } catch (error) {
     state.staleIncomplete = true;
     state.lastError = error;
-    // 第 6 輪審查 WS：stale 收集拋錯不可跳過後續排名/摘要/檢查點
+    // stale 收集拋錯不可跳過後續排名/摘要/檢查點
     // 寫入；stale 本就不擋推進，記 warn 後跳過本輪 stale 階段。
     staleTargets.clear();
     logger.warn("CronJob", "Lifetime Stats stale 配對收集失敗，跳過本輪 stale 階段", error);
@@ -612,7 +612,7 @@ async function runStalePhase(
 }
 
 async function runIncrementalUpdate(state: LifetimeRunState, limit: LimitRunner): Promise<void> {
-  // 增量更新（第 6 輪審查 WS）：fresh 窗口照舊回看 26 小時，之後
+  // 增量更新：fresh 窗口照舊回看 26 小時，之後
   // 再補跑檢查點涵蓋的 backfill 區間。分段而非單一加寬窗口：
   // 配對依 id 順序處理，單一加寬窗口逾時後下輪從同一段開頭重做、
   // 尾端更輪不到，且補跑吃滿時限會害當天 fresh 配對也沒排名。
@@ -642,7 +642,7 @@ async function updateRankings(state: LifetimeRunState, limit: LimitRunner): Prom
     if (state.shouldStop()) {
       state.timedOut = true;
       logger.warn("CronJob", `Ranking 更新達到執行時間上限，已處理 ${i}/${channelArray.length}`);
-      // 第 6 輪審查 WS：截斷時只剩 stale-only 頻道未處理不擋推進。
+      // 截斷時只剩 stale-only 頻道未處理不擋推進。
       if (channelArray.slice(i).some((channelId) => state.changedChannels.has(channelId))) {
         state.checkpointBlockReasons.push("changed 頻道排名逾時截斷");
       }
@@ -650,14 +650,14 @@ async function updateRankings(state: LifetimeRunState, limit: LimitRunner): Prom
     }
 
     const batch = channelArray.slice(i, i + BATCH_SIZE);
-    // 第 6 輪審查 CK：allSettled——單一頻道排名失敗不可跳過後續排名與摘要刷新
+    // allSettled——單一頻道排名失敗不可跳過後續排名與摘要刷新
     const rankingResults = await Promise.allSettled(
       batch.map((channelId) =>
         limit(() => lifetimeStatsAggregator.updatePercentileRankings(channelId))
       )
     );
     const rankingFailed = rankingResults.filter((r) => r.status === "rejected").length;
-    // 第 6 輪審查 WS：只有 fresh/backfill 頻道的排名失敗擋推進。
+    // 只有 fresh/backfill 頻道的排名失敗擋推進。
     const changedRankingFailed = rankingResults.filter(
       (r, idx) => r.status === "rejected" && state.changedChannels.has(batch[idx])
     ).length;
@@ -691,13 +691,13 @@ async function refreshSummaries(state: LifetimeRunState, limit: LimitRunner): Pr
   for (let i = 0; i < viewerArray.length; i += BATCH_SIZE) {
     if (state.shouldStop()) {
       state.timedOut = true;
-      // 第 6 輪審查 YB（XU 殘餘）：逾時剩餘觀眾比照失敗路徑全排重試
+      // 逾時剩餘觀眾比照失敗路徑全排重試
       // 佇列，否則檢查點照推進、下輪 fresh 窗口/stale mismatch 都不
       // 保證再選中（stale-only 更不會），摘要停在舊值。佇列 Set 去重、
       // 同步逐筆排入時持久化合併為至多兩次寫入，不設上限（超過上限的
       // 部分等於把洞開回來）。不擋檢查點推進、不設
       // rankingOrSummaryFailed：這是延後不是失敗，timedOut 已降 partial。
-      // YG：fullUpdate 不受時限（shouldStop 恆 false），此分支只有
+      // fullUpdate 不受時限（shouldStop 恆 false），此分支只有
       // 增量模式會走到；離線腳本排佇列沒有消費者（timer unref、
       // 腳本未 initRedis、檔案待辦伺服器不重讀），不再假裝已補完。
       const remaining = viewerArray.slice(i);
@@ -713,8 +713,8 @@ async function refreshSummaries(state: LifetimeRunState, limit: LimitRunner): Pr
     }
 
     const batch = viewerArray.slice(i, i + BATCH_SIZE);
-    // 第 6 輪審查 CK：allSettled，失敗的觀眾交給 follow-sync 的 pending 佇列重試。
-    // YG：全量模式先以暫時性錯誤重試吸收（比照配對），仍失敗不排
+    // allSettled，失敗的觀眾交給 follow-sync 的 pending 佇列重試。
+    // 全量模式先以暫時性錯誤重試吸收（比照配對），仍失敗不排
     // 佇列——離線腳本的佇列沒有消費者，改以 incomplete 回報請重跑。
     const summaryResults = await Promise.allSettled(
       batch.map((viewerId) =>
@@ -755,7 +755,7 @@ async function refreshSummaries(state: LifetimeRunState, limit: LimitRunner): Pr
 }
 
 async function advanceCheckpoint(state: LifetimeRunState): Promise<void> {
-  // 第 6 輪審查 WS：檢查點只在增量輪次完整成功時推進，值為本輪開始
+  // 檢查點只在增量輪次完整成功時推進，值為本輪開始
   // 時刻（執行期間被更新的列 updatedAt 較晚，下輪窗口必涵蓋；用結束
   // 時刻會跳過收集後、結束前更新的列）。無條件 upsert 不做單調防護：
   // 未來/損壞值必須被覆寫自癒，寫回較舊值也只是讓下輪窗口變寬。
@@ -800,7 +800,7 @@ function isRunIncomplete(state: LifetimeRunState): boolean {
 }
 
 /**
- * YG：回傳本輪結果供離線腳本對映 exit code（以前例外被吞、逾時也
+ * 回傳本輪結果供離線腳本對映 exit code（以前例外被吞、逾時也
  * exit 0，操作者無從分辨是否補完）。cron 呼叫端忽略回傳值。
  * incomplete 含配對失敗（isRunIncomplete 不含 pairFailed，不可直接用）。
  */
@@ -811,7 +811,7 @@ export interface LifetimeRunResult {
 }
 
 export const runLifetimeStatsUpdate = async (fullUpdate = false): Promise<LifetimeRunResult> => {
-  // ADP（rescore-2 #10）：批次 job 走 job 連線池（cron 與離線腳本皆同）
+  // 批次 job 走 job 連線池（cron 與離線腳本皆同）
   if (!isBackgroundDbContext()) {
     return runWithBackgroundDb(() => runLifetimeStatsUpdate(fullUpdate));
   }
@@ -826,7 +826,7 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false): Promise<Lifeti
   const state: LifetimeRunState = {
     fullUpdate,
     startTime,
-    // YG（YB 殘餘）：全量唯一呼叫端是人工確認的離線腳本，受時限
+    // 全量唯一呼叫端是人工確認的離線腳本，受時限
     // 截斷後配對依 id 序重跑永遠輪不到尾端（增量又不下修偏高值），
     // 摘要排佇列在腳本程序也沒有消費者。改為全量不受時限、跑到完；
     // 每筆交易只鎖一位觀眾、並行度不變，拉長的只是總時長，中斷後
@@ -846,7 +846,7 @@ export const runLifetimeStatsUpdate = async (fullUpdate = false): Promise<Lifeti
     lastError: undefined,
   };
 
-  // YY：卡住看門狗。shouldStop 旗標只在檢查點生效，await 永不
+  // 卡住看門狗。shouldStop 旗標只在檢查點生效，await 永不
   // 返回時 isRunning 永久卡住；門檻 = 增量時限 + 15 分收尾寬限
   // （排名/摘要/檢查點在旗標觸發後仍要跑）。fullUpdate 是離線
   // 腳本人工執行、不 recordJobRun，不啟動看門狗。查詢不包

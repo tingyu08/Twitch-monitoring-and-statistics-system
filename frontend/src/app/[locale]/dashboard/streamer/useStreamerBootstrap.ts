@@ -22,10 +22,10 @@ import {
   type TimeSeriesResponse,
 } from "@/lib/api/streamer";
 
-// 第 6 輪審查 DB：首次載入 bootstrap 的逾時上限
+// 首次載入 bootstrap 的逾時上限
 const BOOTSTRAP_TIMEOUT_MS = 15_000;
 
-// 第 6 輪審查 AAL：自 streamer/page.tsx 抽出，effect 逐字搬移。
+// 自 streamer/page.tsx 抽出，effect 逐字搬移。
 // 注意：下方預填鍵的 30d/day 必須等於頁面的初始 chartRange/granularity，
 // 不一致時預填會默默失效（各 query 改以自己的鍵重抓）。
 export function useStreamerBootstrap(user: StreamerInfo | null): boolean {
@@ -43,7 +43,7 @@ export function useStreamerBootstrap(user: StreamerInfo | null): boolean {
     const fetchBootstrap = async () => {
       setBootstrapLoaded(false);
       try {
-        // 第 6 輪審查 DB：首次載入加逾時（route handler 上游 10 秒 + 緩衝），
+        // 首次載入加逾時（route handler 上游 10 秒 + 緩衝），
         // 逾時走下方 catch 的降級路徑，由各圖表 query 自行重抓，不卡住整頁。
         const response = await fetchWithRefresh(`/api/streamer/dashboard`, {
           credentials: "include",
@@ -58,7 +58,7 @@ export function useStreamerBootstrap(user: StreamerInfo | null): boolean {
 
         if (cancelled) return;
 
-        // ADS（rescore-2 #80）：首載原本未驗證直接寫快取，壞 payload
+        // 首載原本未驗證直接寫快取，壞 payload
         // 污染 30 秒 staleTime。四段全部驗完才開始寫（任一段壞掉整批
         // throw 走下方 catch 降級 invalidate，不部分寫入）；summary
         // 缺席/null 等同沒有（summary query 自抓），有值但形狀錯則 throw。
@@ -83,7 +83,7 @@ export function useStreamerBootstrap(user: StreamerInfo | null): boolean {
         const heatmap: HeatmapResponse = sections.heatmap;
         const subscriptionTrend: SubscriptionTrendResponse = sections.subscriptionTrend;
 
-        // 第 6 輪審查 UH：setQueryData 預填寫入新鮮時間戳，staleTime
+        // setQueryData 預填寫入新鮮時間戳，staleTime
         // 30 秒內各 hook 掛載不重抓（取代 SWR bootstrapSeededAt 補丁）；
         // summary 一併預填，不再由 StreamSummaryCards 自抓重複請求。
         if (summary) {

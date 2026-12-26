@@ -4,12 +4,12 @@ import { cacheManager, CacheTTL, getAdaptiveTTL } from "../utils/cache-manager";
 import { logger } from "../utils/logger";
 
 /**
- * AEK（rescore-2 #12，Claude 辯論定案）：直播欄位自每人追蹤清單快取
+ * 直播欄位自每人追蹤清單快取
  * 拆出，改疊加全站共用「直播中頻道」快照。
  *
  * 原本任一頻道開/關台或換遊戲就清 VIEWER_CHANNELS tag，所有觀眾
  * 清單快取一起失效、下一輪輪詢集體回源。精準清 viewer:{id} 又會
- * 連帶清 daily_watch 全歷史加總（WB PERF-1）與 auth snapshot，且
+ * 連帶清 daily_watch 全歷史加總與 auth snapshot，且
  * 逐觀眾失效的 Redis 指令數比全站清更高。快照只有一份：開關台/
  * 換遊戲只清 LIVE_CHANNELS_SNAPSHOT tag，清單本體（靜態/統計欄位）
  * 不受影響，直播狀態新鮮度不低於現行（失效即重查、TTL 兜底）。
@@ -62,7 +62,7 @@ export async function invalidateLiveChannelsSnapshot(): Promise<void> {
   await cacheManager.invalidateTag(CacheTags.LIVE_CHANNELS_SNAPSHOT);
 }
 
-/** 疊加所需的最小結構（ARC-2：services 不 import modules 型別） */
+/** 疊加所需的最小結構（services 不 import modules 型別） */
 export interface LiveOverlayChannel {
   id: string;
   category: string;

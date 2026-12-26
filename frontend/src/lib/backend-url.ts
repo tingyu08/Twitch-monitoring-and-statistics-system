@@ -1,5 +1,5 @@
 /**
- * AER（rescore-2 #61）：後端位址解析的 src 入口。
+ * 後端位址解析的 src 入口。
  *
  * 解析本體在 frontend/backend-url.js（與 next.config.mjs 共用）；
  * 本檔只負責以字面 NEXT_PUBLIC 變數傳入候選值——動態 key

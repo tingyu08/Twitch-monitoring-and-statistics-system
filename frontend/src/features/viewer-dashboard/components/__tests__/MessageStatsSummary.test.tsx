@@ -16,7 +16,7 @@ const summary: SummaryType = {
   lastMessageAt: "2025-01-02",
 };
 
-// ADJ：lastMessageAt 壞字串印 "-" 不印 Invalid Date（此前無直接測試）
+// lastMessageAt 壞字串印 "-" 不印 Invalid Date（此前無直接測試）
 describe("MessageStatsSummary (ADJ)", () => {
   it("formats lastMessageAt as a UTC date", () => {
     render(<MessageStatsSummary summary={summary} />);

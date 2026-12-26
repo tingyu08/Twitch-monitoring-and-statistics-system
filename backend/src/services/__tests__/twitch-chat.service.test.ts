@@ -40,10 +40,10 @@ jest.mock("../../utils/crypto.utils", () => ({
   encryptToken: jest.fn(),
 }));
 
-// UU：驗證失敗先 refresh 的分支需可控 mock，否則 findUnique 恆 null 只測到舊路徑
+// 驗證失敗先 refresh 的分支需可控 mock，否則 findUnique 恆 null 只測到舊路徑
 jest.mock("../token-refresh", () => ({
   refreshAndPersistToken: jest.fn(),
-  // VK（ERR-5）：照真邏輯以型別判斷
+  // 照真邏輯以型別判斷
   isRefreshTokenInvalidError: (error: unknown) =>
     error instanceof jest.requireActual("../../utils/errors").RefreshTokenInvalidError,
 }));
@@ -53,7 +53,7 @@ jest.mock("../../utils/esm-import", () => ({
   importTwurpleChat: jest.fn(),
 }));
 
-// XS：rejoin 分散式取鎖路徑鎖定測試需可控協調器（非分散式路徑不呼叫）
+// rejoin 分散式取鎖路徑鎖定測試需可控協調器（非分散式路徑不呼叫）
 jest.mock("../distributed-coordinator", () => ({
   distributedCoordinator: {
     isHeld: jest.fn().mockReturnValue(false),
@@ -74,7 +74,7 @@ import { refreshAndPersistToken } from "../token-refresh";
 import { RefreshTokenInvalidError } from "../../utils/errors";
 import { TimeoutError } from "../../utils/timeout.utils";
 
-// 第 6 輪審查 CI：未設 TWITCH_CHAT_BOT_STREAMER_ID 時聊天監聽停用，既有測試預設指定 bot 擁有者。
+// 未設 TWITCH_CHAT_BOT_STREAMER_ID 時聊天監聽停用，既有測試預設指定 bot 擁有者。
 const ORIGINAL_NODE_ENV = process.env.NODE_ENV;
 beforeEach(() => {
   process.env.TWITCH_CHAT_BOT_STREAMER_ID = "streamer-1";
@@ -107,7 +107,7 @@ describe("TwurpleChatService heat detection", () => {
     }
 
     expect(webSocketGateway.broadcastChatHeat).toHaveBeenCalledTimes(1);
-    // 第 6 輪審查 CX：payload 僅含 channelId/channelName/heatLevel，不夾帶聊天內容
+    // payload 僅含 channelId/channelName/heatLevel，不夾帶聊天內容
     expect(webSocketGateway.broadcastChatHeat).toHaveBeenCalledWith({
       channelId: "channel-1",
       channelName: "demo",
@@ -205,7 +205,7 @@ describe("TwurpleChatService heat detection", () => {
     await service.disconnect();
   });
 
-  // 第 6 輪審查 KV：查無頻道寫負快取，60 秒內不重打 DB
+  // 查無頻道寫負快取，60 秒內不重打 DB
   it("negative-caches missing channel lookup for 60s (KV)", async () => {
     const service = new TwurpleChatService();
     (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
@@ -221,7 +221,7 @@ describe("TwurpleChatService heat detection", () => {
     await service.disconnect();
   });
 
-  // 第 6 輪審查 KV：同頻道同時查詢合併成一次 DB 查詢
+  // 同頻道同時查詢合併成一次 DB 查詢
   it("coalesces concurrent channel id lookups (KV)", async () => {
     const service = new TwurpleChatService();
     let resolveQuery: (value: { id: string }) => void = () => {};
@@ -338,7 +338,7 @@ describe("TwurpleChatService heat detection", () => {
       expect.objectContaining({
         viewerId: "gifter",
         messageType: "GIFT_SUBSCRIPTION",
-        // 第 6 輪審查 DT：不含受贈者名稱
+        // 不含受贈者名稱
         messageText: "Gifted sub",
       })
     );
@@ -434,7 +434,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     });
     (prisma.twitchToken.update as jest.Mock).mockResolvedValue(undefined);
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
-    // AAR：世代守衛讀列預設仍是 token-1 的 r1（各測試可覆寫）
+    // 世代守衛讀列預設仍是 token-1 的 r1（各測試可覆寫）
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
       status: "active",
       refreshToken: "r1",
@@ -455,7 +455,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
-  // YZ：pickActiveStreamerToken 永不返回時 30 秒逾時走既有 catch
+  // pickActiveStreamerToken 永不返回時 30 秒逾時走既有 catch
   // （記 log、排背景重試），initializing 清除，不永久卡住。
   it("token 查詢永不返回時 initialize 逾時排重試（YZ）", async () => {
     jest.useFakeTimers();
@@ -532,7 +532,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
     expect(fakeChatClient.connect).toHaveBeenCalledTimes(1);
     expect(provider.addUserForToken).toHaveBeenCalledTimes(1);
-    // ZN：connect() 同步返回不代表已連線，驗證成功前不可宣稱
+    // connect() 同步返回不代表已連線，驗證成功前不可宣稱
     // connected、不可提早 join own channel
     expect(service.getStatus().connected).toBe(false);
     expect(fakeChatClient.join).not.toHaveBeenCalled();
@@ -550,7 +550,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     expect(fakeChatClient.quit).toHaveBeenCalledTimes(1);
   });
 
-  // ZN：換 client 前失敗（addUserForToken）不可把舊連線標假紅、
+  // 換 client 前失敗（addUserForToken）不可把舊連線標假紅、
   // 不可先換 currentTokenId，否則重試被已連線守衛擋下永不重建
   it("addUserForToken failure keeps old client connected and currentTokenId (ZN)", async () => {
     const service = new TwurpleChatService();
@@ -576,7 +576,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
-  // ZN：ensureOwn join 期間鎖被放掉，join 後複查重新取不到就離開
+  // ensureOwn join 期間鎖被放掉，join 後複查重新取不到就離開
   it("ensureOwnChannelJoined leaves when lock lost during join (ZN)", async () => {
     const coordinator = distributedCoordinator as unknown as {
       isHeld: jest.Mock;
@@ -615,7 +615,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     }
   });
 
-  // XY：expiresIn 為剩餘秒數，obtainmentTimestamp 須配現在時刻，
+  // expiresIn 為剩餘秒數，obtainmentTimestamp 須配現在時刻，
   // 兩者推回的到期時間應與 expiresAt 一致（配 updatedAt 會提早到期）
   it("pairs remaining-seconds expiresIn with current obtainmentTimestamp", async () => {
     const service = new TwurpleChatService();
@@ -663,7 +663,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
-  // 第 6 輪審查 OW：TimeoutError（"timed out"）須走退避重試
+  // TimeoutError（"timed out"）須走退避重試
   it("retries initialize on TimeoutError from addUserForToken (OW)", async () => {
     const service = new TwurpleChatService();
     const initSpy = jest
@@ -727,7 +727,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     expect(service.getStatus().connected).toBe(false);
     expect(logger.warn).toHaveBeenCalledWith("Twurple Chat", expect.stringContaining("已斷線"));
 
-    // ZN：onConnect 只是 socket 連上，驗證成功才算 connected
+    // onConnect 只是 socket 連上，驗證成功才算 connected
     onConnect?.();
     expect(service.getStatus().connected).toBe(false);
 
@@ -743,7 +743,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
-  // UR：取 token 暫時性失敗（ircv3 quit、不自動重連）要斷線並排背景重試，
+  // 取 token 暫時性失敗（ircv3 quit、不自動重連）要斷線並排背景重試，
   // 不可停擺到有人登入或重啟
   it("onTokenFetchFailure disconnects and schedules retry (UR)", async () => {
     const service = new TwurpleChatService();
@@ -880,7 +880,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
-  // 第 6 輪審查 JP（JK regression）：A 逾時、B 共用 entry 成功，不送 PART
+  // A 逾時、B 共用 entry 成功，不送 PART
   it("shared pending join: timed-out caller does not PART after later caller succeeds (JK)", async () => {
     jest.useFakeTimers();
     try {
@@ -915,7 +915,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     }
   });
 
-  // 第 6 輪審查 JP（JA regression）：單一呼叫者逾時、晚到成功、未追蹤要 PART
+  // 單一呼叫者逾時、晚到成功、未追蹤要 PART
   it("late join success after timeout parts untracked channel (JA)", async () => {
     jest.useFakeTimers();
     try {
@@ -1033,7 +1033,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       expiresIn: 3600,
     });
 
-    // 第 6 輪審查 DP：info log 不帶 userId
+    // info log 不帶 userId
     expect(logger.info).toHaveBeenCalledWith(
       "Twurple Chat",
       expect.stringContaining("Token 已刷新")
@@ -1330,7 +1330,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       accessToken: "new-access-2",
     });
 
-    // WI（QUA-4）：refresh 缺失不再把初始化抓到的舊加密值寫回（可能蓋掉
+    // refresh 缺失不再把初始化抓到的舊加密值寫回（可能蓋掉
     // 較新的 token），統一 undefined 不覆寫；expiresAt 仍寫 null
     const updateManyCalls = (prisma.twitchToken.updateMany as jest.Mock).mock.calls;
     const written = updateManyCalls[updateManyCalls.length - 1][0].data;
@@ -1420,7 +1420,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     (service as any).channels.add("def");
     (service as any).setupEventHandlers();
 
-    // ZN：socket 連上不 rejoin，驗證成功才 rejoin
+    // socket 連上不 rejoin，驗證成功才 rejoin
     onConnect?.();
     for (let i = 0; i < 10; i++) await Promise.resolve();
     expect(join).not.toHaveBeenCalled();
@@ -1433,7 +1433,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
-  // XS：rejoinTrackedChannels 拆分前鎖定分散式取鎖/世代/stop 競態語意
+  // rejoinTrackedChannels 拆分前鎖定分散式取鎖/世代/stop 競態語意
   describe("rejoinTrackedChannels distributed locking (XS)", () => {
     const coordinator = distributedCoordinator as unknown as {
       isHeld: jest.Mock;
@@ -1544,7 +1544,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       await service.disconnect();
     });
 
-    // XY：join 後重新取鎖的 await 期間世代改變（disconnect/重連，新世代
+    // join 後重新取鎖的 await 期間世代改變（disconnect/重連，新世代
     // 已重新追蹤），舊流程不可刪新追蹤、不可對新 client 送 PART
     it("keeps channel and does not part when generation changes during post-join reacquire", async () => {
       const join = jest.fn().mockResolvedValue(undefined);
@@ -1565,7 +1565,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       await service.disconnect();
     });
 
-    // XY：重新取鎖成功但期間世代已變，同樣不可 PART/放鎖（新世代沿用）
+    // 重新取鎖成功但期間世代已變，同樣不可 PART/放鎖（新世代沿用）
     it("does not part or release when generation changes during successful post-join reacquire", async () => {
       const join = jest.fn().mockResolvedValue(undefined);
       const part = jest.fn();
@@ -1583,7 +1583,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       await service.disconnect();
     });
 
-    // XY：原本持有鎖、join 期間遺失、重新取鎖期間被 stop：
+    // 原本持有鎖、join 期間遺失、重新取鎖期間被 stop：
     // stop 看到未持有不會放鎖，reacquired 的鎖須由本流程放掉
     it("releases reacquired lock when channel stopped during post-join reacquire", async () => {
       const join = jest.fn().mockResolvedValue(undefined);
@@ -1602,7 +1602,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       await service.disconnect();
     });
 
-    // XY：join 前取鎖成功但期間世代已變，不可在新連線上送 JOIN、不放鎖
+    // join 前取鎖成功但期間世代已變，不可在新連線上送 JOIN、不放鎖
     it("does not join when generation changes during pre-join lock acquisition", async () => {
       const join = jest.fn().mockResolvedValue(undefined);
       const service = makeService(join);
@@ -1777,7 +1777,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("initialize logs error after exhausting retryable attempts", async () => {
     const service = new TwurpleChatService();
-    // YZ：只立即觸發短退避延遲；token 查詢的 30 秒 withTimeout
+    // 只立即觸發短退避延遲；token 查詢的 30 秒 withTimeout
     // timer 若也立即觸發，查詢會先逾時、走不到 initializeInternal。
     const realSetTimeout = global.setTimeout;
     const timeoutSpy = jest
@@ -1826,7 +1826,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
   it("initializeInternal passes null expiresIn and skips auto-join when no channel", async () => {
     const service = new TwurpleChatService();
-    // ZN：舊 ownChannelName 殘留也要清掉，驗證成功後不可 join 舊頻道
+    // 舊 ownChannelName 殘留也要清掉，驗證成功後不可 join 舊頻道
     (service as any).ownChannelName = "stale_channel";
     let onAuthSuccess: (() => void) | undefined;
     const fakeChatClient = {
@@ -1876,7 +1876,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     );
     expect((service as any).ownChannelName).toBeNull();
 
-    // ZN：真的觸發驗證成功，仍不可 join（無頻道）。
+    // 真的觸發驗證成功，仍不可 join（無頻道）。
     // 用微任務 flush：本檔有 fake timers 洩漏的既有測試，
     // setImmediate 在此會被 fake 擋住
     onAuthSuccess?.();
@@ -1949,7 +1949,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     await service.disconnect();
   });
 
-  // UO：同一表情在一則訊息出現多次要逐次計（emoteOffsets 位置陣列長度）
+  // 同一表情在一則訊息出現多次要逐次計（emoteOffsets 位置陣列長度）
   it("extractEmotes counts repeated occurrences of the same emote (UO)", async () => {
     const service = new TwurpleChatService();
     const emotes = (service as any).extractEmotes({
@@ -2011,7 +2011,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
 
     await service.disconnect();
 
-    // UM：disconnect 後 chatClient 清為 null，quit 以事前捕捉的 mock 驗證。
+    // disconnect 後 chatClient 清為 null，quit 以事前捕捉的 mock 驗證。
     expect(quit).toHaveBeenCalledTimes(1);
     expect((service as any).chatClient).toBeNull();
   });
@@ -2076,7 +2076,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     });
     (prisma.twitchToken.update as jest.Mock).mockResolvedValue(undefined);
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
-    // AAR：世代守衛讀列預設仍是 token-1 的 r1（各測試可覆寫）
+    // 世代守衛讀列預設仍是 token-1 的 r1（各測試可覆寫）
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
       status: "active",
       refreshToken: "r1",
@@ -2094,7 +2094,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
     await service.initialize();
 
-    // 第 6 輪審查 CN：連線成功即非不可用
+    // 連線成功即非不可用
     expect(service.isUnavailable()).toBe(false);
     expect(prisma.twitchToken.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2125,7 +2125,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await service.disconnect();
   });
 
-  // 第 6 輪審查 CI：未指定 bot 擁有者時不得借用任一登入者的 token。
+  // 未指定 bot 擁有者時不得借用任一登入者的 token。
   it("disables chat listening in production when TWITCH_CHAT_BOT_STREAMER_ID is unset", async () => {
     delete process.env.TWITCH_CHAT_BOT_STREAMER_ID;
     process.env.NODE_ENV = "production";
@@ -2133,12 +2133,12 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     process.env.TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN = "true";
     const service = new TwurpleChatService();
     const initSpy = jest.spyOn(service as any, "initializeInternal");
-    // 第 6 輪審查 CN：初始化前（啟動中）不算不可用，避免剛啟動誤報 degraded
+    // 初始化前（啟動中）不算不可用，避免剛啟動誤報 degraded
     expect(service.isUnavailable()).toBe(false);
 
     await service.initialize();
 
-    // 第 6 輪審查 CN：停用後回報不可用，/api/health 據此標 degraded
+    // 停用後回報不可用，/api/health 據此標 degraded
     expect(service.isUnavailable()).toBe(true);
     expect(prisma.twitchToken.findFirst).not.toHaveBeenCalled();
     expect(initSpy).not.toHaveBeenCalled();
@@ -2221,7 +2221,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await service.disconnect();
   });
 
-  // AAR：auth 失敗標記 superseded（別路徑已換新 pair）同一 id
+  // auth 失敗標記 superseded（別路徑已換新 pair）同一 id
   // 再選一次拿新 pair，不被 triedTokenIds 排除等 5 分鐘。
   it("reselects the same token once when the invalid mark is superseded (AAR)", async () => {
     const service = new TwurpleChatService();
@@ -2247,7 +2247,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await service.disconnect();
   });
 
-  // ABW：addUserForToken 逾時（底層未取消、可能已輪替 refresh 且
+  // addUserForToken 逾時（底層未取消、可能已輪替 refresh 且
   // 晚到成功）後同 token 重試拿 auth 400，不可當失效證據標 INVALID
   // （比照 ABS 歧義降級）；走既有退避重試，晚到 onRefresh 落庫後
   // 下一圈 pick 拿到新 pair 即可成功。
@@ -2275,7 +2275,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await service.disconnect();
   });
 
-  // ABW：歧義 auth 用完重試額度走既有收尾（排背景重試），不標
+  // 歧義 auth 用完重試額度走既有收尾（排背景重試），不標
   // INVALID、不誤印「請先登入」；收尾 error 只記分類不記原始 Error。
   it("ambiguous auth exhausting retries schedules retry without marking (ABW)", async () => {
     jest.useRealTimers(); // 前測 fake timers 未還原，退避 delay 需真 timer
@@ -2306,7 +2306,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await service.disconnect();
   });
 
-  // ABW：歧義記錄在實例層跨 initialize 存活（登入後 30 秒的
+  // 歧義記錄在實例層跨 initialize 存活（登入後 30 秒的
   // initialize 可能早於 5 分鐘背景重試），auth 錯誤不刷新記錄，
   // 滿 CHAT_RETRY_DELAY_MS 後單純 auth 錯誤照標 INVALID 收斂。
   it("ambiguous record survives across initialize and expires after 5 minutes (ABW)", async () => {
@@ -2354,7 +2354,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     }
   });
 
-  // ABW：Connect Timeout 屬連線階段、請求未送達，不算歧義；
+  // Connect Timeout 屬連線階段、請求未送達，不算歧義；
   // 其後 auth 錯誤照標 INVALID（歧義範圍只限 TimeoutError）。
   it("marks INVALID on auth error after Connect Timeout (ABW)", async () => {
     jest.useRealTimers(); // 前測 fake timers 未還原，退避 delay 需真 timer
@@ -2378,7 +2378,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await service.disconnect();
   });
 
-  // ABW：歧義記錄認 tokenId——token-1 逾時後換到 token-2 的
+  // 歧義記錄認 tokenId——token-1 逾時後換到 token-2 的
   // auth 錯誤照標 token-2，不被 token-1 的歧義遮蔽。
   it("ambiguous record does not shield a different token (ABW)", async () => {
     jest.useRealTimers(); // 前測 fake timers 未還原，退避 delay 需真 timer
@@ -2498,7 +2498,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     (prisma.twitchToken.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
 
     await service.initialize();
-    // XJ：onRefresh 回調改 void wrapper（Twurple 不 await），呼叫後等微任務完成
+    // onRefresh 回調改 void wrapper（Twurple 不 await），呼叫後等微任務完成
     void onRefresh!("user-1", {
       accessToken: "na",
       refreshToken: "nr",
@@ -2509,7 +2509,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await service.disconnect();
   });
 
-  // 第 6 輪審查 JP（JM regression）：onRefresh DB 失敗不外拋、只記 log
+  // onRefresh DB 失敗不外拋、只記 log
   it("onRefresh DB failure is caught and logged, not unhandled (JM)", async () => {
     const service = new TwurpleChatService();
     let onRefresh: ((userId: string, data: unknown) => Promise<void>) | undefined;
@@ -2528,7 +2528,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     );
 
     await service.initialize();
-    // XJ：onRefresh 回調改 void wrapper（Twurple 不 await），呼叫後等微任務完成
+    // onRefresh 回調改 void wrapper（Twurple 不 await），呼叫後等微任務完成
     void onRefresh!("user-1", {
       accessToken: "na",
       refreshToken: "nr",
@@ -2563,7 +2563,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
 
     const authError = new Error("invalid token");
     authError.name = "InvalidTokenError";
-    // XY：callback 改 void wrapper，await 只等同步段，需 flush 微任務
+    // callback 改 void wrapper，await 只等同步段，需 flush 微任務
     await onRefreshFailure!("user-1", authError);
     await new Promise((resolve) => setImmediate(resolve));
 
@@ -2603,7 +2603,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     });
 
     await service.initialize();
-    // ZN：驗證成功前未連線，成功後才 connected
+    // 驗證成功前未連線，成功後才 connected
     expect(service.getStatus().connected).toBe(false);
     onAuthSuccess?.();
     for (let i = 0; i < 10; i++) await Promise.resolve();
@@ -2629,7 +2629,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     await service.disconnect();
   });
 
-  // UU：TU 驗證失敗先 refresh——成功/未定論不可標 INVALID，確定失效才標，
+  // TU 驗證失敗先 refresh——成功/未定論不可標 INVALID，確定失效才標，
   // refresh 期間換 token 不可斷新 client。舊測試 findUnique 恆 null 只走到標 INVALID。
   describe("onAuthenticationFailure refresh-first branches (UU)", () => {
     const setup = async () => {
@@ -2719,7 +2719,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       await service.disconnect();
     });
 
-    // ZE：findUnique 永不返回時 30 秒逾時，handlingAuthFailure
+    // findUnique 永不返回時 30 秒逾時，handlingAuthFailure
     // 清除、照常斷線排重試，不標 INVALID。
     it("findUnique 永不返回：30 秒逾時後照常排重試 (ZE)", async () => {
       const { service, fire } = await setup();
@@ -2740,7 +2740,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       await service.disconnect();
     });
 
-    // ZE：markTokenInvalid 寫入永不返回時 30 秒逾時只 log 返回，
+    // markTokenInvalid 寫入永不返回時 30 秒逾時只 log 返回，
     // 不擋 auth 失敗換 token 迴圈。
     it("markTokenInvalid 永不返回：30 秒逾時返回 (ZE)", async () => {
       const service = new TwurpleChatService();
@@ -2766,7 +2766,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
       await service.disconnect();
     });
 
-    // ZE：登入先觸發 initialize 卡住時 server 看門狗會被解除，
+    // 登入先觸發 initialize 卡住時 server 看門狗會被解除，
     // initializing 超過 5 分鐘 isUnavailable 必須回 true。
     it("initializing 卡住超過 5 分鐘 isUnavailable 為 true (ZE)", async () => {
       const service = new TwurpleChatService();
@@ -2788,7 +2788,7 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
   });
 });
 
-// ADT（rescore-2 #1）：拆分前補鎖定測試——disconnect 有 client 時的
+// 拆分前補鎖定測試——disconnect 有 client 時的
 // 清理、舊 client 事件守衛、已連線且 token 有效時 initialize 直接返回，
 // 三條路徑原先無測試覆蓋，拆分漏搬也會全綠。
 describe("TwurpleChatService ADT split locking", () => {
@@ -2871,7 +2871,7 @@ describe("TwurpleChatService ADT split locking", () => {
     expect((service as any).retryTimer).toBeNull();
     await service.disconnect();
   });
-  // AET（#70）：Twurple join 逾時文案是唯一文案比對點（isIrcReplyTimeoutError），
+  // Twurple join 逾時文案是唯一文案比對點（isIrcReplyTimeoutError），
   // 套件升版改字時此測試紅燈，提醒更新相容層。
   it("Twurple 原始碼仍含 join 逾時文案 (AET #70)", async () => {
     const fs = await import("fs");

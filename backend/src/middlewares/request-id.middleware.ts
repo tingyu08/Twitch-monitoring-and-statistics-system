@@ -1,5 +1,5 @@
 /**
- * AEJ（rescore-2 #64）：request id middleware。
+ * request id middleware。
  *
  * - 上游帶 x-request-id 且通過格式驗證就透傳，否則產生 UUID。
  *   驗證擋 log injection（換行/控制字元）與過長 id 撐大 log

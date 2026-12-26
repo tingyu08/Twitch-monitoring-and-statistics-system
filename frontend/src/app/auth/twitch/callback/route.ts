@@ -4,17 +4,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveBackendOrigin } from "@/lib/server/backend-url";
 import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 
-// 第 6 輪審查 DB：交換 token 的上游 fetch 加逾時，後端卡住時不要讓登入頁無限等待
-// 第 6 輪審查 DC：原本 10 秒短於後端正常的慢路徑，慢登入會被提早 abort 而後端照跑完。
-// 第 6 輪審查 YQ 更正算式：後端慢路徑原本 token 交換 20 秒 + userinfo
+// 交換 token 的上游 fetch 加逾時，後端卡住時不要讓登入頁無限等待
+// 原本 10 秒短於後端正常的慢路徑，慢登入會被提早 abort 而後端照跑完。
+// 更正算式：後端慢路徑原本 token 交換 20 秒 + userinfo
 // 20 秒 x 最多 3 次加退避約 61 秒，再加 DB 寫入最壞約 21 秒，可超過 75 秒。
-// AEY（rescore-2 #69）：改收緊後端而非放寬前端——登入 OAuth 總預算
+// 改收緊後端而非放寬前端——登入 OAuth 總預算
 // 35 秒（auth.service LOGIN_OAUTH_DEADLINE_MS），35 + 21 = 56 秒，
 // 一般情況下 60 秒代理也放得下，前端預設維持 75 秒。調高前仍須先
 // 確認 Vercel 函式上限與 VPS 反向代理逾時（皆未確認，見
 // docs/technical/pending-decisions.md）。
 // 可用 server-only env AUTH_EXCHANGE_TIMEOUT_MS 調整，須為 1000..300000 的整數
-//（第 6 輪審查 ABL：小數會讓 AbortSignal.timeout 同步丟 RangeError、
+//（：小數會讓 AbortSignal.timeout 同步丟 RangeError、
 // 過大值超 timer 上限溢位、把秒當毫秒的極小值會讓交換必逾時；
 // 非法值記 warn 退回預設，未設或純空白視同未設、不 warn）。
 const DEFAULT_EXCHANGE_TIMEOUT_MS = 75_000;
@@ -39,7 +39,7 @@ function resolveExchangeTimeoutMs(): number {
   return DEFAULT_EXCHANGE_TIMEOUT_MS;
 }
 
-// 第 6 輪審查 EA：error / error_description 是未驗證的 query，原樣寫 log 可注入 CR/LF
+// error / error_description 是未驗證的 query，原樣寫 log 可注入 CR/LF
 // 偽造 log 行，原樣拼進 redirect 也可夾帶額外 query（與後端 DW O1 同一做法）。
 // error 只接受 OAuth 標準錯誤碼白名單，其餘一律歸為 unknown_error。
 const OAUTH_CALLBACK_ERROR_CODES = new Set([
@@ -68,7 +68,7 @@ function sanitizeOAuthErrorDescription(value: string | null): string {
 }
 
 /**
- * 第 6 輪審查 VH：後端 exchange 限流原本以 Vercel 共用 egress IP 計數，
+ * 後端 exchange 限流原本以 Vercel 共用 egress IP 計數，
  * 匿名者自填 state 反覆打 callback 可耗盡共用額度擋正常登入。設定
  * server-only 共用密鑰 EXCHANGE_CLIENT_IP_SECRET（與後端相同）時，
  * 把客戶端 IP 連同 HMAC 簽章傳給後端，後端驗簽後以客戶端 IP 計數。
@@ -91,7 +91,7 @@ function exchangeClientIpHeaders(request: NextRequest): Record<string, string> {
   };
 }
 
-// 第 6 輪審查 ABL：終局 redirect 統一帶 no-store；clearState 為真時一併清
+// 終局 redirect 統一帶 no-store；clearState 為真時一併清
 // twitch_auth_state，避免同一 state 在 5 分鐘有效期內被重用。只在 callback
 // 的 state 與 cookie 相符（該登入流程的終局）時清：mismatch 時清掉會連帶
 // 弄死另一分頁進行中的登入（其 state 已覆寫 cookie），且無安全收益。
@@ -103,7 +103,7 @@ function finalizeRedirect(response: NextResponse, clearState: boolean): NextResp
   return response;
 }
 
-// 第 6 輪審查 ABL：後端回 200 但缺 token 時不可把 undefined 寫進 cookie
+// 後端回 200 但缺 token 時不可把 undefined 寫進 cookie
 // 導向 dashboard；只記有無、不記 token 值。
 function parseExchangeTokens(body: unknown): { accessToken: string; refreshToken: string } | null {
   const record =
@@ -122,18 +122,18 @@ function parseExchangeTokens(body: unknown): { accessToken: string; refreshToken
   return { accessToken: accessToken as string, refreshToken: refreshToken as string };
 }
 
-// 第 6 輪審查 ABG：交換失敗分流抽出，GET complexity 21 降回基準內，行為逐字不變
+// 交換失敗分流抽出，GET complexity 21 降回基準內，行為逐字不變
 async function exchangeFailureRedirect(
   request: NextRequest,
   exchangeResponse: Response
 ): Promise<NextResponse> {
-  // 第 6 輪審查 CN：後端以 400 INVALID_GRANT 表示 code 無效/過期/已使用，
+  // 後端以 400 INVALID_GRANT 表示 code 無效/過期/已使用，
   // 導回首頁提示重新登入，不當成伺服器錯誤。
-  // 第 6 輪審查 ZH：409 ACCOUNT_STATE_CHANGED 為登入途中帳號狀態改變
+  // 409 ACCOUNT_STATE_CHANGED 為登入途中帳號狀態改變
   // （登入與刪帳競態），專屬提示重新登入，不落通用 exchange_failed
   // 「登入逾時或失敗」。兩分支都明寫 status，status 與 code 雙重吻合
   // 才分流（409 帶 INVALID_GRANT、400 帶 ACCOUNT_STATE_CHANGED 皆不分流）。
-  // ABL：進到這裡 state 已驗證相符，終局 redirect 一律清 state cookie。
+  // 進到這裡 state 已驗證相符，終局 redirect 一律清 state cookie。
   if (exchangeResponse.status === 400 || exchangeResponse.status === 409) {
     const body = (await exchangeResponse.json().catch(() => null)) as {
       code?: unknown;
@@ -171,13 +171,13 @@ export async function GET(request: NextRequest) {
   const state = searchParams.get("state"); // 必須傳遞 state 用於 CSRF 驗證
   const errorDescription = searchParams.get("error_description");
   const storedState = request.cookies.get("twitch_auth_state")?.value;
-  // ABL：state 相符代表這是該登入流程的終局，redirect 時清 state cookie；
+  // state 相符代表這是該登入流程的終局，redirect 時清 state cookie；
   // 不相符不清，避免弄死另一分頁進行中的登入。
   const stateMatches = Boolean(state) && state === storedState;
 
   // 1. 處理 Twitch 回傳的錯誤
   if (error) {
-    // 第 6 輪審查 EA：error 走白名單、description 去控制字元並截短，redirect 用 searchParams 編碼
+    // error 走白名單、description 去控制字元並截短，redirect 用 searchParams 編碼
     const reason = normalizeOAuthCallbackError(error);
     const description = sanitizeOAuthErrorDescription(errorDescription);
     console.error(`[Auth Callback] Twitch Error: ${reason} - ${description}`);
@@ -203,7 +203,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  // ABL：catch 的 log 標失敗階段，連不上後端（請求未送達）與讀 body 中斷
+  // catch 的 log 標失敗階段，連不上後端（請求未送達）與讀 body 中斷
   // （後端可能已完成登入、code 已消耗）處置不同，不可都誤標建 redirect 失敗。
   let stage:
     | "resolve_backend_origin"
@@ -239,7 +239,7 @@ export async function GET(request: NextRequest) {
 
     if (!exchangeResponse.ok) {
       stage = "exchange_failure_redirect";
-      // 第 6 輪審查 ABG：await 不可省，helper 內 throw（如 redirect 建構失敗）
+      // await 不可省，helper 內 throw（如 redirect 建構失敗）
       // 須落入下方 catch 的 server_error，不 await 會繞過 catch 直接拋出 handler
       return await exchangeFailureRedirect(request, exchangeResponse);
     }
@@ -277,7 +277,7 @@ export async function GET(request: NextRequest) {
 
     return finalizeRedirect(response, true);
   } catch (err) {
-    // 第 6 輪審查 DB：交換逾時視為交換失敗，導回首頁顯示對應提示
+    // 交換逾時視為交換失敗，導回首頁顯示對應提示
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
       console.error("[Auth Callback] Token exchange timed out");
       return finalizeRedirect(

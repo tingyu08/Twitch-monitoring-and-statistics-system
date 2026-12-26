@@ -14,7 +14,7 @@ jest.mock("dotenv", () => ({ config: jest.fn() }));
 // Keep a snapshot of the original env so we can restore it after each test.
 const ORIGINAL_ENV = { ...process.env };
 
-// 第 6 輪審查 EN：production 需 32-byte base64 且非 repo 公開金鑰。
+// production 需 32-byte base64 且非 repo 公開金鑰。
 const STRONG_ENC_KEY = Buffer.from("Zq8#nR2!vL6@tW0$xC4%bM9^hJ3&kP7*").toString("base64");
 // 已知公開金鑰從來源讀取，不在測試內重抄：setupTests.ts 設定值與 .env.test.example 範例值。
 const SETUP_TESTS_ENC_KEY = ORIGINAL_ENV.VIEWER_TOKEN_ENCRYPTION_KEY as string;
@@ -214,7 +214,7 @@ describe("env - development environment (NODE_ENV=development)", () => {
       });
     }).toThrow("VIEWER_TOKEN_ENCRYPTION_KEY");
 
-    // 第 6 輪審查 EN：缺金鑰錯誤訊息改提示 openssl，不附具體金鑰
+    // 缺金鑰錯誤訊息改提示 openssl，不附具體金鑰
     expect(() => {
       loadEnvModule({ NODE_ENV: "development", VIEWER_TOKEN_ENCRYPTION_KEY: undefined });
     }).toThrow("openssl rand -base64 32");
@@ -261,7 +261,7 @@ describe("env - development environment (NODE_ENV=development)", () => {
 // Tests: production environment (NODE_ENV=production)
 // ─────────────────────────────────────────────────────────────────────────────
 describe("env - production environment (NODE_ENV=production)", () => {
-  // 第 6 輪審查 EH：production 需 >=32 字元且非佔位值
+  // production 需 >=32 字元且非佔位值
   const STRONG_JWT_SECRET = "k3Jv9qR2xT8mW4nZ7bL1cF6hP0sD5gY2";
   it("throws when FRONTEND_URL is missing in production (L4)", () => {
     expect(() => {
@@ -290,7 +290,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
     expect(env.frontendOrigin).toBe("https://dashboard.example.com");
   });
 
-  // 第 6 輪審查 DI：尾斜線/路徑正規化成 origin，供 CORS 與 redirect 共用。
+  // 尾斜線/路徑正規化成 origin，供 CORS 與 redirect 共用。
   it("normalizes FRONTEND_URL with trailing slash into frontendOrigin (DI)", () => {
     const { env } = loadEnvModule({
       NODE_ENV: "production",
@@ -317,7 +317,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
     }).toThrow();
   });
 
-  // 第 6 輪審查 EH：APP_JWT_SECRET 強度檢查
+  // APP_JWT_SECRET 強度檢查
   const prodBase = {
     NODE_ENV: "production",
     TWITCH_CLIENT_ID: "cid",
@@ -353,7 +353,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
     jest.restoreAllMocks();
   });
 
-  // 第 6 輪審查 EN：VIEWER_TOKEN_ENCRYPTION_KEY 長度與已知金鑰檢查
+  // VIEWER_TOKEN_ENCRYPTION_KEY 長度與已知金鑰檢查
   const prodWithJwt = { ...prodBase, APP_JWT_SECRET: STRONG_JWT_SECRET };
 
   it("accepts a random 32-byte base64 encryption key in production (EN)", () => {
@@ -398,7 +398,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
     expect(error?.message).not.toContain(ENV_TEST_EXAMPLE_ENC_KEY);
   });
 
-  // 第 6 輪審查 EQ：EVENTSUB_SECRET 有設時需 >=32 字元且非範本佔位值
+  // EVENTSUB_SECRET 有設時需 >=32 字元且非範本佔位值
   const STRONG_EVENTSUB_SECRET = "a7f3c9e1b5d2048f6e9a1c3b7d5f2e08";
 
   it("allows EVENTSUB_SECRET to be unset or empty in production (EQ)", () => {
@@ -446,7 +446,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
     jest.restoreAllMocks();
   });
 
-  // 第 6 輪審查 VR（SEC-5）：exchange 共用密鑰未設只 warn 不擋啟動，
+  // exchange 共用密鑰未設只 warn 不擋啟動，
   // 有設時比照 EVENTSUB_SECRET 檢查長度與佔位值。
   const STRONG_EXCHANGE_SECRET = "Zq8nR2vL6tW0xC4bM9hJ3kP7sD5fG1aB2";
 
@@ -527,7 +527,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
   });
 });
 
-// WA（ARC-5）：env.ts 載入時驗證 env-schema 宣告的變數。
+// env.ts 載入時驗證 env-schema 宣告的變數。
 describe("env - env-schema validation at load (WA)", () => {
   it("throws at startup when a strict var is invalid", () => {
     expect(() =>

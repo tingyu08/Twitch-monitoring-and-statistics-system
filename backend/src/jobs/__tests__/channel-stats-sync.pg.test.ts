@@ -1,5 +1,5 @@
 /**
- * AEQ（rescore-2 #57）：channel_daily_stats 為只寫不讀彙總，已停寫。
+ * channel_daily_stats 為只寫不讀彙總，已停寫。
  * 本 pg 測試驗 execute() 不再建/更新該表（既有列原封不動，含訂閱欄位；
  * 刪表待下一批部署，見 prisma/migrations/README.md）。
  * TEST_POSTGRES_URL 未設時整檔 skip（CI 已設）。

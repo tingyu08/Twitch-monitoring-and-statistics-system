@@ -1,5 +1,5 @@
 /**
- * AER（rescore-2 #60）：心跳 WAL append/復原/快照重寫。
+ * 心跳 WAL append/復原/快照重寫。
  * 路徑由 setupTests 指到每 worker 暫存檔。
  */
 import { appendFileSync, existsSync, readFileSync } from "fs";

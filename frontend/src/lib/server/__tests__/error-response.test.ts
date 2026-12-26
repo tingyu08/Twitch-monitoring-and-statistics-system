@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * 第 6 輪審查 XW：型別化錯誤回應 helper。用真 NextResponse 驗 body/status/
+ * 型別化錯誤回應 helper。用真 NextResponse 驗 body/status/
  * headers 與 cookies 可變性（logout 清 cookie 依賴）；型別約束以
  * @ts-expect-error 鎖定——若登記表/品牌型別被放寬成 string，tsc 會因
  * expect-error 未觸發而紅。

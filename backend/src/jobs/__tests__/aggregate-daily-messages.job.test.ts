@@ -47,7 +47,7 @@ type MockTx = {
 function createMockTx(): MockTx {
   return {
     $executeRaw: jest.fn().mockResolvedValue(0),
-    // OT：依 SQL 區分 advisory lock 與 FOR SHARE 鎖查詢回傳形狀
+    // 依 SQL 區分 advisory lock 與 FOR SHARE 鎖查詢回傳形狀
     $queryRaw: jest.fn(async (sqlArgs: unknown[]) => {
       const strings = sqlArgs[0] as unknown as { join: (sep: string) => string };
       if (strings.join(" ").includes("FOR SHARE")) {
@@ -64,7 +64,7 @@ function createMockTx(): MockTx {
 
 /**
  * 從 Prisma.sql identity mock 的呼叫參數中取出所有日期值。
- * 第 4 輪審查 AE：replaceDay 改傳 UTC 字串參數（YYYY-MM-DD HH:MM:SS）::timestamp，
+ * replaceDay 改傳 UTC 字串參數（YYYY-MM-DD HH:MM:SS）::timestamp，
  * 不再傳 Date，兩種都要解析。
  */
 function collectDates(calls: unknown[][]): Date[] {
@@ -147,7 +147,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(sqlTexts.filter((sql) => sql.includes("INSERT INTO")).length).toBe(2);
     // 不再用 DATE() 從 timestamp 推算日期，也不做 increment 累加
     expect(sqlTexts.join(" ")).not.toContain("DATE(");
-    // 第 4 輪審查 Z/AE：日期參數用 ::timestamp，不依賴 session TimeZone
+    // Z/AE：日期參數用 ::timestamp，不依賴 session TimeZone
     expect(sqlTexts.join(" ")).toContain("::timestamp");
     expect(sqlTexts.join(" ")).not.toContain("::timestamptz");
     expect(sqlTexts.join(" ")).not.toContain('viewer_channel_message_daily_aggs."totalMessages" +');
@@ -169,7 +169,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(upsertCalls[1][0].update.value).toBe("2026-12-11T00:00:00.000Z");
   });
 
-  // 第 6 輪審查 OQ：先 FOR SHARE 鎖 viewers 再 DELETE agg，鎖序與清除/刪帳一致
+  // 先 FOR SHARE 鎖 viewers 再 DELETE agg，鎖序與清除/刪帳一致
   it("locks viewers FOR SHARE before deleting agg rows (OQ)", async () => {
     watermarkValue = "2026-12-09T00:00:00.000Z";
 
@@ -189,7 +189,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(mockTx.$queryRaw.mock.invocationCallOrder[shareIdx]).toBeLessThan(firstDeleteOrder);
   });
 
-  // 第 6 輪審查 OT：匿名化 viewer 必須被 JS filter 擋在 INSERT 外
+  // 匿名化 viewer 必須被 JS filter 擋在 INSERT 外
   it("excludes anonymized viewers from the INSERT (OT)", async () => {
     watermarkValue = "2026-12-09T00:00:00.000Z";
 
@@ -275,12 +275,12 @@ describe("aggregateDailyMessages (replace 模式)", () => {
 
     expect(mockTx.$executeRaw).not.toHaveBeenCalled();
     expect(mockTx.systemSetting.upsert).not.toHaveBeenCalled();
-    // WV：拿不到鎖 incomplete，整輪 partial 不可假成功
+    // 拿不到鎖 incomplete，整輪 partial 不可假成功
     expect(jobEntry("aggregate-daily-messages")?.lastOutcome).toBe("partial");
     expect(jobEntry("aggregate-daily-messages")?.lastSucceeded).toBe(0);
   });
 
-  // VY（PERF-2）：diff 一致就整日跳過，不 DELETE/INSERT、不鎖 viewer，
+  // diff 一致就整日跳過，不 DELETE/INSERT、不鎖 viewer，
   // updatedAt 不被每小時重檢刷新
   it("skips writes entirely when the daily diff shows no mismatch (VY)", async () => {
     watermarkValue = "2026-12-09T00:00:00.000Z";
@@ -302,7 +302,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(mockTx.systemSetting.upsert).toHaveBeenCalledTimes(2);
   });
 
-  // VY：水印已達最新已關閉日結束時，recheck 不重寫水印（空更新防護）
+  // 水印已達最新已關閉日結束時，recheck 不重寫水印（空更新防護）
   it("does not rewrite an up-to-date watermark on recheck days (VY)", async () => {
     watermarkValue = "2026-12-11T00:00:00.000Z";
 
@@ -311,7 +311,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(mockTx.systemSetting.upsert).not.toHaveBeenCalled();
   });
 
-  // VY：水印指向未來必須寫回自癒，不能被空更新防護卡住
+  // 水印指向未來必須寫回自癒，不能被空更新防護卡住
   it("rewrites a future watermark instead of getting stuck (VY)", async () => {
     watermarkValue = "2027-06-01T00:00:00.000Z";
 
@@ -322,7 +322,7 @@ describe("aggregateDailyMessages (replace 模式)", () => {
     expect(upsertCalls[upsertCalls.length - 1][0].update.value).toBe("2026-12-11T00:00:00.000Z");
   });
 
-  // VY：diff 回傳異常（非 false）走修正路徑，寧可多寫不可漏修
+  // diff 回傳異常（非 false）走修正路徑，寧可多寫不可漏修
   it("falls back to rewriting when the diff result is abnormal (VY)", async () => {
     watermarkValue = "2026-12-09T00:00:00.000Z";
     mockTx.$queryRaw.mockImplementation(async (sqlArgs: unknown[]) => {

@@ -92,7 +92,7 @@ export async function collectLiveStreams(
  * 獲取所有需要監控的頻道
  */
 export async function getActiveChannels(): Promise<MonitoredChannel[]> {
-  // YL：唯讀查詢加逾時（見 JOB_STUCK_MS 註解）
+  // 唯讀查詢加逾時（見 JOB_STUCK_MS 註解）
   const channels = await withTimeout(
     prisma.channel.findMany({
       where: { isMonitored: true },
@@ -127,7 +127,7 @@ export async function getActiveChannels(): Promise<MonitoredChannel[]> {
  * 會處理 429 排隊）；重試仍失敗時，該批頻道會列入 failedChannelIds，
  * 由呼叫端跳過（保持原狀態），絕對不能當成離線處理。
  *
- * YR：批次間與重試前檢查逾時旗標——每批失敗約 31 秒（Helix 15 秒
+ * 批次間與重試前檢查逾時旗標——每批失敗約 31 秒（Helix 15 秒
  * 逾時 + 1 秒 + 重試 15 秒），不檢查時約 8 個失敗批次就超 4 分鐘
  * 逾時、逼近 4.5 分鐘看門狗。逾時後抓到的資料本來就不會被處理，
  * 直接截斷（truncated）由 doExecute 結算；重試前已逾時者該批計
@@ -169,7 +169,7 @@ async function fetchStreamStatuses(
 
   // 分批查詢 (每批最多 100 個)
   for (let i = 0; i < twitchChannelIds.length; i += MAX_CHANNELS_PER_BATCH) {
-    // YR：批次間逾時檢查，剩餘批次不再抓（見上方說明）
+    // 批次間逾時檢查，剩餘批次不再抓（見上方說明）
     if (isTimedOut()) {
       truncated = true;
       break;
@@ -184,7 +184,7 @@ async function fetchStreamStatuses(
       let retryAbandoned = false;
       try {
         await new Promise((resolve) => setTimeout(resolve, 1000));
-        // YR：等待期間已逾時就放棄重試，該批計 failed（見上方說明）
+        // 等待期間已逾時就放棄重試，該批計 failed（見上方說明）
         if (isTimedOut()) {
           retryAbandoned = true;
           throw error;

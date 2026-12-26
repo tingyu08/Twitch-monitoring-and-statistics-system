@@ -8,7 +8,7 @@ import { isNonRetryableError } from "./non-retryable-error";
 import { getBullMQConnectionOptions } from "./redis-client";
 import { withTimeout } from "./timeout.utils";
 
-// ZF：producer（Queue）連線指令逾時。主快取 client 是 2 秒；
+// producer（Queue）連線指令逾時。主快取 client 是 2 秒；
 // 入列路徑序列跑 getJobCounts+add，前端預設 15 秒中止，
 // 5 秒使最壞約 10 秒仍回得了錯誤；cron 序列入列每台失敗
 // 耗一次逾時，5 秒約 240 台才撞 sync-subscriptions 20 分看門狗。
@@ -17,7 +17,7 @@ import { withTimeout } from "./timeout.utils";
 // 會誤殺；Worker 非阻塞連線完成回寫逾時結果不明、可能觸發
 // 重跑改重試語意，同樣不設，靠 oldestActiveMs 告警覆蓋。
 const PRODUCER_COMMAND_TIMEOUT_MS = 5000;
-// ZF：Redis 從啟動就連不上時，BullMQ 先等 ready 才送指令，
+// Redis 從啟動就連不上時，BullMQ 先等 ready 才送指令，
 // commandTimeout 與 enableOfflineQueue:false 都救不了（實測
 // getJobCounts 無限等）。add/getStatus 前先等 ready 並設上限；
 // 連上後 waitUntilReady 立即 resolve，閘門逾時不毒化連線，
@@ -41,7 +41,7 @@ export interface QueueStatus {
   failed?: number;
   oldestWaitingMs?: number;
   /**
-   * ZF：最久 active job 已執行毫秒（無 active 為 0）。processor
+   * 最久 active job 已執行毫秒（無 active 為 0）。processor
    * 卡住但 process 活著時 BullMQ lock 持續續約、stalled 偵測
    * 抓不到，waiting 年齡在無人排隊時也不告警——active 年齡是
    * 這種卡住唯一可見訊號。
@@ -114,7 +114,7 @@ export function percentile(values: number[], ratio: number): number {
 
 export class MemoryQueueAdapter<T> implements QueueAdapter<T> {
   private readonly queue: MemoryQueue<T>;
-  // ZF：進行中 processor 的開始時間（oldestActiveMs 用）。
+  // 進行中 processor 的開始時間（oldestActiveMs 用）。
   // MemoryQueue 本身不暴露 active 年齡，adapter 包一層追蹤，
   // 不必動 memory-queue.ts。waiting 年齡此模式仍無（殘餘）。
   private readonly activeStartedAt = new Map<number, number>();
@@ -179,7 +179,7 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
     private readonly connection: RedisOptions
   ) {
     this.queue = new Queue<T, unknown, string>(config.queueName, {
-      // ZF：commandTimeout 只加 producer 連線（見檔頭常數註解）；
+      // commandTimeout 只加 producer 連線（見檔頭常數註解）；
       // Worker 展開 this.connection 原始選項，不繼承此值。
       connection: { ...connection, commandTimeout: PRODUCER_COMMAND_TIMEOUT_MS },
       defaultJobOptions: {
@@ -231,7 +231,7 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
     this.worker.on("failed", (job: { id?: string } | undefined, error: unknown) => {
       logger.error(config.logName, `Job failed: ${job?.id || "unknown"}`, error);
     });
-    // ZF：stalled 只記 warn 不改預設（lockDuration/stalledInterval
+    // stalled 只記 warn 不改預設（lockDuration/stalledInterval
     // 30 秒、maxStalledCount 1）。lock 由獨立 timer 續約，processor
     // 卡住但 process 活著時不會 stalled；stalled 代表 process 死亡/
     // event loop 阻塞/Redis 斷線致 lock 過期，job 已被移回 waiting
@@ -248,7 +248,7 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
   }
 
   /**
-   * ZF：等 Queue 連線 ready 並設上限（見 READY_GATE_TIMEOUT_MS
+   * 等 Queue 連線 ready 並設上限（見 READY_GATE_TIMEOUT_MS
    * 註解）。逾時 throw TimeoutError，呼叫端比照連線錯誤處理；
    * 指令尚未送出，不會有「逾時但其實已入列」的不確定性。
    */
@@ -334,7 +334,7 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
         ? Date.now() - Math.min(...waitingJobs.map((job) => job.timestamp || Date.now()))
         : 0;
 
-    // ZF：active 年齡只在有 active 時多查一次（processedOn 為
+    // active 年齡只在有 active 時多查一次（processedOn 為
     // 本次嘗試開始時間，重試會更新）。涵蓋其他實例的 worker。
     let oldestActiveMs = 0;
     if (processing > 0) {

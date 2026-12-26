@@ -1,7 +1,6 @@
 #!/bin/sh
-# 第 6 輪審查 WY：release_tar.sh 的 shell 測試。
+# release_tar.sh 的 shell 測試。
 # 執行：sh deploy/vps/__tests__/release_tar.test.sh
-#
 # 真 repo 斷言必要檔案、REVISION、無 deploy/ 與 symlink；backend/exports
 # 在真 repo 未被追蹤（斷言「不含」是空測），改在暫存 fixture repo 提交
 # backend/exports 與 frontend/src 後跑複製過去的腳本驗排除。

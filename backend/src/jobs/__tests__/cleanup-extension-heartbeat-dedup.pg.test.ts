@@ -1,6 +1,6 @@
 /**
  * Heartbeat dedup 清理 SQL 的真 PostgreSQL 整合測試
- * （第 6 輪審查 VZ / rescore TEST-4）。
+ * 。
  *
  * 單元測試 mock 掉 prisma，驗證不到 DELETE 本身（欄位、邊界、分批）；
  * 這支在 TEST_POSTGRES_URL 有設定時才執行（CI 已設 postgres service），

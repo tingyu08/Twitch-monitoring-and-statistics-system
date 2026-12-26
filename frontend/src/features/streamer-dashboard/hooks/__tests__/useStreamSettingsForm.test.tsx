@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WE（TYP-2）：舊模板 title/language 可為 null（後端
+ * 舊模板 title/language 可為 null（後端
  * TemplateResponse 為 string | null）。套用 null title 模板不得丟錯，
  * 且 null 語意是「未指定標題」——保留目前標題、不觸發空白標題停用
  * 儲存，儲存時也不送 title。

@@ -63,7 +63,7 @@ describe("ChatListenerManager", () => {
     expect((manager as any).healthCheckInterval).toBeNull();
   });
 
-  // MC：協調器啟動失敗不擋 CLM 啟動，退避後重試成功
+  // 協調器啟動失敗不擋 CLM 啟動，退避後重試成功
   it("retries coordinator start after failure without blocking start", async () => {
     const previousMode = process.env.ENABLE_DISTRIBUTED_MODE;
     try {
@@ -218,7 +218,7 @@ describe("ChatListenerManager", () => {
     expect(twurpleChatService.joinChannel).toHaveBeenCalledWith("new-channel");
   });
 
-  // 第 6 輪審查 KB（JT regression）：只剩 1 名額時並行兩頻道只有一個 join
+  // 只剩 1 名額時並行兩頻道只有一個 join
   it("concurrent requestListen respects reserved slots (JT)", async () => {
     for (let i = 0; i < 79; i += 1) {
       (manager as any).channels.set(`c${i}`, {
@@ -373,7 +373,7 @@ describe("ChatListenerManager", () => {
     );
   });
 
-  // 第 6 輪審查 IB（HW regression）：join 飛行中 stop 排隊，join 完成後必須離開
+  // join 飛行中 stop 排隊，join 完成後必須離開
   it("stop queued during pending join still leaves channel (HW/IB)", async () => {
     let resolveJoin: (v: boolean) => void = () => undefined;
     (twurpleChatService.joinChannel as jest.Mock).mockImplementationOnce(
@@ -395,7 +395,7 @@ describe("ChatListenerManager", () => {
     expect((manager as any).channels.has("race-chan")).toBe(false);
   });
 
-  // 第 6 輪審查 IB：條件式停止被新的 isLive 擋下
+  // 條件式停止被新的 isLive 擋下
   it("health check does not stop channel that went live while queued (IB)", async () => {
     await manager.requestListen("back-live", { isLive: false });
     const old = new Date(Date.now() - 31 * 60 * 1000);
@@ -514,7 +514,7 @@ describe("ChatListenerManager", () => {
     }
   });
 
-  // XA：分散式模式 rejoin 分支（已在 channels 但未 joined）先補覆蓋再拆分
+  // 分散式模式 rejoin 分支（已在 channels 但未 joined）先補覆蓋再拆分
   describe("distributed rejoin of existing channel", () => {
     function setupDistributedRejoin() {
       const previousMode = process.env.ENABLE_DISTRIBUTED_MODE;
@@ -604,7 +604,7 @@ describe("ChatListenerManager", () => {
       }
     });
 
-    // ZN：rejoin 期間鎖被 releaseAll 放掉，join 後複查取不到就離開刪 map
+    // rejoin 期間鎖被 releaseAll 放掉，join 後複查取不到就離開刪 map
     it("leaves and drops channel when lock lost during rejoin (ZN)", async () => {
       const ctx = setupDistributedRejoin();
       try {
@@ -638,7 +638,7 @@ describe("ChatListenerManager", () => {
       }
     });
   });
-  // ZN：新頻道 join 期間鎖被 releaseAll 放掉，join 後複查取不到就離開
+  // 新頻道 join 期間鎖被 releaseAll 放掉，join 後複查取不到就離開
   describe("distributed requestListen post-join lock recheck (ZN)", () => {
     it("leaves without tracking when lock lost during join", async () => {
       const previousMode = process.env.ENABLE_DISTRIBUTED_MODE;

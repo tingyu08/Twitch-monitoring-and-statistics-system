@@ -9,7 +9,7 @@ jest.mock("../logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-// 第 6 輪審查 BZ：門檻改看 heapUsed；rss 固定 600MB 證明 RSS 不再觸發
+// 門檻改看 heapUsed；rss 固定 600MB 證明 RSS 不再觸發
 function mockMemoryUsage(heapUsedMB: number) {
   return jest.spyOn(process, "memoryUsage").mockReturnValue({
     rss: 600 * 1024 * 1024,

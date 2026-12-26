@@ -60,7 +60,7 @@ healthRoutes.get("/ping", (_req: Request, res: Response) => {
  */
 healthRoutes.get("/", async (_req: Request, res: Response) => {
   try {
-    // 快取/single-flight/查詢在 health.service（AAC）；快取內的
+    // 快取/single-flight/查詢在 health.service；快取內的
     // 失敗以回傳值表示、不 throw，新鮮失敗才進 catch 記 log。
     const result = await checkDbHealthWithCache();
 
@@ -121,7 +121,7 @@ healthRoutes.get(
       try {
         await runDbCheck();
       } catch (error) {
-        // ZW：補 log 分辨逾時/池滿/拒絕連線/pending migration，
+        // 補 log 分辨逾時/池滿/拒絕連線/pending migration，
         // 舊版 catch 完全無聲
         logger.warn("Health", "詳細健康檢查資料庫檢查失敗", error);
         dbStatus = "unhealthy";
@@ -137,7 +137,7 @@ healthRoutes.get(
       // 4. 系統資訊
       const memUsage = process.memoryUsage();
 
-      // VU（ERR-2）：背景 job 最近一次結果。以前 job 失敗算成功，
+      // 背景 job 最近一次結果。以前 job 失敗算成功，
       // Twitch 全掛時快照仍顯示正常；現在 failure 降 degraded。
       // partial 只反映在 components.jobs.status，不降整體——否則
       // 一個頻道逾時就讓 health 黃燈到下一輪（sync-videos 6 小時）。
@@ -162,7 +162,7 @@ healthRoutes.get(
       // 5. 快取統計
       const cacheStats = cacheManager.getStats();
 
-      // 記憶體警告檢查（WI/ARC-7：門檻與 admin performance health 統一
+      // 記憶體警告檢查（門檻與 admin performance health 統一
       // 走 resolveHeapThresholdsMB，不再寫死 400/300；僅供回應判讀，
       // 不影響整體 status，jobs 區塊不動）
       const heapUsedMB = memUsage.heapUsed / 1024 / 1024;
@@ -199,7 +199,7 @@ healthRoutes.get(
             status: isStartupDegraded() ? "degraded" : "healthy",
             failedComponents: getFailedStartupComponents(),
           },
-          // VU（ERR-2）：job 最近一次結果與熔斷器狀態。
+          // job 最近一次結果與熔斷器狀態。
           // lastError 只含 name/code/statusCode，不含 message（可能
           // 帶 DB 主機或 client_secret，見 job-status.ts）。
           jobs: {
@@ -222,7 +222,7 @@ healthRoutes.get(
         },
       });
     } catch (err) {
-      // VU（ERR-3）：不回傳 err.message（Prisma/Twurple 訊息可能帶
+      // 不回傳 err.message（Prisma/Twurple 訊息可能帶
       // 主機或 secret），與基本健康檢查同一原則；細節只寫 log。
       logger.error("Health", "詳細健康檢查失敗", err);
       res.status(500).json({
@@ -277,7 +277,7 @@ healthRoutes.get(
   noCache,
   async (_req: Request, res: Response) => {
     try {
-      // ZW：循序 await（非 Promise.all）——第一支逾時/失敗就
+      // 循序 await（非 Promise.all）——第一支逾時/失敗就
       // 不送第二支，DB 全卡死時只放棄一條池連線（ZN「逾時跳過
       // 其餘段避免占池」同一原則）；兩支各 5 秒逾時見 coordinator。
       const instances = await distributedCoordinator.getAllInstances();
@@ -301,8 +301,8 @@ healthRoutes.get(
         })),
       });
     } catch (error) {
-      // ZW：查詢失敗/逾時明確回 500，不再以空陣列假裝沒有
-      // 實例/鎖；不回傳 error.message（可能帶 DB 主機，VU ERR-3
+      // 查詢失敗/逾時明確回 500，不再以空陣列假裝沒有
+      // 實例/鎖；不回傳 error.message（可能帶 DB 主機
       // 同一原則），細節只寫 log。形狀為已文件化的 InternalError。
       logger.error("Health", "分散式狀態查詢失敗", error);
       sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");

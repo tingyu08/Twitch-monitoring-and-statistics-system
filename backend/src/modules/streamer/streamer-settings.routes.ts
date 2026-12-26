@@ -13,14 +13,14 @@ import {
 
 const router = Router();
 
-// 第 6 輪審查 CG N4：原本 router.use(requireAuth()) 掛在 streamer router 的 "/"，
+// 原本 router.use(requireAuth()) 掛在 streamer router 的 "/"，
 // 會攔下所有 /api/streamer/* 請求，連後面的公開 /:streamerId/* 端點也要登入。
 // 改成逐路由 requireAuth，只保護本檔的設定 / 模板端點。
 
 // ========== 頻道設定 ==========
 
 // GET /api/streamer/settings - 獲取當前頻道設定
-// PS：私人設定不可進瀏覽器快取
+// 私人設定不可進瀏覽器快取
 router.get("/settings", requireAuth(), noCache, (req, res) =>
   streamerSettingsController.getSettings(req, res)
 );
@@ -38,7 +38,7 @@ router.get("/games/search", requireAuth(), validateRequest(searchGamesSchema), (
 // ========== 設定模板 ==========
 
 // GET /api/streamer/templates - 列出所有模板
-// PS：私人模板不可進瀏覽器快取
+// 私人模板不可進瀏覽器快取
 router.get("/templates", requireAuth(), noCache, (req, res) =>
   streamerSettingsController.listTemplates(req, res)
 );

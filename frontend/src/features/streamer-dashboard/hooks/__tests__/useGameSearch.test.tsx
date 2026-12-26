@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 VX（QUA-8）：useGameSearch 自 StreamSettingsEditor
+ * useGameSearch 自 StreamSettingsEditor
  * 拆出後的 debounce 單元測試，鎖住拆分前行為：連續輸入只搜尋
  * 最後一次、少於 2 字不搜尋。
  */

@@ -26,7 +26,7 @@ import {
   MESSAGE_BATCH_MAX_SIZE,
 } from "./viewer-message-buffer";
 
-// ADM（rescore-2 #1）：原 2001 行單一 class 依職責拆分——
+// 原 2001 行單一 class 依職責拆分——
 // viewer-message.types（共用型別）、viewer-message-fingerprint（去重）、
 // viewer-message-lookup（lookup 微批次/解析）、watch-time-recalc-queue
 // （重算待辦）、viewer-message-persistence（tx 寫入/post-commit）、
@@ -65,7 +65,7 @@ export class ViewerMessageRepository {
   private readonly watchTimeQueue: WatchTimeRecalcQueue;
   private readonly buffer: MessageBuffer;
 
-  // AEQ（#58）：推播/快取失效經注入 handler，repository 不直接推播；
+  // 推播/快取失效經注入 handler，repository 不直接推播；
   // 預設為真 notifier，singleton 與既有測試行為不變。
   constructor(
     private readonly onFlushCommitted: (
@@ -351,7 +351,7 @@ export class ViewerMessageRepository {
    */
   async drainForShutdown(deadlineMs: number): Promise<{ dropped: number }> {
     this.shuttingDown = true;
-    // WH（PERF-3）：佇列中的 lookup 立即派送，不等 100ms 微批次窗口；
+    // 佇列中的 lookup 立即派送，不等 100ms 微批次窗口；
     // 之後進來的 saveMessage 也因 shuttingDown 直接派送。saveInFlightCount
     // 涵蓋 lookup 等待，drain 迴圈會等它們 enqueue（受期限約束）。
     this.dispatchViewerLookupBatches();
@@ -393,7 +393,7 @@ export class ViewerMessageRepository {
     this.retryBuffer = [];
 
     // 訊息 flush 會產生 watch-time targets，訊息 drain 後在期限內
-    // 盡量排乾。WN：target 已落 DB 待辦表，沒排完/失敗的留在表裡
+    // 盡量排乾。target 已落 DB 待辦表，沒排完/失敗的留在表裡
     // 重啟補撈續跑，不再計入 dropped（正常部署不該因此 exit 1），
     // 只記延後筆數。
     while (

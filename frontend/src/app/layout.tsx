@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { Providers } from "@/components/Providers";
 import "./globals.css";
 
-// Google Analytics（AEY #28：同意閘門機制，預設不啟用、行為不變）
+// Google Analytics（同意閘門機制，預設不啟用、行為不變）
 import { GoogleAnalyticsGate } from "@/components/GoogleAnalyticsGate";
 
 // Font Optimization with next/font
@@ -15,7 +15,7 @@ const inter = Inter({
   display: "swap",
 });
 
-// ADW（rescore-2 #17）：不指定 weight 改用 variable font（100–900）。
+// 不指定 weight 改用 variable font（100–900）。
 // 舊寫法 weight 400/700 讓 Google 回傳兩組 unicode-range 切片宣告、
 // 指向同一批 woff2，font CSS 206KB raw / gzip 74KB 每頁必載；
 // variable 只剩一組宣告，實測 103KB raw / gzip 35KB（約減半），
@@ -38,9 +38,9 @@ export const metadata = {
 import { Toaster } from "@/components/ui/sonner";
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
-  // WR（SEC-1）：proxy 每請求產生的 CSP nonce，傳給 next-themes/GA 的
+  // proxy 每請求產生的 CSP nonce，傳給 next-themes/GA 的
   // inline script（Report-Only 先行，見 frontend/csp.js）。
-  // ADW（rescore-2 #18）：讀 headers() 使全站動態、無法靜態快取；
+  // 讀 headers() 使全站動態、無法靜態快取；
   // [locale] 已補 setRequestLocale 移除第二個動態來源，實測拿掉本行
   // 後 [locale] 幾乎全數可 SSG，但靜態 HTML 無法帶 per-request nonce，
   // 與強制 CSP nonce 路線根本衝突。取捨併入待使用者決策 #22（見
@@ -61,7 +61,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <Providers nonce={nonce}>
           {children}
           <Toaster />
-          {/* AET（#72）：ConsentBanner 移至 [locale] layout 的
+          {/* ConsentBanner 移至 [locale] layout 的
               NextIntlClientProvider 內，文案 i18n 才有 provider。 */}
         </Providers>
         {process.env.NEXT_PUBLIC_GA_ID && (

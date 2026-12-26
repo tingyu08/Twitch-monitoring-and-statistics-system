@@ -31,7 +31,7 @@ function Harness({
   );
 }
 
-// 第 6 輪審查 AAN：遷移 DialogPanel 後的 alertdialog 語意與鍵盤行為。
+// 遷移 DialogPanel 後的 alertdialog 語意與鍵盤行為。
 // 破壞性確認：初始焦點必須在取消，Enter 絕不能誤觸刪除。
 describe("DeleteAccountModal (AAN)", () => {
   it("exposes alertdialog semantics described by the warning text", async () => {
@@ -115,14 +115,14 @@ describe("DeleteAccountModal (AAN)", () => {
     expect(cancel).toHaveFocus();
   });
 
-  // ADB：確認鈕送出中 aria-disabled 保焦點且留在 Tab 循環（原生
+  // 確認鈕送出中 aria-disabled 保焦點且留在 Tab 循環（原生
   // disabled 會掉焦點）；取消維持可用（ACU 送出中關閉走頁面橫幅）。
   it("aria-disables confirm in flight, keeps it in Tab order, cancel still closes", async () => {
     const user = userEvent.setup();
     render(<Harness deletionActionInFlight />);
 
     await user.click(screen.getByRole("button", { name: "opener" }));
-    // ADG：送出中取消鈕只關對話框，文案改 common.close
+    // 送出中取消鈕只關對話框，文案改 common.close
     const cancel = screen.getByRole("button", { name: "common.close" });
     const confirm = screen.getByRole("button", {
       name: "settings.deleteModal.confirmButton",
@@ -149,7 +149,7 @@ describe("DeleteAccountModal (AAN)", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
-  // ADB：焦點在確認鈕送出後 aria-disabled，焦點留在原鈕（不再靠 AAS
+  // 焦點在確認鈕送出後 aria-disabled，焦點留在原鈕（不再靠 AAS
   // 守衛拉回 panel）；guard 擋重複送出、長按 Enter repeat 擋 keydown，
   // 完成後 repeat 不會重複 POST。
   it("keeps focus on confirm in flight and ignores repeat submission", async () => {
@@ -191,7 +191,7 @@ describe("DeleteAccountModal (AAN)", () => {
     expect(screen.getByRole("alertdialog")).toBeInTheDocument();
   });
 
-  // ADG：取消鈕擋 Enter repeat（入口長按 Enter 開框、焦點移來本鈕，
+  // 取消鈕擋 Enter repeat（入口長按 Enter 開框、焦點移來本鈕，
   // repeat 會立刻關掉）；送出中文案改「關閉」且同一節點不掉焦點，
   // 失敗 refresh 完（inFlight 落下）變回「取消」。
   it("blocks Enter repeat on cancel and relabels it close while in flight", () => {

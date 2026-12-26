@@ -1,8 +1,8 @@
 /**
- * Bundle 預算防線的邏輯測試（第 6 輪審查 VY / PERF-4，ADW 修假綠）。
+ * Bundle 預算防線的邏輯測試。
  * 腳本本體在 frontend/scripts/check-bundle-budget.js（CommonJS，比照
- * csp.js 前例由 jest require），CI 接線後在 next build 後執行。
- * ADW：逐路由改讀 Turbopack 的 diagnostics/route-bundle-stats.json，
+ * csp.js 前例由 jest require），接線後在 next build 後執行。
+ * 逐路由改讀 Turbopack 的 diagnostics/route-bundle-stats.json，
  * 推導不到路由/覆蓋不足/manifest 缺失一律失敗，不再 warning 跳過。
  */
 
@@ -97,7 +97,7 @@ describe("evaluateBundle (VY PERF-4 / ADW)", () => {
     expect(violations.join("\n")).toContain("/[locale]/dashboard/streamer");
   });
 
-  // ADW：舊版 manifest 缺失/零路由只 warning 跳過（CI Turbopack 假綠），
+  // 舊版 manifest 缺失/零路由只 warning 跳過（CI Turbopack 假綠），
   // 現在必須是 violation。
   it("fails when rootMain data is missing instead of skipping", () => {
     const violations = evaluateBundle(

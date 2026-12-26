@@ -3,7 +3,7 @@
  */
 
 jest.mock("../../../db/prisma", () => {
-  // WE/TYP-2：mock 依 handler 的 select 挑欄位，select 刪欄位時
+  // mock 依 handler 的 select 挑欄位，select 刪欄位時
   // 回應形狀會跟著變，合約斷言才抓得到漂移（先前不管 select 回固定
   // 資料，刪欄位也不會紅）。
   const pickSelected = (
@@ -92,7 +92,7 @@ jest.mock("../../../utils/cache-manager", () => ({
     getOrSetWithTags: jest.fn().mockImplementation((_key, fn) => fn()),
     getStats: jest.fn().mockReturnValue({}),
   },
-  // ZT：補 SHORT 讓 TTL 等級可斷言（MEDIUM/VERY_LONG/SHORT 對調要紅）
+  // 補 SHORT 讓 TTL 等級可斷言（MEDIUM/VERY_LONG/SHORT 對調要紅）
   CacheTTL: { SHORT: 30, MEDIUM: 300, VERY_LONG: 1800 },
   getAdaptiveTTL: jest.fn().mockReturnValue(300),
 }));
@@ -133,7 +133,7 @@ import {
 import { streamerLogger } from "../../../utils/logger";
 import { getSingleStringValue, getStringWithDefault } from "../../../utils/request-values";
 
-// 第 6 輪審查 CH N2：公開端點的 getOrSetWithTags 都帶 shouldCache，null 不寫入快取
+// 公開端點的 getOrSetWithTags 都帶 shouldCache，null 不寫入快取
 const CACHE_NON_NULL_ONLY_MATCHER = expect.objectContaining({ shouldCache: expect.any(Function) });
 
 function getShouldCache(callIndex = 0): (value: unknown) => boolean {
@@ -274,7 +274,7 @@ describe("streamer-stats.controller", () => {
       expect(res.status).toHaveBeenCalledWith(500);
     });
 
-    // 第 6 輪審查 CH N2：比照 viewer-trends，不存在的頻道 404、不呼叫 service、不快取
+    // 比照 viewer-trends，不存在的頻道 404、不呼叫 service、不快取
     it("returns 404 without calling the service when channel does not exist", async () => {
       (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
       const req = { params: { streamerId: "ghost" }, query: {} } as unknown as Request;
@@ -354,7 +354,7 @@ describe("streamer-stats.controller", () => {
       expect(getStreamerVideos).toHaveBeenCalledWith("streamer-1", 20, 1);
     });
 
-    // 第 6 輪審查 BK N2：負數 / 0 不能穿透成負 offset 或 take=0。
+    // 負數 / 0 不能穿透成負 offset 或 take=0。
     it.each([
       ["-5", "-10", 1, 1],
       ["0", "0", 1, 1],
@@ -370,7 +370,7 @@ describe("streamer-stats.controller", () => {
       }
     );
 
-    // 第 6 輪審查 EL N1：超大 page 不能讓 skip 溢位回 500，要夾到上限 10000。
+    // 超大 page 不能讓 skip 溢位回 500，要夾到上限 10000。
     it.each([
       ["100000000000000000000", "100", 100, 10000],
       ["10001", "20", 20, 10000],
@@ -457,7 +457,7 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getPublicVideosHandler(req, res);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ total: 1 }));
-      // WE/TYP-2：鎖住與前端 PublicChannelVideo/PublicVideoResponse
+      // 鎖住與前端 PublicChannelVideo/PublicVideoResponse
       // 一致的完整 key 集合（公開端點不回 type/createdAt）。
       const body = (res.json as jest.Mock).mock.calls[0][0];
       expect(Object.keys(body).sort()).toEqual(["data", "limit", "page", "total", "totalPages"]);
@@ -483,7 +483,7 @@ describe("streamer-stats.controller", () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
-    // 第 6 輪審查 ZT：空清單才查頻道存在（不存在 404、存在回空 envelope），
+    // 空清單才查頻道存在（不存在 404、存在回空 envelope），
     // 非空不查頻道——移 service 前先鎖查詢順序/次數。
     it("returns 404 for empty videos when channel does not exist", async () => {
       (prisma.viewerChannelVideo.findMany as jest.Mock).mockResolvedValue([]);
@@ -544,10 +544,10 @@ describe("streamer-stats.controller", () => {
       const res = mockRes();
       await getPublicClipsHandler(req, res);
       expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ total: 1 }));
-      // TY：creatorName 固定 null，不回傳刪帳者名稱
+      // creatorName 固定 null，不回傳刪帳者名稱
       const body = (res.json as jest.Mock).mock.calls[0][0];
       expect(body.data[0].creatorName).toBeNull();
-      // WE/TYP-2：鎖住與前端 PublicChannelClip/PublicClipResponse
+      // 鎖住與前端 PublicChannelClip/PublicClipResponse
       // 一致的完整 key 集合（公開端點不回 embedUrl/gameId）。
       expect(Object.keys(body).sort()).toEqual(["data", "limit", "page", "total", "totalPages"]);
       expect(Object.keys(body.data[0]).sort()).toEqual(
@@ -573,7 +573,7 @@ describe("streamer-stats.controller", () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
-    // 第 6 輪審查 ZT：同 videos，空清單才查頻道存在。
+    // 同 videos，空清單才查頻道存在。
     it("returns 404 for empty clips when channel does not exist", async () => {
       (prisma.viewerChannelClip.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
@@ -662,7 +662,7 @@ describe("streamer-stats.controller", () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
-    // 第 6 輪審查 BK N3：range 白名單，非法值不能被當成 30d 並污染快取 key。
+    // range 白名單，非法值不能被當成 30d 並污染快取 key。
     it.each(["14d", "abc", "30D", ""])("returns 400 for invalid range %p", async (range) => {
       const req = { params: { streamerId: "ch1" }, query: { range } } as unknown as Request;
       const res = mockRes();
@@ -688,7 +688,7 @@ describe("streamer-stats.controller", () => {
       );
     });
 
-    // 第 6 輪審查 BS：不存在的 channel 回 404（以前 throw 變 500），且不查 session
+    // 不存在的 channel 回 404（以前 throw 變 500），且不查 session
     it("returns 404 when channel does not exist", async () => {
       (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
       const req = {
@@ -755,7 +755,7 @@ describe("streamer-stats.controller", () => {
         durationHours: number;
       }>;
       expect(data[0]).toMatchObject({
-        // 第 6 輪審查 BO N1：公開 viewer-trends 也帶 sessionId
+        // 公開 viewer-trends 也帶 sessionId
         sessionId: "sess-1",
         title: "Untitled",
         category: "Uncategorized", // UY
@@ -766,7 +766,7 @@ describe("streamer-stats.controller", () => {
     });
   });
 
-  // 第 6 輪審查 ZT：date 格式 YYYY-MM-DD（非完整 ISO）、快取 tags 精確值與
+  // date 格式 YYYY-MM-DD（非完整 ISO）、快取 tags 精確值與
   // TTL 等級（MEDIUM）——移 service 前鎖定，tags 對調/TTL 對調要紅。
   it("formats trend date as YYYY-MM-DD with exact cache tags and MEDIUM ttl", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
@@ -804,8 +804,8 @@ describe("streamer-stats.controller", () => {
       expect(res.status).toHaveBeenCalledWith(400);
     });
 
-    // 第 6 輪審查 BK N3：date 必須是 YYYY-MM-DD 且為真實日期。
-    // 第 6 輪審查 BO N1：另相容舊前端的 UTC ISO timestamp，但非 UTC / 無效時間仍拒絕。
+    // date 必須是 YYYY-MM-DD 且為真實日期。
+    // 另相容舊前端的 UTC ISO timestamp，但非 UTC / 無效時間仍拒絕。
     it.each([
       "2026-02-30",
       "2026-13-01",
@@ -863,14 +863,14 @@ describe("streamer-stats.controller", () => {
       } as unknown as Request;
       const res = mockRes();
       await getPublicStreamHourlyHandler(req, res);
-      // ADQ：唯一有資料路徑，完整鎖定真採樣原樣回傳
+      // 唯一有資料路徑，完整鎖定真採樣原樣回傳
       expect(res.json).toHaveBeenCalledWith([
         { timestamp: "2026-01-01T10:00:00.000Z", viewers: 100 },
         { timestamp: "2026-01-01T10:30:00.000Z", viewers: 120 },
       ]);
     });
 
-    // ADQ（rescore-2 #6）：無採樣一律回 []，不得依 duration/avg/peak
+    // 無採樣一律回 []，不得依 duration/avg/peak
     // 編造曲線。mock 保留 duration/avg/peak（endedAt 補上走已結束
     // 分支），日後有人加回 fallback 會紅。
     it.each([
@@ -916,12 +916,12 @@ describe("streamer-stats.controller", () => {
       expect(res.json).toHaveBeenCalledWith([]);
     });
 
-    // 第 6 輪審查 BO N1：sessionId 路徑
+    // sessionId 路徑
     describe("sessionId", () => {
       const sessionRow = (id: string, startedAt: string) => ({
         id,
         startedAt: new Date(startedAt),
-        // 第 6 輪審查 HH/HM：已結束場次快取鍵帶 endedAt 版本（進行中才是 :live 短 TTL）
+        // 已結束場次快取鍵帶 endedAt 版本（進行中才是 :live 短 TTL）
         endedAt: new Date(new Date(startedAt).getTime() + 3600_000),
         durationSeconds: 3600,
         avgViewers: 100,
@@ -981,7 +981,7 @@ describe("streamer-stats.controller", () => {
       );
     });
 
-    // 第 6 輪審查 BO N1：舊前端傳完整 ISO timestamp（BFF ViewerTrendPoint.date）
+    // 舊前端傳完整 ISO timestamp（BFF ViewerTrendPoint.date）
     it("accepts legacy full ISO timestamp and searches from that instant", async () => {
       (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue(null);
       const req = {
@@ -1005,7 +1005,7 @@ describe("streamer-stats.controller", () => {
       expect(res.json).toHaveBeenCalledWith([]);
     });
 
-    // 第 6 輪審查 CH N2：date 分支先查場次 id 再走 session 快取鍵，不再有 date 快取鍵
+    // date 分支先查場次 id 再走 session 快取鍵，不再有 date 快取鍵
     describe("date branch cache normalization (第 6 輪審查 CH N2)", () => {
       const session = {
         id: "s9",
@@ -1073,7 +1073,7 @@ describe("streamer-stats.controller", () => {
         expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
       });
 
-      // 第 6 輪審查 ZT：date 分支競態——match 查到場次後 meta/metrics 查無
+      // date 分支競態——match 查到場次後 meta/metrics 查無
       // （場次被刪）回 200 []，不是 404，且不查頻道。移 service 時
       // ?? [] 拿掉會變 404，此測試鎖定。
       it("returns [] when matched session disappears before meta query", async () => {
@@ -1107,7 +1107,7 @@ describe("streamer-stats.controller", () => {
         expect(prisma.channel.findUnique).not.toHaveBeenCalled();
       });
 
-      // 第 6 輪審查 ZT：進行中場次走 :live 鍵 + SHORT TTL、已結束走 VERY_LONG，
+      // 進行中場次走 :live 鍵 + SHORT TTL、已結束走 VERY_LONG，
       // tags 精確值——TTL 等級對調要紅。
       it("uses live cache key with SHORT ttl for an ongoing session", async () => {
         (prisma.streamSession.findFirst as jest.Mock).mockResolvedValue({
@@ -1155,7 +1155,7 @@ describe("streamer-stats.controller", () => {
         const res = mockRes();
         await getPublicStreamHourlyHandler(req, res);
         expect(res.status).toHaveBeenCalledWith(404);
-        // 第 6 輪審查 HH：先查 meta，場次不存在直接回 null，根本不進快取
+        // 先查 meta，場次不存在直接回 null，根本不進快取
         expect(cacheManager.getOrSetWithTags).not.toHaveBeenCalled();
       });
     });

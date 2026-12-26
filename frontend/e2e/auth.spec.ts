@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 import type { components } from "../src/lib/api/openapi-types";
 
-// AEZ：API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
+// API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
 // 重新產生 openapi-types 後編譯期就爆，不靠 e2e 假綠。
 type Schemas = components["schemas"];
 
@@ -11,7 +11,7 @@ const LOGIN_BUTTON_NAME = /前往登入|登入|log\s?in|sign\s?in|twitch/i;
 
 test.describe("Authentication Flow", () => {
   test.beforeEach(async ({ page }) => {
-    // 第 6 輪審查 UJ：CI 後端是假網址，未 mock /api/auth/me 會 proxy 500、
+    // CI 後端是假網址，未 mock /api/auth/me 會 proxy 500、
     // 首頁不顯示登入鈕。先 mock 401 再進首頁。
     await page.route("**/api/auth/me", async (route) => {
       await route.fulfill({
@@ -47,7 +47,7 @@ test.describe("Authentication Flow", () => {
   });
 
   test("should show loading state during authentication", async ({ page }) => {
-    // 第 6 輪審查 UJ：舊版點登入後 route.continue() 打假後端、斷言失敗又被
+    // 舊版點登入後 route.continue() 打假後端、斷言失敗又被
     // .catch 吞掉，等於沒測。改為延遲 /api/auth/me（後註冊的 route 優先），
     // 重新進首頁驗證 session 載入中的狀態，401 回來後登入鈕出現。
     await page.route("**/api/auth/me", async (route) => {
@@ -90,7 +90,6 @@ test.describe("Protected Routes", () => {
     // Wait for either:
     // 1. The error message to appear briefly, OR
     // 2. Direct redirect to home page
-    //
     // The dashboard shows "無法載入資料" for 2 seconds before redirecting.
     // Due to timing, we might catch the error message or the redirect.
 

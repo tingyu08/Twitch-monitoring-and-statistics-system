@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * 視覺回歸獨立設定（第 6 輪審查 AEN，rescore-2 #43）。
+ * 視覺回歸獨立設定。
  *
  * 與 playwright.config.ts 分開：AEB 正在改 e2e/CI 設定，本批不碰它；
  * 視覺測試由 .github/workflows/quality-extras.yml 執行。用正式建置

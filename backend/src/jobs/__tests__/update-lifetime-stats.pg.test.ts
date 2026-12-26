@@ -1,6 +1,5 @@
 /**
- * update-lifetime-stats job 真 PostgreSQL 整合測試（第 6 輪審查 AEA，
- * rescore-2 #39）。
+ * update-lifetime-stats job 真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 prisma 與 aggregator，collectStaleTargets 的 raw SQL
  * （active_dates UNION 去重、30/90 天視窗邊界 -29/-30/-89/-90、

@@ -1,5 +1,5 @@
 /**
- * 第 2 輪審查 H3：釘住前端登入時請求的 Twitch scope 清單。
+ * H3：釘住前端登入時請求的 Twitch scope 清單。
  * 後端第 1 輪已縮減成 7 個，但前端登入路由曾經還在要 13 個舊 scope；
  * 這份清單必須與後端 TWITCH_LOGIN_SCOPES（twitch-oauth.client.ts）一致，
  * 改動時兩邊要一起改。
@@ -12,7 +12,7 @@ import {
 } from "../twitch-scopes";
 
 describe("TWITCH_LOGIN_SCOPES", () => {
-  // 第 6 輪審查 CR：user:read:email 已移除，剩 6 個。
+  // user:read:email 已移除，剩 6 個。
   it("requests exactly the 6 scopes the backend uses, in the same order", () => {
     expect([...TWITCH_LOGIN_SCOPES]).toEqual([
       "channel:read:subscriptions",
@@ -24,7 +24,7 @@ describe("TWITCH_LOGIN_SCOPES", () => {
     ]);
   });
 
-  // AEY（#24）：三組拆分只是工程準備，聯集必須與拆分前完全相同
+  // 三組拆分只是工程準備，聯集必須與拆分前完全相同
   it("splits scopes by purpose without changing the login union", () => {
     expect([...TWITCH_STREAMER_SCOPES]).toEqual([
       "channel:read:subscriptions",

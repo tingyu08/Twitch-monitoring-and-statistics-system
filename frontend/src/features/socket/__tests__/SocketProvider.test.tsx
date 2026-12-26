@@ -62,7 +62,7 @@ describe("SocketProvider", () => {
     jest.restoreAllMocks();
   });
 
-  // 第 6 輪審查 CQ：client 端自行限制 50 個 channel 房間，重連時也只重送這 50 個。
+  // client 端自行限制 50 個 channel 房間，重連時也只重送這 50 個。
   it("caps tracked channel rooms at 50 and frees slots on leave", () => {
     render(
       <SocketProvider>
@@ -95,7 +95,7 @@ describe("SocketProvider", () => {
     expect(mockEmit).not.toHaveBeenCalledWith("join-channel", "ch-0");
   });
 
-  // 第 6 輪審查 CX：熱度 toast 不得顯示任何聊天訊息內容（即使舊版 payload 夾帶 message）。
+  // 熱度 toast 不得顯示任何聊天訊息內容（即使舊版 payload 夾帶 message）。
   it("shows chat heat toast without any chat message description", () => {
     const { toast } = jest.requireMock("sonner") as { toast: { warning: jest.Mock } };
     toast.warning.mockClear();
@@ -123,7 +123,7 @@ describe("SocketProvider", () => {
     expect(JSON.stringify(options)).not.toContain("secret text");
   });
 
-  // 第 6 輪審查 EK：後端防抖擋下的開台以 notify:false 推送，只同步狀態不跳 toast。
+  // 後端防抖擋下的開台以 notify:false 推送，只同步狀態不跳 toast。
   it("skips the stream.online toast when notify is false", () => {
     const { toast } = jest.requireMock("sonner") as { toast: { success: jest.Mock } };
     toast.success.mockClear();
@@ -150,7 +150,7 @@ describe("SocketProvider", () => {
     expect(toast.success).toHaveBeenCalledTimes(2);
   });
 
-  // ADH：LoggingOutGate 在 SocketProvider 內卸載 children，provider
+  // LoggingOutGate 在 SocketProvider 內卸載 children，provider
   // 本身不卸載；登出（user A→null）只 disconnect 一次並清 joined
   // 集合（重連不重送舊頻道），gate 復位 children 重掛不重複 connect。
   it("登出 disconnect 一次清頻道、children 重掛不重複 connect (ADH)", () => {

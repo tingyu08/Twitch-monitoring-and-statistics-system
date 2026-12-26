@@ -28,7 +28,7 @@ const BATCH_SIZE = 20;
 const BATCH_DELAY_MS = 1500;
 const STREAMER_DELAY_MS = 300;
 const JOB_TIMEOUT_MS = 90 * 60 * 1000;
-// YY：卡住看門狗。90 分逾時旗標只在項目間檢查，await 永不返回時
+// 卡住看門狗。90 分逾時旗標只在項目間檢查，await 永不返回時
 // 永遠檢查不到、isRunning 永久卡住。旗標觸發後單一實況主最壞
 // (20+50) 頁 × Helix 15s 逾時 ≈ 17.5 分才走到檢查點，門檻取
 // 120 分避免誤報合法收尾。
@@ -61,7 +61,7 @@ type FollowedChannelSyncTarget = {
 };
 
 async function loadStreamerBatch(cursorId?: string): Promise<StreamerSyncTarget[]> {
-  // YY：唯讀分頁查詢在 retry 內層加逾時（TimeoutError 非 transient 不重試）
+  // 唯讀分頁查詢在 retry 內層加逾時（TimeoutError 非 transient 不重試）
   return retryDatabaseOperation(() =>
     withTimeout(
       prisma.streamer.findMany({
@@ -150,13 +150,13 @@ interface SyncVideosRunState {
   viewerChannelsSkipped: number;
   lastError: unknown;
   isTimedOut: () => boolean;
-  /** AEK：實況主階段預算截止（總時限 60%），避免追蹤頻道階段整輪零進度 */
+  /** 實況主階段預算截止（總時限 60%），避免追蹤頻道階段整輪零進度 */
   streamerPhaseDeadlineMs: number;
   checkpointWriteWarned: boolean;
 }
 
 /**
- * AEK（rescore-2 #20c）：續跑 checkpoint。原 cursor 只在記憶體，
+ * 續跑 checkpoint。原 cursor 只在記憶體，
  * 90 分逾時後下一輪（6 小時後）從頭掃，尾段可能永遠輪不到。
  * 兩階段各一個 systemSetting key（共用 JSON 時讀取失敗後寫入會
  * 覆蓋另一階段 cursor）；存「最後處理完的 id」而非整頁最後一筆
@@ -216,7 +216,7 @@ async function writePhaseCheckpoint(
 }
 
 async function syncOneStreamer(streamer: StreamerSyncTarget, state: SyncVideosRunState) {
-  // VU（ERR-2）：影片與剪輯各自 try——影片失敗不該跳過剪輯
+  // 影片與剪輯各自 try——影片失敗不該跳過剪輯
   // （rethrow 前是兩者都跑）；任一失敗該實況主計 failed，
   // 不再混進 totalSkipped。延遲移到 try 外，失敗時也要等，
   // 不對故障中的 API 連打。
@@ -347,7 +347,7 @@ async function syncOneFollowedChannel(
   channel: FollowedChannelSyncTarget,
   state: SyncVideosRunState
 ) {
-  // VU（ERR-2）：同實況主迴圈，影片/剪輯各自 try、失敗計
+  // 同實況主迴圈，影片/剪輯各自 try、失敗計
   // failed、延遲移出 try。以前 syncViewer* 吞錯，這裡永遠計成功。
   let channelOk = true;
   try {
@@ -403,8 +403,8 @@ async function syncFollowedChannelPhase(state: SyncVideosRunState): Promise<void
     logger.info("Jobs", `[觀眾內容] 處理第 ${followedBatchNum} 批 (${batch.length} 個 Channel)...`);
 
     if (await shouldSkipBatch(MAX_MEMORY_MB, "觀眾內容同步")) {
-      // VU（ERR-2）：跳過也要計數，整輪全跳過不可顯示完成/成功；
-      // AEK：跳過仍推進 checkpoint，避免卡死同一批。
+      // 跳過也要計數，整輪全跳過不可顯示完成/成功；
+      // 跳過仍推進 checkpoint，避免卡死同一批。
       state.viewerChannelsSkipped += batch.length;
       lastCompletedId = batch[batch.length - 1]?.id ?? lastCompletedId;
       followedChannelCursorId = lastCompletedId;
@@ -467,7 +467,7 @@ async function syncFollowedChannelPhase(state: SyncVideosRunState): Promise<void
 }
 
 async function runSyncVideosJob(): Promise<void> {
-  // ADP（rescore-2 #10）：批次 job 走 job 連線池
+  // 批次 job 走 job 連線池
   if (!isBackgroundDbContext()) {
     return runWithBackgroundDb(() => runSyncVideosJob());
   }
@@ -506,7 +506,7 @@ async function runSyncVideosJob(): Promise<void> {
   const timeoutHandle = setTimeout(() => {
     timeoutTriggered = true;
   }, JOB_TIMEOUT_MS);
-  // YY：卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
+  // 卡住看門狗（熔斷略過路徑在上方已 return、不啟動）
   const disarmWatchdog = armJobStuckWatchdog(JOB_CIRCUIT_BREAKER_NAME, JOB_STUCK_MS);
 
   try {
@@ -528,7 +528,7 @@ async function runSyncVideosJob(): Promise<void> {
     } else {
       logger.info("Jobs", summary);
     }
-    // VU（ERR-2）：業務成敗記 job-status 供 health detailed 顯示；
+    // 業務成敗記 job-status 供 health detailed 顯示；
     // 熔斷器只代表 transient DB 連線（recordJobFailure 內部過濾），
     // 呼叫方式維持不變，不拿業務失敗去餵它。
     recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {

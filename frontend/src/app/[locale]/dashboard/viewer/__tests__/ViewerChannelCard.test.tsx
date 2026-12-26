@@ -42,8 +42,8 @@ describe("ViewerChannelCard", () => {
       />
     );
 
-    // ACD：LIVE 徽章/時長/category 裸淺色字淺底約 1.4-2.3:1；
-    // ACM：深色側 alpha/400 階在卡片 hover（white/15 疊 purple-900）
+    // LIVE 徽章/時長/category 裸淺色字淺底約 1.4-2.3:1；
+    // 深色側 alpha/400 階在卡片 hover（white/15 疊 purple-900）
     // 僅 2.2-3.6:1，改 solid 200 階（hover 卡 4.7-5.4:1）
     expect(screen.getByText("LIVE")).toHaveClass(
       "text-red-700",

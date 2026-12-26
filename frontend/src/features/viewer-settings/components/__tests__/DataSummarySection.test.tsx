@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { DataSummarySection } from "../DataSummarySection";
 
-// ACD：四格數值 *-400（約 1.6-2.1:1）/標籤 *-300/70（約 1.2-1.3:1）
+// 四格數值 *-400（約 1.6-2.1:1）/標籤 *-300/70（約 1.2-1.3:1）
 // 疊 gradient tint 淺底未達 AA，鎖淺/深 token 且無裸舊 token
 describe("DataSummarySection 對比 token（ACD）", () => {
   it("數值與標籤淺色深一至兩階、深色保留原 token", () => {

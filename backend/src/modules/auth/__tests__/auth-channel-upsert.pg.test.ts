@@ -1,5 +1,5 @@
 /**
- * 登入頻道 upsert CASE 的真 PostgreSQL 整合測試（第 6 輪審查 ADV，rescore-2 #39）。
+ * 登入頻道 upsert CASE 的真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 prisma，upsertChannelWithCompensation 的 raw
  * INSERT ... ON CONFLICT DO UPDATE CASE（停用→啟用時重設直播快取、

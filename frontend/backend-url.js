@@ -1,5 +1,5 @@
 /**
- * AER（rescore-2 #61）：後端位址單一解析來源。
+ * 後端位址單一解析來源。
  *
  * 以前 5 份解析順序不同（httpClient / getApiUrl / socket / useWebSocket /
  * server backend-url / next.config rewrites / CSP），設定不全時推播

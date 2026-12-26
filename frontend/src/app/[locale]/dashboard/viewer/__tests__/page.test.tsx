@@ -59,7 +59,7 @@ describe("ViewerDashboardPage", () => {
       defaultOptions: {
         queries: {
           retry: false,
-          // ACT：useChannels 自帶一次重試，retryDelay 歸零免撞 findBy 逾時
+          // useChannels 自帶一次重試，retryDelay 歸零免撞 findBy 逾時
           retryDelay: 0,
         },
       },
@@ -115,7 +115,7 @@ describe("ViewerDashboardPage", () => {
       },
       { timeout: 3000 }
     );
-    // ZZ：唯一 main 含 h1，DashboardHeader 的 header 在 main 外（banner 地標）
+    // 唯一 main 含 h1，DashboardHeader 的 header 在 main 外（banner 地標）
     const main = screen.getByRole("main");
     expect(main).toContainElement(screen.getByRole("heading", { level: 1 }));
     const header = document.querySelector("header");
@@ -123,7 +123,7 @@ describe("ViewerDashboardPage", () => {
     expect(main).not.toContainElement(header as HTMLElement);
   });
 
-  // ACT：無資料首載失敗後輪詢 refetch（真 QueryClient，mock
+  // 無資料首載失敗後輪詢 refetch（真 QueryClient，mock
   // useChannels 測不到 RQ 清 error 回 pending）：refetch 進行中
   // banner 同節點保留 role=alert、不翻整頁 spinner、空狀態保留
   // loadFailed；再失敗同節點不重掛不重播。拿掉 retained 或
@@ -174,7 +174,7 @@ describe("ViewerDashboardPage", () => {
     expect(screen.getByRole("alert")).toBe(banner);
   });
 
-  // ADC：首載離線 paused（真 QueryClient＋onlineManager）顯示
+  // 首載離線 paused（真 QueryClient＋onlineManager）顯示
   // 等待文案而非未追蹤空狀態；恢復連線自動續跑載入成功。
   // 拿掉 waiting 判斷即紅（落回 noFollowedChannels）。
   it("首載離線 paused 顯示等待文案、恢復自動載入 (ADC)", async () => {
@@ -200,7 +200,7 @@ describe("ViewerDashboardPage", () => {
     }
   });
 
-  // ADC：有資料背景失敗 status polite 播報；socket setQueryData
+  // 有資料背景失敗 status polite 播報；socket setQueryData
   // 清 error 後文字常駐；下一輪同因失敗不重掛。改以 error
   // 判定 notice 即紅（setQueryData 後文字消失）。
   it("背景失敗 status 常駐、setQueryData 清 error 不卸載 (ADC)", async () => {
@@ -247,7 +247,7 @@ describe("ViewerDashboardPage", () => {
     expect(status.firstElementChild).toBe(banner);
   });
 
-  // ADK：有資料後離線，輪詢計時器嘗試 fetch 直接 paused 不
+  // 有資料後離線，輪詢計時器嘗試 fetch 直接 paused 不
   // 失敗（真 QueryClient＋onlineManager）：離線未及輪詢時無
   // 提示，輪詢嘗試後 status 顯示 refreshWaiting、API 未被
   // 呼叫、空狀態並存；恢復連線自動續跑成功清除。拿掉 stale
@@ -295,7 +295,7 @@ describe("ViewerDashboardPage", () => {
     }
   });
 
-  // ADK：離線 paused 顯 refreshWaiting，恢復後該輪失敗定案
+  // 離線 paused 顯 refreshWaiting，恢復後該輪失敗定案
   // 由 refreshFailed notice 接手、不並存雙播。
   it("離線 stale 恢復後失敗由 notice 接手 (ADK)", async () => {
     (useAuthSession as jest.Mock).mockReturnValue({

@@ -1,7 +1,7 @@
 /**
  * Streamer Dashboard Data Hooks using React Query
  *
- * 第 6 輪審查 UH：實況主儀表板由 SWR 遷移至 React Query，與 viewer
+ * 實況主儀表板由 SWR 遷移至 React Query，與 viewer
  * 資料層統一。bootstrap 以 setQueryData 預填（寫入 dataUpdatedAt），
  * staleTime 30 秒內掛載不重抓，取代舊 SWR 的 bootstrapSeededAt 補丁。
  */
@@ -34,13 +34,13 @@ export const streamerDashboardKeys = {
   subscriptionTrend: (range: ChartRange) => ["streamer", "subscription-trend", range] as const,
 };
 
-// 第 6 輪審查 UH：4xx（含 429）不重試——429 依 Retry-After 等待會
+// 4xx（含 429）不重試——429 依 Retry-After 等待會
 // 長時間卡住圖表，且舊 SWR 三次退避對重查詢過重；其他錯誤最多重試一次
 // （failureCount 從 0 起算）。
 export function shouldRetryDashboardQuery(failureCount: number, error: unknown): boolean {
   const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown };
   if (typeof status === "number" && status >= 400 && status < 500) return false;
-  // ADS（#80）：守衛擋下的 INVALID_RESPONSE status 是 200，重抓同一份
+  // 守衛擋下的 INVALID_RESPONSE status 是 200，重抓同一份
   // 壞形狀不會變好，不重試、直接呈現錯誤。
   if (code === "INVALID_RESPONSE") return false;
   return failureCount < 1;
@@ -70,7 +70,7 @@ export function useStreamerSummary(range: ChartRange, enabled = true) {
   });
 }
 
-// 第 6 輪審查 UQ：背景重抓失敗時 React Query 保留舊 data 並設定 error，
+// 背景重抓失敗時 React Query 保留舊 data 並設定 error，
 // 有快取資料就不回報 error，避免已載入圖表被錯誤畫面蓋掉且無從恢復；
 // isLoading 改用 enabled && isPending，離線 paused（isLoading=false）
 // 時顯示載入中而非誤報無資料，停用（bootstrap 未結束）仍為 false。
@@ -93,7 +93,7 @@ export function useTimeSeriesData(
 
   return {
     data: Array.isArray(data) ? data : [],
-    // VV（ERR-4）：error 字串直接顯示給使用者，改經 code/status 在地化
+    // error 字串直接顯示給使用者，改經 code/status 在地化
     error: data === undefined && error ? apiErrorMessage(error) : null,
     isLoading: enabled && isPending,
     refresh: refetch,
@@ -114,7 +114,7 @@ export function useHeatmapData(range: ChartRange, enabled = true) {
 
   return {
     data: data?.data || [],
-    // VV（ERR-4）：error 字串直接顯示給使用者，改經 code/status 在地化
+    // error 字串直接顯示給使用者，改經 code/status 在地化
     error: data === undefined && error ? apiErrorMessage(error) : null,
     isLoading: enabled && isPending,
     refresh: refetch,
@@ -139,7 +139,7 @@ export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
     isEstimated: data?.isEstimated ?? false,
     currentDataDays: data?.currentDataDays ?? 0,
     minDataDays: data?.minDataDays ?? 7,
-    // VV（ERR-4）：error 字串直接顯示給使用者，改經 code/status 在地化
+    // error 字串直接顯示給使用者，改經 code/status 在地化
     error: data === undefined && error ? apiErrorMessage(error) : null,
     isLoading: enabled && isPending,
     refresh: refetch,

@@ -17,7 +17,7 @@ import { useUiPreferences } from "@/features/streamer-dashboard/hooks/useUiPrefe
 import { DashboardHeader } from "@/components";
 import { QuickActionsPanel } from "@/features/streamer-dashboard/components/QuickActionsPanel";
 import { StreamSettingsEditor } from "@/features/streamer-dashboard/components/StreamSettingsEditor";
-// ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
+// 直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
 import { claimAlertSlot } from "@/lib/alertSlot";
@@ -32,14 +32,14 @@ import {
   StreamerTimeSeriesSection,
 } from "./StreamerChartSections";
 
-// ABX：withChartBoundary 包局部 error boundary，錯誤卡同 fallback 高 300
+// withChartBoundary 包局部 error boundary，錯誤卡同 fallback 高 300
 const GameStatsChart = withChartBoundary(
   dynamic(
     () =>
       import("@/features/streamer-dashboard/charts/GameStatsChart").then(
         (mod) => mod.GameStatsChart
       ),
-    // ABQ：此處未傳 data，chunk 到達後首次 render 是元件內部
+    // 此處未傳 data，chunk 到達後首次 render 是元件內部
     // ChartLoading（300），fallback 對齊 300 而非最終卡片高 352；
     // 最終高由下方外層 min-h 預留，避免 300→352 推動下方帳號卡。
     { ssr: false, loading: () => <ChartLoading /> }
@@ -54,7 +54,7 @@ export default function StreamerDashboard() {
   const tCommon = useTranslations("common");
   const { preferences, togglePreference, isLoaded, visibleCount } = useUiPreferences();
   const { user, loading, error, logout, authUnknown } = useStreamerAuthGate(t);
-  // ACW：gate 轉錯誤（登出/身分不符）後 user 刻意不清（ACN alert
+  // gate 轉錯誤（登出/身分不符）後 user 刻意不清（ACN alert
   // 判斷），但 bootstrap 與圖表 query 要停抓，比照 revenue/videos
   // 內容卸載；alert 判斷與 profile header 續用原 user。
   const activeUser = error ? null : user;
@@ -72,13 +72,13 @@ export default function StreamerDashboard() {
   const heatmap = useHeatmapData(chartRange, canFetch);
   const subscriptionTrend = useSubscriptionTrendData(chartRange, canFetch);
 
-  // ABJ：useUiPreferences 必回非 null preferences 與數字 visibleCount，
+  // useUiPreferences 必回非 null preferences 與數字 visibleCount，
   // 原 useMemo fallback 永遠走不到，已移除直接用 hook 回傳值
   if (loading) {
     return (
-      // ZZ：補 main 地標（原 div，版面不變）
+      // 補 main 地標（原 div，版面不變）
       <main className="min-h-screen flex items-center justify-center">
-        {/* ACW：authUnknown 比照 wrapper/settings/footprint 顯示重試
+        {/* authUnknown 比照 wrapper/settings/footprint 顯示重試
             文案，不用無字 spinner 掛到後端恢復 */}
         {authUnknown ? (
           <div className="animate-pulse theme-text-secondary">{tCommon("authUnknownRetry")}</div>
@@ -92,7 +92,7 @@ export default function StreamerDashboard() {
   if (error) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center p-4">
-        {/* ACN：整頁錯誤播報走 alert 槽位（一般 claim），role 放
+        {/* 整頁錯誤播報走 alert 槽位（一般 claim），role 放
             內層 div 不蓋 main 地標，key 防與 spinner div 沿用節點。
             只在 !user（從未取得實況主身分）時 claim：主動登出後
             gate 的 user 不清空、error 會短暫出現到跳轉為止，不可
@@ -125,7 +125,7 @@ export default function StreamerDashboard() {
       {/* Header Bar */}
       <DashboardHeader variant="streamer" />
 
-      {/* ZZ：內容區改 main 地標；DashboardHeader 留在 main 外成 banner、modal 亦在外 */}
+      {/* 內容區改 main 地標；DashboardHeader 留在 main 外成 banner、modal 亦在外 */}
       <main className="max-w-7xl mx-auto px-4 py-4 sm:py-6 md:py-8">
         <StreamerProfileHeader t={t} user={user} onLogout={logout} />
 
@@ -177,7 +177,7 @@ export default function StreamerDashboard() {
         )}
 
         {/* Story 6.5: Category Performance */}
-        {/* ABQ：min-h 預留最終卡片高（p-6+標題 mb-6+圖 250+邊框 2=352），
+        {/* min-h 預留最終卡片高（p-6+標題 mb-6+圖 250+邊框 2=352），
             載入中（300）到完成不推動下方內容；error/empty 亦 300 留白 52 */}
         <div className="mb-8 min-h-[352px]">
           <GameStatsChart range={chartRange} />

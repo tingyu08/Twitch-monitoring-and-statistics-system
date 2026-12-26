@@ -7,7 +7,7 @@ import type { components } from "./openapi-types";
 import { resolveServerBackendUrl, warnMissingBackendUrlOnce } from "../backend-url";
 
 // 瀏覽器端使用同網域 /api，由 Next.js rewrite 轉發
-// 伺服器端才使用完整後端 URL（AER #61：統一解析順序見 lib/backend-url）
+// 伺服器端才使用完整後端 URL（統一解析順序見 lib/backend-url）
 export function resolveApiBaseUrl(isBrowser = typeof window !== "undefined"): string {
   if (isBrowser) {
     return "";
@@ -48,7 +48,7 @@ interface RequestOptions<T = unknown> extends RequestInit {
   skipAuth?: boolean; // 是否跳過自動添加 Authorization 標頭
   silentStatuses?: number[];
   /**
-   * 第 6 輪審查 WJ（TYP-4）：成功回應的執行期形狀守衛。frontend 無 zod
+   * 成功回應的執行期形狀守衛。frontend 無 zod
    * 且不為此加相依，auth/隱私端點以手寫型別守衛傳入；不通過丟
    * code=INVALID_RESPONSE 的 HttpClientError（status 用實際 status，
    * 形狀不符是合約錯誤、重試不會好，不合成 5xx 免得 AuthContext
@@ -59,7 +59,7 @@ interface RequestOptions<T = unknown> extends RequestInit {
 
 export class HttpClientError extends Error {
   status: number;
-  /** 第 6 輪審查 CH N1：429 時後端 Retry-After 換算的毫秒數（無或無法解析為 undefined） */
+  /** 429 時後端 Retry-After 換算的毫秒數（無或無法解析為 undefined） */
   retryAfterMs?: number;
   /** 後端錯誤 body 的 code（如 TWITCH_REAUTH_REQUIRED），呼叫端據此分流訊息。 */
   code?: string;
@@ -85,11 +85,11 @@ export class HttpClientError extends Error {
 }
 
 /**
- * 第 6 輪審查 VV（ERR-4）：請求逾時帶 code 供 UI 在地化
+ * 請求逾時帶 code 供 UI 在地化
  * （useApiErrorMessage），但刻意不繼承 HttpClientError、不帶 status：
  * AuthContext 對 HttpClientError 只認 5xx/429 為暫時錯誤，逾時改型別
  * 會讓 getMe 逾時被當登出；useChartData 對 4xx 不重試，帶 408 也會
- * 改變重試行為。AET（#70）：流程只認 code，message 只呈現。
+ * 改變重試行為。流程只認 code，message 只呈現。
  */
 export class RequestTimeoutError extends Error {
   readonly code = "REQUEST_TIMEOUT";
@@ -100,7 +100,7 @@ export class RequestTimeoutError extends Error {
   }
 }
 
-/** 第 6 輪審查 CH N1：Retry-After 可為秒數或 HTTP-date，換算成毫秒。 */
+/** Retry-After 可為秒數或 HTTP-date，換算成毫秒。 */
 export function parseRetryAfterMs(value: string | null, now = Date.now()): number | undefined {
   if (!value) {
     return undefined;
@@ -118,14 +118,14 @@ export function parseRetryAfterMs(value: string | null, now = Date.now()): numbe
 }
 
 /**
- * 第 6 輪審查 CF：後端錯誤回應多為 `{ error }`（AppError、rate limit、驗證失敗），
+ * 後端錯誤回應多為 `{ error }`（AppError、rate limit、驗證失敗），
  * 少數用 `{ message }`；以前只讀 message，使用者只看到 "Request failed with status N"。
  * 改為優先 error、其次 message。429 的後端訊息是英文技術字串，改用本地化訊息。
  *
  * i18n 位置：httpClient 不在 React 樹內，無法用 useTranslations，若匯入 messages/*.json
  * 會把整份翻譯打進 client bundle；message 本身只就近本地化 429（小對照表，
  * 語系依網址第一段判斷，localePrefix 為 as-needed，沒有前綴即預設 zh-TW）。
- * 第 6 輪審查 VV（ERR-4）：畫面顯示改由 useApiErrorMessage 依
+ * 畫面顯示改由 useApiErrorMessage 依
  * HttpClientError.code / status 對應 messages 的 error.api 翻譯，
  * message 保留給 log 與既有斷言，不再直接顯示給使用者。
  */
@@ -158,7 +158,7 @@ export function resolveErrorMessage(data: unknown, status: number): string {
   return `Request failed with status ${status}`;
 }
 
-/** WJ（TYP-4）：application/json 與 +json 後綴型別（如 application/problem+json）。 */
+/** application/json 與 +json 後綴型別（如 application/problem+json）。 */
 function isJsonContentType(contentType: string | null | undefined): boolean {
   return (
     !!contentType && (contentType.includes("application/json") || contentType.includes("+json"))
@@ -166,7 +166,7 @@ function isJsonContentType(contentType: string | null | undefined): boolean {
 }
 
 /**
- * Session refresh（第 4 輪審查 AD）：auth_token cookie 只有 1 小時，
+ * Session refresh：auth_token cookie 只有 1 小時，
  * refresh_token 7 天，但以前前端從不呼叫 /api/auth/refresh，登入約
  * 1 小時後整個 session 失效。現在 401 時共用一次 refresh 再重試原請求。
  * refresh 走同網域 route handler（app/api/auth/refresh），由它轉送
@@ -195,7 +195,7 @@ function isRefreshEligible(url: string): boolean {
   return true;
 }
 
-// 第 6 輪審查 HP：refresh 結果分三態。暫時性失敗（5xx/429/網路）
+// refresh 結果分三態。暫時性失敗（5xx/429/網路）
 // 不可當登出，否則 refresh token 有效的使用者會被踢回首頁
 export type SessionRefreshResult = "ok" | "unauthorized" | "transient" | "rateLimited";
 
@@ -208,7 +208,7 @@ export function ensureSession(): Promise<SessionRefreshResult> {
     return Promise.resolve("ok");
   }
   if (!refreshPromise) {
-    // AAP（AAJ 殘餘）：清除不可放 IIFE 內 finally——fetch 或
+    // 清除不可放 IIFE 內 finally——fetch 或
     // AbortSignal.timeout 同步拋錯時 IIFE 在賦值前就同步跑完，
     // 內層清除清的是仍為 null 的 refreshPromise，賦值再把已 settle
     // 的 transient 寫回卡死、永不重試。改外層 .finally 清除：回呼
@@ -228,7 +228,7 @@ export function ensureSession(): Promise<SessionRefreshResult> {
           signal: AbortSignal.timeout(10_000), // SZ
         });
         if (response.ok) {
-          // WJ（TYP-4）：HTML 200（CF challenge/代理誤路由）不是 refresh
+          // HTML 200（CF challenge/代理誤路由）不是 refresh
           // 成功；當成功會重試原請求再 401、把有效 session 當登出。
           // headers 缺失只會是測試 mock，維持原行為。
           const contentType = response.headers?.get("content-type");
@@ -240,7 +240,7 @@ export function ensureSession(): Promise<SessionRefreshResult> {
         }
         if (response.status === 401 || response.status === 403) return "unauthorized" as const;
         lastRefreshRetryAfterMs = parseRetryAfterMs(response.headers?.get("retry-after"));
-        // ST：429 保留，首頁仍顯示登入鈕
+        // 429 保留，首頁仍顯示登入鈕
         return response.status === 429 ? ("rateLimited" as const) : ("transient" as const);
       } catch {
         return "transient" as const;
@@ -264,7 +264,7 @@ export function __resetSessionRefreshForTesting(): void {
 }
 
 /**
- * ABR（ABM 殘餘）：fetchWithRefresh 預設逾時。後端收益 PDF 資料
+ * fetchWithRefresh 預設逾時。後端收益 PDF 資料
  * 查詢上限 25 秒再串流產生，60 秒涵蓋產生+傳輸（比照收益同步
  * 70 秒量級）；無逾時時請求卡住會讓下載按鈕永遠停用（ABM 防連點
  * 後更明顯）。ABV 後三處正式呼叫端都自帶 signal（bootstrap 15 秒、
@@ -277,7 +277,7 @@ export const FETCH_WITH_REFRESH_TIMEOUT_MS = 60_000;
  * 直接用 fetch 的呼叫端共用入口：401 時 refresh 一次再重試原請求一次。
  * body 必須可重送（字串 / FormData / undefined；目前呼叫端皆是 JSON 字串）。
  *
- * ABR：init 未帶 signal 時補預設逾時，同一 signal 貫穿首打、refresh
+ * init 未帶 signal 時補預設逾時，同一 signal 貫穿首打、refresh
  * 後重打與呼叫端後續 res.blob() 讀取（總預算 60 秒；ensureSession
  * 自身 10 秒逾時不受此 signal 控制，refresh 期間到期會等它結束、
  * 重打立即 reject，實際上限約 70 秒）。呼叫端自帶 signal 者原樣
@@ -297,8 +297,8 @@ export async function fetchWithRefresh(input: string, init: RequestInit = {}): P
     return response;
   }
   if (refreshed === "transient" || refreshed === "rateLimited") {
-    // VV（ERR-4）：合成 body 帶 code，直接讀 body 的呼叫端也能對應翻譯。
-    // XW：client 不能用 server 的 errorResponse helper，以 satisfies
+    // 合成 body 帶 code，直接讀 body 的呼叫端也能對應翻譯。
+    // client 不能用 server 的 errorResponse helper，以 satisfies
     // OpenAPI Error schema 鎖 { error, code } 形狀（code 不可 undefined）。
     return new Response(
       JSON.stringify({
@@ -319,7 +319,7 @@ export async function fetchWithRefresh(input: string, init: RequestInit = {}): P
   return fetch(input, requestInit);
 }
 
-// AAJ（ZV 殘餘）：httpClient complexity 51 拆分。以下子函式皆為原
+// httpClient complexity 51 拆分。以下子函式皆為原
 // httpClient 逐字搬移、行為不變；attempt 留在 httpClient 閉包內共用
 // lastAttemptTimedOut，不搬模組函式配 mutable state。ensureSession /
 // fetchWithRefresh complexity 本就 <=10，不拆（避免動 refresh 狀態語意）。
@@ -388,7 +388,7 @@ function buildRequest<T>(endpoint: string, options?: RequestOptions<T>): BuiltRe
 
 async function parseResponseBody(response: Response): Promise<AttemptResult> {
   const contentType = response.headers?.get("content-type") ?? null;
-  // WJ（TYP-4）：解析失敗不在這裡丟。401 帶壞 body 仍要先 refresh、
+  // 解析失敗不在這裡丟。401 帶壞 body 仍要先 refresh、
   // !ok 帶壞 body 仍要照 status 丟 HttpClientError；成功回應的
   // 非 JSON/壞 JSON 在 refresh 與 !ok 處理之後才判 INVALID_RESPONSE。
   let data: unknown;
@@ -443,7 +443,7 @@ async function refreshAfter401(
         : "Session refresh temporarily unavailable",
       refreshed === "rateLimited" ? 429 : 503,
       lastRefreshRetryAfterMs,
-      // VV（ERR-4）：合成錯誤也要帶 code，UI 才能對應翻譯而非 generic
+      // 合成錯誤也要帶 code，UI 才能對應翻譯而非 generic
       { code: refreshed === "rateLimited" ? "RATE_LIMITED" : "SESSION_REFRESH_UNAVAILABLE" }
     );
   }
@@ -479,7 +479,7 @@ function finalizeResult<T>(
   { response, data, invalidBody, contentType }: AttemptResult,
   validate: RequestOptions<T>["validate"]
 ): T {
-  // WJ（TYP-4）：成功回應非 JSON/壞 JSON 合成 502（上游回應無效）。
+  // 成功回應非 JSON/壞 JSON 合成 502（上游回應無效）。
   // 以前 HTML 字串冒充 T，getMe 的 `"user" in response` 對字串丟
   // TypeError、AuthContext 當暫時性不登出；用實際 200 會被判確定性
   // 錯誤而登出，違反 RV/RY。details 只放原始 status/content-type，
@@ -548,7 +548,7 @@ export async function httpClient<T = unknown>(
   let lastAttemptTimedOut = false;
 
   // 每次嘗試各自建 AbortController/timeout，重試不沿用已 abort 的 signal
-  // QH：讀 body 也在逾時範圍內，上游傳完 header 後 body 卡住不會無限掛著
+  // 讀 body 也在逾時範圍內，上游傳完 header 後 body 卡住不會無限掛著
   const attempt = async (): Promise<AttemptResult> => {
     const controller = new AbortController();
     lastAttemptTimedOut = false;

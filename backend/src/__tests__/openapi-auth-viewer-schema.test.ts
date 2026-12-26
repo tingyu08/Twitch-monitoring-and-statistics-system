@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WU（TEST-7/TYP-2 殘餘）：auth/viewer 前端型別改由
+ * auth/viewer 前端型別改由
  * openapi.yaml 產生後，yaml 的 required/nullable 寫錯就會變成
  * 「產生出來的錯誤」。本測試用同一份 schema 驗證真 handler 回應
  * （mock 只到 prisma/cache/snapshot，組裝邏輯走真的）：

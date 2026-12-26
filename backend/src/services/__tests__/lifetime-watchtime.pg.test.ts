@@ -1,5 +1,5 @@
 /**
- * 終身統計重算 + 觀看時數下修同步的真 PostgreSQL 整合測試（第 6 輪審查 VM，TEST-1）。
+ * 終身統計重算 + 觀看時數下修同步的真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 prisma，aggregateStats 的 activity/streak CTE、
  * preventDecreases 的 CASE GREATEST、完整重算的 first/lastWatchedAt 保留
@@ -320,7 +320,7 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(byViewer.get(VIEWER_ID)!.messagePercentile).toBeCloseTo(100 / 3);
       expect(byViewer.get("viewer-pct-high")!.messagePercentile).toBeCloseTo(100);
 
-      // YN：視窗閘門已刪除——全部列 updatedAt 都在 2 天前、手改 low
+      // 視窗閘門已刪除——全部列 updatedAt 都在 2 天前、手改 low
       // 為 9999 後呼叫照樣重算（全量跑超過視窗時早期頻道不再被靜默
       // 略過）：low 變最高 100，high 240 退到 2/3。
       await pg.exec(
@@ -447,7 +447,7 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(ok).toBe(true);
       // 多一段 11:55-12:10 = 900 秒
       expect((await dailyWatch()).watchSeconds).toBe(3000);
-      // WN：上修同 tx 同步，不等每日 job。(3000 + 3600) / 60 = 110
+      // 上修同 tx 同步，不等每日 job。(3000 + 3600) / 60 = 110
       expect(await lifetimeAndSummaryMinutes()).toEqual({ lifetime: 110, summary: 110 });
     });
 
@@ -482,13 +482,13 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       });
       expect(ok).toBe(true);
       expect((await dailyWatch()).watchSeconds).toBe(7200);
-      // WN：清除標記日不精確覆寫，但只升同步讓 lifetime 跟上 daily
+      // 清除標記日不精確覆寫，但只升同步讓 lifetime 跟上 daily
       // 保留值。before 為 110，(7200 + 3600) / 60 = 180。
       expect(before).toEqual({ lifetime: 110, summary: 110 });
       expect(await lifetimeAndSummaryMinutes()).toEqual({ lifetime: 180, summary: 180 });
     });
 
-    // WH（PERF-8）：window function 分段的真 SQL 語意。密集留言（每 9 分鐘
+    // window function 分段的真 SQL 語意。密集留言（每 9 分鐘
     // 一則、跨 1 小時）是一段而非逐段；恰 10 分鐘間隔不切段、多 1 秒切段；
     // 同 timestamp 不切段但計入 messageCount。
     it("段聚合：密集段、恰10分鐘、多1秒切段、同timestamp（WH）", async () => {

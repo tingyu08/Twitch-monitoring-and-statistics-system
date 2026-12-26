@@ -54,7 +54,7 @@ describe("useUiPreferences", () => {
 
     await waitFor(() => expect(setItemSpy).toHaveBeenCalled());
 
-    // ABJ：完整物件比對（只切一項、其餘不動），再切回 true
+    // 完整物件比對（只切一項、其餘不動），再切回 true
     await waitFor(() => {
       expect(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}")).toEqual({
         showSummaryCards: false,
@@ -144,7 +144,7 @@ describe("useUiPreferences", () => {
     hasWindowSpy.mockRestore();
   });
 
-  // ADL：localStorage 未知舊 key 不多算（原 Object.values 會算進去，
+  // localStorage 未知舊 key 不多算（原 Object.values 會算進去，
   // 四項全 false 加未知 true 時 visibleCount 變 1、page 空狀態提示消失）
   it("ignores unknown stored keys in visibleCount", async () => {
     localStorage.setItem(

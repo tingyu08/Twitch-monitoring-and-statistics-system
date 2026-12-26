@@ -1,5 +1,5 @@
 /**
- * eslint selector 探針共用 helper（第 6 輪審查 ZA，log-pii/error-code 共用）。
+ * eslint selector 探針共用 helper（log-pii/error-code 共用）。
  *
  * 以 --stdin 把探針原始碼餵給真 eslint.config.mjs，確認 no-restricted-syntax
  * selector 真的會觸發、也不誤擋合法寫法。

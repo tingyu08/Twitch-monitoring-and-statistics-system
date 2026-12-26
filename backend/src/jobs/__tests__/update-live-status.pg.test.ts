@@ -1,5 +1,5 @@
 /**
- * 直播狀態批次 UPDATE 的真 PostgreSQL 整合測試（第 6 輪審查 ADO，rescore-2 #39）。
+ * 直播狀態批次 UPDATE 的真 PostgreSQL 整合測試。
  *
  * buildChangedChannelUpdateQuery 的 raw SQL 含三道守衛：isMonitored
  * （停用頻道不可寫回）、SY（已下播且 isLiveValue 為 NULL 時不寫回舊

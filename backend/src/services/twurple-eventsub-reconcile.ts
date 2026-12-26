@@ -17,10 +17,10 @@ import {
 } from "./twurple-eventsub-context";
 import type { EventSubSubscriptions } from "./twurple-eventsub-subscriptions";
 
-// XF：遠端訂閱以 callback 後綴（即 Twurple subscription id，
+// 遠端訂閱以 callback 後綴（即 Twurple subscription id，
 // topic.channelId；channel.update 的 id 是 channel.update.v2.<channelId>）
 // 索引，只收本服務 callback 前綴、且後綴不含路徑分隔的列。
-// YH：健康列（enabled/pending）與壞狀態列分開索引。同一後綴可能
+// 健康列（enabled/pending）與壞狀態列分開索引。同一後綴可能
 // 同時有死列與健康列（撤銷後重建成功、死列未清），單一 Map 後者
 // 覆蓋前者會讓 queueMissing 誤判遺失、丟掉健康 entry 重建後 409
 // 不收斂；健康列優先，壞列另列清單由 sweep 刪除。
@@ -39,7 +39,7 @@ export function indexRemoteSubscriptions(
     const id = callback.slice(callbackUrlPrefix.length);
     if (id.includes("/")) continue;
     if (sub.status === "enabled" || sub.status === "webhook_callback_verification_pending") {
-      // YM：同後綴 enabled 與 pending 並存時保留 enabled（adopt 只收
+      // 同後綴 enabled 與 pending 並存時保留 enabled（adopt 只收
       // enabled，pending 覆蓋會讓 adopt 跳過、409 不收斂）
       const existing = healthyById.get(id);
       if (!existing || (existing.status !== "enabled" && sub.status === "enabled")) {
@@ -111,10 +111,10 @@ export class EventSubReconciler {
       remote,
       this.ctx.callbackUrlPrefix
     );
-    // YM：adopt 須同步在 sweep/job 刪除的 await 之前，期間收到撤銷
+    // adopt 須同步在 sweep/job 刪除的 await 之前，期間收到撤銷
     // 時舊快照不可再蓋回快取（見 adoptHealthyRemoteSubscriptions）
     this.adoptHealthyRemoteSubscriptions(healthyById, monitored, fetchStartedAt);
-    // WL（ARC-3）：job 模式不再訂 channel.update，遠端既有訂閱（舊版
+    // job 模式不再訂 channel.update，遠端既有訂閱（舊版
     // 建立、重啟後本地無物件）主動刪，釋放 cost quota；本地物件一併
     // stop，避免下方遺失比對把它排入 pending 補訂。
     if (!EVENTSUB_WRITES_SESSION) {
@@ -132,7 +132,7 @@ export class EventSubReconciler {
     }
   }
 
-  // YM：遠端健康列 adopt。本地 entry 無 _twitchSubscriptionData 但
+  // 遠端健康列 adopt。本地 entry 無 _twitchSubscriptionData 但
   // 遠端已有 enabled 列時（建立 POST 成功但回應遺失、死列覆蓋 resume
   // 快取、健康列晚於 markAsReady 出現等），重建只會 409 且
   // queueMissing 跳過無 data entry，永不收斂。把健康列填入 Twurple
@@ -200,7 +200,7 @@ export class EventSubReconciler {
     }
   }
 
-  // YM：健康列是否可 adopt（條件見 adoptHealthyRemoteSubscriptions）
+  // 健康列是否可 adopt（條件見 adoptHealthyRemoteSubscriptions）
   isAdoptableRemoteRow(
     remoteId: string,
     remoteSub: EventSubSubscription,
@@ -217,7 +217,7 @@ export class EventSubReconciler {
     return !this.ctx.inFlightDeleteIds.has(remoteSub.id);
   }
 
-  // XF：job 模式刪除遠端既有 channel.update 訂閱（WL）。只處理健康
+  // job 模式刪除遠端既有 channel.update 訂閱。只處理健康
   // 列，壞狀態列由 sweepBrokenRemoteSubscriptions 刪，避免同輪刪兩次。
   // 刪除成功才從 healthyById 移除並 stop 本地物件；失敗保留健康索引
   // （queueMissing 視存活不排 pending），下輪 reconcile 再試。
@@ -245,7 +245,7 @@ export class EventSubReconciler {
     }
   }
 
-  // YH：刪除監控頻道的遠端壞狀態列（notification_failures_exceeded /
+  // 刪除監控頻道的遠端壞狀態列（notification_failures_exceeded /
   // webhook_callback_verification_failed / authorization_revoked 等
   // 終態）。Twurple 收到 revocation 只清本地快取、不打
   // deleteSubscription，壞列遠端留存（其 start(resumeFrom) 對壞列
@@ -306,9 +306,9 @@ export class EventSubReconciler {
     return failedIds;
   }
 
-  // XF：單一頻道本機認為存活、但遠端無健康列的 topic，移除本機
+  // 單一頻道本機認為存活、但遠端無健康列的 topic，移除本機
   // 物件、清 Twurple 舊快取，排入 pending 補訂。壞列刪除由 sweep
-  // 負責；本輪刪除失敗者保留本地 entry（YA：移除後新 entry 無
+  // 負責；本輪刪除失敗者保留本地 entry（移除後新 entry 無
   // _twitchSubscriptionData、壞列永不再刪且重建反覆 409）。
   queueMissingRemoteTopics(
     twitchChannelId: string,
@@ -347,7 +347,7 @@ export class EventSubReconciler {
   }
 
   async runReconcile(): Promise<void> {
-    // YM：遠端逾時熔斷以每輪 reconcile 為單位重置
+    // 遠端逾時熔斷以每輪 reconcile 為單位重置
     this.ctx.remoteTimeoutsThisReconcile = 0;
     try {
       const channels = await fetchMonitoredChannels();
@@ -359,7 +359,7 @@ export class EventSubReconciler {
       await this.processMonitoredChannelSubscriptions(channels);
       // 撤銷頻道已移出 subscribedChannels 但其他 topic 訂閱還活著，
       // 取消監控時以 subscriptionObjects 的 key 一併清理，避免佔額度；
-      // YH：上輪退訂未完成者（pendingUnsubscribeChannels）一併重試，
+      // 上輪退訂未完成者（pendingUnsubscribeChannels）一併重試，
       // 已恢復監控者移除待退訂標記（訂閱由上方流程維持/補訂）
       for (const twitchChannelId of new Set([
         ...this.ctx.subscribedChannels,
@@ -377,7 +377,7 @@ export class EventSubReconciler {
     }
   }
 
-  // YM：pending 中建立失敗達快速上限且距上次失敗未滿一個
+  // pending 中建立失敗達快速上限且距上次失敗未滿一個
   // reconcile 週期的 topic（本輪跳過、保留 pending）
   cappedPendingTopics(twitchChannelId: string, topics: Set<string>): Set<string> {
     const throttled = new Set<string>();
@@ -398,7 +398,7 @@ export class EventSubReconciler {
     return throttled;
   }
 
-  // XF：pending topic 補訂迴圈（原 runReconcile 前段，整段搬移）。
+  // pending topic 補訂迴圈（原 runReconcile 前段，整段搬移）。
   async processPendingTopicResubscribes(
     monitored: Set<string>,
     channelById: Map<string, MonitoredChannelRow>
@@ -436,7 +436,7 @@ export class EventSubReconciler {
       if (cheerAt && Date.now() - cheerAt >= 60 * 60 * 1000) {
         this.ctx.cheerForbiddenAt.delete(twitchChannelId);
       }
-      // YM：建立失敗達快速上限（>5）的 topic 只准週期重試。其他頻道
+      // 建立失敗達快速上限（>5）的 topic 只准週期重試。其他頻道
       // 觸發的 60 秒 reconcile 不可連帶重打已達上限者（節流漏口），
       // 距上次失敗未滿一個 reconcile 週期者保留 pending 跳過本輪。
       // 頻道不在 subscribedChannels 時走全量補訂，不在此節流。
@@ -471,7 +471,7 @@ export class EventSubReconciler {
     }
   }
 
-  // XF：監控頻道訂閱迴圈（原 runReconcile 後段，整段搬移）。
+  // 監控頻道訂閱迴圈（原 runReconcile 後段，整段搬移）。
   async processMonitoredChannelSubscriptions(channels: MonitoredChannelRow[]): Promise<void> {
     for (const channel of channels) {
       const cheerAuthorized = hasCheerAuthorization(channel);

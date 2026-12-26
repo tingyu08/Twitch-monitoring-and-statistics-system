@@ -1,5 +1,5 @@
 /**
- * Seed 防護（第 4 輪審查 U）：seed.ts 會 deleteMany 清空多張表。
+ * Seed 防護：seed.ts 會 deleteMany 清空多張表。
  * 正式環境 DATABASE_URL 指向 VM 本機 PostgreSQL，host 通常是 localhost，
  * 所以不能用 host 白名單判斷——localhost 一樣可能是正式 DB。
  *

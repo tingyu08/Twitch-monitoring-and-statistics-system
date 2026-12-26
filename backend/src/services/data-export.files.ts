@@ -59,7 +59,7 @@ export async function generateJsonFiles(
 }
 
 // 匯出納入隱私審計記錄（含 IP/User-Agent），
-// 存取權涵蓋此類資料（AEF #30：政策不再宣稱完整副本）
+// 存取權涵蓋此類資料（政策不再宣稱完整副本）
 export async function generateAuditLogJson(exportDir: string, viewerId: string): Promise<void> {
   const logs = await prisma.privacyAuditLog.findMany({
     where: { viewerId },
@@ -104,7 +104,7 @@ export async function generateFollowsJson(
   );
 }
 
-// 本人送出的 cheer 也是個資，納入匯出。AEQ #57：message 已停讀寫
+// 本人送出的 cheer 也是個資，納入匯出。message 已停讀寫
 // （留言原文不落地、既有值已清除），保留 null 鍵維持匯出形狀。
 export async function generateCheerEventsJson(
   exportDir: string,
@@ -212,7 +212,7 @@ export async function generateLifetimeStatsJson(
   }
 }
 
-// AEF #30：使用者自訂版面是其自建內容，先前未匯出。
+// 使用者自訂版面是其自建內容，先前未匯出。
 export async function generateDashboardLayoutsJson(
   exportDir: string,
   viewerId: string
@@ -233,7 +233,7 @@ export async function generateDashboardLayoutsJson(
   );
 }
 
-// AEF #30：頻道摘要含本人 lastWatched/總量；isLive/viewerCount 等頻道
+// 頻道摘要含本人 lastWatched/總量；isLive/viewerCount 等頻道
 // 即時快照不是本人資料，不匯出（Claude 辯論採納）。
 export async function generateChannelSummariesJson(
   exportDir: string,
@@ -272,7 +272,7 @@ export async function generateChannelSummariesJson(
 }
 
 /**
- * AEF #30：帳號相關記錄。安全排除（README 明記）：refresh token family
+ * 帳號相關記錄。安全排除（README 明記）：refresh token family
  * 的 fid（會話識別碼）與 generation、Twitch access/refresh token 本體與
  * failureCount、export job 的 downloadPath（伺服器內部路徑）與
  * errorMessage（舊列可能含原始錯誤細節）。只匯出狀態與時間等本人記錄。

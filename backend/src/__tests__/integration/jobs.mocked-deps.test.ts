@@ -1,4 +1,4 @@
-// AEZ：mock prisma/外部服務的跨模組接線測試，非真 DB 整合（真 DB 見 http-db.pg.test.ts）。
+// mock prisma/外部服務的跨模組接線測試，非真 DB 整合（真 DB 見 http-db.pg.test.ts）。
 import { streamStatusJob } from "../../jobs/stream-status.job";
 import { channelStatsSyncJob } from "../../jobs/channel-stats-sync.job";
 import { prisma } from "../../db/prisma";
@@ -14,7 +14,7 @@ jest.mock("../../services/unified-twitch.service", () => ({
 jest.mock("../../db/prisma", () => ({
   prisma: {
     $executeRaw: jest.fn().mockResolvedValue(1),
-    // 第 6 輪審查 EU：createStreamSession 改 interactive transaction
+    // createStreamSession 改 interactive transaction
     $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
       const { prisma: mockPrisma } = jest.requireMock("../../db/prisma") as {
         prisma: unknown;
@@ -30,7 +30,7 @@ jest.mock("../../db/prisma", () => ({
       create: jest.fn(),
       findFirst: jest.fn(),
       update: jest.fn(),
-      // TH：updateStreamSession 改 updateMany（endedAt:null 條件）
+      // updateStreamSession 改 updateMany（endedAt:null 條件）
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn(),
       findMany: jest.fn(),
@@ -95,7 +95,7 @@ describe("Story 3.3: Jobs Integration", () => {
         peakViewers: 10,
         avgViewers: 10,
       });
-      // 第 6 輪審查 BN：job 會比對 session/stream 的 startedAt 判斷重開台，fixture 需提供
+      // job 會比對 session/stream 的 startedAt 判斷重開台，fixture 需提供
       const startedAt = new Date("2026-03-11T10:00:00.000Z");
       (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
         { id: "s1", channelId: "c1", startedAt },
@@ -114,7 +114,7 @@ describe("Story 3.3: Jobs Integration", () => {
 
       await streamStatusJob.execute();
 
-      // TH：已改條件式 updateMany（已結束 session 不覆寫）
+      // 已改條件式 updateMany（已結束 session 不覆寫）
       expect(prisma.streamSession.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: "s1", endedAt: null } })
       );

@@ -19,7 +19,7 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   // 刪帳/撤銷送出中停用按鈕，防連點造成狀態與畫面相反
   const [deletionActionInFlight, setDeletionActionInFlight] = useState(false);
-  // ADB：刪除/撤銷共用 ref 防重入第二層（第一層是按鈕 aria-disabled+
+  // 刪除/撤銷共用 ref 防重入第二層（第一層是按鈕 aria-disabled+
   // guard）；state guard 擋不住同 tick 連點，refresh 後才放開。
   const deletionActionRef = useRef(false);
   const [deletionStatus, setDeletionStatus] = useState<DeletionStatus | null>(null);
@@ -77,7 +77,7 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
       };
       setMessage(message);
     } catch (error) {
-      // ACU：失敗時對話框維持開啟，訊息標 scope 進對話框內顯示/播報。
+      // 失敗時對話框維持開啟，訊息標 scope 進對話框內顯示/播報。
       message = {
         type: "error",
         text: t("settings.dataManagement.deleteRequestFailed"),

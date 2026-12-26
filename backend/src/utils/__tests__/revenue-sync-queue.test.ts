@@ -79,7 +79,7 @@ describe("revenue-sync-queue", () => {
       await expect(adapter.add({ streamerId: "s-direct" }, 2)).resolves.toBe("rev-job-id");
     });
 
-    // ZF：memory 模式也要有 active 年齡（waiting 年齡此模式不存在，
+    // memory 模式也要有 active 年齡（waiting 年齡此模式不存在，
     // 卡住的 slot 靠 oldestActiveMs 才看得見）
     it("tracks oldestActiveMs while processor is running (ZF)", async () => {
       jest.useFakeTimers();
@@ -168,7 +168,7 @@ describe("revenue-sync-queue", () => {
       mockWorkerCtor.mockReset();
     });
 
-    // 第 6 輪審查 CF：Queue/Worker 都要掛 error listener，走 logger 且節流
+    // Queue/Worker 都要掛 error listener，走 logger 且節流
     it("routes queue and worker error events to throttled logger", async () => {
       const { logger } = jest.requireMock("../logger") as {
         logger: { error: jest.Mock };
@@ -213,7 +213,7 @@ describe("revenue-sync-queue", () => {
       expect(mockWorkerOn).toHaveBeenCalledWith("failed", expect.any(Function));
     });
 
-    // 第 6 輪審查 BN：Worker 連線必須覆寫 producer 設定（兩個 adapter 一致）
+    // Worker 連線必須覆寫 producer 設定（兩個 adapter 一致）
     it("overrides worker connection options for blocking BullMQ worker", async () => {
       const { revenueSyncQueue } = await setupBullModule();
       revenueSyncQueue.process(jest.fn());
@@ -230,7 +230,7 @@ describe("revenue-sync-queue", () => {
       });
     });
 
-    // ZF：commandTimeout 只設 producer（Queue）連線，Worker 不可
+    // commandTimeout 只設 producer（Queue）連線，Worker 不可
     // 繼承（blocking 命令最長 block 10 秒會被誤殺）。toEqual 會
     // 忽略 undefined，直接斷言 key 不存在。
     it("sets commandTimeout only on producer connection, not worker (ZF)", async () => {
@@ -247,7 +247,7 @@ describe("revenue-sync-queue", () => {
       expect("commandTimeout" in workerOpts.connection).toBe(false);
     });
 
-    // ZF：stalled 事件記 warn（jobId 只記 hash，不帶 streamerId 明文）
+    // stalled 事件記 warn（jobId 只記 hash，不帶 streamerId 明文）
     it("logs stalled jobs with hashed id (ZF)", async () => {
       const { logger } = jest.requireMock("../logger") as {
         logger: { warn: jest.Mock };
@@ -267,7 +267,7 @@ describe("revenue-sync-queue", () => {
       expect(message).not.toContain("streamer-secret");
     });
 
-    // ZF：Redis 從啟動就連不上時 BullMQ 先等 ready 才送指令，
+    // Redis 從啟動就連不上時 BullMQ 先等 ready 才送指令，
     // commandTimeout 救不了；ready 閘門逾時要 throw 不可無限等
     it("times out add/getStatus when queue connection never becomes ready (ZF)", async () => {
       jest.useFakeTimers();
@@ -304,7 +304,7 @@ describe("revenue-sync-queue", () => {
       expect(processor).toHaveBeenCalledWith({ streamerId: "s-pass" }, { isFinalAttempt: true });
     });
 
-    // 第 6 輪審查 LQ：不可重試錯誤轉 UnrecoverableError，一般錯誤原樣丟
+    // 不可重試錯誤轉 UnrecoverableError，一般錯誤原樣丟
     it("converts non-retryable errors to UnrecoverableError (LQ)", async () => {
       const { revenueSyncQueue } = await setupBullModule();
       const { NonRetryableError } = await import("../non-retryable-error");
@@ -446,7 +446,7 @@ describe("revenue-sync-queue", () => {
       });
       mockQueueGetJobs
         .mockResolvedValueOnce([{ timestamp: 6_000 }, { timestamp: 8_000 }])
-        // ZF：active>0 時查 active 年齡（getStatus 兩次各一筆）
+        // active>0 時查 active 年齡（getStatus 兩次各一筆）
         .mockResolvedValueOnce([{ processedOn: 4_000 }, { processedOn: 7_000 }])
         .mockResolvedValueOnce([
           { processedOn: 1_000, finishedOn: 1_500 },

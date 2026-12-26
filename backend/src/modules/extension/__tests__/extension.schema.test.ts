@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 BY：heartbeat schema 的 timestamp / channelName 上限與格式。
+ * heartbeat schema 的 timestamp / channelName 上限與格式。
  */
 import { heartbeatSchema } from "../extension.schema";
 
@@ -47,7 +47,7 @@ describe("heartbeatSchema", () => {
     }
   });
 
-  // 第 6 輪審查 EW：sentAt optional，合法 ISO 通過、超長/非 ISO 被拒
+  // sentAt optional，合法 ISO 通過、超長/非 ISO 被拒
   it("accepts optional sentAt and rejects malformed sentAt (review-r6-EW)", () => {
     expect(parse({ ...valid }).success).toBe(true);
     expect(parse({ ...valid, sentAt: new Date().toISOString() }).success).toBe(true);

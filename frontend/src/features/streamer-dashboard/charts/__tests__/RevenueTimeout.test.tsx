@@ -1,7 +1,7 @@
 import { render as rtlRender, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-// 第 6 輪審查 VQ（ARC-6）：元件改 useQuery，render 需 QueryClientProvider。
+// 元件改 useQuery，render 需 QueryClientProvider。
 function render(ui: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return rtlRender(ui, {
@@ -47,7 +47,7 @@ jest.mock("recharts", () => ({
   Cell: () => null,
 }));
 
-// 第 6 輪審查 BS：後端逾時改回 504 + QUERY_TIMEOUT，三個收益元件都要顯示錯誤，
+// 後端逾時改回 504 + QUERY_TIMEOUT，三個收益元件都要顯示錯誤，
 // 不能顯示成「0 收入 / 沒有資料」。
 function timeoutError() {
   return Object.assign(new Error("Revenue query timeout"), {
@@ -71,7 +71,7 @@ describe("revenue charts on 504 QUERY_TIMEOUT", () => {
     expect(screen.queryByText("totalEstRevenue")).not.toBeInTheDocument();
   });
 
-  // 第 6 輪審查 BU：後端逾時但有真舊值時回 200 + stale: true，要顯示提示
+  // 後端逾時但有真舊值時回 200 + stale: true，要顯示提示
   it("RevenueOverview shows a stale hint when backend marks data stale", async () => {
     mockHttpClient.mockResolvedValue({
       subscriptions: { current: 1, estimatedMonthlyRevenue: 2, tier1: 1, tier2: 0, tier3: 0 },

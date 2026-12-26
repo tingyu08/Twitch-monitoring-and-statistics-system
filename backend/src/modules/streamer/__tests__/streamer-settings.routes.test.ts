@@ -81,7 +81,7 @@ describe("streamer-settings.routes", () => {
     expect(validateRequest).toHaveBeenCalledWith(updateSettingsSchema);
     expect(validateRequest).toHaveBeenCalledWith(createTemplateSchema);
     expect(validateRequest).toHaveBeenCalledWith(updateTemplateSchema);
-    // ZK：templates DELETE 補 strict query/body 驗證
+    // templates DELETE 補 strict query/body 驗證
     expect(validateRequest).toHaveBeenCalledWith(deleteTemplateSchema);
   });
 

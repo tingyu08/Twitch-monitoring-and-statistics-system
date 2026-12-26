@@ -25,7 +25,7 @@ function aggregateByDay(data: ViewerTrendPoint[]): DailyViewerTrendPoint[] {
   const dayMap = new Map<string, ViewerTrendPoint[]>();
 
   for (const point of data) {
-    // 第 6 輪審查 BF：以本地日期分組。ISO 字串前 10 碼是 UTC 日期，
+    // 以本地日期分組。ISO 字串前 10 碼是 UTC 日期，
     // UTC+8 凌晨開的台會被歸到前一天，與畫面顯示的本地時間不一致。
     const local = new Date(point.date);
     const pad = (n: number) => String(n).padStart(2, "0");
@@ -65,7 +65,7 @@ function aggregateByDay(data: ViewerTrendPoint[]): DailyViewerTrendPoint[] {
   return result.sort((a, b) => a.date.localeCompare(b.date));
 }
 
-// 第 6 輪審查 AAS：圖表點擊無鍵盤入口，補 select（選日）+ 按鈕（開啟）
+// 圖表點擊無鍵盤入口，補 select（選日）+ 按鈕（開啟）
 // 兩個 tab stop（每天一顆按鈕在 365 天範圍會爆 tab stops）。sr-only
 // 不改視覺，focus-within 時顯示讓鍵盤焦點可見；文案沿用既有 key。
 // 不在 onChange 直接開啟（部分平台方向鍵即觸發 change）。
@@ -131,7 +131,7 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
   };
 
   const handleChartClick = (e: unknown) => {
-    // RK：recharts 3 無 activePayload，改用 activeTooltipIndex
+    // recharts 3 無 activePayload，改用 activeTooltipIndex
     const rawIdx = (e as { activeTooltipIndex?: unknown } | null)?.activeTooltipIndex;
     if (rawIdx === null || rawIdx === undefined) return;
     const idx = Number(rawIdx);

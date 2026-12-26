@@ -20,7 +20,7 @@ import { useSocketRoomMembership } from "./useSocketRoomMembership";
 import { useViewerChannelsError } from "./useViewerChannelsError";
 import { useViewerChannelPaging } from "./useViewerChannelPaging";
 
-// 第 6 輪審查 ZV：原 454 行頁面函式拆分——socket 事件/監聽通知/房間
+// 原 454 行頁面函式拆分——socket 事件/監聽通知/房間
 // 成員資格抽成同目錄 hooks，使用者 header/搜尋列/空狀態/分頁抽成子元件。
 // hooks 呼叫順序與原 effect 順序相同，且都在早退判斷之前。
 export default function ViewerDashboardPage() {
@@ -32,7 +32,7 @@ export default function ViewerDashboardPage() {
   const { socket, connected: socketConnected, joinChannel, leaveChannel } = useSocket();
 
   // P1 優化：使用 React Query 管理頻道資料，自動處理快取和去重
-  // WB（PERF-1）：socket 連線時清單輪詢放寬 60 秒，斷線維持 20 秒
+  // socket 連線時清單輪詢放寬 60 秒，斷線維持 20 秒
   const {
     data: channelsData,
     isLoading: loading,
@@ -45,7 +45,7 @@ export default function ViewerDashboardPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
 
-  // ACT/ADC：錯誤保留/背景失敗 polite 播報/首載等待/手動重試
+  // 錯誤保留/背景失敗 polite 播報/首載等待/手動重試
   // 重播見 useViewerChannelsError
   const { error, noticeMessage, waiting, waitingMessage, announceKey, retrying, handleRetry } =
     useViewerChannelsError(
@@ -60,7 +60,7 @@ export default function ViewerDashboardPage() {
     return Array.isArray(channelsData) ? channelsData : [];
   }, [channelsData]);
 
-  // 第 6 輪審查 CW：移除 syncSessionCache。整份追蹤清單寫 sessionStorage 從未被讀取，
+  // 移除 syncSessionCache。整份追蹤清單寫 sessionStorage 從未被讀取，
   // 卻每 600ms stringify 上千筆造成卡頓；資料來源只留 React Query 快取。
 
   // 重定向未登入使用者
@@ -97,7 +97,7 @@ export default function ViewerDashboardPage() {
     };
   }, [user, refetchChannels]);
 
-  // ACT：篩選/分頁/socket 房間 key 見 useViewerChannelPaging
+  // 篩選/分頁/socket 房間 key 見 useViewerChannelPaging
   const { filteredChannels, totalPages, effectivePage, currentPageChannels, socketRoomKey } =
     useViewerChannelPaging(channelList, searchQuery, currentPage, setCurrentPage);
 
@@ -117,7 +117,7 @@ export default function ViewerDashboardPage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // ACL：authUnknown 分支必須在 query loading 之前。無資料時輪詢
+  // authUnknown 分支必須在 query loading 之前。無資料時輪詢
   // refetch 會讓 isLoading 再翻 true，舊順序下重試文案與整頁
   // spinner 每輪互換閃爍。只提前 authUnknown，不提前整個 !user
   //（初載/401 仍走下方 spinner/null）。
@@ -129,7 +129,7 @@ export default function ViewerDashboardPage() {
     );
   }
 
-  // ACT/ADC：已有保留錯誤或首載等待時 refetch 不翻整頁
+  // 已有保留錯誤或首載等待時 refetch 不翻整頁
   // spinner（banner/等待文案與搜尋框常駐不丟焦點）；
   // authLoading 獨立保留，query 在 auth 解析前先失敗也不跳過
   // auth spinner。
@@ -149,7 +149,7 @@ export default function ViewerDashboardPage() {
 
   return (
     <div className="min-h-screen">
-      {/* ZZ：外層改 div、內容區改 main，使 DashboardHeader 成 banner 地標 */}
+      {/* 外層改 div、內容區改 main，使 DashboardHeader 成 banner 地標 */}
       {/* 使用新的響應式 Header */}
       <DashboardHeader variant="viewer" />
 
@@ -174,7 +174,7 @@ export default function ViewerDashboardPage() {
           <ChannelErrorBanner error={error} announceKey={announceKey} />
         )}
 
-        {/* ADC/ADK：常駐 status 容器（背景失敗 polite／首載
+        {/* 常駐 status 容器（背景失敗 polite／首載
             等待／有資料離線 stale） */}
         <ChannelStatusRegion
           noticeMessage={noticeMessage}

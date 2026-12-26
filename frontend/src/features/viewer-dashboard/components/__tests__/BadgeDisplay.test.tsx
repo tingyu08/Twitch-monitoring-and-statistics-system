@@ -4,7 +4,7 @@ import { BadgeDisplay } from "../BadgeDisplay";
 import type { Badge } from "@/lib/api/lifetime-stats";
 import zhMessages from "../../../../../messages/zh-TW.json";
 
-// 第 6 輪審查 ABB：拆 BadgeTooltip 前先補特徵測試（原無測試）。
+// 拆 BadgeTooltip 前先補特徵測試（原無測試）。
 // 翻譯 mock 用真 zh-TW 文案代入，namespace/key 寫錯直接 throw
 // （子元件自呼 useTranslations 後不再假綠，比照 AAW）。
 const mockMessages = zhMessages as Record<string, unknown>;

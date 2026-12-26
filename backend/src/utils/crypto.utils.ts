@@ -5,12 +5,11 @@ const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12; // GCM 建議 12 bytes
 const AUTH_TAG_LENGTH = 16;
 
-// 第 6 輪審查 WF（SEC-6）：密文帶版本前綴，換金鑰不再讓所有 token 失效。
+// 密文帶版本前綴，換金鑰不再讓所有 token 失效。
 // 格式：`v1:<keyFingerprint>:<base64(iv|authTag|ciphertext)>`，
 // fingerprint = sha256(金鑰) hex 前 8 碼，由金鑰推導、不需人工編號
 // （人工 KEY_ID 換鑰忘改號會讓同版本對應兩把金鑰）。
 // 無前綴的舊密文（base64 本體）仍可解密，向後相容。
-//
 // 金鑰輪換流程：
 // 1. VIEWER_TOKEN_ENCRYPTION_KEY 設新金鑰、
 //    VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS 設舊金鑰，重建容器

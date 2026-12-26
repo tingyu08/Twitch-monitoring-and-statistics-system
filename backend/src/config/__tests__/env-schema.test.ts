@@ -1,5 +1,5 @@
 /**
- * Tests for src/config/env-schema.ts（WA / ARC-5）
+ * Tests for src/config/env-schema.ts
  *
  * readEnv/validateEnv 是純函式（source 可注入），不碰 process.env。
  * 預設值對照表寫死在此，改預設必須同步改這裡，避免悄悄漂移。
@@ -369,7 +369,7 @@ describe("env-schema WM 第二批", () => {
     // DB_POOL 正整數：1.5 退預設不 floor
     expect(readEnv("DB_POOL_MAX", { DB_POOL_MAX: "1.5" })).toBe(10);
     expect(readEnv("DB_POOL_MAX", { DB_POOL_MAX: "20" })).toBe(20);
-    // YU：DB timeout 0 合法（不送參數）；太小（秒當毫秒）/超上限退預設
+    // DB timeout 0 合法（不送參數）；太小（秒當毫秒）/超上限退預設
     expect(readEnv("DB_LOCK_TIMEOUT_MS", { DB_LOCK_TIMEOUT_MS: "0" })).toBe(0);
     expect(readEnv("DB_LOCK_TIMEOUT_MS", { DB_LOCK_TIMEOUT_MS: "30" })).toBe(20000);
     expect(readEnv("DB_LOCK_TIMEOUT_MS", { DB_LOCK_TIMEOUT_MS: "5000" })).toBe(5000);

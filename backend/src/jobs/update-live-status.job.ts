@@ -1,5 +1,5 @@
 /**
- * AEC（rescore-2 #1）：本檔為薄 facade，實作拆至職責模組：
+ * 本檔為薄 facade，實作拆至職責模組：
  * - update-live-status-config.ts：env/常數
  * - update-live-status.types.ts：型別
  * - update-live-status-transitions.ts：重啟/中斷抑制、寬限、防抖狀態

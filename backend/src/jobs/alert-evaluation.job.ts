@@ -1,5 +1,5 @@
 /**
- * AEX（rescore-2 #63）：定期告警評估。ALERT_ENABLED 未設（預設）時
+ * 定期告警評估。ALERT_ENABLED 未設（預設）時
  * 不建計時器；啟用後每 ALERT_EVALUATION_INTERVAL_MS 評估一次
  * job 狀態 + 收益/匯出佇列（門檻與 performance 路由共用）。
  * 不掛 cron registry（setInterval 非 cron task），由 jobs/index

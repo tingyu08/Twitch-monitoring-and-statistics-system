@@ -14,7 +14,7 @@ const resizeObserverState = {
   disconnects: 0,
 };
 
-// AAY：全域 next-intl mock 的 t 每次 render 都是新函式，會讓 saveLayout
+// 全域 next-intl mock 的 t 每次 render 都是新函式，會讓 saveLayout
 // 每 render 重建、cleanup 每 render flush，卸載 flush 測不出來；本檔改
 // namespace 快取的穩定 t，並把 values.channel 輸出到文字驗標題 fallback。
 jest.mock("next-intl", () => {
@@ -238,7 +238,7 @@ describe("FootprintDashboard", () => {
     expect(screen.getByText("WatchTimeCard")).toBeInTheDocument();
     expect(screen.getByText("MessagesCard")).toBeInTheDocument();
     expect(screen.getByText("footprint.yourFootprint:Test Channel")).toBeInTheDocument();
-    // ACD：漸層標題 purple-400→pink-400 淺底約 2.7:1，改 -600 階
+    // 漸層標題 purple-400→pink-400 淺底約 2.7:1，改 -600 階
     expect(screen.getByText("footprint.yourFootprint:Test Channel")).toHaveClass(
       "from-purple-600",
       "to-pink-600",
@@ -287,7 +287,7 @@ describe("FootprintDashboard", () => {
     expect(gridLayoutPropsRef.current.isDraggable).toBe(false);
   });
 
-  // VA：手機改單欄堆疊（cols=1），且單欄版面變化不存檔覆蓋桌機佈局
+  // 手機改單欄堆疊（cols=1），且單欄版面變化不存檔覆蓋桌機佈局
   it("uses single-column layout on mobile and does not save it (VA)", () => {
     Object.defineProperty(window, "innerWidth", { value: 360, configurable: true });
     render(<FootprintDashboard stats={mockStats} channelId="c1" />);

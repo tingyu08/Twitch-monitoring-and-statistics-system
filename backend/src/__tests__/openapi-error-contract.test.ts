@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 YE（OpenAPI 合約覆蓋盤點與補強）：86 操作中真回應 schema
+ * 86 操作中真回應 schema
  * 驗證原本只涵蓋 11 個成功操作；94 個已文件化 4xx/5xx 有 83 個無 body
  * schema（產生型別 content?: never，等於宣稱無 body），且多個 handler
  * 專屬狀態碼未文件化（health 503、perf health 503、reset 403、heartbeat

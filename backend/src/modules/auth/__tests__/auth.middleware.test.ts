@@ -98,7 +98,7 @@ describe("auth.middleware", () => {
     expect(mockNext).toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 BX：非預期例外改 503 + logger.error（舊版吞成 401 無 log）
+  // 非預期例外改 503 + logger.error（舊版吞成 401 無 log）
   it("should log and return 503 on unexpected errors", async () => {
     mockReq.cookies = { auth_token: "good" };
     const err = new Error("Unexpected");
@@ -518,7 +518,7 @@ describe("resolveLogoutUser (第 2 輪審查 M1)", () => {
     expect(mockNext).not.toHaveBeenCalled();
   });
 
-  // AAI：DB 版本大於 token 版本＝已撤銷，必須 401。既有不符案例只有
+  // DB 版本大於 token 版本＝已撤銷，必須 401。既有不符案例只有
   // DB 較小，=== 誤改 >=（放行已撤銷 token）會假綠，搬移前先鎖住。
   it("returns 401 when the DB tokenVersion is newer than the access token", async () => {
     mockReq.cookies = { auth_token: "revoked-access" };
@@ -532,7 +532,7 @@ describe("resolveLogoutUser (第 2 輪審查 M1)", () => {
     expect(mockNext).not.toHaveBeenCalled();
   });
 
-  // AAI：access 過期（verify 回 null）落 refresh 且版本相符，是此解析器
+  // access 過期（verify 回 null）落 refresh 且版本相符，是此解析器
   // 存在的主因（access 只有 1 小時、extension token 7 天），搬移前鎖住。
   it("falls back to the refresh token when the access token is expired", async () => {
     mockReq.cookies = { auth_token: "expired-access", refresh_token: "valid-refresh" };
@@ -546,7 +546,7 @@ describe("resolveLogoutUser (第 2 輪審查 M1)", () => {
     expect(findUniqueMock).toHaveBeenCalledTimes(1);
   });
 
-  // AAI：refresh 嚴格比對三種不通過都 401；無 tokenVersion 不查 DB。
+  // refresh 嚴格比對三種不通過都 401；無 tokenVersion 不查 DB。
   it.each([
     ["DB tokenVersion is newer", {}, { tokenVersion: 4 }, 1],
     ["refresh token has no tokenVersion", { tokenVersion: undefined }, { tokenVersion: 3 }, 0],
@@ -573,12 +573,12 @@ describe("resolveLogoutUser (第 2 輪審查 M1)", () => {
     await resolveLogoutUser(mockReq as AuthRequest, mockRes as Response, mockNext);
 
     expect(statusMock).toHaveBeenCalledWith(500);
-    // 第 6 輪審查 BX：catch 必須留 log
+    // catch 必須留 log
     expect(logger.error).toHaveBeenCalledWith("AuthMiddleware", "resolveLogoutUser failed", dbErr);
     expect(mockNext).not.toHaveBeenCalled();
   });
 
-  // AAA：checkLogoutTokenVersion LONG 逾時。access 與 refresh 都
+  // checkLogoutTokenVersion LONG 逾時。access 與 refresh 都
   // 有效時卡死，逾時 throw 回 500、不 fallthrough 查 refresh、
   // 不回 401（401 會被前端 proxy 當已撤銷回 200，假登出）。
   it("returns 500 without trying refresh when the version lookup hangs past LONG", async () => {

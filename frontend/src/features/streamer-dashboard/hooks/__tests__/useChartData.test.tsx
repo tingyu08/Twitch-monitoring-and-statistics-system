@@ -48,7 +48,7 @@ describe("useChartData Hooks", () => {
 
       const { result } = renderHook(() => useTimeSeriesData("7d", "day"), { wrapper });
 
-      // BH：無快取時掛載即抓取（bootstrap 失敗不再永遠空圖）
+      // 無快取時掛載即抓取（bootstrap 失敗不再永遠空圖）
       await waitFor(() => {
         expect(result.current.data).toEqual(mockData);
       });
@@ -272,7 +272,7 @@ describe("useChartData Hooks", () => {
         Object.assign(new Error(`HTTP ${status}`), { status })
       );
       const { result } = renderHook(() => useHeatmapData("30d"), { wrapper });
-      // VV（ERR-4）：error 改在地化鍵（mock t 回鍵名）
+      // error 改在地化鍵（mock t 回鍵名）
       await waitFor(() => expect(result.current.error).toBe(messageKey));
       expect(mockedStreamerApi.getStreamerHeatmap).toHaveBeenCalledTimes(1);
     });

@@ -1,5 +1,5 @@
 /**
- * 每日訊息聚合 raw SQL 的真 PostgreSQL 整合測試（第 6 輪審查 ADV，rescore-2 #39）。
+ * 每日訊息聚合 raw SQL 的真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 prisma，replaceDay 的 diff / 孤兒刪除 / INSERT ...
  * ON CONFLICT ... WHERE IS DISTINCT FROM 條件寫反（邊界含/不含、

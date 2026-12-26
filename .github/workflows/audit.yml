@@ -1,8 +1,8 @@
-# SEC-4：uses: 釘 commit SHA，釘法與查證方式見 ci.yml 檔頭。
+# uses: 釘 commit SHA，釘法與查證方式見 ci.yml 檔頭。
 name: Dependency Audit
 # 每週相依漏洞掃描。獨立 workflow（不加 schedule 到 ci.yml，
 # 避免排程 run 干擾 ci.yml 部署基準查詢）。
-# SEC-3：掃描失敗或有未豁免的 high 以上漏洞就變紅，不再只警告；
+# 掃描失敗或有未豁免的 high 以上漏洞就變紅，不再只警告；
 # 例外走 .github/audit-allowlist.json 的有期限豁免（expires + reason，
 # 過期自動失效），格式見 scripts/audit-production-deps.mjs。
 # PR 與部署的阻擋在 ci.yml 的 audit job（deploy-backend 的 needs）。

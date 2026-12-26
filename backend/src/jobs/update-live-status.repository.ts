@@ -19,7 +19,7 @@ import type {
 export async function fetchMonitoredChannelBatch(
   cursorId?: string
 ): Promise<MonitoredChannelRow[]> {
-  // YR：唯讀查詢在 retry 內層加逾時（TimeoutError 不屬 transient、
+  // 唯讀查詢在 retry 內層加逾時（TimeoutError 不屬 transient、
   // 不重試，也不留背景重試迴圈）；被放棄的讀取之後不會寫入。
   return retryDatabaseOperation(() =>
     withTimeout(
@@ -153,7 +153,7 @@ export async function updateChannelsWithChanges(
 
   const combinedUpdates = mergeChannelUpdates(changedUpdates, liveUpdates);
 
-  // AEK（rescore-2 #20b）：原每批 15 筆 + 批間 sleep 150ms，一個
+  // 原每批 15 筆 + 批間 sleep 150ms，一個
   // API 批（≤100 頻道）要 7 句 UPDATE + 近 1 秒空等。改整批一句
   // VALUES UPDATE、不 sleep；失敗時非基礎設施錯誤二分重試隔離
   // 毒丸列（同心跳 flush 先例），其餘頻道照常寫入並推播，不因
@@ -334,7 +334,7 @@ export async function fetchMonitoredCounts(): Promise<{
   slowChannelCount: number;
 }> {
   // 一次 groupBy 同時取得監控總量與慢速輪詢總量（省一次資料庫往返）
-  // YR：唯讀查詢在 retry 內層加逾時（同 fetchMonitoredChannelBatch）
+  // 唯讀查詢在 retry 內層加逾時（同 fetchMonitoredChannelBatch）
   const countRows = await retryDatabaseOperation(() =>
     withTimeout(
       prisma.channel.groupBy({

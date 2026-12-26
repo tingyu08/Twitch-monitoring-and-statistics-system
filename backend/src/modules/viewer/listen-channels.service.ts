@@ -7,8 +7,8 @@ export function normalizeListenChannelName(channelName: string): string {
 }
 
 /**
- * 第 6 輪審查 ZY：POST /listen-channels 的 eligible 判定自
- * viewer.routes 移入 service（ARC-1：routes 只做 HTTP 層轉接）。
+ * POST /listen-channels 的 eligible 判定自
+ * viewer.routes 移入 service（routes 只做 HTTP 層轉接）。
  * 客戶端 isLive 不可信，一律以 DB 為準：只保留「使用者有追蹤且 DB
  * 顯示開台中」的頻道，避免任意用戶讓 bot 加入任意頻道、擠掉其他人
  * 的監聽名額。回傳正規化後的頻道名集合。
@@ -45,7 +45,7 @@ export interface SetListenChannelsResult {
 }
 
 /**
- * AEP #55：監聽名額演算法自 viewer.routes 移入（路由只留 HTTP 轉接）。
+ * 監聽名額演算法自 viewer.routes 移入（路由只留 HTTP 轉接）。
  * requestListen 中途拋錯時前面已加入的頻道留著、錯誤往外丟（路由回
  * 500），不在此加 try/catch 改掉既有語意。
  */

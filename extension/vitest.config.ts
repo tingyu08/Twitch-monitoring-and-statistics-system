@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-// Standalone test config（第 3 輪審查 Q）：不要共用 vite.config.ts——它在
+// Standalone test config：不要共用 vite.config.ts——它在
 // build 沒設 VITE_API_BASE_URL 時會直接 throw，還會載入 crx plugin。
 export default defineConfig({
   define: {
@@ -9,7 +9,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["src/__tests__/**/*.test.ts"],
-    // 第 6 輪審查 VZ/WO（TEST-6）：覆蓋率 ratchet 門檻（只升不降）。
+    // 覆蓋率 ratchet 門檻（只升不降）。
     // 2026-12-25 本機實測（@vitest/coverage-v8 4.1.12、67 tests 全綠）：
     // 全域 statements 88.23 / branches 81.29 / functions 86.15 / lines 90.35；
     // background 86.92 / 80.45 / 83.33 / 88.59；content 93.47 / 84.48 / 100 / 97.59。

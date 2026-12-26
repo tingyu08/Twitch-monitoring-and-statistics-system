@@ -1,6 +1,6 @@
 /**
  * ESM dynamic import helper for CommonJS builds.
- * 第 6 輪審查 VW（QUA-7）：唯一 ESM loader（舊 dynamic-import.ts 已刪，
+ * 唯一 ESM loader（舊 dynamic-import.ts 已刪，
  * 其裸 import() 在 CommonJS 編譯下會變 require、且內部路徑白名單是死碼）。
  * This file intentionally keeps imports limited to Twurple modules and p-limit.
  */
@@ -35,7 +35,7 @@ async function importEsm<T = unknown>(moduleName: string): Promise<T> {
   if (!moduleCache.has(moduleName)) {
     const loading = nativeImport(moduleName);
     moduleCache.set(moduleName, loading);
-    // VW：載入失敗不可快取 rejected promise，否則靠背景重試自癒的
+    // 載入失敗不可快取 rejected promise，否則靠背景重試自癒的
     // 呼叫端（如 chat service）一次失敗就卡到重啟才恢復。
     loading.catch(() => {
       if (moduleCache.get(moduleName) === loading) {

@@ -7,13 +7,13 @@ import { getSingleStringValue } from "../../utils/request-values";
 import { parseStatsDate } from "../../utils/iso-date";
 import { MAX_STATS_RANGE_DAYS } from "../../constants";
 
-// 第 6 輪審查 WZ：日期格式/範圍驗證自 getMessageStats 抽出（純搬移，
+// 日期格式/範圍驗證自 getMessageStats 抽出（純搬移，
 // 檢查順序與錯誤訊息不變）；回錯誤訊息，合法回 null。
 function validateMessageStatsDateRange(
   startDateStr: string | undefined,
   endDateStr: string | undefined
 ): string | null {
-  // 第 6 輪審查 EX：有傳的日期先驗格式 + 年份範圍，非法回 400，
+  // 有傳的日期先驗格式 + 年份範圍，非法回 400，
   // 不再讓超出範圍的年份進 service 後變 500。只傳一邊維持允許
   // （service 語意：缺 end 用現在、缺 start 用 end 往前 30 天）。
   const parsedStart = startDateStr ? parseStatsDate(startDateStr) : null;
@@ -22,7 +22,7 @@ function validateMessageStatsDateRange(
     return "Invalid date format. Use YYYY-MM-DD";
   }
 
-  // RF：單邊日期也算實際範圍（缺 end=今天、缺 start=end-30天），
+  // 單邊日期也算實際範圍（缺 end=今天、缺 start=end-30天），
   // 超過上限回 400，不靜默截斷。JS：兩邊都有傳時 effective 即 parsed，
   // 同一段檢查涵蓋雙邊範圍（XE 刪去等價的 parsed 重複段）。
   const now = new Date();
@@ -62,7 +62,7 @@ export class ViewerMessageStatsController {
         return sendError(res, 400, "BAD_REQUEST", dateRangeError);
       }
 
-      // JS：頻道不存在回 404，不回 200 假零資料並寫快取（ZX：查詢移 service）
+      // 頻道不存在回 404，不回 200 假零資料並寫快取（查詢移 service）
       if (!(await channelExists(channelId))) {
         return sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
       }

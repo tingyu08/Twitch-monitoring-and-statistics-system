@@ -22,7 +22,7 @@ describe("BadgeService", () => {
   });
 
   it("should unlock 'newcomer' badge when watch time > 10m", () => {
-    // RP：新人門檻 1 分鐘
+    // 新人門檻 1 分鐘
     const stats = { ...mockStats, totalWatchTimeMinutes: 650 };
     const badges = badgeService.checkBadges(stats);
 
@@ -33,7 +33,7 @@ describe("BadgeService", () => {
   });
 
   it("should calculate progress correctly for incomplete badges", () => {
-    // RP：忠實觀眾門檻 10 小時 = 600 分鐘，300 分鐘 = 50%
+    // 忠實觀眾門檻 10 小時 = 600 分鐘，300 分鐘 = 50%
     const stats = { ...mockStats, totalWatchTimeMinutes: 300 };
     const badges = badgeService.checkBadges(stats);
 

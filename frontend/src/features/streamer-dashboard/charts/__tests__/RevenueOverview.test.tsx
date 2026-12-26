@@ -11,7 +11,7 @@ jest.mock("@/lib/api/httpClient", () => ({
   fetchWithRefresh: jest.fn(),
 }));
 
-// 第 6 輪審查 VQ（ARC-6）：元件改 useQuery，render 需 QueryClientProvider。
+// 元件改 useQuery，render 需 QueryClientProvider。
 function render(ui: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return rtlRender(ui, {
@@ -25,7 +25,7 @@ jest.mock("@/lib/api/getApiUrl", () => ({
   getApiUrl: (path: string) => path,
 }));
 
-// 第 6 輪審查 AAW：翻譯 mock 用真 zh-TW 文案代入，namespace/key 寫錯或
+// 翻譯 mock 用真 zh-TW 文案代入，namespace/key 寫錯或
 // 缺插值直接 throw（子元件自呼 useTranslations 後不再假綠）。
 const mockMessages = zhMessages as Record<string, unknown>;
 
@@ -58,7 +58,7 @@ jest.mock("@/components/charts/SafeResponsiveContainer", () => ({
   SafeResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
-// AAW：recharts mock 暴露 props（pie data/Cell fill/formatter 結果），
+// recharts mock 暴露 props（pie data/Cell fill/formatter 結果），
 // 只渲染空 div 的話 formatter 永遠不會被呼叫、改壞也不會紅。
 jest.mock("recharts", () => ({
   PieChart: ({ children }: { children: React.ReactNode }) => (
@@ -111,7 +111,7 @@ describe("RevenueOverview", () => {
 
     render(<RevenueOverview />);
 
-    // ADA：總額卡漸層最差站 gray-400 小字僅約 4.19，標籤與
+    // 總額卡漸層最差站 gray-400 小字僅約 4.19，標籤與
     // 免責小字須 gray-300（掃描鎖擋不住退回 gray-400）
     expect(await screen.findByText("總預估收益")).toHaveClass("text-gray-300");
     expect(
@@ -201,7 +201,7 @@ describe("RevenueOverview", () => {
     render(<RevenueOverview />);
 
     expect(await screen.findByText("尚無收益數據")).toBeInTheDocument();
-    // ACJ：noData 空狀態不播報
+    // noData 空狀態不播報
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 

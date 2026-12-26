@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * Streamer 統計讀取端點的 Zod 驗證 schemas
  *
- * 第 6 輪審查 ZK：handler 有讀 req.query 者一律 strict query，誤拼
+ * handler 有讀 req.query 者一律 strict query，誤拼
  * ?rang=7d 以前靜默用預設 30d、看起來像查無變化。schema 只宣告已知
  * 鍵為 optional string 擋未知鍵與重複參數（重複 range 以前取第一個，
  * 現在 400），值的驗證維持 handler 原有 BAD_REQUEST/夾值語意。

@@ -33,7 +33,7 @@ describe("Cache-Control Middleware", () => {
     });
   });
 
-  // 第 6 輪審查 IK：錯誤回應改 no-store，不被瀏覽器/CDN 快取
+  // 錯誤回應改 no-store，不被瀏覽器/CDN 快取
   describe("error response cache guard (IK)", () => {
     it.each([
       ["staticDataCache", staticDataCache],

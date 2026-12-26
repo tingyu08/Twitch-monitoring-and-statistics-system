@@ -27,12 +27,12 @@ function viewerSessionKey(
 }
 
 /**
- * 第 5 輪審查 AI-1：前端經 Vercel rewrite / route handler 打後端時，
+ * AI-1：前端經 Vercel rewrite / route handler 打後端時，
  * 後端看到的來源 IP 可能是共用 egress IP。已登入 API 改以驗證過的
  * viewer session 為限流 key；匿名或偽造 token 仍回到 IP key。
  */
 export function getApiRateLimitKey(req: Request): string {
-  // SP：access cookie 過期被瀏覽器刪掉後，只剩 refresh_token；
+  // access cookie 過期被瀏覽器刪掉後，只剩 refresh_token；
   // 退回它當 key，避免已登入者掉進共用 IP 桶拿 429 而非 401。
   return (
     viewerSessionKey(req, "auth_token", "access") ??
@@ -52,12 +52,12 @@ export const refreshLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: getRefreshRateLimitKey,
-  skipFailedRequests: true, // TA：5xx 不扣額度
+  skipFailedRequests: true, // 5xx 不扣額度
   requestWasSuccessful: (_req, res) => res.statusCode < 500,
   store: createRateLimitStore("rl:auth:refresh:"),
 });
 
-// SW：logout 專屬限流；無有效簽章 skip（不查 DB、不可落共用 IP 桶）
+// logout 專屬限流；無有效簽章 skip（不查 DB、不可落共用 IP 桶）
 export const logoutLimiter = rateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: isDev ? 100 : 30,
@@ -75,7 +75,7 @@ export const logoutLimiter = rateLimit({
 });
 
 /**
- * 第 6 輪審查 VH：exchange 由 Vercel callback server-to-server 呼叫，
+ * exchange 由 Vercel callback server-to-server 呼叫，
  * req.ip 是共用 egress IP；匿名者自填 state cookie 反覆打 callback，
  * 就能耗盡共用額度讓正常登入吃 429。callback 以 server-only 共用密鑰
  * EXCHANGE_CLIENT_IP_SECRET 對客戶端 IP 簽 HMAC 後以 header 傳入，
@@ -103,7 +103,7 @@ export function getExchangeRateLimitKey(req: Request): string {
 
 // exchange 是 Vercel server-to-server 呼叫，來源可能是共用 egress IP；
 // 額度需容納正常登入量，但仍保留 IP 上限擋無效 code 灌流量。
-// VH：key 改 getExchangeRateLimitKey，設定共用密鑰後以客戶端 IP 計數。
+// key 改 getExchangeRateLimitKey，設定共用密鑰後以客戶端 IP 計數。
 export const exchangeLimiter = rateLimit({
   windowMs: RATE_LIMIT_WINDOW_MS,
   max: isDev ? 1000 : 300,

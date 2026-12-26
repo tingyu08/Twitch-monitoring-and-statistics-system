@@ -46,8 +46,8 @@ function parseIntParam(
   return parsed >= min && parsed <= max ? parsed : null;
 }
 
-// VW（QUA-7）：查詢逾時統一走 withTimeout，不再三處手刻 Promise.race。
-// 25 秒須短於反向代理請求逾時；AET（#70）：catch 以 TimeoutError.code 判斷。
+// 查詢逾時統一走 withTimeout，不再三處手刻 Promise.race。
+// 25 秒須短於反向代理請求逾時；catch 以 TimeoutError.code 判斷。
 const QUERY_TIMEOUT_MS = 25000;
 
 function sendQueryTimeout(res: Response) {
@@ -175,13 +175,13 @@ export class RevenueController {
       if (limit === null) {
         return sendError(res, 400, "BAD_REQUEST", "Invalid limit parameter");
       }
-      // ZM：比照 overview/subscriptions/bits 加外層 25 秒上限（同一
+      // 比照 overview/subscriptions/bits 加外層 25 秒上限（同一
       // 代理假設、前端 client 給 30 秒）。service 內不另加 20 秒：
       // 單條全歷史聚合查詢，內層逾時會讓快取 factory reject、晚到
       // 結果不寫快取且重試疊加查詢；只包外層時底層繼續跑、完成後
       // 寫快取（期間 tag 失效則丟棄），重試可命中。查詢若真卡死，
       // 同 key 請求併入同一 pending、各等 25 秒回 504，直到查詢
-      // 結束或 tag 失效才解除（AEM：ADP 後主池 statement_timeout
+      // 結束或 tag 失效才解除（ADP 後主池 statement_timeout
       // 預設 60 秒封頂，57014 使 factory reject、pending 清除；
       // env 設 0 且 role 無預設或網路停滯時仍可能久占）。
       const supporters = await withTimeout(
@@ -208,7 +208,7 @@ export class RevenueController {
     try {
       const streamerId = getStreamerId(req);
 
-      // 超時須短於反向代理的請求逾時（VW：統一 withTimeout）
+      // 超時須短於反向代理的請求逾時（統一 withTimeout）
       const syncPromise = revenueService.syncSubscriptionSnapshot(streamerId);
       try {
         await withTimeout(syncPromise, SYNC_TIMEOUT_MS, "SYNC_TIMEOUT");
@@ -241,7 +241,7 @@ export class RevenueController {
       if (err instanceof TimeoutError) {
         // 504 時 sync 可能已部分寫入，清快取避免舊數字。
         try {
-          // XJ：deleteRevenueCache 內部 invalidateTag/prefix 刪除皆已
+          // deleteRevenueCache 內部 invalidateTag/prefix 刪除皆已
           // catch、不會 reject，void 標明不等待（504 不延遲回應）。
           void cacheManager.deleteRevenueCache(getStreamerId(req));
         } catch {
@@ -283,7 +283,7 @@ export class RevenueController {
         return sendError(res, 507, err.code, "Subscription limit exceeded", err.details);
       }
 
-      // ZP：500 形狀收斂為 Error（details 僅 development 帶訊息；
+      // 500 形狀收斂為 Error（details 僅 development 帶訊息；
       // stack 已進 log、前端不讀，不再回傳，與 OpenAPI 合約一致）。
       return sendError(
         res,
@@ -333,7 +333,7 @@ export class RevenueController {
       } else {
         // PDF 格式 - 使用 streaming 直接 pipe 到 response
         try {
-          // 先獲取數據。ZI：外加與其他收益查詢相同的 25 秒上限——
+          // 先獲取數據。外加與其他收益查詢相同的 25 秒上限——
           // service 內部每段查詢 20 秒、bits/overview 各串兩段，最久
           // 約 40 秒才丟 QUERY_TIMEOUT，可能先被反向代理切斷（代理
           // 實際逾時在 VPS、未確認，見 PROJECT-STATUS 待使用者事項；
@@ -360,7 +360,7 @@ export class RevenueController {
             return sendQueryTimeout(res);
           }
           logger.error("RevenueController", "PDF generation failed:", pdfError);
-          // ZP：渲染中途失敗時 PDF header 已設定（Express json 不覆寫
+          // 渲染中途失敗時 PDF header 已設定（Express json 不覆寫
           // 既有 Content-Type，JSON 會帶 application/pdf + attachment
           // 送出）；未送出先清 header，已送出（部分 PDF 已串流、狀態碼
           // 改不了）直接 destroy 讓客戶端看到截斷而非假成功。
@@ -381,7 +381,7 @@ export class RevenueController {
         }
       }
     } catch (error) {
-      // ZM：CSV 資料查詢逾時回 504（與 PDF 一致），不再籠統 500。
+      // CSV 資料查詢逾時回 504（與 PDF 一致），不再籠統 500。
       // PDF 分支有自己的 catch 並 return，能到這裡的 QUERY_TIMEOUT
       // 只來自 CSV 資料段，且必在寫 header 之前，可乾淨回 JSON。
       if (isTimeoutWithCode(error, "QUERY_TIMEOUT")) {
@@ -399,7 +399,7 @@ export class RevenueController {
    * 200 殘缺 CSV）
    */
   private async streamCsvExport(res: Response, streamerId: string, days: number): Promise<void> {
-    // ZM：只包資料段加外層 25 秒上限（與 PDF/其他收益查詢同一
+    // 只包資料段加外層 25 秒上限（與 PDF/其他收益查詢同一
     // 假設），寫入迴圈不包——資料到齊計時器即清除，逾時必發生在
     // setHeader 之前。逾時不取消底層查詢、CSV 無快取可寫，但
     // getRevenueCsvExportData 有同範圍 in-flight 去重，逾時後
@@ -412,7 +412,7 @@ export class RevenueController {
       "QUERY_TIMEOUT"
     );
 
-    // AEP #55：CSV 版面在 revenue-export.service（buildRevenueCsv）。
+    // CSV 版面在 revenue-export.service（buildRevenueCsv）。
     // 先組完整字串才 setHeader：組裝若拋錯，JSON 500 不會帶著
     // text/csv + attachment 送出。資料到齊才寫出；一次 write 整串
     // （上限約 365 列），bytes 與逐列 write 逐字相同。
@@ -453,7 +453,7 @@ export class RevenueController {
     try {
       renderRevenuePdf(doc, overview, subscriptionStats, bitsStats, days);
     } catch (error) {
-      // ZP：渲染中途拋錯先斷開 pipe 並銷毀 doc，避免緩衝中的 PDF
+      // 渲染中途拋錯先斷開 pipe 並銷毀 doc，避免緩衝中的 PDF
       // bytes 在外層 catch 回 JSON 500 後才 flush 進同一 response。
       doc.unpipe(res);
       // @types/pdfkit 的 PDFDocument 只宣告 ReadableStream 舊介面，

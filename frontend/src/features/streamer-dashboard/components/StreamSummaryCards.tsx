@@ -11,7 +11,7 @@ import { claimPriorityAlertSlot } from "@/lib/alertSlot";
 type DateRange = ChartRange;
 
 interface StreamSummaryCardsProps {
-  /** bootstrap 未結束時為 false：不自抓 summary，避免與 BFF 重複請求（UH）。 */
+  /** bootstrap 未結束時為 false：不自抓 summary，避免與 BFF 重複請求。 */
   enabled?: boolean;
   selectedRange?: DateRange;
   onRangeChange?: (range: DateRange) => void;
@@ -38,13 +38,13 @@ export function StreamSummaryCards({
     isPending,
     refetch,
   } = useStreamerSummary(range, enabled);
-  // 第 6 輪審查 UQ：離線 paused 時 isLoading 為 false，改用
+  // 離線 paused 時 isLoading 為 false，改用
   // enabled && isPending 顯示骨架而非誤報無資料；bootstrap 前
   // （尚無預填資料）自行顯示骨架，預填到達後直接顯示。
   const loading = (enabled && isPending) || (!enabled && !summary);
-  // 背景重抓失敗但已有快取 summary 時保留畫面，不被錯誤蓋掉（UQ）。
+  // 背景重抓失敗但已有快取 summary 時保留畫面，不被錯誤蓋掉。
   const apiErrorMessage = useApiErrorMessage();
-  // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化
+  // 原直接顯示英文 message，改依 code/status 在地化
   const error = queryError && !summary ? apiErrorMessage(queryError) : null;
 
   const getDays = (r: DateRange) => (r === "7d" ? "7" : r === "30d" ? "30" : "90");
@@ -59,7 +59,7 @@ export function StreamSummaryCards({
           </h2>
           <DateRangePicker selectedRange={range} onRangeChange={handleRangeChange} />
         </div>
-        {/* ACJ：納入 alert 槽位（優先 claim，見 alertSlot），不再
+        {/* 納入 alert 槽位（優先 claim，見 alertSlot），不再
             硬編 role/aria-live 與圖表錯誤卡同波雙播；key 讓錯誤區
             與 StatCards grid 不沿用同一 DOM 節點、role 不殘留。 */}
         <div

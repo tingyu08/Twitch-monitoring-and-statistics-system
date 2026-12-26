@@ -164,7 +164,7 @@ function isDashboardSender(sender: chrome.runtime.MessageSender): boolean {
   }
 }
 
-// AEL #34：storage.local 預設 access level 是
+// storage.local 預設 access level 是
 // TRUSTED_AND_UNTRUSTED_CONTEXTS，注入 twitch.tv / dashboard 的 content
 // script 也能讀 bmadToken。content script 與 popup 都不直接讀 storage
 // （只經 sendMessage），收緊為 TRUSTED_CONTEXTS 只剩 SW 與 popup 能讀，
@@ -288,7 +288,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
   }
 });
 
-// AET（#73）：落盤失敗（配額等）不可擋送出——catch 後回 null 照樣送，
+// 落盤失敗（配額等）不可擋送出——catch 後回 null 照樣送，
 // 比「先送後存、worker 被殺遺失」不更糟。
 async function savePendingBestEffort(session: WatchSession): Promise<string | null> {
   try {
@@ -303,7 +303,7 @@ async function handlePeriodicSubmit() {
   if (currentSession && currentSession.heartbeatCount > 0) {
     const sessionToSubmit = { ...currentSession };
 
-    // AET（#73）：先落盤 pending 再重置 current 並送出。舊順序先寫
+    // 先落盤 pending 再重置 current 並送出。舊順序先寫
     // current（已重置）才存 pending，兩步之間 worker 被殺舊段遺失。
     // 只有暫時性失敗、限流、認證過期才留 pending；成功/永久失敗移除。
     const pendingId = await savePendingBestEffort(sessionToSubmit);
@@ -320,7 +320,7 @@ async function handlePeriodicSubmit() {
       await removePendingSession(pendingId);
     }
     if (status === "rate-limited") {
-      // 第 6 輪審查 VZ：剛被 429，同一 tick 再跑 pending 重試等於立刻
+      // 剛被 429，同一 tick 再跑 pending 重試等於立刻
       // 再打一次被限流的端點，違反「429 不立即重試」。整輪跳過，
       // 下一個 alarm tick 再試（attempts 本來就不消耗）。
       return;
@@ -513,7 +513,7 @@ async function handleHeartbeat(channel: string, timestamp: string) {
   const now = Date.now();
   const lastCounted = lastCountedHeartbeatAt.get(channel) ?? 0;
   const elapsedMs = now - lastCounted;
-  // 第 6 輪審查 VZ：時鐘回撥時 elapsed 為負也 <25 秒，不加下限該頻道會
+  // 時鐘回撥時 elapsed 為負也 <25 秒，不加下限該頻道會
   // 被忽略到時鐘追上或 worker 重啟為止，觀看時數整段遺失。
   if (elapsedMs >= 0 && elapsedMs < HEARTBEAT_DEDUP_WINDOW_MS) {
     // 同一頻道 25 秒內的重複 heartbeat（另一分頁送的），整個忽略，
@@ -555,7 +555,7 @@ async function handleHeartbeat(channel: string, timestamp: string) {
     };
     console.log(`[Bmad BG] New session: ${channel}`);
 
-    // 如果正在看別的頻道，提交舊的。AET（#73）：先落盤 pending(舊)
+    // 如果正在看別的頻道，提交舊的。先落盤 pending(舊)
     // → 寫入新 session → 送出 → 終態移除。舊順序先送後存，送出期間
     // 又有心跳/alarm 寫入新 session 後 worker 被殺，舊段遺失。
     // 落盤回 null（無法歸屬/配額）仍送出，讓 submitOnce 記錄丟棄原因。
@@ -687,7 +687,7 @@ async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
       return "rate-limited";
     }
 
-    // AET（#73）：404（部署中/路由暫缺，後端未知路徑才回；viewer 已刪
+    // 404（部署中/路由暫缺，後端未知路徑才回；viewer 已刪
     // 回 401、頻道不存在回 200）與 408（請求逾時）皆暫時性，留 pending
     // 重試（24h 上限有界），不再直接丟棄。
     if (response.status >= 500 || response.status === 404 || response.status === 408) {

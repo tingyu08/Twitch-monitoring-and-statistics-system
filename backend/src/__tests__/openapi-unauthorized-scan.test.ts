@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 YJ：401 全掃真回應驗證。openapi.yaml 73 個 401 全
+ * 401 全掃真回應驗證。openapi.yaml 73 個 401 全
  * $ref 共用 Unauthorized 元件（Error 形狀），靜態稽核只證明文件
  * 有寫，本檔對真 app 不帶憑證逐操作打，證明實際回應確為 401
  * Error（admin/monitoring/health detailed/eventsub 的 401 在

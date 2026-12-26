@@ -1,5 +1,5 @@
 #!/bin/sh
-# 第 6 輪審查 CA：deploy_entry.sh 的 shell 測試，以假 docker 取代真實容器操作。
+# deploy_entry.sh 的 shell 測試，以假 docker 取代真實容器操作。
 # 執行：sh deploy/vps/__tests__/deploy_entry.test.sh
 
 set -eu
@@ -23,11 +23,11 @@ case "$1 $2" in
   "tag "*) [ "${FAKE_TAG_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
   "compose run") [ "${FAKE_MIGRATE_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
   "compose build")
-    # 第 6 輪審查 CM：讓 ssh 斷線測試確定在 build 結束前 stdout 已經沒有讀端
+    # 讓 ssh 斷線測試確定在 build 結束前 stdout 已經沒有讀端
     [ -n "${FAKE_BUILD_SLEEP:-}" ] && sleep "$FAKE_BUILD_SLEEP"
     [ "${FAKE_BUILD_FAIL:-0}" = 1 ] && exit 1; exit 0 ;;
   "exec "*) [ "${FAKE_HEALTH:-ok}" = ok ] && exit 0; exit 1 ;;
-  # 第 6 輪審查 DE：模擬正式容器 log 含識別資訊，驗證不會出現在 CI（stdout）
+  # 模擬正式容器 log 含識別資訊，驗證不會出現在 CI（stdout）
   "logs "*) echo "viewerId=viewer-secret-42 login=secret_login"; exit 0 ;;
   "inspect -f")
     case "$3" in
@@ -42,7 +42,7 @@ exit 0
 EOF
 chmod +x "$WORK/fakebin/docker"
 
-# VD：假 cp 模擬磁碟滿等複製失敗
+# 假 cp 模擬磁碟滿等複製失敗
 cat >"$WORK/fakebin/cp" <<'EOF'
 #!/bin/sh
 [ "${FAKE_CP_FAIL:-0}" = 1 ] && exit 1
@@ -84,7 +84,7 @@ check "成功部署更新 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = new ]'
 check "不執行 tar 內腳本" '[ ! -e "$HOME/PWNED" ]'
 check "不自我更新入口" 'cmp -s "$ENTRY_SRC" "$HOME/bin/twitch-deploy-entry"'
 check "有 compose build/up" 'grep -q "^compose build --pull" "$FAKE_LOG" && grep -q "^compose up" "$FAKE_LOG"'
-# VD：log 印入口 sha256 前 12 碼供與 CI repo 版比對
+# log 印入口 sha256 前 12 碼供與 CI repo 版比對
 check "VD log 印入口 sha256" \
     'grep -q "入口腳本 sha256:$(sha256sum "$ENTRY_SRC" | cut -c1-12)" "$WORK/out"'
 
@@ -106,7 +106,7 @@ check "不健康 exit 非 0" '[ "$rc" != 0 ]'
 check "不健康還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
 check "不健康回滾映像" 'grep -q "^tag twitch-backend:previous twitch-backend:latest" "$FAKE_LOG"'
 check "不健康不寫 REVISION" '[ ! -e "$HOME/twitch/REVISION" ]'
-# 第 6 輪審查 DE：容器 log 只進 VPS log 檔，stdout（CI log）只有摘要
+# 容器 log 只進 VPS log 檔，stdout（CI log）只有摘要
 check "不健康 stdout 不含容器 log" '! grep -q "viewer-secret-42\|secret_login" "$WORK/out"'
 check "不健康 stdout 有摘要" 'grep -q "ExitCode RestartCount）：137 3" "$WORK/out"'
 check "不健康 stdout 指向 VPS log" 'grep -q "詳見 VPS ~/twitch-deploy.log" "$WORK/out"'
@@ -127,7 +127,7 @@ check "symlink 拒收 exit 非 0" '[ "$rc" != 0 ]'
 check "symlink 不動 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
 check "symlink 不呼叫 docker" '[ ! -e "$FAKE_LOG" ]'
 
-# 第 6 輪審查 CM：模擬 CI 的 ssh 中途斷線：stdout 的讀端立刻關閉，之後寫 stdout 會
+# 模擬 CI 的 ssh 中途斷線：stdout 的讀端立刻關閉，之後寫 stdout 會
 # SIGPIPE/EPIPE。入口仍要跑完健康檢查／回滾，並把過程寫進 VPS 上的 log 檔。
 run_entry_disconnected() {
     rc=0
@@ -161,7 +161,7 @@ check "斷線不健康還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]
 check "斷線不健康回滾後再 compose up" '[ "$(grep -c "^compose up" "$FAKE_LOG")" = 2 ]'
 check "斷線不健康 log 檔記錄回滾" 'grep -q "回滾到上一版" "$HOME/twitch-deploy.log"'
 
-# 8. 第 6 輪審查 LV：缺 REVISION（tar 截斷）拒絕部署、src 不變
+# 8.：缺 REVISION（tar 截斷）拒絕部署、src 不變
 setup no-revision
 rm "$PAYLOAD/REVISION"
 run_entry
@@ -177,7 +177,7 @@ run_entry
 check "REVISION 格式不符 exit 非 0" '[ "$rc" != 0 ]'
 check "REVISION 格式不符 src 不變" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
 
-# TC：未套用 migration 中止
+# 未套用 migration 中止
 setup migratefail
 export FAKE_MIGRATE_FAIL=1
 run_entry
@@ -187,7 +187,7 @@ check "migration 未套用 src 還原" '[ "$(cat "$HOME/twitch/src/VERSION")" = 
 check "TM migration 中止還原 latest 標籤" 'grep -q "^tag twitch-backend:previous twitch-backend:latest" "$FAKE_LOG"'
 check "TM previous 取執行中容器映像" 'grep -q "^tag sha256:oldimage twitch-backend:previous" "$FAKE_LOG"'
 
-# VD：複製 release 失敗還原 src、不 build、寫 log
+# 複製 release 失敗還原 src、不 build、寫 log
 setup cpfail
 export FAKE_CP_FAIL=1
 run_entry
@@ -196,7 +196,7 @@ check "VD cp 失敗還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]'
 check "VD cp 失敗不 build" '! grep -q "^compose build" "$FAKE_LOG" 2>/dev/null'
 check "VD cp 失敗寫 log" 'grep -q "複製 release 失敗" "$HOME/twitch-deploy.log"'
 
-# VD：標記 previous 失敗還原 src、不 build
+# 標記 previous 失敗還原 src、不 build
 setup tagfail
 export FAKE_TAG_FAIL=1
 run_entry

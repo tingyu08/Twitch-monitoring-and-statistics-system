@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 
 import { useStreamerAuthGate } from "./useStreamerAuthGate";
 
-// 第 6 輪審查 ACQ（ACL 殘餘）：revenue/videos 原本完全不讀 auth，
+// revenue/videos 原本完全不讀 auth，
 // authUnknown 期間就用當下 cookie 抓資料（可能是前一位使用者），
 // videos 資料存 useState、ACL 的 invalidate 清不到，延遲解析成
 // 另一人也續顯舊清單；未登入/viewer 直接進頁也照抓、sync/export

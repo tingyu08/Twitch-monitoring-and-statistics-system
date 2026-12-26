@@ -4,7 +4,7 @@
  * facade 不 re-export。
  */
 
-// AER（#62）：wire 形狀以 types/heartbeat-contract 契約為準（與
+// wire 形狀以 types/heartbeat-contract 契約為準（與
 // extension 鏡像逐字相同），此處只留既有名稱別名。
 import type { HeartbeatRequestPayload } from "../../types/heartbeat-contract";
 

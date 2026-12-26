@@ -10,14 +10,14 @@ const rootEnvPath = path.resolve(__dirname, "..", "..", "..", ".env");
 dotenv.config({ path: backendEnvPath });
 dotenv.config({ path: rootEnvPath });
 
-// 第 6 輪審查 WA（ARC-5）：dotenv 載入後驗證已集中宣告的變數
+// dotenv 載入後驗證已集中宣告的變數
 // （config/env-schema.ts）。嚴格欄位非法直接 throw 聚合訊息、
 // 寬鬆欄位非法退預設並警告，避免 NaN/打錯字悄悄改變行為。
 for (const warning of validateEnv()) {
   console.warn(warning);
 }
 
-// XX：NODE_ENV 刻意不進 env-schema（framework 變數，staging 等值今天
+// NODE_ENV 刻意不進 env-schema（framework 變數，staging 等值今天
 // 合法、視為非 production），但打錯字（如 "prodution"）會悄悄關掉
 // production 防護，只警告不擋啟動。
 {
@@ -29,7 +29,7 @@ for (const warning of validateEnv()) {
   }
 }
 
-// WM：VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS 由 crypto.utils 直讀（格式錯誤
+// VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS 由 crypto.utils 直讀（格式錯誤
 // 只當未設定、刻意不影響現行金鑰），不進 env-schema 以免防退化測試要求
 // readEnv 呼叫端；在此補格式警告，避免舊密文解密失敗才發現設錯。
 // 只警告不 throw，行為與 crypto.utils 一致；不印原始值。
@@ -67,7 +67,7 @@ function getRequiredEnv(key: string, defaultValue?: string): string {
   return value || "";
 }
 
-// AER（#59）：TWITCH_CLIENT_* 已收進 env-schema，統一 readEnv 讀法
+// TWITCH_CLIENT_* 已收進 env-schema，統一 readEnv 讀法
 // （空/純空白視同未設）；production 必填 throw、其餘回 "" 語意不變。
 function getRequiredTwitchEnv(key: "TWITCH_CLIENT_ID" | "TWITCH_CLIENT_SECRET"): string {
   const value = readEnv(key);
@@ -91,7 +91,7 @@ function parseCommaSeparatedList(value: string | undefined): string[] {
     .filter((item) => item.length > 0);
 }
 
-// 第 6 輪審查 DI：FRONTEND_URL 統一正規化成 origin（去尾斜線/路徑），
+// FRONTEND_URL 統一正規化成 origin（去尾斜線/路徑），
 // CORS（app.ts、WS gateway）與 OAuth redirect 共用，避免尾斜線
 // 時 polling CORS 比對不到、redirect 變成雙斜線。格式錯誤直接在啟動時 throw。
 const frontendUrl = getRequiredEnv("FRONTEND_URL", "http://localhost:3000");
@@ -99,10 +99,10 @@ const frontendOrigin = new URL(frontendUrl).origin;
 
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? "development",
-  port: readEnv("PORT"), // WA：集中驗證（空字串視同未設、非法啟動即 throw）
+  port: readEnv("PORT"), // 集中驗證（空字串視同未設、非法啟動即 throw）
   twitchClientId: getRequiredTwitchEnv("TWITCH_CLIENT_ID"),
   twitchClientSecret: getRequiredTwitchEnv("TWITCH_CLIENT_SECRET"),
-  // 第 6 輪審查 BF：預設值修正為實際 callback 路徑。暫不改 production
+  // 預設值修正為實際 callback 路徑。暫不改 production
   // 必填：VPS .env 是否有設此變數未確認，改必填可能讓部署直接起不來；
   // 先修正預設並列入 VPS 確認事項。
   twitchRedirectUri:
@@ -110,7 +110,7 @@ export const env = {
   twitchViewerRedirectUri:
     process.env.TWITCH_VIEWER_REDIRECT_URI ?? "http://localhost:4000/auth/viewer/callback",
   jwtSecret: getRequiredEnv("APP_JWT_SECRET"),
-  // 第 2 輪審查 L4：production 時 FRONTEND_URL 必填。getRequiredEnv 的
+  // L4：production 時 FRONTEND_URL 必填。getRequiredEnv 的
   // production 檢查在 defaultValue fallback 之前，所以 production 缺失仍會
   // throw，不再退回 localhost。它同時被 app.ts CORS、auth.controller.ts
   // OAuth redirect 使用，一處修正蓋掉兩處。
@@ -143,7 +143,7 @@ if (!isProduction && !isTest) {
   }
 }
 
-// 第 6 輪審查 EH：production 的 APP_JWT_SECRET 必須夠長且不是範本佔位值，
+// production 的 APP_JWT_SECRET 必須夠長且不是範本佔位值，
 // 否則直接照抄 .env.example 也能啟動，JWT 可被偽造。不符就啟動時 throw。
 const JWT_SECRET_MIN_LENGTH = 32;
 const JWT_SECRET_PLACEHOLDER_PATTERN =
@@ -160,7 +160,7 @@ if (isProduction) {
   }
 }
 
-// 第 6 輪審查 EN：production 的 VIEWER_TOKEN_ENCRYPTION_KEY 啟動時即檢查
+// production 的 VIEWER_TOKEN_ENCRYPTION_KEY 啟動時即檢查
 // base64 解碼後為 32 bytes，並拒絕 repo 內公開的已知金鑰
 // （.env.test.example 範例、setupTests.ts 測試用），避免照抄範例上線。
 const ENCRYPTION_KEY_BYTES = 32;
@@ -184,7 +184,7 @@ if (isProduction) {
   }
 }
 
-// 第 6 輪審查 EQ：production 有設 EVENTSUB_SECRET 時，必須至少 32 字元且不是
+// production 有設 EVENTSUB_SECRET 時，必須至少 32 字元且不是
 // 範本佔位值（.env.example / README 的 your_..._secret...），否則照抄範本
 // 上線就能自行簽出合法 HMAC，偽造 EventSub 事件。
 const EVENTSUB_SECRET_MIN_LENGTH = 32;
@@ -193,7 +193,7 @@ const EVENTSUB_SECRET_PLACEHOLDER_PATTERN =
 
 // 空字串視同未設（middleware/server.ts 也視為未設定），避免 compose 留空變數就起不來。
 const eventsubSecret = process.env.EVENTSUB_SECRET;
-// WA：EVENTSUB_ENABLED=true 卻缺 secret/callback 時 server 只會印
+// EVENTSUB_ENABLED=true 卻缺 secret/callback 時 server 只會印
 // 「未啟用」就跳過，容易誤以為已啟用；production 先警告（不擋啟動）。
 if (
   isProduction &&
@@ -215,7 +215,7 @@ if (isProduction && eventsubSecret) {
   }
 }
 
-// 第 6 輪審查 VR（SEC-5）：exchange 共用密鑰（VH）未設時 exchange 限流
+// exchange 共用密鑰未設時 exchange 限流
 // 退回共用 egress IP 計數，匿名灌流量可耗盡正常登入額度；不擋啟動
 // （維持 VH 退回行為，Vercel 與 VPS 需同步設定才能啟用），只在
 // production warn 提醒。有設時比照 EVENTSUB_SECRET：至少 32 字元且非
@@ -225,13 +225,13 @@ const EXCHANGE_SECRET_PLACEHOLDER_PATTERN =
   /your[_-]?(exchange|random)?[_-]?secret|at[_-]?least[_-]?\d+[_-]?chars|change[_-]?(me|this|in[_-]?production)|do[_-]?not[_-]?use|placeholder|example/i;
 
 const exchangeSecret = process.env.EXCHANGE_CLIENT_IP_SECRET;
-// AEX #32：REQUIRED 旗標的 fail-fast 在 env-schema validateEnv；
+// REQUIRED 旗標的 fail-fast 在 env-schema validateEnv；
 // 此處讀取讓 env 守衛測試看得到消費端。
 void readEnv("EXCHANGE_CLIENT_IP_SECRET_REQUIRED");
 if (isProduction) {
   if (!exchangeSecret) {
     console.warn(
-      "[backend/env] EXCHANGE_CLIENT_IP_SECRET 尚未設定，exchange 限流將以共用來源 IP 計數；請與前端 Vercel 設定相同隨機密鑰（至少 32 字元），兩邊確認生效後可設 EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true 改為未設即啟動失敗（AEX #32）。"
+      "[backend/env] EXCHANGE_CLIENT_IP_SECRET 尚未設定，exchange 限流將以共用來源 IP 計數；請與前端 Vercel 設定相同隨機密鑰（至少 32 字元），兩邊確認生效後可設 EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true 改為未設即啟動失敗。"
     );
   } else if (exchangeSecret.length < EXCHANGE_SECRET_MIN_LENGTH) {
     throw new Error(
@@ -247,7 +247,7 @@ if (isProduction) {
 // 驗證加密金鑰格式（測試環境中跳過，因為環境變數在 setupTests.ts 中設置）
 if (!isTest) {
   if (!env.viewerTokenEncryptionKey) {
-    // 第 6 輪審查 EN：錯誤訊息不再附具體金鑰，改提示產生方式。
+    // 錯誤訊息不再附具體金鑰，改提示產生方式。
     throw new Error(
       `[backend/env] VIEWER_TOKEN_ENCRYPTION_KEY 未設定，請提供 32-byte base64 key（${ENCRYPTION_KEY_HINT}）。`
     );

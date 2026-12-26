@@ -3,7 +3,7 @@ import "./App.css";
 import { subscribeStatus, type PopupStatus } from "./popup-status";
 
 /**
- * AEO（rescore-2 #50）：畫面拆成 presentational PopupView，node 環境
+ * 畫面拆成 presentational PopupView，node 環境
  * 以 renderToStaticMarkup 測各狀態（extension 無 jsdom/RTL 依賴）；
  * chrome 訊息輪詢在 popup-status.ts 另測。React 掛載/卸載真的呼叫
  * subscribe/清理、以及真 Chrome 載入，仍未驗。

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 
-// ACT：footprint 整頁錯誤播報。claimAlertSlot 用 spy mock（實作
+// footprint 整頁錯誤播報。claimAlertSlot 用 spy mock（實作
 // 比照真槽位設 role）：登入恢復誤播發生在中間 commit，act 跑完
 // effect 後 DOM 已無錯誤、只查 queryByRole 會假綠，須斷言 claim
 // 未被呼叫。
@@ -81,7 +81,7 @@ describe("ViewerFootprintPage 整頁錯誤播報 (ACT)", () => {
     expect(alert).toHaveTextContent("channel.noData");
   });
 
-  // ACT：authUnknown（user null）恢復為 viewer 且 fetch 成功，
+  // authUnknown（user null）恢復為 viewer 且 fetch 成功，
   // 全程不得 claim。原寫法 effect 為 !user 清 loading，恢復那
   // 一幀落入錯誤分支 claim 誤播，spy 斷言可抓中間 commit。
   it("登入恢復成功全程不 claim 不誤播", async () => {

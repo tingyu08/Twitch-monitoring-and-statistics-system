@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 CG N4：streamer-settings router 原本 router.use(requireAuth())
+ * streamer-settings router 原本 router.use(requireAuth())
  * 掛在 streamer router 的 "/"，連公開的 /:streamerId/* 端點也要登入。
  * 這裡用真的 streamer.routes + streamer-settings.routes（controller mock），
  * requireAuth mock 成「沒有 x-test-auth header 就 401」。
@@ -135,7 +135,7 @@ describe("streamer.routes public vs authenticated endpoints (Round 6 CG N4)", ()
     expect(templates.body).toEqual({ route: "listTemplates" });
   });
 
-  // 第 6 輪審查 CH N2：公開路由的 channelId 格式不合就 400，不進 controller / 快取
+  // 公開路由的 channelId 格式不合就 400，不進 controller / 快取
   it.each([
     ["/api/streamer/has%20space/game-stats"],
     [`/api/streamer/${"a".repeat(65)}/viewer-trends`],

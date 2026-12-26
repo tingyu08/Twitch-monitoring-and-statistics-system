@@ -130,7 +130,7 @@ describe("decryptToken", () => {
   });
 });
 
-// 第 6 輪審查 WF（SEC-6）：版本前綴與雙金鑰
+// 版本前綴與雙金鑰
 describe("金鑰輪換（SEC-6）", () => {
   const OLD_KEY = Buffer.alloc(32, 1).toString("base64");
   const NEW_KEY = Buffer.alloc(32, 2).toString("base64");
@@ -212,7 +212,7 @@ describe("金鑰輪換（SEC-6）", () => {
   });
 });
 
-// AEN（#43 mutation）：殺 parseKey/getPreviousKey 存活突變——錯誤訊息、
+// 殺 parseKey/getPreviousKey 存活突變——錯誤訊息、
 // PREVIOUS 格式錯誤不影響現行金鑰、舊金鑰密文靠 PREVIOUS 解密。
 describe("金鑰解析與輪換（AEN mutation 補強）", () => {
   const originalKey = process.env.VIEWER_TOKEN_ENCRYPTION_KEY;

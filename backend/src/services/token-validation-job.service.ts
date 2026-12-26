@@ -1,5 +1,5 @@
 /**
- * Validate Tokens Job（AEQ #58：自 jobs 下移 services，cron 註冊在 jobs/index）
+ * Validate Tokens Job（自 jobs 下移 services，cron 註冊在 jobs/index）
  *
  * 定期驗證所有活躍的 Twitch Token 有效性
  * - 每日執行一次（建議在低流量時段）
@@ -55,7 +55,7 @@ export async function validateTokensJob(): Promise<JobResult> {
 async function executeValidateTokensJob(): Promise<JobResult> {
   const startTime = new Date();
   logger.info(JOB_NAME, "開始執行 Token 驗證任務");
-  // YY：卡住看門狗。currentRunPromise 卡住時後續 cron 與管理端
+  // 卡住看門狗。currentRunPromise 卡住時後續 cron 與管理端
   // POST /validate-all 都等同一個 promise，health 又停在上次
   // success；到期記 failure 讓卡住看得見（不釋放守衛，需重啟）。
   const disarmWatchdog = armJobStuckWatchdog(JOB_STATUS_NAME, DAILY_JOB_STUCK_MS);
@@ -67,10 +67,10 @@ async function executeValidateTokensJob(): Promise<JobResult> {
     const endTime = new Date();
     const durationMs = endTime.getTime() - startTime.getTime();
 
-    // WV（ERR-2）：transient（無法判定）與 errored（解密/DB 拋錯）算
+    // transient（無法判定）與 errored（解密/DB 拋錯）算
     // failed；已判定失效（invalid-errored）是 job 的正常發現，算
     // notFound 不降級。errors 字串含 token id，不可傳入 job-status。
-    // AAO：success 由 recordJobRun outcome 推導（只有 outcome ===
+    // success 由 recordJobRun outcome 推導（只有 outcome ===
     // "success" 才 true），不再恆 true——全 errored／transient 時
     // admin 與 cron 不可看到假成功；partial 亦非完整成功。兩處共用
     // 同一判定，避免日後分歧。
@@ -112,7 +112,7 @@ async function executeValidateTokensJob(): Promise<JobResult> {
     );
 
     // 如果有大量失效的 Token，記錄警告
-    // 第 3 輪審查 H2：分母排除暫時性失敗，否則網路一斷就會誤報失效率過高。
+    // 分母排除暫時性失敗，否則網路一斷就會誤報失效率過高。
     if (result.invalid > 0) {
       const decisive = result.total - result.transient;
       const invalidRate = decisive > 0 ? (result.invalid / decisive) * 100 : 0;

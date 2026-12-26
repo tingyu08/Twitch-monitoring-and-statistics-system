@@ -11,7 +11,7 @@ import { MessageType } from "../types/db-values";
 import { describeTwitchError } from "../utils/twitch-auth-error";
 import type { ChatServiceState } from "./twitch-chat-state";
 
-// ADT（rescore-2 #1）：自 twitch-chat.service 拆出，行為與原版完全相同。
+// 自 twitch-chat.service 拆出，行為與原版完全相同。
 // Twurple 事件註冊與訊息/訂閱/贈訂/Raid 處理。跨元件呼叫與有 spy 的
 // 呼叫點經同步 callback 回 facade 動態分派，編排行為不變。
 
@@ -111,7 +111,7 @@ export class ChatEventHandlers {
     client.onRaid(
       (channel: string, user: string, raidInfo: TwitchRaidInfo, msg: TwitchChatMessage | null) => {
         if (!isCurrent()) return;
-        // XY：handleRaid 內部 try/catch 全包，fire-and-forget 加 void
+        // handleRaid 內部 try/catch 全包，fire-and-forget 加 void
         void this.deps.handleRaid(channel, user, raidInfo, msg);
       }
     );
@@ -136,7 +136,7 @@ export class ChatEventHandlers {
       logger.info("Twurple Chat", "已連接，等待驗證");
     });
 
-    // ZN：驗證成功（ircv3 onRegister）才是可用連線，isConnected
+    // 驗證成功（ircv3 onRegister）才是可用連線，isConnected
     // 只在此設 true；只在 false→true 時 rejoin，避免同連線重複
     // 觸發重送 JOIN。先 rejoin 再補 own channel（並行時 own
     // 可能因已在集合被跳過、rejoin 失敗後要等健康檢查才補）
@@ -198,7 +198,7 @@ export class ChatEventHandlers {
       };
 
       // 2. 儲存訊息
-      // XY：saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
+      // saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
       void viewerMessageRepository.saveMessage(channelName, parsedMessage);
 
       // 3. 檢測熱度 (Heat Check) - now async, fire and forget
@@ -235,7 +235,7 @@ export class ChatEventHandlers {
         twitchMessageId: msg?.id,
       };
 
-      // XY：saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
+      // saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
       void viewerMessageRepository.saveMessage(channelName, parsedMessage);
 
       // 訂閱也算熱度 - now async, fire and forget
@@ -276,7 +276,7 @@ export class ChatEventHandlers {
         twitchMessageId: msg?.id,
       };
 
-      // XY：saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
+      // saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
       void viewerMessageRepository.saveMessage(channelName, parsedMessage);
 
       // Gift sub 也算熱度 - now async, fire and forget
@@ -315,7 +315,7 @@ export class ChatEventHandlers {
         twitchMessageId: msg?.id,
       };
 
-      // XY：saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
+      // saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
       void viewerMessageRepository.saveMessage(channelName, parsedMessage);
 
       // Get channelId for room-based broadcasting

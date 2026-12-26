@@ -8,7 +8,7 @@ import { X } from "lucide-react";
 import { DaySessionsDialog } from "@/features/viewer-dashboard/components/DaySessionsDialog";
 import { DialogPanel } from "@/components/ui/DialogPanel";
 import { SectionErrorBoundary } from "@/components/SectionErrorBoundary";
-// ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
+// 直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 import {
   ChartChunkErrorCard,
@@ -19,14 +19,14 @@ import type { ViewerTrendPoint } from "@/lib/api/viewer";
 import type { StreamDialogs } from "./useStreamDialogs";
 
 // 圖表/對話框含 recharts 等重元件，dynamic 懶載入（AAE 自 page.tsx 隨區塊搬移）。
-// ABX：局部 error boundary，錯誤卡同 fallback 的 theme-card 422
+// 局部 error boundary，錯誤卡同 fallback 的 theme-card 422
 const ViewerTrendsChart = withChartBoundary(
   dynamic(
     () =>
       import("@/features/viewer-dashboard/components/ViewerTrendsChart").then(
         (mod) => mod.ViewerTrendsChart
       ),
-    // ABQ：theme-card p-6+標題 mb-4+圖 300+mt-3 footer+邊框 2 = 422
+    // theme-card p-6+標題 mb-4+圖 300+mt-3 footer+邊框 2 = 422
     { ssr: false, loading: () => <ChartLoading className="theme-card h-[422px]" /> }
   ),
   "viewer-trends",
@@ -38,12 +38,12 @@ const StreamHourlyDialog = dynamic(
     import("@/features/viewer-dashboard/components/StreamHourlyDialog").then(
       (mod) => mod.StreamHourlyDialog
     ),
-  // ABQ：closed 時回 null、open 才 fixed overlay，in-flow fallback
+  // closed 時回 null、open 才 fixed overlay，in-flow fallback
   // 會在頁面出現假佔位框；明寫 null 鎖意圖（行為與未給 loading 相同）
   { ssr: false, loading: () => null }
 );
 
-// ABX：StreamHourlyDialog chunk 載入失敗時的錯誤對話框。dialog 無條件
+// StreamHourlyDialog chunk 載入失敗時的錯誤對話框。dialog 無條件
 // 掛載、closed 也會載 chunk，失敗原本整頁掛；改局部 boundary 接住，
 // closed 時 fallback null 不打擾，使用者真的開 dialog 時才顯示此卡
 // （fallback 以 ReactNode 傳入、隨 open 變化 re-render）。比照
@@ -79,7 +79,7 @@ function StreamHourlyDialogError({ onClose }: { onClose: () => void }) {
   );
 }
 
-// 第 6 輪審查 AAE：自 [channelId]/page.tsx 抽出，JSX 與文案不變。本元件不持有
+// 自 [channelId]/page.tsx 抽出，JSX 與文案不變。本元件不持有
 // 狀態（對話框狀態在頁面的 useStreamDialogs，早退卸載子樹也不會關掉）；
 // 對話框無條件掛載，viewerTrends 為 null（部分失敗/輪詢）時只不渲染圖表。
 export function ChannelViewerTrendsSection({
@@ -96,7 +96,7 @@ export function ChannelViewerTrendsSection({
   const t = useTranslations();
   return (
     <>
-      {/* AES（#66）：null=查詢失敗顯示提示；[]=圖表自有空狀態。 */}
+      {/* null=查詢失敗顯示提示；[]=圖表自有空狀態。 */}
       {!viewerTrends && (
         <div className="mb-8">
           <p className="theme-card p-6 text-sm theme-text-secondary">
@@ -123,8 +123,8 @@ export function ChannelViewerTrendsSection({
         onSelectSession={dialogs.handleSelectSession}
       />
 
-      {/* 小時分析對話框（ABX：局部 boundary，見 StreamHourlyDialogError） */}
-      {/* ACB：key 隨場次換 boundary，一場壞資料 render throw 不會
+      {/* 小時分析對話框（局部 boundary，見 StreamHourlyDialogError） */}
+      {/* key 隨場次換 boundary，一場壞資料 render throw 不會
           讓之後每一場都卡錯誤對話框到整頁 reload */}
       <SectionErrorBoundary
         key={dialogs.selectedStream?.sessionId ?? dialogs.selectedStream?.date ?? "none"}
@@ -140,7 +140,7 @@ export function ChannelViewerTrendsSection({
           onOpenChange={dialogs.setIsHourlyModalOpen}
           channelId={channelId || ""}
           date={dialogs.selectedStream?.date || null}
-          // 第 6 輪審查 BO N1：改以場次 id 查小時分佈
+          // 改以場次 id 查小時分佈
           sessionId={dialogs.selectedStream?.sessionId || null}
           title={dialogs.selectedStream?.title || null}
         />

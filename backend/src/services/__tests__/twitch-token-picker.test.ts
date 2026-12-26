@@ -67,7 +67,7 @@ describe("pickActiveStreamerToken (M5/L5)", () => {
     await expect(pickActiveStreamerToken({ streamerId: "streamer-1" })).resolves.toBe(record);
   });
 
-  // 第 6 輪審查 CI：統一登入下每位登入者的 token 都是 ownerType "streamer"，
+  // 統一登入下每位登入者的 token 都是 ownerType "streamer"，
   // 未指定擁有者不得任挑一筆。
   describe("without an owner (Round 6 review CI)", () => {
     const originalNodeEnv = process.env.NODE_ENV;

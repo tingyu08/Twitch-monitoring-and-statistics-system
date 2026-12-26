@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 
 import { DialogPanel } from "../DialogPanel";
 
-// 第 6 輪審查 AAS：聚焦元素被 disabled/移除後焦點掉 body，Esc/Tab
+// 聚焦元素被 disabled/移除後焦點掉 body，Esc/Tab
 // 進不了 panel 的焦點守衛（stack 最上層 + document capture + render 後
 // 拉回 panel 本身）。
 function Harness({ onClose = jest.fn() }: { onClose?: jest.Mock }) {

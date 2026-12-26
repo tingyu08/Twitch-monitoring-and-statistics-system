@@ -1,5 +1,5 @@
 /**
- * health.routes.ts 接線測試（第 2 輪審查 L1）
+ * health.routes.ts 接線測試
  *
  * 用真的 requireAuth / requireAdmin + cookie-parser，驗證 /detailed、
  * /listeners、/distributed 的 401/403/200；既有功能測試見 health.routes.test.ts

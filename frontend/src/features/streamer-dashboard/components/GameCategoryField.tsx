@@ -43,7 +43,7 @@ export function GameCategoryField({
     <div
       className="relative"
       onKeyDown={(e) => {
-        // AAG：搜尋結果展開時 Esc 只收結果，不連帶關閉整個編輯器
+        // 搜尋結果展開時 Esc 只收結果，不連帶關閉整個編輯器
         if (e.key === "Escape" && gameResults.length > 0 && !selectedGame) {
           e.stopPropagation();
           setGameQuery("");
@@ -80,7 +80,7 @@ export function GameCategoryField({
         </p>
       )}
       {gameSearchFailed && !selectedGame && (
-        // ACT：硬編 role="alert" 播報，與上方驗證訊息一致、不納
+        // 硬編 role="alert" 播報，與上方驗證訊息一致、不納
         // alert 槽位（modal 內、開啟情境即脈絡，見 alertSlot
         // 刻意排除；sibling 本就不在槽位內，納槽位也擋不住
         // 雙播，兩訊息內容與出現時間不同屬各自新資訊，不要改

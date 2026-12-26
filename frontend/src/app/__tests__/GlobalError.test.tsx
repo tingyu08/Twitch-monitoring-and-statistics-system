@@ -9,7 +9,7 @@ jest.mock("@/lib/reload-page", () => ({
   reloadPage: jest.fn(),
 }));
 
-// 第 6 輪審查 DW O4：production 顯示 digest 方便回報，但不顯示 error.message
+// DW O4：production 顯示 digest 方便回報，但不顯示 error.message
 describe("GlobalError", () => {
   const env = process.env as Record<string, string | undefined>;
   const originalNodeEnv = env.NODE_ENV;
@@ -30,9 +30,9 @@ describe("GlobalError", () => {
     const html = renderWith("production");
     expect(html).toContain("Error ID: digest-123");
     expect(html).not.toContain("db password leaked in message");
-    // VV（ERR-4）：無 NEXT_LOCALE cookie 時預設中文，不再純英文
+    // 無 NEXT_LOCALE cookie 時預設中文，不再純英文
     expect(html).toContain("發生錯誤，請稍後再試");
-    // ZZ：唯一 main 地標且含 h1 與重試按鈕
+    // 唯一 main 地標且含 h1 與重試按鈕
     const doc = new DOMParser().parseFromString(html, "text/html");
     const mains = doc.querySelectorAll("main");
     expect(mains).toHaveLength(1);
@@ -47,7 +47,7 @@ describe("GlobalError", () => {
   });
 });
 
-// ACB：按鈕一律整頁 reload、不呼叫 reset（chunk 失敗 reset 無效）
+// 按鈕一律整頁 reload、不呼叫 reset（chunk 失敗 reset 無效）
 describe("GlobalError reload (ACB)", () => {
   it("點重新整理呼叫 reloadPage、不呼叫 reset", () => {
     // render <html> 進測試容器會觸發 React DOM nesting 警告，抑制之

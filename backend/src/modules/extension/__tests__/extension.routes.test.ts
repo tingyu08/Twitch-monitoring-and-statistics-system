@@ -72,7 +72,7 @@ describe("extension.routes", () => {
     expect(middlewareOrder).toEqual(["auth", "validate", "handler"]);
   });
 
-  // 第 6 輪審查 HJ（GX regression）：auth-token 排除 IP 總開關，
+  // auth-token 排除 IP 總開關，
   // 但自己的 session/IP 限流（30/15min）仍生效
   it("rate limits auth-token after 30 requests", async () => {
     let lastStatus = 200;

@@ -138,7 +138,7 @@ describe("clearAllMessagesSchema (VF)", () => {
   });
 });
 
-// 第 6 輪審查 ZG 守門：consent/pref/privacy 改狀態端點 body strict 的
+// ZG 守門：consent/pref/privacy 改狀態端點 body strict 的
 // schema，query 也必須 strict——參數放錯到 query（?enabled=false、
 // ?consentVersion=2、?before=...）以前靜默忽略、照樣執行反向操作。
 // 名單恰 9 個，新增同類 schema 須同步加入，避免空集合假綠。
@@ -167,7 +167,7 @@ describe("strict query guard (ZG)", () => {
   });
 });
 
-// 第 6 輪審查 ZK：dashboard-layout 頂層 strict、DELETE 拆 schema、
+// dashboard-layout 頂層 strict、DELETE 拆 schema、
 // 讀取端點 strict query；listen-channels 刻意豁免（自動同步、前端吞錯重送）
 describe("dashboard-layout / read query strict (ZK)", () => {
   const channelId = "7f3c2a10-1b2c-4d5e-8f90-123456789abc";
@@ -196,7 +196,7 @@ describe("dashboard-layout / read query strict (ZK)", () => {
     }
   });
 
-  // ABY：static/isDraggable/isResizable 不再宣告，前端從不送、service
+  // static/isDraggable/isResizable 不再宣告，前端從不送、service
   // 剝除不落庫；錯型別也不再 400，與 moved 等 RGL 欄位一致剝除。
   it("static/isDraggable/isResizable stripped even with wrong types (ABY)", () => {
     const result = saveDashboardLayoutSchema.body.safeParse({

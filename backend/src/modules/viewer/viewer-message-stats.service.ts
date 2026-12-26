@@ -36,7 +36,7 @@ export interface ViewerMessageStatsResult {
   }>;
 }
 
-// 第 6 輪審查 WZ：日期範圍正規化自 getViewerMessageStats 抽出（純搬移，
+// 日期範圍正規化自 getViewerMessageStats 抽出（純搬移，
 // fallback/截斷/floor-ceil 順序不變；now 留在 helper 內，endDate 原地
 // setTime 不會改到呼叫端物件）。
 function resolveMessageStatsRange(
@@ -44,7 +44,7 @@ function resolveMessageStatsRange(
   endDateStr?: string
 ): { startDate: Date; endDate: Date } {
   const now = new Date();
-  // 第 6 輪審查 EX：內部呼叫端（channel-detail）傳完整 ISO datetime，
+  // 內部呼叫端（channel-detail）傳完整 ISO datetime，
   // 不能在 service 層只收純日期；但年份超出支援範圍的值要 fallback，
   // 否則減 30 天可變 Invalid Date、toISOString() 拋 RangeError 變 500。
   const parsedEndDate = endDateStr ? new Date(endDateStr) : now;
@@ -75,7 +75,7 @@ function resolveMessageStatsRange(
     startDate = maxRangeStart;
   }
 
-  // 第 6 輪審查 OM：daily agg 的 date 是 UTC 午夜列，快取 key 只到
+  // daily agg 的 date 是 UTC 午夜列，快取 key 只到
   // 日期；查詢若用帶時分的完整時間，同一 key 可對應不同涵蓋列
   //（無 startDate 時起點 now-30d 帶時分排除起始日、BFF 午夜起點
   // 包含起始日），互相覆蓋差一天。正規化：start ceil、end floor 到
@@ -96,9 +96,9 @@ function resolveMessageStatsRange(
 }
 
 /**
- * 頻道存在檢查（第 6 輪審查 ZX 自 controller 移入，查詢逐字不變）。
+ * 頻道存在檢查。
  * 必須在 getViewerMessageStats 的快取外呼叫：每次請求都查，頻道刪除
- * 後立即 404，不回快取裡的假零資料（JS）。不併入 getViewerMessageStats
+ * 後立即 404，不回快取裡的假零資料。不併入 getViewerMessageStats
  * 回 null——channel-detail 內部呼叫端語意不同。
  */
 export { channelExists } from "../../services/channel-lookup.service";
@@ -170,7 +170,7 @@ export async function getViewerMessageStats(
         };
       });
 
-      // 第 6 輪審查 UO：欄位/文案是「平均每場」，分母不能用活躍日數
+      // 欄位/文案是「平均每場」，分母不能用活躍日數
       //（同日兩場會高估、跨 UTC 午夜一場會低估）。改數與觀眾有留言的
       // 日期重疊的 stream_sessions（原始訊息只保留 90 天、統計範圍可達
       // 365 天，不能 join 訊息表精確歸場；同日未參加的場次也會被計入，

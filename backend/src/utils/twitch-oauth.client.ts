@@ -24,7 +24,7 @@ function isRetryableOAuthError(error: unknown): boolean {
   }
 
   const code = error.code || "";
-  // ABS：ECONNREFUSED 發生在 connect 階段、保證未送達，補進可重試清單
+  // ECONNREFUSED 發生在 connect 階段、保證未送達，補進可重試清單
   if (
     ["ECONNABORTED", "ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN", "ENOTFOUND"].includes(
       code
@@ -33,7 +33,7 @@ function isRetryableOAuthError(error: unknown): boolean {
     return true;
   }
 
-  // AET（#70）：不再以 message 文案判斷——axios 逾時 code=ECONNABORTED、
+  // 不再以 message 文案判斷——axios 逾時 code=ECONNABORTED、
   // socket hang up code=ECONNRESET，皆已在上方 code 清單。
   return false;
 }
@@ -43,7 +43,7 @@ async function wait(ms: number): Promise<void> {
 }
 
 /**
- * 第 6 輪審查 JL：授權碼只能用一次。交換只在請求確定沒送出時重試
+ * 授權碼只能用一次。交換只在請求確定沒送出時重試
  * （DNS/連線拒絕）；逾時、ECONNRESET、5xx 可能已被 Twitch 處理，
  * 重試只會拿到 Invalid authorization code 並誤判 INVALID_GRANT。
  */
@@ -53,7 +53,7 @@ function isPreSendOAuthError(error: unknown): boolean {
 }
 
 /**
- * 第 6 輪審查 ABS：歧義錯誤＝Twitch 可能已處理請求（並輪替 refresh
+ * 歧義錯誤＝Twitch 可能已處理請求（並輪替 refresh
  * token）但回應遺失：5xx，或無 response 且非送出前錯誤（逾時、
  * ECONNRESET 等）。429 是明確被拒、送出前錯誤保證未送達，兩者
  * 都不歧義。refresh 重試保留（沿用/未處理/輪替有寬限期時當場
@@ -80,7 +80,7 @@ function describeOAuthError(error: unknown): string {
 async function withOAuthRetry<T>(
   operation: (timeoutMs: number) => Promise<T>,
   retryable: (error: unknown) => boolean = isRetryableOAuthError,
-  // AEY（rescore-2 #69）：登入路徑總 deadline（epoch ms）。token 交換 +
+  // 登入路徑總 deadline（epoch ms）。token 交換 +
   // userinfo 共用同一預算，避免最壞 20 + 61 秒超過前端 75 秒交換逾時、
   // 使用者看到逾時但後端還在跑。refresh 路徑不傳（背景作業無前端等待）。
   deadlineAt?: number
@@ -126,11 +126,11 @@ export interface TwitchUser {
   id: string;
   display_name: string;
   login?: string;
-  // 第 6 輪審查 CR：不再請求 user:read:email，Twitch 不會回 email 欄位。
+  // 不再請求 user:read:email，Twitch 不會回 email 欄位。
   profile_image_url?: string;
 }
 
-// 第 1 輪審查次要項目：登入時請求的 scope 清單（單一來源，auth.controller
+// 次要項目：登入時請求的 scope 清單（單一來源，auth.controller
 // 與 auth.service 共用，避免手寫清單漂移）。
 // 只列實際有用的 scope：channel:read:subscriptions
 //（收益）、channel:manage:broadcast（快速操作中心）、bits:read（EventSub
@@ -142,11 +142,11 @@ export interface TwitchUser {
 // 已移除未使用的 scope：analytics:read:games、analytics:read:extensions、
 // user:read:subscriptions、user:read:blocked_users、
 // user:manage:blocked_users、whispers:read。
-// 第 6 輪審查 CR：移除 user:read:email。email 存進 Streamer.email 後從未使用；
+// 移除 user:read:email。email 存進 Streamer.email 後從未使用；
 // GET /helix/users 不需任何 scope 就會回 id/login/display_name/
 // profile_image_url，只有 email 欄位需要這個 scope。前端
 // frontend/src/lib/auth/twitch-scopes.ts 要同步。
-// AEY（rescore-2 #24 工程準備）：依用途拆三組，登入仍請求聯集
+// 依用途拆三組，登入仍請求聯集
 // （TWITCH_LOGIN_SCOPES 順序與內容不變，extraScopes warn 仍比聯集）。
 // 拆分切換（純觀眾只給 viewer、實況主升級授權、bot 專用授權流程）
 // 待使用者拍板，設計見 docs/technical/pending-decisions.md；本批不加
@@ -210,7 +210,7 @@ export class TwitchOAuthClient {
   }> {
     const response = await withOAuthRetry(
       (timeoutMs) =>
-        // AEL #34：secret 改放 form body，不進 URL query（URL 會被
+        // secret 改放 form body，不進 URL query（URL 會被
         // proxy/access log 與錯誤物件的 config.url 記錄）。Twitch token
         // 端點官方形狀即 application/x-www-form-urlencoded POST body。
         axios.post(
@@ -265,13 +265,13 @@ export class TwitchOAuthClient {
     refresh_token: string;
     expires_in: number;
   }> {
-    // ABS：記首次歧義嘗試（見 isAmbiguousOAuthError）。用物件而非
+    // 記首次歧義嘗試（見 isAmbiguousOAuthError）。用物件而非
     // let，closure 內賦值才不會被 TS 窄化成 null。
     const state: { ambiguous: string | null } = { ambiguous: null };
     try {
       const response = await withOAuthRetry(async () => {
         try {
-          // AEL #34：同 getAccessToken，secret/refresh_token 走 form body。
+          // 同 getAccessToken，secret/refresh_token 走 form body。
           return await axios.post(
             this.tokenUrl,
             new URLSearchParams({
@@ -298,7 +298,7 @@ export class TwitchOAuthClient {
         const status = error.response?.status;
         if (status === 400 || status === 401) {
           if (state.ambiguous !== null) {
-            // ABS：歧義嘗試後的 400/401 不當失效證據（可能是自己
+            // 歧義嘗試後的 400/401 不當失效證據（可能是自己
             // 第一次請求已輪替），降為暫時失敗；warn 只帶 status/
             // code，也是日後確認輪替行為的旁證，不帶 token。
             logger.warn(
@@ -327,7 +327,7 @@ export class TwitchOAuthClient {
     const byTier = { tier1: 0, tier2: 0, tier3: 0 };
     let cursor: string | undefined;
     let page = 0;
-    // PJ：整體時間上限，每頁逾時 × 100 頁最壞掛約 33 分鐘
+    // 整體時間上限，每頁逾時 × 100 頁最壞掛約 33 分鐘
     const startedAt = Date.now();
     const OVERALL_TIMEOUT_MS = 60000;
 
@@ -354,7 +354,7 @@ export class TwitchOAuthClient {
         const subscriptions: Array<{ tier: string; user_id?: string }> = (
           response.data.data ?? []
         ).filter(
-          (sub: { user_id?: string }) => sub.user_id !== broadcasterId // TR：排除本人
+          (sub: { user_id?: string }) => sub.user_id !== broadcasterId // 排除本人
         );
         total += subscriptions.length;
 
@@ -392,7 +392,7 @@ export class TwitchOAuthClient {
         if (status === 429) {
           throw new Error("Rate limit exceeded: Please try again later");
         }
-        // PE：逾時保留型別，controller 才能回 504（PD 字串比對被
+        // 逾時保留型別，controller 才能回 504（PD 字串比對被
         // 下面的通用訊息改寫掉，正式路徑永遠比不到）
         if (!error.response && (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT")) {
           throw new TimeoutError(

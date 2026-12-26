@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 
-// 第 6 輪審查 AAQ：自 videos/page.tsx 逐字抽出（函式行數降至基準 150
+// 自 videos/page.tsx 逐字抽出（函式行數降至基準 150
 // 以下、移出凍結上限表）。page 依 activeTab 傳入對應 tab 的頁碼與
 // callback，兩 tab 分頁狀態仍各自獨立。
 export function VideosPagination({

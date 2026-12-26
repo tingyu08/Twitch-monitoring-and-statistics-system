@@ -86,7 +86,7 @@ export interface UserTokenInfo {
 
 const MAX_FOLLOWS = 2000;
 
-// 第 6 輪審查 AEI（rescore-2 #8）：單次 Twurple 呼叫逾時。Twurple 無請求
+// 單次 Twurple 呼叫逾時。Twurple 無請求
 // 逾時，半開連線會卡約 300 秒（undici headersTimeout）。涵蓋 Helix 呼叫
 // 與 addUserForToken（OAuth 端點，內部最多依序驗證/刷新/再驗證 3 個請求，
 // 調低前先確認刷新路徑不會被誤殺）。
@@ -115,7 +115,7 @@ type HelixUserLike = {
 };
 
 function toTwitchUser(user: HelixUserLike): TwitchUser {
-  // ABA：頭像 host 不在前端白名單時記 warn（只加 log、行為不變）
+  // 頭像 host 不在前端白名單時記 warn（只加 log、行為不變）
   warnUnknownImageHost("avatar", user.profilePictureUrl);
   return {
     id: user.id,
@@ -131,7 +131,7 @@ function toTwitchUser(user: HelixUserLike): TwitchUser {
 }
 
 function toTwitchStream(stream: HelixStream): TwitchStream {
-  // 第 6 輪審查 AAD：viewerCount 會寫進有非負 CHECK 的欄位
+  // viewerCount 會寫進有非負 CHECK 的欄位
   // （channels.currentViewerCount 等），且開關台更新是整批一句
   // UPDATE；異常負值在映射處夾成 0，避免單一頻道連累整批。
   // 只夾 < 0（Math.max(0, undefined) 會變 NaN）。
@@ -230,7 +230,7 @@ class TwurpleHelixService {
 
   /**
    * 批量獲取用戶資訊（嚴格版）：任一批失敗即 throw。
-   * VU（ERR-2）：需要區分「帳號不存在」與「Twitch API 故障」的呼叫端
+   * 需要區分「帳號不存在」與「Twitch API 故障」的呼叫端
    * （channel-stats-sync 經 getChannelSnapshotsByIds）必須用這個版本，
    * 否則 API 全掛會被誤判成所有頻道查無資料。
    */
@@ -370,9 +370,9 @@ class TwurpleHelixService {
       // ApiClient 打 API 噴 ERROR。auth 類錯誤（400/401）立即標 invalid
       // （follow-sync 只挑 active token）並清掉快取的 ApiClient；其他錯誤
       // （網路/5xx）只清快取，下一輪重建 provider 再試。
-      // AAR：標記帶工廠世代集合，別路徑已換新 pair 不標；刪快取在
+      // 標記帶工廠世代集合，別路徑已換新 pair 不標；刪快取在
       // 第一個 await 前同步執行。工廠 wrapper 已 catch，handler 內
-      // 再包 try/catch 保留既有 log 分類（XV）。
+      // 再包 try/catch 保留既有 log 分類。
       const handleRefreshFailure = async (
         error: Error,
         knownRefreshTokens: ReadonlySet<string | null>
@@ -417,7 +417,7 @@ class TwurpleHelixService {
         }
       };
 
-      // WI（QUA-4）：onRefresh 落庫統一走工廠（欄位見 token-persistence）；
+      // onRefresh 落庫統一走工廠（欄位見 token-persistence）；
       // missing/revoked 時先刪快取 client 再撤銷（onPairRevoking 在撤銷前）
       const authProvider = await createRefreshingAuthProvider({
         clientId,
@@ -425,7 +425,7 @@ class TwurpleHelixService {
         tokenId: tokenInfo.tokenId,
         owner: { twitchUserId: userId },
         logTag: "Twurple Helix",
-        // sync-user-follows 把 null refresh 轉成 ""，對回 null（AAR）
+        // sync-user-follows 把 null refresh 轉成 ""，對回 null
         initialRefreshToken: tokenInfo.refreshToken || null,
         onPairRevoking: () => this.userApiClients.delete(cacheKey),
         onRefreshFailure: handleRefreshFailure,
@@ -454,7 +454,7 @@ class TwurpleHelixService {
         // addUserForToken 刷新失敗不觸發 onRefreshFailure，
         // auth 錯誤在此直接標 invalid
         if (isAuthError(error)) {
-          // AAR：世代守衛標記（addUser 期間刷新 400 在 onRefresh 前
+          // 世代守衛標記（addUser 期間刷新 400 在 onRefresh 前
           // 拋出、也不觸發 onRefreshFailure，初始世代即失敗值）
           await markTokenInvalidIfCurrent(
             tokenInfo.tokenId,
@@ -589,7 +589,7 @@ class TwurpleHelixService {
     const normalizedIds = Array.from(new Set(userIds.filter((id) => id.length > 0)));
     const snapshotsByUserId = new Map<string, TwitchChannelSnapshot>();
 
-    // VU（ERR-2）：users 用嚴格版往外丟錯，讓呼叫端把 API 故障計 failed，
+    // users 用嚴格版往外丟錯，讓呼叫端把 API 故障計 failed，
     // 不再與「帳號不存在」混為一談；streams 僅供 isLive 顯示，維持寬容版。
     for (let i = 0; i < normalizedIds.length; i += HELIX_BATCH_SIZE) {
       const chunk = normalizedIds.slice(i, i + HELIX_BATCH_SIZE);

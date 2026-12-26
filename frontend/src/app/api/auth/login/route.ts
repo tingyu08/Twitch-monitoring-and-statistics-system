@@ -23,7 +23,7 @@ export async function GET(request: NextRequest) {
   const clientId = process.env.TWITCH_CLIENT_ID || process.env.NEXT_PUBLIC_TWITCH_CLIENT_ID;
 
   if (!clientId) {
-    // 第 6 輪審查 DB：原本無聲導回且參數名用錯（首頁只讀 authError），使用者看不到任何提示。
+    // 原本無聲導回且參數名用錯（首頁只讀 authError），使用者看不到任何提示。
     // 改成留 server log 並導回 authError=server_config，與 callback 缺設定時一致。
     console.error("[Auth Login] TWITCH_CLIENT_ID is not configured");
     const missingClientIdResponse = NextResponse.redirect(
@@ -46,8 +46,8 @@ export async function GET(request: NextRequest) {
 
   const response = NextResponse.redirect(authUrl.toString());
   response.cookies.set("twitch_auth_state", state, getCookieOptions());
-  // RU：登入導向時清舊 auth/refresh cookie，取消登入維持登出。
-  // AEL #36：跨站頂層導航也能觸發此 GET，無條件清等於登出 CSRF；
+  // 登入導向時清舊 auth/refresh cookie，取消登入維持登出。
+  // 跨站頂層導航也能觸發此 GET，無條件清等於登出 CSRF；
   // 只在自本站/手動輸入（Sec-Fetch-Site same-origin/none）時清。
   if (shouldClearAuthCookiesOnLogin(request)) {
     for (const name of ["auth_token", "refresh_token"]) {

@@ -1,5 +1,5 @@
 /**
- * Logout Service（ZS / ARC-1 殘餘）
+ * Logout Service
  * 登出交易邏輯自 auth.routes 的 logoutHandler 移出，比照 WG 把心跳/
  * 清訊息/CSV 抽到 modules/* service 的先例。只做 DB 交易，不清 cookie、
  * 不斷 socket、不撤銷 Twitch token——呼叫端義務：
@@ -33,26 +33,26 @@ export async function runLogoutTransaction(
   let encryptedTokens: string[] = [];
   let updatedTwitchUserId: string | null = null;
 
-  // 第 6 輪審查 AY：token 列刪除與 tokenVersion 遞增必須同一個 tx。
+  // token 列刪除與 tokenVersion 遞增必須同一個 tx。
   // 全有全無下，proxy 重試拿到 401（tokenVersion 已不符）就代表後端
   // 已撤銷；tx 失敗回 500 且不先清 cookie，refresh cookie 還能重試。
   // token 刪除不依 role 分支，viewerId/streamerId 任一命中都刪。
   await prisma.$transaction(async (tx) => {
-    // 第 6 輪審查 GA：鎖順序比照刪帳/登入 tx（viewer 列先、token 後），
+    // 鎖順序比照刪帳/登入 tx（viewer 列先、token 後），
     // 原順序相反，登出與刪帳/登入交錯會死鎖（刪帳被中止延後一天）
     if (viewerId) {
-      // TY：resolveLogoutUser 保證有 viewerId 的 token 必帶 tokenVersion
+      // resolveLogoutUser 保證有 viewerId 的 token 必帶 tokenVersion
       // （無版本視為不符），舊 fallback 分支正式環境到不了、且無條件遞增
       // 會誤撤銷重新登入的新 token，移除；防禦性缺版本時不刪 token 直接返回。
-      // ZS：guard 必須留在 tx 內——提前到 tx 外，DB 掛掉時缺版本登出會從
+      // guard 必須留在 tx 內——提前到 tx 外，DB 掛掉時缺版本登出會從
       // 「500、保留 cookie」變「200、清 cookie」；且 schema 未開
       // strictUndefinedChecks，where 帶 tokenVersion: undefined 會丟掉版本
       // 條件變無條件遞增，這個 guard 是正確性需求不只是防禦。
       if (typeof tokenVersion !== "number") {
         return;
       }
-      // TI：版本條件原子遞增；count=0 代表已撤銷/已重新登入，不刪新 token。
-      // ZS：updateMany 必須是 tx 第一句——先鎖 viewer 列，登入 tx（先 token
+      // 版本條件原子遞增；count=0 代表已撤銷/已重新登入，不刪新 token。
+      // updateMany 必須是 tx 第一句——先鎖 viewer 列，登入 tx（先 token
       // 後 family）與本 tx（viewer → family → twitch_tokens）才不死鎖。
       const updated = await tx.viewer.updateMany({
         where: { id: viewerId, tokenVersion },
@@ -66,7 +66,7 @@ export async function runLogoutTransaction(
         select: { twitchUserId: true },
       });
       updatedTwitchUserId = viewer?.twitchUserId ?? null;
-      // WF（SEC-2）：bump 成功才刪 family；count=0 已在上方 return，
+      // bump 成功才刪 family；count=0 已在上方 return，
       // 不可刪掉重新登入新 session 的 family。
       await deleteRefreshTokenFamilies(tx, viewerId);
     }

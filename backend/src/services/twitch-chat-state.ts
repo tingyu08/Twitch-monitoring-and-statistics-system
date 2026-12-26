@@ -1,6 +1,6 @@
 import type { ChatClientInterface } from "../types/twurple-chat.types";
 
-// ADT（rescore-2 #1）：自 twitch-chat.service 拆出，行為與原版完全相同。
+// 自 twitch-chat.service 拆出，行為與原版完全相同。
 // 跨職責（connection / channels / events）共同讀寫的連線狀態集中於此；
 // 熱度與初始化專屬狀態分別由 twitch-chat-heat / twitch-chat-connection
 // 元件擁有。facade 以 accessor 委派，欄位讀寫行為不變。

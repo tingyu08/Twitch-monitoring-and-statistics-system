@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 UA（code review 缺點：文件過期）：OpenAPI 曾只有 7 路徑 vs 實際 87 操作。
+ * OpenAPI 曾只有 7 路徑 vs 實際 87 操作。
  * 本測試靜態掃描各 routes 檔的路由定義（掛載前綴對照 app.ts），
  * 與 docs/technical/api/openapi.yaml 的 path+method 比對，新增/刪除路由未同步文件即失敗。
  * Twurple 動態掛載的 /api/eventsub/* 不在 routes 檔內，文件以註記說明，不在此比對。
@@ -79,7 +79,7 @@ describe("openapi.yaml 與實際路由一致（UA）", () => {
   });
 });
 
-// 第 6 輪審查 VF：path+method 比對抓不到參數/狀態碼落差，鎖住三處曾寫錯的合約。
+// path+method 比對抓不到參數/狀態碼落差，鎖住三處曾寫錯的合約。
 describe("openapi.yaml 已知合約細節（VF）", () => {
   const yaml = fs.readFileSync(OPENAPI, "utf8");
   const block = (start: string, end: string) => {
@@ -114,7 +114,7 @@ describe("openapi.yaml 已知合約細節（VF）", () => {
   });
 });
 
-// 第 6 輪審查 VL（DOC-4）：path+method 對齊不夠——重複 tag、成功回應只寫
+// path+method 對齊不夠——重複 tag、成功回應只寫
 // 「成功」無 schema、$ref 指向不存在的 component 都要擋下。前端/extension
 // 在用的寫入端點另要求 requestBody（對照後端 Zod schema 手寫）。
 describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
@@ -186,19 +186,19 @@ describe("openapi.yaml schema 存在性（VL / DOC-4）", () => {
   });
 });
 
-// 第 6 輪審查 YE 補 handler 專屬狀態碼文件化，YJ 根治無 body schema，
-// YV 補齊 YJ 殘餘 26 筆（settings/templates/games、revenue 五 GET、
+// YE 補 handler 專屬狀態碼文件化，YJ 根治無 body schema，
+// YV 補齊 殘餘 26 筆（settings/templates/games、revenue 五 GET、
 // admin tokens）：錯誤回應一律 $ref components/responses 共用元件
 // （271 個，含 YV 新增 BadGateway 502、ZM 新增 top-supporters 504、
 // ZO 新增 strict 驗證 400 九筆、ZP 新增 86 操作 500：72
 // InternalError + 12 AdminInternalError），形狀非 Error 的 8 處
 // inline 特殊（雙向鎖 schema；token 管理 404 僅 AdminErrorResponse，
 // 400 已於 ZI 刪不可達 handler 備援分支後改 $ref BadRequest；
-// revenue export 400 為 anyOf 兩形狀（ZO），ZP 加 health/detailed
+// revenue export 400 為 anyOf 兩形狀，ZP 加 health/detailed
 // 與 revenue export 500）。稽核邏輯在
 // test-helpers/openapi-error-audit.ts（純函式，下方合成文件變異
 // 測試鎖其本身不假綠）；本檔另鎖真文件數量下限、YE+YV 非 401
-// 清單不被刪與原始碼 500 形狀集合（ZP）。
+// 清單不被刪與原始碼 500 形狀集合。
 const INLINE_EXCEPTIONS = {
   "get /api/health 503": { $ref: "#/components/schemas/HealthUnhealthyResponse" },
   "get /api/admin/performance/health 503": {
@@ -213,7 +213,7 @@ const INLINE_EXCEPTIONS = {
       { $ref: "#/components/schemas/AdminErrorResponse" },
     ],
   },
-  // ZO：未知參數 VALIDATION_ERROR 帶 details 走 Error，PDF 超限
+  // 未知參數 VALIDATION_ERROR 帶 details 走 Error，PDF 超限
   // suggestion 走 RevenueExportErrorResponse，anyOf 兩形狀。
   "get /api/streamer/revenue/export 400": {
     anyOf: [
@@ -221,7 +221,7 @@ const INLINE_EXCEPTIONS = {
       { $ref: "#/components/schemas/RevenueExportErrorResponse" },
     ],
   },
-  // YV/ZI：token 管理 404 僅 AdminErrorResponse（400 為驗證層
+  // token 管理 404 僅 AdminErrorResponse（400 為驗證層
   // Error 形狀，走共用 BadRequest，不再 inline）。
   "post /api/admin/tokens/{tokenId}/validate 404": {
     $ref: "#/components/schemas/AdminErrorResponse",
@@ -229,7 +229,7 @@ const INLINE_EXCEPTIONS = {
   "patch /api/admin/tokens/{tokenId}/status 404": {
     $ref: "#/components/schemas/AdminErrorResponse",
   },
-  // ZP：health/detailed handler 形狀與 Error anyOf；revenue export
+  // health/detailed handler 形狀與 Error anyOf；revenue export
   // 500 為 Error/RevenueExportErrorResponse anyOf（PDF 失敗帶
   // suggestion、CSV 一般形狀；與 ZO 400 同形，suggestion 必填
   // 使同帶 details 兩分支皆紅）。
@@ -255,7 +255,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
     const entries = listErrorResponses(doc);
     expect(entries.length).toBeGreaterThanOrEqual(279);
     expect(entries.filter((e) => e.status === "401").length).toBeGreaterThanOrEqual(73);
-    // ZP：86 操作全有 500（72 InternalError + 12 AdminInternalError
+    // 86 操作全有 500（72 InternalError + 12 AdminInternalError
     // + 2 inline），完整性由稽核逐操作鎖，此處鎖數量不被整批刪。
     expect(entries.filter((e) => e.status === "500").length).toBeGreaterThanOrEqual(86);
     expect(entries.filter((e) => e.component !== null).length).toBeGreaterThanOrEqual(271);
@@ -392,7 +392,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "post /api/admin/tokens/validate-all 400",
       "post /api/admin/tokens/recover-invalid 400",
       "post /api/monitoring/reset 400",
-      // AET（#71）Twitch 上游 429/502
+      // Twitch 上游 429/502
       "get /api/streamer/settings 429",
       "get /api/streamer/settings 502",
       "post /api/streamer/settings 429",
@@ -406,7 +406,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
     }
   });
 
-  // ZO：strict query/body 操作的「錯誤回應：」段必須明說未知/任何參數
+  // strict query/body 操作的「錯誤回應：」段必須明說未知/任何參數
   // 回 VALIDATION_ERROR。auditDescriptionSegment 只比對狀態碼數字，
   // 刪掉 VALIDATION_ERROR 或未知參數措辭照樣綠，故另鎖文字；刻意
   // 豁免 strict 者（listen-channels/heartbeat/client-error/exchange
@@ -500,7 +500,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
   });
 });
 
-// ZP：原始碼 500 形狀集合鎖。文件化形狀（InternalError /
+// 原始碼 500 形狀集合鎖。文件化形狀（InternalError /
 // AdminInternalError / 2 inline）只涵蓋下列來源；新增專屬 code 或
 // 手寫形狀未同步文件與稽核表（SPECIAL_INTERNAL_ERROR_CODES /
 // ADMIN_INTERNAL_ERROR_OPERATIONS）即紅。
@@ -542,10 +542,155 @@ describe("原始碼 500 回應形狀集合（ZP）", () => {
       // health/detailed handler 形狀（inline anyOf）
       "src/modules/admin/health.routes.ts": 1,
       // admin success envelope（AdminInternalError；stats 兩處）
-      "src/modules/admin/performance.routes.ts": 7,
+      "src/modules/admin/performance.routes.ts": 6,
       "src/modules/admin/token-management.routes.ts": 6,
       // revenue export PDF suggestion 形狀（RevenueExportErrorResponse）
       "src/modules/streamer/revenue.controller.ts": 1,
+    });
+  });
+});
+
+// 錯誤 code 文件化集合鎖：後端實際回的每個 code 都必須出現在
+// openapi.yaml（詞邊界比對，避免 AUTH_TOKEN_INVALID 被
+// AUTH_TOKEN_INVALIDATED 的子字串假綠）。401 專屬 code 另以
+// 例外操作表精確鎖：一般操作三碼在 Unauthorized 元件與 info
+// 共通規則，logout/refresh/socket-token/extension 兩操作的
+// 集合不同，寫在各自 description。
+describe("錯誤 code 文件化集合", () => {
+  function sourceFiles(dir: string): string[] {
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return entry.name === "__tests__" ? [] : sourceFiles(full);
+      return entry.name.endsWith(".ts") ? [full] : [];
+    });
+  }
+  const yaml = () => fs.readFileSync(OPENAPI, "utf8");
+  const documented = (code: string) => new RegExp(`\\b${code}\\b`).test(yaml());
+
+  // 不經 HTTP 回應、故不文件化的 code（新增豁免須附理由）：
+  // - INVALID_LAYOUT_FORMAT：路由 validateRequest schema（最多 50 項）
+  //   比 service（最多 100 項）嚴，壞 layout 先回 VALIDATION_ERROR，
+  //   HTTP 不可達。
+  // - REFRESH_TOKEN_INVALID / TOKEN_REVOKED：內部錯誤，呼叫端轉譯為
+  //   TWITCH_REAUTH_REQUIRED 或結果狀態，不直接回 HTTP。
+  const UNDOCUMENTED_EXEMPT = new Set([
+    "INVALID_LAYOUT_FORMAT",
+    "REFRESH_TOKEN_INVALID",
+    "TOKEN_REVOKED",
+  ]);
+
+  it("sendError 字面 code 全數文件化", () => {
+    const codes = new Set<string>();
+    for (const file of sourceFiles(path.join(BACKEND_ROOT, "src"))) {
+      const src = fs.readFileSync(file, "utf8");
+      for (const m of src.matchAll(/sendError\(\s*res,\s*\d+,\s*"([A-Z_]+)"/g)) {
+        codes.add(m[1]);
+      }
+    }
+    expect(codes.size).toBeGreaterThan(20);
+    expect([...codes].filter((code) => !documented(code))).toEqual([]);
+  });
+
+  it("401 sendError code 集合恰為文件化的六碼", () => {
+    const codes = new Set<string>();
+    for (const file of sourceFiles(path.join(BACKEND_ROOT, "src"))) {
+      const src = fs.readFileSync(file, "utf8");
+      for (const m of src.matchAll(/sendError\(\s*res,\s*401,\s*"([A-Z_]+)"/g)) {
+        codes.add(m[1]);
+      }
+    }
+    expect([...codes].sort()).toEqual([
+      "AUTH_REFRESH_TOKEN_INVALID",
+      "AUTH_REFRESH_TOKEN_MISSING",
+      "AUTH_TOKEN_INVALID",
+      "AUTH_TOKEN_INVALIDATED",
+      "AUTH_USER_NOT_FOUND",
+      "UNAUTHORIZED",
+    ]);
+  });
+
+  it("401 例外操作的 description 列出其專屬 code", () => {
+    const doc = loadOpenApi() as unknown as {
+      paths: Record<string, Record<string, { description?: string }>>;
+      responses: Record<string, { description?: string }>;
+    };
+    const unauthorized = doc.responses.Unauthorized.description ?? "";
+    for (const code of ["UNAUTHORIZED", "AUTH_TOKEN_INVALID", "AUTH_TOKEN_INVALIDATED"]) {
+      expect(unauthorized).toMatch(new RegExp(`\\b${code}\\b`));
+    }
+    const exceptions: Record<string, string[]> = {
+      "/api/auth/logout": ["UNAUTHORIZED"],
+      "/api/auth/refresh": [
+        "AUTH_REFRESH_TOKEN_MISSING",
+        "AUTH_REFRESH_TOKEN_INVALID",
+        "AUTH_TOKEN_INVALIDATED",
+      ],
+      "/api/auth/socket-token": ["UNAUTHORIZED", "AUTH_USER_NOT_FOUND", "AUTH_TOKEN_INVALIDATED"],
+      "/api/extension/auth-token": [
+        "UNAUTHORIZED",
+        "AUTH_TOKEN_INVALID",
+        "AUTH_USER_NOT_FOUND",
+        "AUTH_TOKEN_INVALIDATED",
+      ],
+      "/api/extension/heartbeat": [
+        "UNAUTHORIZED",
+        "AUTH_TOKEN_INVALID",
+        "AUTH_USER_NOT_FOUND",
+        "AUTH_TOKEN_INVALIDATED",
+      ],
+    };
+    for (const [pathName, codes] of Object.entries(exceptions)) {
+      const description = doc.paths[pathName].post.description ?? "";
+      for (const code of codes) {
+        expect({ pathName, code, ok: new RegExp(`\\b${code}\\b`).test(description) }).toEqual({
+          pathName,
+          code,
+          ok: true,
+        });
+      }
+    }
+  });
+
+  it("AppError 子類與 throw 型 code 文件化或在豁免清單", () => {
+    const codes = new Set<string>();
+    for (const file of sourceFiles(path.join(BACKEND_ROOT, "src"))) {
+      const src = fs.readFileSync(file, "utf8");
+      for (const m of src.matchAll(/super\([^)]*"([A-Z][A-Z_]+)"/g)) codes.add(m[1]);
+      for (const m of src.matchAll(
+        /new (?:BadRequestError|ForbiddenError|NotFoundError)\([^)]*"([A-Z][A-Z_]+)"/g
+      )) {
+        codes.add(m[1]);
+      }
+    }
+    expect(codes.size).toBeGreaterThan(5);
+    expect(
+      [...codes].filter((code) => !documented(code) && !UNDOCUMENTED_EXEMPT.has(code))
+    ).toEqual([]);
+    // 豁免清單不得腐爛：豁免的 code 必須仍存在於原始碼
+    for (const code of UNDOCUMENTED_EXEMPT) expect(codes.has(code)).toBe(true);
+  });
+
+  it("sendError 非字面 code 呼叫點恰為已登記的動態來源", () => {
+    // 動態來源的可能 code：app.ts 全域 handler（AppError 子類與
+    // 狀態文字推導）、settings/dashboard-layout/revenue controller
+    // 轉送 service 錯誤的 code（文件化或豁免清單涵蓋）、
+    // revenue 507 SUBSCRIPTION_LIMIT_EXCEEDED。
+    const counts: Record<string, number> = {};
+    for (const file of sourceFiles(path.join(BACKEND_ROOT, "src"))) {
+      const src = fs
+        .readFileSync(file, "utf8")
+        .split("\n")
+        .filter((line) => !line.trimStart().startsWith("//"))
+        .join("\n");
+      const n = [...src.matchAll(/sendError\(\s*res,(?!\s*\d+,\s*")[^)]/g)].length;
+      if (n > 0) counts[path.relative(BACKEND_ROOT, file)] = n;
+    }
+    expect(counts).toEqual({
+      "src/app.ts": 2,
+      "src/modules/auth/auth.controller.ts": 1,
+      "src/modules/streamer/revenue.controller.ts": 2,
+      "src/modules/streamer/streamer-settings.controller.ts": 5,
+      "src/modules/viewer/dashboard-layout.controller.ts": 2,
     });
   });
 });
@@ -583,7 +728,7 @@ describe("openapi 錯誤回應稽核變異自測（YJ）", () => {
     paths: Record<string, Record<string, Record<string, unknown>>>;
     responses: Record<string, unknown>;
   };
-  // ZP：合成文件只有 /x 一操作，變體/專屬 code 表注入空表，
+  // 合成文件只有 /x 一操作，變體/專屬 code 表注入空表，
   // 否則真文件全表會因操作不存在（清單腐爛）全紅、變異失去意義。
   const audit = (
     doc: OpenApiDoc,

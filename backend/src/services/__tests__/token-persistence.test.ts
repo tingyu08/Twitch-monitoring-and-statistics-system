@@ -1,5 +1,5 @@
 /**
- * WI（QUA-4）落庫統一欄位 + AAR 世代守衛矩陣。
+ * 落庫統一欄位 + 世代守衛矩陣。
  * 世代認 refresh 明文集合、密文只當 CAS：沿用（明文同、密文換）
  * 照常落庫，輪替後舊路徑 superseded 不寫不撤，missing/revoked
  * 才撤新 pair。mock 密文格式 "<prefix>:<plain>"，無冒號視為解不開。

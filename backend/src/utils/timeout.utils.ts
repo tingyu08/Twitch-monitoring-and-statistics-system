@@ -49,7 +49,7 @@ export async function withTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
   errorMessage = "Operation timed out",
-  // AET（rescore-2 #70）：機器可讀錯誤碼，呼叫端以 code 判斷流程，
+  // 機器可讀錯誤碼，呼叫端以 code 判斷流程，
   // 不再比對 errorMessage 文案（文案只呈現/記錄）。
   code?: string
 ): Promise<T> {
@@ -88,7 +88,7 @@ export async function withTimeout<T>(
 export class TimeoutError extends Error {
   public readonly timeoutMs: number;
   public readonly isTimeout = true;
-  /** AET（#70）：區分「哪一層逾時」的穩定錯誤碼，未指定為 undefined。 */
+  /** 區分「哪一層逾時」的穩定錯誤碼，未指定為 undefined。 */
   public readonly code?: string;
 
   constructor(message: string, timeoutMs: number, code?: string) {
@@ -100,7 +100,7 @@ export class TimeoutError extends Error {
   }
 }
 
-/** AET（#70）：以型別+錯誤碼判斷特定逾時，取代 message 文案比對。 */
+/** 以型別+錯誤碼判斷特定逾時，取代 message 文案比對。 */
 export function isTimeoutWithCode(error: unknown, code: string): error is TimeoutError {
   return error instanceof TimeoutError && error.code === code;
 }

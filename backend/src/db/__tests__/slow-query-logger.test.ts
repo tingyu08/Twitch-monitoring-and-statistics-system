@@ -202,7 +202,7 @@ describe("query extension handler – core behaviour", () => {
     expect(allSlowLogs.map((c) => c[1])).toContainEqual(expect.stringContaining("Raw."));
   });
 
-  // 第 6 輪審查 DB：失敗的查詢也要計時並進慢查詢 log，且原錯誤照常往外丟
+  // 失敗的查詢也要計時並進慢查詢 log，且原錯誤照常往外丟
   it("should record duration and slow log for failed queries, then rethrow", async () => {
     let call = 0;
     const dateSpy = jest.spyOn(Date, "now").mockImplementation(() => (call++ === 0 ? 0 : 250));
@@ -227,7 +227,7 @@ describe("query extension handler – core behaviour", () => {
     );
   });
 
-  // AEJ（#9）：raw SQL 慢查詢帶 label + SQL 指紋歸因
+  // raw SQL 慢查詢帶 label + SQL 指紋歸因
   it("should attribute slow raw queries with label and sql fingerprint", async () => {
     const { withQueryLabel } = await import("../query-label");
     let call = 0;
@@ -360,7 +360,7 @@ describe("SLOW_QUERY_LOG_IGNORE env variable", () => {
     expect(slowLogs).toHaveLength(0);
   });
 
-  // AEJ：基底 key 忽略對帶 hash/label 的 raw SQL 仍有效
+  // 基底 key 忽略對帶 hash/label 的 raw SQL 仍有效
   it("should ignore raw queries by base key despite hash and label", async () => {
     const { withQueryLabel } = await import("../query-label");
     let call = 0;
@@ -448,7 +448,7 @@ describe("SLOW_QUERY_TOP_N aggregation mode", () => {
   });
 });
 
-// 第 6 輪審查 DB：用真的 PrismaClient 驗證 raw 查詢（model 為 $none）也會經過 extension。
+// 用真的 PrismaClient 驗證 raw 查詢（model 為 $none）也會經過 extension。
 // 舊版掛在 $allModels 底下，Prisma 執行期明確排除 $none，raw SQL 完全不進指標與慢查詢 log。
 // 連線目標是不存在的埠，查詢會失敗，順便驗證失敗查詢也會計時。
 describe("query extension – real Prisma client covers raw queries", () => {

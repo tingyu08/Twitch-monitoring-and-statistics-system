@@ -4,7 +4,7 @@ import { useCallback } from "react";
 import { useTranslations } from "next-intl";
 
 /**
- * 第 6 輪審查 VV（ERR-4）：把 API 錯誤對應成在地化訊息。
+ * 把 API 錯誤對應成在地化訊息。
  *
  * 以前畫面直接顯示 error.message，中文使用者會看到後端英文技術字串
  * （只有 429 在 httpClient 就近本地化）。改依 HttpClientError.code
@@ -22,7 +22,7 @@ const CODE_MESSAGE_KEYS: Record<string, string> = {
   QUERY_TIMEOUT: "timeout",
   SESSION_REFRESH_UNAVAILABLE: "sessionRefreshUnavailable",
   TWITCH_REAUTH_REQUIRED: "twitchReauthRequired",
-  // AET（#71）：Twitch 上游失敗/限流專屬文案，不落 generic/serverError
+  // Twitch 上游失敗/限流專屬文案，不落 generic/serverError
   TWITCH_UPSTREAM_UNAVAILABLE: "twitchUpstreamUnavailable",
   TWITCH_RATE_LIMITED: "twitchRateLimited",
 };

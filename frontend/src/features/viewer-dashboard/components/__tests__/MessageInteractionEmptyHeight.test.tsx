@@ -22,7 +22,7 @@ jest.mock("recharts", () => ({
   Legend: () => null,
 }));
 
-// 第 6 輪審查 ABX：無資料空狀態同有資料卡片高 466（原 350），與
+// 無資料空狀態同有資料卡片高 466（原 350），與
 // dynamic loading fallback 三方一致；無留言 viewer 兩圖皆空時
 // 不再把下方內容上移。jsdom 只能鎖 class，算式見元件註解。
 describe("Message/Interaction 空狀態高度 (ABX)", () => {

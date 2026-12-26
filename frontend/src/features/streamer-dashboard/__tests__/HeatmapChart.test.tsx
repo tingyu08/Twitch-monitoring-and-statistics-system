@@ -3,7 +3,7 @@ import { HeatmapChart } from "../charts/HeatmapChart";
 import type { HeatmapCell } from "@/lib/api/streamer";
 import zhMessages from "../../../../messages/zh-TW.json";
 
-// 第 6 輪審查 AAW：翻譯 mock 用真 zh-TW 文案代入，namespace/key 寫錯或
+// 翻譯 mock 用真 zh-TW 文案代入，namespace/key 寫錯或
 // 缺插值直接 throw。原本全域 mock 只回 key，摘要/tooltip 斷言全是空斷言
 // （只驗含 "ariaLabel"、168 格 title 全中），拆分搬移的程式等於沒鎖。
 const mockMessages = zhMessages as Record<string, unknown>;
@@ -155,7 +155,7 @@ describe("HeatmapChart", () => {
     expect(container).toBeInTheDocument();
   });
 
-  // AAW：只用 7d 測顏色是假綠（倍率 1，誤傳 BASE bins 也綠），
+  // 只用 7d 測顏色是假綠（倍率 1，誤傳 BASE bins 也綠），
   // 用 30d bins [0, 0.8, 1.6, 2.4, 3.2, 4] 鎖邊界（<= 落該級），
   // 同一份資料 rerender 7d 驗顏色跟著 range 變。
   it("colors cells by the range-scaled bins, including boundaries and above-max", () => {
@@ -248,7 +248,7 @@ describe("HeatmapChart", () => {
     );
   });
 
-  // 第 6 輪審查 BM：半小時時區要先 round 再 wrap 跨日，否則 x.5 進位到 24 會丟格
+  // 半小時時區要先 round 再 wrap 跨日，否則 x.5 進位到 24 會丟格
   describe("half-hour timezone offsets", () => {
     const coloredCells = () => cellsByPosition().filter((cell) => cell.color !== EMPTY_COLOR);
 
@@ -288,7 +288,7 @@ describe("HeatmapChart", () => {
     );
   });
 
-  // ACR：入場動畫改 heatmap-cell class + --heatmap-delay 變數，
+  // 入場動畫改 heatmap-cell class + --heatmap-delay 變數，
   // reduced-motion 才關得掉（原 inline animation 無法覆寫）
   it("每格帶 heatmap-cell 且 stagger delay 走 CSS 變數", () => {
     render(<HeatmapChart data={mockData} />);

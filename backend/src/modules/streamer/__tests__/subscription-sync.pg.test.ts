@@ -1,6 +1,6 @@
 /**
  * subscription-sync 訂閱趨勢舊表 fallback 的真 PostgreSQL 整合測試
- * （第 6 輪審查 AEA，rescore-2 #39）。
+ * 。
  *
  * revenue-stats.pg.test.ts 已覆蓋 subscription_snapshots 的 LAG delta；
  * 本檔補：視窗內無 snapshot 時退回 channel_daily_stats（subsTotal 非

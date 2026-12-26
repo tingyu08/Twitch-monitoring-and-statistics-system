@@ -27,7 +27,7 @@ describe("formatMonthDay", () => {
   });
 });
 
-// ADJ：守衛放行壞日期字串，呈現層在此擋 Invalid Date
+// 守衛放行壞日期字串，呈現層在此擋 Invalid Date
 describe("parseDateOrNull / formatDateOrDash (ADJ)", () => {
   it("parses valid date and datetime strings", () => {
     expect(parseDateOrNull("2026-01-10")?.getTime()).toBe(Date.UTC(2026, 0, 10));

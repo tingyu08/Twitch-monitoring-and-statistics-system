@@ -15,7 +15,7 @@ import {
 
 export interface ExportCleanupResult {
   cleaned: number;
-  /** AET（#75）：刪檔失敗筆數（分欄計數，同一檔在 row 清理與 sweep
+  /** 刪檔失敗筆數（分欄計數，同一檔在 row 清理與 sweep
    * 各失敗一次會各計一次），供 job 標 partial 與彙總 log。 */
   failed: number;
 }
@@ -47,7 +47,7 @@ export async function cleanupExpiredExports(): Promise<ExportCleanupResult> {
   const failureErrnos: string[] = [];
   const expiredJobIds = expiredJobs.map((job) => job.id);
 
-  // AET（#75）：直接 unlink，只有 ENOENT 算不存在；舊 pathExists 把
+  // 直接 unlink，只有 ENOENT 算不存在；舊 pathExists 把
   // EACCES 當不存在會不刪、不記、還清掉 downloadPath 變孤兒。
   const deleteResults = await Promise.allSettled(
     expiredJobs

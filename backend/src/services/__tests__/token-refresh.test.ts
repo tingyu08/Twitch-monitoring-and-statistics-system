@@ -77,7 +77,7 @@ describe("refreshAndPersistToken (H2)", () => {
         status: "active",
         failureCount: 0,
         expiresAt: expect.any(Date),
-        // WI（QUA-4）：落庫統一補 lastValidatedAt，updatedAt 交給 Prisma @updatedAt
+        // 落庫統一補 lastValidatedAt，updatedAt 交給 Prisma @updatedAt
         lastValidatedAt: expect.any(Date),
       },
     });
@@ -89,7 +89,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(result).toEqual({ accessToken: "new-access", expiresIn: 14400 });
   });
 
-  // 第 6 輪審查 GK：列已被登出/刪帳刪除時撤銷新 token 並拋錯
+  // 列已被登出/刪帳刪除時撤銷新 token 並拋錯
   it("revokes new tokens and throws when the row was deleted during refresh", async () => {
     (prisma.twitchToken.findUnique as jest.Mock)
       .mockResolvedValueOnce({
@@ -106,7 +106,7 @@ describe("refreshAndPersistToken (H2)", () => {
     });
   });
 
-  // AAO：owner 查詢卡死 LONG 逾時，在呼叫 Twitch 前拋出不旋轉；
+  // owner 查詢卡死 LONG 逾時，在呼叫 Twitch 前拋出不旋轉；
   // 晚到 resolve 也不得補跑刷新/寫入。
   it("throws TimeoutError (LONG) when owner lookup hangs and never rotates (AAO)", async () => {
     jest.useFakeTimers();
@@ -148,7 +148,7 @@ describe("refreshAndPersistToken (H2)", () => {
     }
   });
 
-  // AAO：owner 查詢非逾時 DB 錯誤（鎖表 55P03／池逾時）同樣在
+  // owner 查詢非逾時 DB 錯誤（鎖表 55P03／池逾時）同樣在
   // 旋轉前中止——查詢失敗時 persist 多半也失敗，先旋轉會丟 pair。
   it.each([
     ["lock timeout 55P03", Object.assign(new Error("lock"), { code: "55P03" })],
@@ -161,7 +161,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
   });
 
-  // AAO：查詢成功但列已消失（owner=null）維持續行，count=0 撤銷
+  // 查詢成功但列已消失（owner=null）維持續行，count=0 撤銷
   // 路徑以 owner=null 呼叫（只撤 access）。
   it("still refreshes with owner=null when the row is already gone (AAO)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue(null);
@@ -171,7 +171,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRevokePlain).toHaveBeenCalledWith("new-access", "new-refresh", null);
   });
 
-  // AAR：列已被手動 REVOKED，刷新前 throw 不旋轉（recover 長跑
+  // 列已被手動 REVOKED，刷新前 throw 不旋轉（recover 長跑
   // 期間被 revoke 的顆直接 skipped，不被 persist 蓋回 ACTIVE）。
   it("throws TokenRevokedError before rotating when the row is revoked (AAR)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
@@ -187,7 +187,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(prisma.twitchToken.updateMany).not.toHaveBeenCalled();
   });
 
-  // AAR：列上 refresh 已被別路徑換新，改用列上當下值刷新，
+  // 列上 refresh 已被別路徑換新，改用列上當下值刷新，
   // 不拿呼叫端舊值換 400（沿用模式兩並行請求都成功）。
   it("refreshes with the row's current refresh token, not the caller's stale one (AAR)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
@@ -201,7 +201,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(result.accessToken).toBe("new-access");
   });
 
-  // AAR：persist superseded（刷新期間別路徑落庫）不寫不撤，
+  // persist superseded（刷新期間別路徑落庫）不寫不撤，
   // 正常回傳 access。
   it("returns the access token without revoking when superseded during refresh (AAR)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock)
@@ -218,7 +218,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRevokePlain).not.toHaveBeenCalled();
   });
 
-  // AAR：刷新期間被手動 REVOKED，persist 撤 pair 後 throw 型別化錯誤。
+  // 刷新期間被手動 REVOKED，persist 撤 pair 後 throw 型別化錯誤。
   it("revokes and throws TokenRevokedError when revoked during refresh (AAR)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock)
       .mockResolvedValueOnce({
@@ -238,7 +238,7 @@ describe("refreshAndPersistToken (H2)", () => {
     });
   });
 
-  // 第 6 輪審查 ABS：Twitch refresh 沿用/輪替未實測，成功 log 附
+  // Twitch refresh 沿用/輪替未實測，成功 log 附
   // refreshReused 布林供日後確認；只記布林，絕不記新舊 token 明文。
   // 比對對象是實際送出的明文（dec:enc-refresh），不是參數密文。
   it("logs refreshReused=false when Twitch rotates the refresh token (ABS)", async () => {
@@ -279,7 +279,7 @@ describe("refreshAndPersistToken (H2)", () => {
     );
   });
 
-  // ACC：同 tokenId 並行呼叫（設定 get/save、validate、recover、chat
+  // 同 tokenId 並行呼叫（設定 get/save、validate、recover、chat
   // 同行程撞同一顆）只打一次 Twitch refresh，共用同一結果；輪替模式
   // 下後到者不再拿舊 refresh 換 400。
   it("coalesces concurrent refreshes for the same token into one Twitch call (ACC)", async () => {
@@ -304,7 +304,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRefreshAccessToken).toHaveBeenCalledTimes(2);
   });
 
-  // ACC：並行失敗共用同一錯誤（呼叫端各自錯誤處理不變），且失敗後
+  // 並行失敗共用同一錯誤（呼叫端各自錯誤處理不變），且失敗後
   // in-flight 必須清除，否則之後永遠回放同一個失敗。
   it("shares one failure across concurrent callers and clears in-flight (ACC)", async () => {
     const failure = new RefreshTokenInvalidError();
@@ -330,7 +330,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRefreshAccessToken).toHaveBeenCalledTimes(2);
   });
 
-  // ACC：不同 tokenId 不合併，各自刷新。
+  // 不同 tokenId 不合併，各自刷新。
   it("does not coalesce refreshes for different tokens (ACC)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock).mockImplementation(
       async ({ where }: { where: { id: string } }) => ({
@@ -347,7 +347,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRefreshAccessToken).toHaveBeenCalledTimes(2);
   });
 
-  // ACC：同 tokenId 不同參數密文（不同世代）不合併——舊世代
+  // 同 tokenId 不同參數密文（不同世代）不合併——舊世代
   // invalid 不可傳播給帶新世代的呼叫端，否則它以新世代 known
   // 集合誤標從未被試過的新 pair。key 只用 tokenId 時此條紅。
   it("does not coalesce different refresh generations for the same token (ACC)", async () => {
@@ -377,7 +377,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRefreshAccessToken).toHaveBeenCalledTimes(2);
   });
 
-  // ACC：leader 還在查列時加入，查列與 Twitch 各只一次。
+  // leader 還在查列時加入，查列與 Twitch 各只一次。
   it("coalesces a caller joining during the owner lookup (ACC)", async () => {
     let resolveLookup: (value: unknown) => void = () => undefined;
     (prisma.twitchToken.findUnique as jest.Mock).mockImplementationOnce(
@@ -401,7 +401,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1);
   });
 
-  // ACC：leader 在 persist 時加入（Twitch 已輪替、列上仍舊值，
+  // leader 在 persist 時加入（Twitch 已輪替、列上仍舊值，
   // 合併最有價值的時段），Twitch 仍只一次。
   it("coalesces a caller joining during persist (ACC)", async () => {
     let resolveUpdate: (value: unknown) => void = () => undefined;
@@ -422,7 +422,7 @@ describe("refreshAndPersistToken (H2)", () => {
     await expect(second).resolves.toEqual({ accessToken: "new-access", expiresIn: 14400 });
   });
 
-  // ACC：共享 REVOKED 預檢結果，查列只一次、不打 Twitch。
+  // 共享 REVOKED 預檢結果，查列只一次、不打 Twitch。
   it("shares the revoked pre-check across concurrent callers (ACC)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
       streamerId: "s1",
@@ -438,7 +438,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRefreshAccessToken).not.toHaveBeenCalled();
   });
 
-  // ACC：flight 120 秒上限——底層卡死（persist/撤銷 DB 單句
+  // flight 120 秒上限——底層卡死（persist/撤銷 DB 單句
   // statement_timeout 預設 60 秒仍大於 flight 餘裕，見
   // token-refresh 檔頭）不可吸住所有後來同 key 呼叫；到期全員
   // TimeoutError、entry 清除，下一次呼叫可成功。
@@ -510,7 +510,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(JSON.stringify((logger.info as jest.Mock).mock.calls)).not.toContain("dec:");
   });
 
-  // ACG：預檢邊界——剩 59 秒不命中照刷列上值，剩 61 秒命中。
+  // 預檢邊界——剩 59 秒不命中照刷列上值，剩 61 秒命中。
   it.each([
     [59_000, false],
     [61_000, true],
@@ -533,7 +533,7 @@ describe("refreshAndPersistToken (H2)", () => {
     }
   });
 
-  // ACG：expiresAt null（到期未知）不預檢，照刷列上值。
+  // expiresAt null（到期未知）不預檢，照刷列上值。
   it("still refreshes when the row access expiry is unknown (ACG)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
       streamerId: "s1",
@@ -548,7 +548,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRefreshAccessToken).toHaveBeenCalledWith("dec:enc-newer");
   });
 
-  // ACG：列非 ACTIVE（recover 的 INVALID 需 persist 翻回 ACTIVE）
+  // 列非 ACTIVE（recover 的 INVALID 需 persist 翻回 ACTIVE）
   // 不預檢，即使 access 新鮮也照刷。
   it("still refreshes a non-active row so persist can reactivate it (ACG)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
@@ -564,7 +564,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRefreshAccessToken).toHaveBeenCalledWith("dec:enc-newer");
   });
 
-  // ACG：同世代（參數密文＝列上密文）access 正是被 401 的那顆，
+  // 同世代（參數密文＝列上密文）access 正是被 401 的那顆，
   // 即使未過期也照刷，不可直接回列上 access。
   it("still refreshes the same generation even when the row access is fresh (ACG)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
@@ -580,7 +580,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRefreshAccessToken).toHaveBeenCalledTimes(1);
   });
 
-  // ACG：reencrypt 只換密文明文相同＝同世代，照刷（世代認明文、
+  // reencrypt 只換密文明文相同＝同世代，照刷（世代認明文、
   // 不認密文；誤用密文比對時此條紅）。
   it("still refreshes after re-encryption when the plaintext generation is unchanged (ACG)", async () => {
     (decryptToken as jest.Mock).mockImplementation((t: string) =>
@@ -599,7 +599,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(mockRefreshAccessToken).toHaveBeenCalledWith("plain-R");
   });
 
-  // ACG：參數或列上 access 解密失敗不拋錯、不預檢，照刷列上值
+  // 參數或列上 access 解密失敗不拋錯、不預檢，照刷列上值
   // （維持 AAR 行為：參數本來就不解密，壞 access 由 persist 覆寫）。
   it.each([["enc-refresh"], ["enc-row-access"]])(
     "falls through to refresh when %s cannot be decrypted (ACG)",
@@ -648,7 +648,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(JSON.stringify((logger.info as jest.Mock).mock.calls)).not.toContain("dec:");
   });
 
-  // ACG：invalid 且重讀世代未變（真的死了）原樣拋 invalid。
+  // invalid 且重讀世代未變（真的死了）原樣拋 invalid。
   it("rethrows invalid when the row generation is unchanged on re-read (ACG)", async () => {
     const failure = new RefreshTokenInvalidError();
     mockRefreshAccessToken.mockRejectedValueOnce(failure);
@@ -656,7 +656,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(prisma.twitchToken.findUnique).toHaveBeenCalledTimes(2);
   });
 
-  // ACG：invalid 期間列被手動 REVOKED，重讀改拋 TokenRevokedError
+  // invalid 期間列被手動 REVOKED，重讀改拋 TokenRevokedError
   // （recover 計 skipped 而非 stillInvalid，比照 AAR persist 路徑）。
   it("throws TokenRevokedError when revoked during a failed refresh (ACG)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock)
@@ -673,7 +673,7 @@ describe("refreshAndPersistToken (H2)", () => {
     );
   });
 
-  // ACG：invalid 重讀時列已消失，回原 invalid（呼叫端 mark 走
+  // invalid 重讀時列已消失，回原 invalid（呼叫端 mark 走
   // missing outcome，不在此另造語意）。
   it("rethrows invalid when the row disappeared on re-read (ACG)", async () => {
     (prisma.twitchToken.findUnique as jest.Mock)
@@ -689,7 +689,7 @@ describe("refreshAndPersistToken (H2)", () => {
     await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toBe(failure);
   });
 
-  // ACG（Claude 辯論必改）：重讀 DB 失敗往外拋該錯誤、不吞成原
+  // 重讀 DB 失敗往外拋該錯誤、不吞成原
   // invalid——recover 不標記，吞掉會掩蓋 DB 故障繼續整批。
   it("propagates re-read DB failures instead of masking them as invalid (ACG)", async () => {
     const dbFailure = Object.assign(new Error("lock"), { code: "55P03" });
@@ -705,7 +705,7 @@ describe("refreshAndPersistToken (H2)", () => {
     await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toBe(dbFailure);
   });
 
-  // ACG：重讀包 LONG 逾時，TimeoutError 往外拋（validate/recover
+  // 重讀包 LONG 逾時，TimeoutError 往外拋（validate/recover
   // 中止整批，比照 AAO），不吞成 invalid。
   it("times out the invalid re-read at LONG and propagates TimeoutError (ACG)", async () => {
     jest.useFakeTimers();
@@ -742,7 +742,7 @@ describe("refreshAndPersistToken (H2)", () => {
     }
   });
 
-  // ACG：一般暫時失敗不觸發重讀（catch 範圍只限 invalid）。
+  // 一般暫時失敗不觸發重讀（catch 範圍只限 invalid）。
   it("does not re-read the row on transient refresh failures (ACG)", async () => {
     mockRefreshAccessToken.mockRejectedValueOnce(new Error("Failed to refresh access token"));
     await expect(refreshAndPersistToken("token-1", "enc-refresh")).rejects.toThrow(

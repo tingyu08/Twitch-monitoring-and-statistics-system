@@ -1,6 +1,6 @@
 import { isChunkLoadError } from "../chunk-load-error";
 
-// 第 6 輪審查 ACB：chunk 分類共用函式（回報去重 + boundary 是否
+// chunk 分類共用函式（回報去重 + boundary 是否
 // 自動重置）。涵蓋 webpack/Turbopack/各瀏覽器 dynamic import
 // 失敗訊息；一般 render 錯誤與非 Error 值不得誤判（誤判會讓
 // render 錯誤卡失去新資料自動恢復）。

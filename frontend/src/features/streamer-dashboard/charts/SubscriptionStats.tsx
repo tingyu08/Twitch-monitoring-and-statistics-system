@@ -16,7 +16,7 @@ interface SubscriptionStatsProps {
 
 export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
   const t = useTranslations("streamer.revenue");
-  // 第 6 輪審查 VQ（ARC-6）：改 useQuery，錯誤文案/不重試保持遷移前行為。
+  // 改 useQuery，錯誤文案/不重試保持遷移前行為。
   const subscriptionsQuery = useQuery({
     queryKey: revenueKeys.subscriptions(days),
     queryFn: ({ signal }) => getRevenueSubscriptions(days, signal),
@@ -25,10 +25,10 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
   const data = subscriptionsQuery.data ?? [];
   const loading = subscriptionsQuery.isPending;
   const apiErrorMessage = useApiErrorMessage();
-  // VV（ERR-4）：原硬寫英文，改依 code/status 在地化
-  // ACN：有資料時背景重抓失敗續顯舊資料＋status 提示（重抓期間
+  // 原硬寫英文，改依 code/status 在地化
+  // 有資料時背景重抓失敗續顯舊資料＋status 提示（重抓期間
   // 清空文字）；快取為空陣列時無內容可保護，維持錯誤卡，避免
-  // 「沒有訂閱資料」誤導（BS）。
+  // 「沒有訂閱資料」誤導。
   const error =
     subscriptionsQuery.isError && data.length === 0
       ? apiErrorMessage(subscriptionsQuery.error)
@@ -49,7 +49,7 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
     );
   }
 
-  // 第 6 輪審查 BS：錯誤（含後端逾時 504）要顯示錯誤訊息，不能跟「沒有訂閱資料」
+  // 錯誤（含後端逾時 504）要顯示錯誤訊息，不能跟「沒有訂閱資料」
   // 共用同一個空狀態，否則使用者會以為真的沒有訂閱收入。
   if (error) {
     return (
@@ -70,7 +70,7 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
   }
 
   return (
-    // ACN：flex gap 取代 space-y，常駐 sr-only 提示不撐出間距
+    // flex gap 取代 space-y，常駐 sr-only 提示不撐出間距
     <div className="flex flex-col gap-6">
       <RevenueRefreshNotice message={refreshNotice} />
       {/* 摘要卡片 */}

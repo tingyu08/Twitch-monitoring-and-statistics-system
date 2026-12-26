@@ -1,5 +1,5 @@
 /**
- * 安全標頭、CORS 與 RBAC 整合測試（第 6 輪審查 AEN，rescore-2 #46）。
+ * 安全標頭、CORS 與 RBAC 整合測試。
  *
  * 舊版在測試內自組 express app、自己掛 helmet/cors，測的是測試的設定
  * 而非正式 app.ts：正式 app 的 CSP/CORS 改壞（或拿掉）測試仍綠。

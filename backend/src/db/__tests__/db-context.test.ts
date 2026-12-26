@@ -1,5 +1,5 @@
 /**
- * AEJ：runWithBackgroundDb 必須在 ALS 範圍內 await，惰性
+ * runWithBackgroundDb 必須在 ALS 範圍內 await，惰性
  * PrismaPromise（.then 才執行）才不會走錯連線池。
  */
 import { isBackgroundDbContext, runWithBackgroundDb } from "../db-context";

@@ -14,7 +14,7 @@ import { createRefreshingAuthProvider } from "./twitch-auth-provider";
 import { describeTwitchError, isAuthError } from "../utils/twitch-auth-error";
 import type { ChatServiceState } from "./twitch-chat-state";
 
-// ADT（rescore-2 #1）：自 twitch-chat.service 拆出，行為與原版完全相同。
+// 自 twitch-chat.service 拆出，行為與原版完全相同。
 // 初始化/重試/token 失效處理/驗證失敗與 disconnect。跨元件呼叫與有
 // spy 的呼叫點經同步 callback 回 facade 動態分派，編排行為不變。
 
@@ -22,7 +22,7 @@ import type { ChatServiceState } from "./twitch-chat-state";
 // 最後一次重試也失敗）後 5 分鐘再試一次，讓主播重新登入後不用重啟就能恢復。
 const CHAT_RETRY_DELAY_MS = 5 * 60 * 1000;
 
-// XS：initialize 的 timeout 類錯誤判定抽為模組層純函式。
+// initialize 的 timeout 類錯誤判定抽為模組層純函式。
 // withTimeout 丟 TimeoutError（訊息 "timed out" 不含
 // "timeout"），以型別判斷才走退避重試而非等 5 分鐘背景重試
 function isRetryableInitError(error: unknown): boolean {
@@ -54,13 +54,13 @@ export class ChatConnectionManager {
   retryTimer: NodeJS.Timeout | null = null;
   // 防止 initialize 重入（timer 觸發時若還在初始化就跳過）。
   initializing = false;
-  // ZE：initializing 起始時刻，供 isUnavailable 判定卡住——
+  // initializing 起始時刻，供 isUnavailable 判定卡住——
   // 登入先觸發 initialize 並卡住時，server 那次呼叫因
   // initializing 直接返回、twitch 看門狗被解除，health 全綠。
   initializingSince = 0;
   // onAuthenticationFailure 可能連續觸發多次，只處理第一次。
   handlingAuthFailure = false;
-  // ABW：addUserForToken 逾時（withTimeout 不取消底層，第一次
+  // addUserForToken 逾時（withTimeout 不取消底層，第一次
   // 請求可能已輪替 refresh 且晚到成功 onRefresh 落庫）的歧義
   // 記錄。實例層跨 initialize 存活（登入後 30 秒的 initialize
   // 可能早於 5 分鐘背景重試，區域集合會被清空誤標）；disconnect
@@ -73,9 +73,9 @@ export class ChatConnectionManager {
     private deps: ChatConnectionDeps
   ) {}
 
-  // XS：initialize 抽出。查詢失敗照原樣往外拋（不加 catch）。
-  // YZ：唯讀查詢包 30 秒逾時——語句執行中卡死時 initializing
-  // 永遠 true、重登入與背景重試全空轉。AEM（ADP 後）：主池
+  // initialize 抽出。查詢失敗照原樣往外拋（不加 catch）。
+  // 唯讀查詢包 30 秒逾時——語句執行中卡死時 initializing
+  // 永遠 true、重登入與背景重試全空轉。AEM：主池
   // statement_timeout 預設 60 秒封頂，但 30 秒 app 逾時先釋放
   // initializing；env 設 0 且 role 無預設或網路停滯時無 DB 封頂。
   // 逾時比照既有 DB 錯誤往外拋（此路徑不排重試、
@@ -92,11 +92,11 @@ export class ChatConnectionManager {
     return current?.status === TokenStatus.ACTIVE;
   }
 
-  // XS：initialize 抽出。未設定 bot 擁有者且非 dev 便利模式時回 null
+  // initialize 抽出。未設定 bot 擁有者且非 dev 便利模式時回 null
   // 表示停用聊天監聽（warn 已在此印出）；dev 模式 botStreamerId 可為 null，
   // 呼叫端必須以回傳值是否為 null 判斷、不可看 botStreamerId。
   resolveBotConfig(): { botStreamerId: string | null; devAllowAnyOwner: boolean } | null {
-    // YF：改走 env-schema（STREAMER_ID 已 trim、DEV 開關寬鬆布林）；
+    // 改走 env-schema（STREAMER_ID 已 trim、DEV 開關寬鬆布林）；
     // 每次 initialize 讀取的時機不變，NODE_ENV 檢查留在此處。
     const botStreamerId = readEnv("TWITCH_CHAT_BOT_STREAMER_ID") ?? null;
     const devAllowAnyOwner =
@@ -158,7 +158,7 @@ export class ChatConnectionManager {
       const { botStreamerId, devAllowAnyOwner } = botConfig;
 
       const triedTokenIds: string[] = [];
-      // AAR：auth 失敗標記 superseded（別路徑已換新 pair）時同一 id
+      // auth 失敗標記 superseded（別路徑已換新 pair）時同一 id
       // 允許再選一次拿新 pair，否則 triedTokenIds 排除後要等 5 分鐘
       // 背景重試；只放行一次防並行刷新下無限迴圈。
       const supersededReselectIds = new Set<string>();
@@ -167,9 +167,9 @@ export class ChatConnectionManager {
       while (true) {
         let tokenRecord: Awaited<ReturnType<typeof pickActiveStreamerToken>>;
         try {
-          // YZ：唯讀查詢包 30 秒逾時——語句執行中卡死時
+          // 唯讀查詢包 30 秒逾時——語句執行中卡死時
           // initializing 永遠 true、unified initialize 與 auto-join
-          // 排程全擋住（AEM：主池 statement_timeout 預設 60 秒
+          // 排程全擋住（主池 statement_timeout 預設 60 秒
           // 封頂，30 秒 app 逾時先行；逾時未生效/網路停滯例外
           // 見 isTokenActive）。逾時走下方既有 catch：記 log、排 5 分鐘
           // 背景重試，initializing 由 finally 清。
@@ -202,7 +202,7 @@ export class ChatConnectionManager {
           await this.deps.initializeInternal(tokenRecord);
           return; // 成功則直接返回
         } catch (error) {
-          // ABW：逾時歧義期間的 auth 錯誤可能是自己第一次請求
+          // 逾時歧義期間的 auth 錯誤可能是自己第一次請求
           // 輪替掉舊 refresh 的結果（列上仍舊值，AAR 守衛擋不住），
           // 不標 INVALID、走既有退避重試；下一圈 pick 重讀列，
           // 晚到 onRefresh 已落庫就拿到新 pair。auth 錯誤不刷新
@@ -243,7 +243,7 @@ export class ChatConnectionManager {
     }
   }
 
-  // ABW：initialize catch 尾段抽出（complexity 上限）。回 true
+  // initialize catch 尾段抽出（complexity 上限）。回 true
   // 表示已退避等待、呼叫端 continue 重選；false 表示已收尾
   // （排背景重試），呼叫端 return。timeoutAttempts 由呼叫端遞增。
   async handleInitFailureTail(
@@ -261,7 +261,7 @@ export class ChatConnectionManager {
     if (isRetryable && timeoutAttempts < maxRetries - 1) {
       const attempt = timeoutAttempts + 1;
       const delay = retryDelayMs * attempt; // 指數退避：5s, 10s
-      // ABW：歧義 auth 的 message 可能帶 refresh 明文，不印
+      // 歧義 auth 的 message 可能帶 refresh 明文，不印
       logger.warn(
         "Twurple Chat",
         ambiguousAuth
@@ -273,13 +273,13 @@ export class ChatConnectionManager {
     }
 
     // 最後一次嘗試失敗或非可重試錯誤：排背景重試，不再無限期停擺。
-    // ZN：不設 isConnected=false——addUserForToken 等換 client
+    // 不設 isConnected=false——addUserForToken 等換 client
     // 前的失敗時舊 client 仍連著，假紅會讓健康檢查放掉所有
     // 分散式鎖卻仍在監聽；真的換了 client 時重建路徑已設
     // false，斷線由 onDisconnect 設。currentTokenId 同理
     // 只在換上新 client 時才換（見 initializeInternal），
     // 否則重試會被「已連線且新 token active」守衛擋下永不重建。
-    // ABW：歧義 auth 的原始 Error 可能帶 token 端點 URL
+    // 歧義 auth 的原始 Error 可能帶 token 端點 URL
     // （refresh 明文），收尾只記分類（比照 DK）。
     logger.error(
       "Twurple Chat",
@@ -290,7 +290,7 @@ export class ChatConnectionManager {
     return false;
   }
 
-  // ABW：只有 TimeoutError 算歧義——initializeInternal 唯一丟
+  // 只有 TimeoutError 算歧義——initializeInternal 唯一丟
   // 它的是 addUserForToken 的 withTimeout，底層未取消可能晚到
   // 成功；Connect Timeout/ECONNRESET 等已結束（連線階段未送達
   // 或 pair 已輪替遺失即真失效），其後 auth 照標 INVALID。
@@ -324,7 +324,7 @@ export class ChatConnectionManager {
     if (this.retryTimer) return;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
-      // XY：initialize 仍可能在內部 try 外拋錯（如 isTokenActive DB 錯誤），
+      // initialize 仍可能在內部 try 外拋錯（如 isTokenActive DB 錯誤），
       // 補 catch 避免 unhandledRejection 只剩 log 無脈絡
       void this.initialize().catch((err) =>
         logger.error("Twurple Chat", "背景重試初始化失敗", err)
@@ -342,7 +342,7 @@ export class ChatConnectionManager {
     knownRefreshTokens: ReadonlySet<string | null>
   ): Promise<TokenWriteOutcome | "error"> {
     try {
-      // ZE：寫入包 30 秒逾時——auth 失敗換 token 迴圈 await
+      // 寫入包 30 秒逾時——auth 失敗換 token 迴圈 await
       // 這裡，卡住擋 initialize 且 initializing 不清；逾時走
       // 既有 catch 只 log（本輪 triedTokenIds 已排除該 token，
       // 下輪可能再挑到、再標）。AAR：世代守衛寫入，逾時後晚到
@@ -389,7 +389,7 @@ export class ChatConnectionManager {
     }
 
     // 解密 Token
-    // 第 6 輪審查 VT：呼叫端與 pickActiveStreamerToken 都已保證 refreshToken
+    // 呼叫端與 pickActiveStreamerToken 都已保證 refreshToken
     // 非 null，跨函式後 TS 看不到；明確 throw（非 auth 錯誤，走背景重試），
     // 不可用空字串代替，否則 Twurple 會把 token 標成 INVALID
     if (!tokenRecord.refreshToken) {
@@ -398,7 +398,7 @@ export class ChatConnectionManager {
     const accessToken = decryptToken(tokenRecord.accessToken);
     const refreshToken = decryptToken(tokenRecord.refreshToken);
 
-    // WI（QUA-4）：onRefresh 落庫統一走工廠（欄位見 token-persistence）
+    // onRefresh 落庫統一走工廠（欄位見 token-persistence）
     // 刷新失敗回調經工廠註冊（AAR 附世代集合）：之前 provider
     // 沒有註冊這個，刷新失敗時只會靜默斷線、DB 狀態不更新。
     const authProvider = await createRefreshingAuthProvider({
@@ -415,7 +415,7 @@ export class ChatConnectionManager {
     // 添加使用者的 Token（這是可能超時的步驟）
     // 包 15s 逾時，半開連線不卡 initializing
     // 與啟動流程約 300 秒；逾時訊息含 timeout 走既有退避重試。
-    // XY：expiresIn 為「剩餘秒數」，obtainmentTimestamp 必須配現在時刻，
+    // expiresIn 為「剩餘秒數」，obtainmentTimestamp 必須配現在時刻，
     // Twurple 以 obtainment+expiresIn 推到期；配 updatedAt 會提早
     // (now-updatedAt) 到期、甚至誤判過期觸發立即 refresh（比照 helix）。
     const now = Date.now();
@@ -454,7 +454,7 @@ export class ChatConnectionManager {
       channels: [], // 初始為空，稍後動態加入
       logger: twurpleLoggerOptions("Twurple Chat"),
     }) as unknown as ChatClientInterface;
-    // ZN：換上新 client 才換 currentTokenId（setupEventHandlers
+    // 換上新 client 才換 currentTokenId（setupEventHandlers
     // 以它綁定 handler 身分）；換 client 前失敗時舊 token/client
     // 仍是現行狀態，重試不會被已連線守衛誤擋。
     this.state.currentTokenId = tokenRecord.id;
@@ -465,7 +465,7 @@ export class ChatConnectionManager {
 
     this.deps.setupEventHandlers();
 
-    // ZN：Twurple connect() 是同步 void，只啟動連線；IRC 驗證
+    // Twurple connect() 是同步 void，只啟動連線；IRC 驗證
     // 完成前不可宣稱已連線（原介面誤寫 Promise<void>、await 後
     // 立刻 isConnected=true 造成 health 假綠與提早 join）。
     // isConnected 只由 onAuthenticationSuccess 設 true。
@@ -482,7 +482,7 @@ export class ChatConnectionManager {
     this.deps.ensureCleanupInterval();
   }
 
-  // XY：onRefreshFailure 的 async 處理（原 inline async callback 抽出，
+  // onRefreshFailure 的 async 處理（原 inline async callback 抽出，
   // 語意不變）。markTokenInvalid/disconnect 內部已吞錯，呼叫端 catch 僅防禦。
   async handleRefreshFailure(
     tokenId: string,
@@ -524,7 +524,7 @@ export class ChatConnectionManager {
         // 先嘗試 refresh，只有 refresh token 確定失效才標 INVALID（H2 原則）
         let attemptedRefreshCipher: string | null = null;
         try {
-          // ZE：唯讀查詢包 30 秒逾時——卡住時 handlingAuthFailure
+          // 唯讀查詢包 30 秒逾時——卡住時 handlingAuthFailure
           // 永遠 true、後續驗證失敗全被防重入擋下；逾時落入下方
           // catch（非 refresh-invalid）保留 token、照常斷線排重試。
           const row = await withTimeout(

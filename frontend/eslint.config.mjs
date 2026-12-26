@@ -1,11 +1,11 @@
 import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 
-// 第 6 輪審查 WY：lint 範圍由 src 擴大到整個 frontend（e2e、scripts、
+// lint 範圍由 src 擴大到整個 frontend（e2e、scripts、
 // playwright.config.ts、csp.js 與各 config 以前都沒被 lint）。
-// 第 6 輪審查 XD：既有 14 個 warning 全數修掉，ratchet --max-warnings=0，
+// 既有 14 個 warning 全數修掉，ratchet --max-warnings=0，
 // 新 warning 直接紅、不要調高。
 
-// 第 6 輪審查 XN（XI 殘餘）：錯誤回應統一 { error, code } 的 lint 守門，
+// 錯誤回應統一 { error, code } 的 lint 守門，
 // 比照後端 WX 的 no-restricted-syntax selector，但前端形狀更多樣
 // （logout 三元運算子、dashboard ERROR_BY_STATUS 對照表、httpClient 合成
 // Response），分兩層（下方區塊，server 層須在 src 層之後整條取代）：
@@ -28,7 +28,7 @@ import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
 // 殘餘（lint 管不到，勿假設已守）：computed key、code: undefined、
 // 變數 status 配 { message }、src 層先組變數再傳入 .json()、
 // new NextResponse(字串) 純文字回應、原樣轉送上游 body 的執行期形狀。
-// 第 6 輪審查 XW（XN 殘餘根治）：型別化 helper lib/server/error-response.ts
+// 型別化 helper lib/server/error-response.ts
 // 的 errorResponse(status, code, message)——code 限登記表字面量或經
 // parseUpstreamErrorCode 驗證的品牌型別，computed key/code:undefined/
 // 變數 status 配 {message} 在型別層就擋下。第 3 層守門：server 層禁止
@@ -66,7 +66,7 @@ const serverErrorCodeSelectors = [
 ];
 // XW 第 3 層：server 層錯誤回應一律走 errorResponse() 型別化 helper。
 // 主規則看 status：.json() 的 init status 只能是 <400 字面量——錯誤
-// status（字面量 >=400）與變數/三元 status 都擋，涵蓋 XN 殘餘的
+// status（字面量 >=400）與變數/三元 status 都擋，涵蓋 殘餘的
 // 「變數 status 配 { message }」與「先組 body 變數再傳入」。
 // 輔助規則看 body 最上層 error 欄位：抓忘了寫 status、回 200 的錯誤
 // 物件；只看最上層（直接子節點），成功回應內嵌 { failures: [{ error }] }
@@ -105,7 +105,7 @@ const errorHelperSelectors = [
   },
 ];
 
-// 第 6 輪審查 YC（XW 殘餘）：NO_STORE Cache-Control 副本守門。值統一在
+// NO_STORE Cache-Control 副本守門。值統一在
 // lib/server/cache-control.ts，src 內不得再抄字面量。selector 用「同一字串
 // 同時含 private 與 no-store」雙條件：抓少空格/換順序/大小寫/template
 // literal 變體，又不誤擋刻意不同值（單獨 no-store、public, max-age=…、
@@ -120,7 +120,7 @@ const errorHelperSelectors = [
 const cacheControlMessage =
   "第 6 輪審查 YC：NO_STORE Cache-Control 請 import lib/server/cache-control.ts 的 " +
   "NO_STORE_CACHE_CONTROL，不要再抄一份字面量。";
-// 第 6 輪審查 ABQ：next/dynamic 一律要寫 loading fallback（可為
+// next/dynamic 一律要寫 loading fallback（可為
 // () => null，fixed overlay/dialog 類明寫鎖意圖），避免 chunk 到達前
 // 容器高度 0 的 CLS、也防日後新增 dynamic 漏寫。兩條：完全沒給
 // options、給了 options 但無 loading 欄位（:has(> A > B) 兩層鏈
@@ -150,7 +150,7 @@ const cacheControlSelectors = [
   },
 ];
 
-// 第 6 輪審查 ZV 凍結上限表：[檔案, complexity 上限, 行數上限]，
+// ZV 凍結上限表：[檔案, complexity 上限, 行數上限]，
 // undefined 表示該條不放寬、維持基準（20 / 150）。量測基底 6224b86f
 // 共 26 檔 32 處超標；本批拆 viewer/page.tsx 與 viewerDashboard.helpers.ts、
 // privacy-policy 純文案改單行 disable 後，剩 23 檔 27 處列此表；
@@ -193,7 +193,7 @@ const eslintConfig = [
       "@next/next/no-html-link-for-pages": "off",
       "react-hooks/set-state-in-effect": "off",
       "react-hooks/preserve-manual-memoization": "off",
-      // 第 6 輪審查 ZV：複雜度與函式長度門檻，比照 backend VJ（QUA-6）
+      // 複雜度與函式長度門檻，比照 backend VJ（QUA-6）
       // 同數值。既有超標檔案在下方凍結上限表逐檔列管（只放寬超標的那條、
       // 數值等於現值、只降不升，修好就移除）；新檔案/新函式必須合規，
       // lint 已 --max-warnings=0，新 warning 直接紅燈。整合平行批次後
@@ -201,7 +201,7 @@ const eslintConfig = [
       // 時只能往下調或移除，不得往上放寬。
       complexity: ["warn", 20],
       "max-lines-per-function": ["warn", { max: 150, skipBlankLines: true, skipComments: true }],
-      // AEM（rescore-2 #1 收尾）：檔案行數門檻 1000，比照 backend。
+      // 檔案行數門檻 1000，比照 backend。
       // 不 skip 空行/註解（實體行數；量測時非測試非產生物最大 712 行
       // lib/api/viewer.ts）。測試檔與產生物豁免（下方區塊）；e2e spec
       // 與 scripts/config 非產生物、照管。超標請拆檔；緊急豁免須區塊
@@ -210,7 +210,7 @@ const eslintConfig = [
     },
   },
   {
-    // 第 6 輪審查 VJ（TYP-3）：正式碼不准 any。plugin 由 eslint-config-next
+    // 正式碼不准 any。plugin 由 eslint-config-next
     // 只註冊在 ts/tsx 檔案上，規則區塊也須限縮同範圍，否則 eslint 直接報錯。
     files: ["**/*.{ts,tsx}"],
     rules: {
@@ -222,15 +222,15 @@ const eslintConfig = [
     files: ["**/__tests__/**/*.{ts,tsx}", "**/*.test.{ts,tsx}"],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
-      // ZV：測試檔比照 backend 豁免複雜度/行數門檻
+      // 測試檔比照 backend 豁免複雜度/行數門檻
       complexity: "off",
       "max-lines-per-function": "off",
-      // AEM：測試檔豁免檔案行數門檻（多支 >1000 行）
+      // 測試檔豁免檔案行數門檻（多支 >1000 行）
       "max-lines": "off",
     },
   },
   {
-    // AEM（rescore-2 #1）：產生物豁免檔案行數門檻。openapi-types.ts
+    // 產生物豁免檔案行數門檻。openapi-types.ts
     // 由 openapi-typescript 自 docs/technical/api/openapi.yaml 產生
     // （4765 行，npm run generate:api-types），改規格不改檔案；
     // 只關 max-lines，其餘規則照管。
@@ -240,7 +240,7 @@ const eslintConfig = [
     },
   },
   {
-    // 第 6 輪審查 XD：type-aware lint。parser 與 @typescript-eslint plugin
+    // type-aware lint。parser 與 @typescript-eslint plugin
     // 已由 eslint-config-next 註冊在 ts/tsx（同 no-explicit-any 上方區塊，
     // 不另宣告 typescript-eslint 相依、不重註冊 plugin 避免版本分岔撞名），
     // 這裡只補 projectService 與規則。漏接 promise 在前端是靜默失敗
@@ -264,7 +264,7 @@ const eslintConfig = [
     },
   },
   {
-    // XD：e2e 漏 await expect 會假綠，同樣 type-aware。e2e 不在主
+    // e2e 漏 await expect 會假綠，同樣 type-aware。e2e 不在主
     // tsconfig（WY 獨立 tsconfig.e2e.json），projectService 只認
     // tsconfig.json，這裡改指 project。
     files: [
@@ -280,7 +280,7 @@ const eslintConfig = [
       },
     },
     rules: {
-      // ZV：e2e spec 的 test.describe 回呼本來就長，只關行數；
+      // e2e spec 的 test.describe 回呼本來就長，只關行數；
       // complexity 照管（量測時 e2e 無 complexity 超標）。
       "max-lines-per-function": "off",
       "@typescript-eslint/no-floating-promises": "error",
@@ -308,9 +308,9 @@ const eslintConfig = [
             `ObjectExpression${missingErrorCode}`,
           message: errorCodeMessage,
         },
-        // YC：src 全域 NO_STORE 副本守門（見上方說明）
+        // src 全域 NO_STORE 副本守門（見上方說明）
         ...cacheControlSelectors,
-        // ABQ：dynamic loading fallback 守門（見上方說明）
+        // dynamic loading fallback 守門（見上方說明）
         ...dynamicLoadingSelectors,
       ],
     },
@@ -336,9 +336,9 @@ const eslintConfig = [
     },
   },
   {
-    // XW：errorResponse helper 本身是唯一可手寫 { error, code } 的地方，
+    // errorResponse helper 本身是唯一可手寫 { error, code } 的地方，
     // 豁免第 3 層、保留第 2 層（flat config 後者整條取代，須放最後）。
-    // YC：整條取代也須帶上 cacheControlSelectors，否則實際寫入
+    // 整條取代也須帶上 cacheControlSelectors，否則實際寫入
     // Cache-Control 的這個檔反而沒守到。
     files: ["src/lib/server/error-response.ts"],
     rules: {

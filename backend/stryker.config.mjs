@@ -1,11 +1,11 @@
 /**
- * Mutation testing 設定（第 6 輪審查 AEN，rescore-2 #43）。
+ * Mutation testing 設定。
  *
  * 範圍先鎖兩個關鍵純模組（token 加解密、統計日期邊界），只跑各自的
  * 測試檔；擴大範圍前先確認單模組分數與耗時。執行：
  *   cd tools/mutation && npm ci
  *   cd backend && ../tools/mutation/node_modules/.bin/stryker run
- * CI：.github/workflows/quality-extras.yml（每週排程 + 相關檔變更 push
+ * .github/workflows/quality-extras.yml（每週排程 + 相關檔變更 push
  * + 手動），不擋一般 PR 的 ci.yml。thresholds.break=70，AEN 本機實測 73.51
  *（crypto 64.21 / iso-date 89.29，2026-12-26），分數提升後同步調高、不要調低求綠。
  *

@@ -86,7 +86,7 @@ export class EventSubLifecycle {
 
       logger.info("TwurpleEventSub", `使用 Hostname 初始化中: ${hostName}`);
 
-      // 4. 創建 EventSub Middleware（KG：重試時沿用已 apply 的 middleware）
+      // 4. 創建 EventSub Middleware（重試時沿用已 apply 的 middleware）
       if (!this.ctx.middleware) {
         const { EventSubMiddleware } = await importTwurpleEventSub();
         this.ctx.middleware = new EventSubMiddleware({
@@ -215,7 +215,7 @@ export class EventSubLifecycle {
     };
 
     middleware.onRevoke?.((subscription, status) => {
-      // YM：記錄撤銷時刻，adopt 跳過抓取期間被撤銷的舊快照列
+      // 記錄撤銷時刻，adopt 跳過抓取期間被撤銷的舊快照列
       const revokedId = (subscription as { id?: string })?.id;
       if (revokedId) this.ctx.revokedRemoteAt.set(revokedId, Date.now());
       const broadcasterId = broadcasterIdOf(subscription);
@@ -241,7 +241,7 @@ export class EventSubLifecycle {
         status === "notification_failures_exceeded" ||
         status === "webhook_callback_verification_failed";
       if (revokedTopic === "channel.cheer" && status === "authorization_revoked") {
-        // YH：cheer 授權被撤銷只影響 cheer，比照建立失敗 403 路徑
+        // cheer 授權被撤銷只影響 cheer，比照建立失敗 403 路徑
         // 只節流 cheer 1 小時；標記整個頻道會連核心 topic 的補訂與
         // 遺失偵測一起停 1 小時（健康核心訂閱本身不受影響）。
         this.ctx.cheerForbiddenAt.set(broadcasterId, Date.now());
@@ -314,7 +314,7 @@ export class EventSubLifecycle {
       // 達上限不放棄，保留 pending 由 30 分鐘 reconcile 低頻重試；
       // 未達上限才排 60 秒快速補訂
       if (attempts > 5) {
-        // YM：上限 log 只在跨過上限那次記（attempts===6），之後每輪
+        // 上限 log 只在跨過上限那次記（attempts===6），之後每輪
         // 週期重試失敗已有上方建立失敗 error，不再雙倍灌 log
         if (attempts === 6) {
           logger.error(

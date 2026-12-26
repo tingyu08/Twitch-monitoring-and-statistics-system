@@ -12,13 +12,13 @@ describe("ChartStates", () => {
     it("應該顯示預設載入訊息", () => {
       render(<ChartLoading />);
       expect(screen.getByText("loading")).toBeInTheDocument();
-      // ACD：裸 gray-400 淺底約 2.4:1，鎖淺/深 token
+      // 裸 gray-400 淺底約 2.4:1，鎖淺/深 token
       expect(screen.getByText("loading")).toHaveClass("text-gray-600", "dark:text-gray-300");
       expect(screen.getByText("loading")).not.toHaveClass("dark:text-gray-400");
       expect(screen.getByText("loading")).not.toHaveClass("text-gray-400");
     });
 
-    // ABQ：dynamic fallback 共用 ChartLoading，預設高 300、className 覆寫
+    // dynamic fallback 共用 ChartLoading，預設高 300、className 覆寫
     it("預設高度 h-[300px] 且不帶 role/aria-busy", () => {
       const { container } = render(<ChartLoading />);
       const root = container.firstElementChild;
@@ -48,7 +48,7 @@ describe("ChartStates", () => {
       render(<ChartError error="API 連線失敗" />);
       expect(screen.getByText("errorTitle")).toBeInTheDocument();
       expect(screen.getByText("API 連線失敗")).toBeInTheDocument();
-      // ACD：裸 red-400/gray-400 淺底約 2.6/2.4:1，鎖淺/深 token
+      // 裸 red-400/gray-400 淺底約 2.6/2.4:1，鎖淺/深 token
       expect(screen.getByText("errorTitle")).toHaveClass("text-red-700", "dark:text-red-200");
       expect(screen.getByText("errorTitle")).not.toHaveClass("dark:text-red-400");
       expect(screen.getByText("errorTitle")).not.toHaveClass("text-red-400");
@@ -74,7 +74,7 @@ describe("ChartStates", () => {
       expect(screen.queryByRole("button", { name: /retry/i })).not.toBeInTheDocument();
     });
 
-    // ACF：與 chunk/render 錯誤卡共用 alert 槽位，多圖同時 API
+    // 與 chunk/render 錯誤卡共用 alert 槽位，多圖同時 API
     // 失敗只播報一張（其餘仍可見、重試按鈕可聚焦）
     it("多張 ChartError 同時掛載只有一張 role=alert", () => {
       render(
@@ -176,7 +176,7 @@ describe("ChartStates", () => {
       expect(screen.getByText("comingSoon")).toBeInTheDocument();
       // limitedData translation key rendered by mock
       expect(screen.getByText(/limitedData/i)).toBeInTheDocument();
-      // ACA：淺色 yellow-400/gray-300 疊 yellow-900/20 約 1.1:1，鎖淺/深 token
+      // 淺色 yellow-400/gray-300 疊 yellow-900/20 約 1.1:1，鎖淺/深 token
       const heading = screen.getByText("comingSoon");
       expect(heading).toHaveClass("text-yellow-800", "dark:text-yellow-400");
       expect(heading).not.toHaveClass("text-yellow-400");
@@ -198,7 +198,7 @@ describe("ChartStates", () => {
       render(<ChartDataLimitedBanner currentDays={3} minDays={7} onSync={onSync} />);
       expect(screen.getByText("syncNow")).toBeInTheDocument();
       expect(screen.getByRole("button")).not.toBeDisabled();
-      // ACD：白字疊 yellow-600 約 2.9:1，改 yellow-700（兩主題）
+      // 白字疊 yellow-600 約 2.9:1，改 yellow-700（兩主題）
       expect(screen.getByRole("button")).toHaveClass(
         "bg-yellow-700",
         "hover:bg-yellow-800",

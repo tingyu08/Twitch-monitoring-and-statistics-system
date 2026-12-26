@@ -1,5 +1,5 @@
 /**
- * ADP（rescore-2 #10）：pg.Pool 層路由，單一 PrismaClient 分兩池。
+ * pg.Pool 層路由，單一 PrismaClient 分兩池。
  *
  * adapter-pg 只用 pool 的 connect()（交易）、query()（一般查詢）與
  * end()（dispose），且以 `instanceof pg.Pool` 判定外部池；覆寫這

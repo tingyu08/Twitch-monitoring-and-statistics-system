@@ -30,7 +30,7 @@ jest.mock("../../db/prisma", () => ({
     $transaction: jest.fn(async (cb: (tx: any) => Promise<unknown>) =>
       cb({
         $executeRaw: jest.fn().mockResolvedValue(1),
-        // 第 6 輪審查 EV：資格檢查 FOR SHARE 預設合格
+        // 資格檢查 FOR SHARE 預設合格
         $queryRaw: jest.fn().mockResolvedValue([{ id: "eligible" }]),
         streamer: { findMany: jest.fn().mockResolvedValue([]) },
         channel: { findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn() },
@@ -68,7 +68,7 @@ jest.mock("../../utils/job-circuit-breaker", () => ({
   recordJobFailure: jest.fn(),
 }));
 
-// 第 6 輪審查 NS：triggerFollowSyncForUser 會排 summary/live-status debounce
+// triggerFollowSyncForUser 會排 summary/live-status debounce
 // timer 並持久化待刷新狀態；未 mock fs/esm-import 又未 flush 時，timer 在測試
 // 環境拆掉後才觸發 import p-limit（teardown 警告），且狀態寫進真實
 // backend/tmp、下次跑測試再讀回來造成跨次污染。
@@ -162,8 +162,8 @@ describe("SyncUserFollowsJob resilience", () => {
 
     expect(prisma.channel.findMany).toHaveBeenCalledTimes(3);
     expect(prisma.streamer.findMany).toHaveBeenCalledTimes(3);
-    // 第 6 輪審查 EV：flush 改每批一個 tx（內含資格檢查 + INSERT）；
-    // UF：刪除/排刷新前再驗一次資格，多一個 tx
+    // flush 改每批一個 tx（內含資格檢查 + INSERT）；
+    // 刪除/排刷新前再驗一次資格，多一個 tx
     expect(prisma.$transaction).toHaveBeenCalledTimes(6);
   });
 
@@ -258,21 +258,21 @@ describe("SyncUserFollowsJob resilience", () => {
     expect(text).toContain("UPDATE stream_sessions");
     expect(text).toContain('"endedAt" IS NULL');
     expect(text).toContain('"isMonitored" = false');
-    // WL（ARC-3）：上限版 SQL 帶 SESSION_END_CAP_MS 參數
+    // 上限版 SQL 帶 SESSION_END_CAP_MS 參數
     expect(sql.values).toEqual([1800000, "ch-live"]);
-    // 第 6 輪審查 EO：停用後立即對帳 EventSub，取消殘留訂閱（fire-and-forget，輪詢等待）
+    // 停用後立即對帳 EventSub，取消殘留訂閱（fire-and-forget，輪詢等待）
     const reconcile = twurpleEventSubService.reconcileSubscriptions as jest.Mock;
     for (let i = 0; i < 100 && reconcile.mock.calls.length === 0; i++) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     expect(twurpleEventSubService.reconcileSubscriptions).toHaveBeenCalledTimes(1);
-    // 第 6 輪審查 LT：停用後失效追蹤列表與頻道/streamer 快取
+    // 停用後失效追蹤列表與頻道/streamer 快取
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith(CacheTags.VIEWER_CHANNELS);
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channel:ch-live");
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("streamer:s-live");
   });
 
-  // 第 6 輪審查 EO：重新啟用時一併清掉直播快取，首查才不會把殘留 isLive=true 當下播
+  // 重新啟用時一併清掉直播快取，首查才不會把殘留 isLive=true 當下播
   it("re-enabling a disabled channel resets its live cache (review-r6-EO)", async () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([
       { id: "ch-1", twitchChannelId: "b1", isMonitored: false, streamerId: "s1" },
@@ -304,7 +304,7 @@ describe("SyncUserFollowsJob resilience", () => {
     await triggerFollowSyncForUser("viewer-1", "access-token");
 
     expect(tx.channel.updateMany).toHaveBeenCalledWith({
-      // 第 6 輪審查 EV：只重設真的停用中的列
+      // 只重設真的停用中的列
       where: { id: { in: ["ch-1"] }, isMonitored: false },
       data: {
         isMonitored: true,
@@ -316,7 +316,7 @@ describe("SyncUserFollowsJob resilience", () => {
     });
   });
 
-  // 第 6 輪審查 EV：viewer 已刪帳/匿名化時，登入觸發同步不可寫入 user_follows
+  // viewer 已刪帳/匿名化時，登入觸發同步不可寫入 user_follows
   it("skips follow writes when the viewer is anonymized (review-r6-EV)", async () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([
       { id: "ch-1", twitchChannelId: "b1", isMonitored: true, streamerId: "s1" },
@@ -349,7 +349,7 @@ describe("SyncUserFollowsJob resilience", () => {
     __followSyncMaintenanceTestables.pendingSummaryRefreshViewerIds.clear();
     await triggerFollowSyncForUser("viewer-1", "access-token");
 
-    // UF：匿名化不排摘要刷新
+    // 匿名化不排摘要刷新
     expect(__followSyncMaintenanceTestables.pendingSummaryRefreshViewerIds.has("viewer-1")).toBe(
       false
     );
@@ -362,7 +362,7 @@ describe("SyncUserFollowsJob resilience", () => {
     expect(lockSql.strings.join("?")).toContain("FOR SHARE");
   });
 
-  // WI（VY 殘餘接線）：登入一律 force 摘要刷新，追蹤沒變也排
+  // 登入一律 force 摘要刷新，追蹤沒變也排
   it("queues summary refresh on login even when follows are unchanged (force)", async () => {
     // 前一測試把 $transaction mock 改成匿名化（$queryRaw 回 []），clearAllMocks
     // 不還原 implementation，這裡重置回合格版

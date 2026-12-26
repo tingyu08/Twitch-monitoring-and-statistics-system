@@ -4,9 +4,9 @@ import cookieParser from "cookie-parser";
 import { signAccessToken } from "../../../utils/jwt.utils";
 import { requireAuth, getMeHandler } from "../auth.routes";
 
-// US：getMeHandler 以 DB 為準查 streamer/channel 顯示值；此測試
+// getMeHandler 以 DB 為準查 streamer/channel 顯示值；此測試
 // 只驗 JWT 路徑，mock 查無列 → 退回 JWT 值（不連真 DB）。
-// AEZ：原名 auth.integration 名實不符（mock prisma、自組 app），
+// 原名 auth.integration 名實不符（mock prisma、自組 app），
 // 改名 mocked-db；真 DB 整合見 __tests__/integration/http-db.pg。
 jest.mock("../../../db/prisma", () => ({
   prisma: {

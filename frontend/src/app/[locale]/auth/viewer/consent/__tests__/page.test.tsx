@@ -5,7 +5,7 @@ import ViewerConsentPage from "../page";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { HttpClientError } from "@/lib/api/httpClient";
 
-// 第 6 輪審查 WD（TEST-5）：同意頁原無頁面測試。只鎖現行行為、不改
+// 同意頁原無頁面測試。只鎖現行行為、不改
 // 同意流程（GDPR 同意設計待使用者決策）。mock 在 httpClient 邊界，
 // viewerApi.submitConsent 用真實作，斷言實際 POST body。
 
@@ -115,7 +115,7 @@ describe("ViewerConsentPage", () => {
     expect(screen.queryByText("serverError")).not.toBeInTheDocument();
   });
 
-  // ACW：送出途中離開頁面，await 回來不再導向 dashboard
+  // 送出途中離開頁面，await 回來不再導向 dashboard
   it("送出途中卸載後不導向", async () => {
     let resolveConsent!: (v: unknown) => void;
     mockHttpClient.mockImplementation(() => new Promise((resolve) => (resolveConsent = resolve)));

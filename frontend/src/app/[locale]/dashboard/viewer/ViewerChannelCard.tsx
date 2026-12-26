@@ -4,7 +4,7 @@ import type { FollowedChannel } from "@/lib/api/viewer";
 
 import { buildAvatarUrl, formatStreamDuration } from "./viewerDashboard.helpers";
 
-// 第 6 輪審查 UQ：followedAt 是精確時間戳，直接切 UTC 字串會讓
+// followedAt 是精確時間戳，直接切 UTC 字串會讓
 // UTC+ 時區凌晨追蹤的日期少一天；改以本地日期顯示（YYYY-MM-DD）。
 // lastWatched 混有 UTC 午夜的日統計值，維持原切法不套用。
 function formatLocalDate(iso: string): string {
@@ -23,7 +23,7 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
   t: (key: string, values?: Record<string, string | number | Date>) => string;
   onOpen: (channelId: string) => void;
 }) {
-  // SP：直播時每分鐘 tick，時長不因 memo/structuralSharing 凍結
+  // 直播時每分鐘 tick，時長不因 memo/structuralSharing 凍結
   const [, setTick] = useState(0);
   useEffect(() => {
     if (!channel.isLive) return;
@@ -36,7 +36,7 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
       tabIndex={0}
       onClick={() => onOpen(channel.id)}
       onKeyDown={(e) => {
-        // 第 6 輪審查 FQ：內部連結的 Enter 不冒泡觸發卡片導頁；Space 防捲動
+        // 內部連結的 Enter 不冒泡觸發卡片導頁；Space 防捲動
         if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();

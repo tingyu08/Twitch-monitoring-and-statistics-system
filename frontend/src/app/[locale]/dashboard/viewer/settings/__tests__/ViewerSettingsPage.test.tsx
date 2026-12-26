@@ -1,7 +1,7 @@
 import { act, render as rtlRender, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-// 第 6 輪審查 VQ（ARC-6）：頁面改 useQuery/useMutation，render 需
+// 頁面改 useQuery/useMutation，render 需
 // QueryClientProvider（每次 render 新 client，避免快取跨測試外洩）。
 function render(ui: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -66,7 +66,7 @@ describe("ViewerSettingsPage", () => {
       success: true,
       message: "ok",
     });
-    // 第 6 輪審查 BQ：暫停開關要等 privacy settings 載入成功才可用，預設給成功值。
+    // 暫停開關要等 privacy settings 載入成功才可用，預設給成功值。
     (viewerApi.getPrivacySettings as jest.Mock).mockResolvedValue({
       pauseCollection: false,
       consentGivenAt: null,
@@ -112,7 +112,7 @@ describe("ViewerSettingsPage", () => {
       return Promise.resolve({});
     });
     window.open = mockOpen;
-    // SJ：RZ 下載改 fetchWithRefresh+blob
+    // RZ 下載改 fetchWithRefresh+blob
     (fetchWithRefresh as jest.Mock).mockResolvedValue({
       ok: true,
       blob: async () => new Blob(["x"]),
@@ -156,14 +156,14 @@ describe("ViewerSettingsPage", () => {
     expect(screen.getByText("TestViewer")).toBeInTheDocument();
     expect(screen.getByText("Twitch ID: t1")).toBeInTheDocument();
     expect(screen.getByText("settings.dataSummary.title")).toBeInTheDocument();
-    // ZZ：settings header 是頁面標題列（含 h1），維持在 main 內不換結構；
+    // settings header 是頁面標題列（含 h1），維持在 main 內不換結構；
     // 鎖住唯一 main 含 h1，避免日後誤改成 h1 落在 main 外
     expect(screen.getByRole("main")).toContainElement(
       screen.getByRole("heading", { level: 1, name: "settings.title" })
     );
   });
 
-  // 第 6 輪審查 EP：刪除提示 / 撤銷按鈕 / 確認視窗 / 同意日期不再寫死中文與 zh-TW
+  // 刪除提示 / 撤銷按鈕 / 確認視窗 / 同意日期不再寫死中文與 zh-TW
   it("renders deletion UI and dates via t() and the active locale (EP)", async () => {
     const user = userEvent.setup();
     const dateSpy = jest.spyOn(Date.prototype, "toLocaleDateString");
@@ -189,7 +189,7 @@ describe("ViewerSettingsPage", () => {
     render(<ViewerSettingsPage />);
     await screen.findByText("⚠️ settings.pendingDeletion.title");
     expect(screen.getByText("settings.pendingDeletion.message")).toBeInTheDocument();
-    // ACD：標題/內文淺色約 2.2/1.9:1、取消鈕白字疊 yellow-600 約 2.9:1
+    // 標題/內文淺色約 2.2/1.9:1、取消鈕白字疊 yellow-600 約 2.9:1
     expect(screen.getByText("⚠️ settings.pendingDeletion.title")).toHaveClass(
       "text-yellow-800",
       "dark:text-yellow-200"
@@ -244,7 +244,7 @@ describe("ViewerSettingsPage", () => {
     expect(screen.queryByAltText("Streamer User")).not.toBeInTheDocument();
     expect(screen.getByText("Twitch ID:")).toBeInTheDocument();
     expect(screen.getAllByText("-").length).toBeGreaterThan(0);
-    // ADB：pending 時刪除鈕 aria-disabled（保焦點），非原生 disabled
+    // pending 時刪除鈕 aria-disabled（保焦點），非原生 disabled
     const deleteButton = screen.getByRole("button", {
       name: "🗑️ settings.dataManagement.deleteButton",
     });
@@ -277,7 +277,7 @@ describe("ViewerSettingsPage", () => {
     await user.click(
       screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" })
     );
-    // ACP：busy 用 aria-disabled 保留焦點，非原生 disabled
+    // busy 用 aria-disabled 保留焦點，非原生 disabled
     expect(
       screen.getByRole("button", { name: "settings.dataManagement.exporting" })
     ).toHaveAttribute("aria-disabled", "true");
@@ -340,9 +340,9 @@ describe("ViewerSettingsPage", () => {
     await screen.findByText("settings.privacy.title");
 
     const toggles = screen.getAllByRole("switch");
-    // toggles[0] 是新增的 pauseCollection 開關（第 3 輪審查 H1），走
+    // toggles[0] 是新增的 pauseCollection 開關，走
     // viewerApi.updatePrivacySettings；其餘依序是各 collect* 開關。
-    // 第 6 輪審查 BQ：pause 要等 privacy settings 載入成功才啟用。
+    // pause 要等 privacy settings 載入成功才啟用。
     await waitFor(() => expect(toggles[0]).toBeEnabled());
     await user.click(toggles[0]);
 
@@ -351,7 +351,7 @@ describe("ViewerSettingsPage", () => {
     });
     expect(screen.getByText("settings.dataManagement.settingsSaved")).toBeInTheDocument();
 
-    // 第 6 輪審查 BW：同意開關要等 pref/status 載入成功才啟用。
+    // 同意開關要等 pref/status 載入成功才啟用。
     await waitFor(() => expect(toggles[1]).toBeEnabled());
     await user.click(toggles[1]);
 
@@ -378,7 +378,6 @@ describe("ViewerSettingsPage", () => {
 
     const toggles = screen.getAllByRole("switch");
     // pause + collectDailyWatchTime + collectChatMessages 可用，其餘 8 個 disabled
-    //（第 6 輪審查 BQ：pause 要等 privacy settings 載入成功才啟用）
     expect(toggles).toHaveLength(11);
     await waitFor(() => {
       expect(toggles.filter((button) => (button as HTMLButtonElement).disabled)).toHaveLength(8);
@@ -401,7 +400,7 @@ describe("ViewerSettingsPage", () => {
       ).toBeInTheDocument();
     });
     expect(screen.getByText("settings.dataManagement.exportCompleted")).toBeInTheDocument();
-    // ACU：status/alert region 常駐，成功只進 status、alert 為空
+    // status/alert region 常駐，成功只進 status、alert 為空
     const statusRegion = screen.getByRole("status");
     expect(statusRegion).toHaveTextContent("settings.dataManagement.exportCompleted");
     expect(screen.getByRole("alert")).toBeEmptyDOMElement();
@@ -411,7 +410,7 @@ describe("ViewerSettingsPage", () => {
       credentials: "include",
       signal: expect.any(AbortSignal),
     });
-    // ACU：下載完成訊息進同一個常駐 status region（節點不換，
+    // 下載完成訊息進同一個常駐 status region（節點不換，
     // 橫幅子節點換新觸發播報）
     await waitFor(() => {
       expect(
@@ -440,7 +439,7 @@ describe("ViewerSettingsPage", () => {
     expect(alertRegion).toBeEmptyDOMElement();
 
     await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
-    // ACU：失敗進先前就存在的 alert region（不是插入新節點），
+    // 失敗進先前就存在的 alert region（不是插入新節點），
     // status 清空但節點常駐不卸載
     await waitFor(() => {
       expect(alertRegion).toHaveTextContent("settings.dataManagement.exportDownloadFailed");
@@ -476,7 +475,7 @@ describe("ViewerSettingsPage", () => {
 
   it("handles pending deletion, cancel deletion, and delete confirmation", async () => {
     const user = userEvent.setup();
-    // 第 6 輪審查 LM：操作後重抓 deletion-status，mock 需反映狀態變化
+    // 操作後重抓 deletion-status，mock 需反映狀態變化
     let pendingDeletion = true;
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {
       if (url === "/api/viewer/pref/status" && !options?.method)
@@ -559,7 +558,7 @@ describe("ViewerSettingsPage", () => {
     );
     await user.click(screen.getByRole("button", { name: "settings.deleteModal.confirmButton" }));
 
-    // ACU：失敗時對話框不關，訊息必須在 alertdialog 內（頁面橫幅
+    // 失敗時對話框不關，訊息必須在 alertdialog 內（頁面橫幅
     // 在 aria-modal 外看不到也播不到），且全頁只有一份不雙播
     const dialog = await screen.findByRole("alertdialog");
     await waitFor(() => {
@@ -634,7 +633,7 @@ describe("ViewerSettingsPage", () => {
     expect(screen.getAllByText("settings.dataManagement.deleteRequestFailed")).toHaveLength(1);
   });
 
-  // ADG：撤銷成功 DOM 順序（非 SR 播報證明）——成功訊息先進常駐
+  // 撤銷成功 DOM 順序（非 SR 播報證明）——成功訊息先進常駐
   // status region、橫幅仍在、焦點仍在撤銷鈕；refresh 完成後橫幅卸載
   // 移焦 h1，region 與訊息節點不變。真機 SR 是否打斷播報未驗證。
   it("keeps success message in status region before banner unmount moves focus (ADG DOM order)", async () => {
@@ -713,7 +712,7 @@ describe("ViewerSettingsPage", () => {
     expect(screen.getAllByText("settings.dataManagement.settingsSaved")).toHaveLength(1);
   });
 
-  // 第 6 輪審查 BQ：以前這裡把「deletion-status 讀取失敗仍可按刪除」寫成預期
+  // 以前這裡把「deletion-status 讀取失敗仍可按刪除」寫成預期
   // 行為；現在讀取失敗要顯示錯誤並停用刪除，直到載入成功。
   it("shows a load error and disables deletion when deletion-status fails", async () => {
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
@@ -780,7 +779,7 @@ describe("ViewerSettingsPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  // 第 6 輪審查 BW：pref/status 失敗時 settings 是 {}，以前開關全顯示「關閉」、
+  // pref/status 失敗時 settings 是 {}，以前開關全顯示「關閉」、
   // 可點且出現 Impact 警告（實際預設全開）。現在要停用、不顯示 Impact 並提示錯誤。
   it("shows a load error and disables consent switches when pref/status fails", async () => {
     const user = userEvent.setup();
@@ -903,7 +902,7 @@ describe("ViewerSettingsPage", () => {
     await waitFor(() => {
       expect(errorSpy).toHaveBeenCalledWith("Failed to load privacy data:", expect.any(Error));
     });
-    // 第 6 輪審查 BQ：整批載入失敗時兩項都顯示錯誤並停用
+    // 整批載入失敗時兩項都顯示錯誤並停用
     expect(
       await screen.findByText("settings.dataManagement.deletionStatusLoadError")
     ).toBeInTheDocument();
@@ -912,7 +911,7 @@ describe("ViewerSettingsPage", () => {
       screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
     ).toBeDisabled();
     expect(screen.getByRole("switch", { name: "settings.privacy.pauseCollection" })).toBeDisabled();
-    // 第 6 輪審查 BW：同意開關也視為未載入
+    // 同意開關也視為未載入
     expect(screen.getByText("settings.privacy.consentLoadError")).toBeInTheDocument();
     expect(
       screen.getByRole("switch", { name: "settings.privacy.collectChatMessages" })
@@ -980,7 +979,7 @@ describe("ViewerSettingsPage", () => {
   });
 });
 
-// 第 6 輪審查 DQ：匯出輪詢單次失敗不再視為匯出失敗
+// 匯出輪詢單次失敗不再視為匯出失敗
 describe("ViewerSettingsPage export polling resilience", () => {
   const JOB_STATUS_URL = "/api/viewer/privacy/export/job-dq";
 
@@ -1082,7 +1081,7 @@ describe("ViewerSettingsPage export polling resilience", () => {
       await advance(2000);
     }
     expect(screen.queryByText("settings.dataManagement.exportFailed")).not.toBeInTheDocument();
-    // ACP：busy 用 aria-disabled 保留焦點，非原生 disabled
+    // busy 用 aria-disabled 保留焦點，非原生 disabled
     expect(
       screen.getByRole("button", { name: "settings.dataManagement.exporting" })
     ).toHaveAttribute("aria-disabled", "true");
@@ -1158,7 +1157,7 @@ describe("ViewerSettingsPage export polling resilience", () => {
   });
 });
 
-// 第 6 輪審查 DH：狀態訊息改走 t()，兩個語系都必須有對應 key（en 不再顯示中文）
+// 狀態訊息改走 t()，兩個語系都必須有對應 key（en 不再顯示中文）
 describe("settings.dataManagement status message keys", () => {
   const fs = require("fs") as typeof import("fs");
   const path = require("path") as typeof import("path");
@@ -1180,7 +1179,7 @@ describe("settings.dataManagement status message keys", () => {
     "cancelDeletionFailed",
   ] as const;
 
-  // 第 6 輪審查 EP：刪除提示 / 確認視窗 / 同意日期用到的 key 兩語系都要有，且保留插值參數
+  // 刪除提示 / 確認視窗 / 同意日期用到的 key 兩語系都要有，且保留插值參數
   it.each(["zh-TW", "en"])("%s defines deletion and consent keys (EP)", (locale) => {
     const file = path.join(process.cwd(), "messages", `${locale}.json`);
     const { settings } = JSON.parse(fs.readFileSync(file, "utf8")) as {

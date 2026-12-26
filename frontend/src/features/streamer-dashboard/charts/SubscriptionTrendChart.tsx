@@ -21,7 +21,7 @@ export function SubscriptionTrendChart({
   currentDataDays = 0,
 }: SubscriptionTrendChartProps) {
   const t = useTranslations("streamer.charts.subs");
-  // ABP：圖例鍵盤入口 group 以區塊標題命名（比照 AAS 圓餅），說明指向 tip。
+  // 圖例鍵盤入口 group 以區塊標題命名（比照 AAS 圓餅），說明指向 tip。
   const tStreamer = useTranslations("streamer");
   const tipId = useId();
   const [visibleLines, setVisibleLines] = useState<Record<string, boolean>>({
@@ -45,7 +45,7 @@ export function SubscriptionTrendChart({
   // 只在選擇 90d 且可用天數不足 90 天時顯示估算徽章
   const showEstimateBadge = range === "90d" && currentDataDays > 0 && currentDataDays < 90;
 
-  // ABP：圖例點擊與鍵盤入口共用同一個 toggle，兩邊狀態永遠同步。
+  // 圖例點擊與鍵盤入口共用同一個 toggle，兩邊狀態永遠同步。
   const toggleLine = useCallback((key: string) => {
     setVisibleLines((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
@@ -65,9 +65,9 @@ export function SubscriptionTrendChart({
       {/* 估算徽章放在圖表外層，避免跑版 */}
       {showEstimateBadge && (
         <div className="mb-2 flex justify-start">
-          {/* ACA：舊 bg-amber-900/40+text-amber-100 淺色近白卡上僅約 1.9:1；淺色改 amber-50/800（約 6.8:1），深色 token 不變 */}
+          {/* 舊 bg-amber-900/40+text-amber-100 淺色近白卡上僅約 1.9:1；淺色改 amber-50/800（約 6.8:1），深色 token 不變 */}
           <span className="inline-flex items-center gap-1 px-2 py-1 bg-amber-50 dark:bg-amber-900/40 border border-amber-300 dark:border-amber-500/60 rounded text-xs text-amber-800 dark:text-amber-100">
-            {/* ABU：⚠️ 為裝飾，旁邊文字已走 i18n 完整表達估算，aria-hidden
+            {/* ⚠️ 為裝飾，旁邊文字已走 i18n 完整表達估算，aria-hidden
                 避免 SR 重複唸（舊 aria-label="estimate" 寫死英文） */}
             <span aria-hidden="true">⚠️</span>
             <span>{t("estimate", { days: currentDataDays })}</span>
@@ -176,7 +176,7 @@ export function SubscriptionTrendChart({
   );
 }
 
-// ABP：圖例切換原為滑鼠專用，比照 AAS 圓餅補 sr-only 鍵盤入口
+// 圖例切換原為滑鼠專用，比照 AAS 圓餅補 sr-only 鍵盤入口
 // （focus-within 時顯示、視覺不變）；名稱只用線名，狀態由 aria-pressed
 // 表達，說明以 describedby 指向既有 tip 文案。抽同檔子元件是因主函式
 // 加上入口後超過 max-lines-per-function 150 上限。

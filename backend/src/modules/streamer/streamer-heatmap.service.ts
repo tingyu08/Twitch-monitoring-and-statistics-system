@@ -1,4 +1,4 @@
-// ADZ（rescore-2 #1）：heatmap 聚合/降級/持久化，自 streamer.service.ts 拆出。
+// heatmap 聚合/降級/持久化，自 streamer.service.ts 拆出。
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
@@ -29,7 +29,7 @@ function warnHeatmapThrottled(kind: string, message: string, error: unknown): vo
   logger.warn("StreamerHeatmap", message, error);
 }
 
-// AEN（rescore-2 #45）：主 SQL 失敗改走 JS fallback 時結果數值相同，
+// 主 SQL 失敗改走 JS fallback 時結果數值相同，
 // 測試只斷言數值的話 SQL 壞掉仍全綠。計數器讓 fallback 觸發可觀測：
 // pg 整合測試斷言主路徑期間計數不增，單元測試斷言強制失敗時遞增。
 let heatmapSqlFallbackCount = 0;
@@ -45,7 +45,7 @@ export function resetHeatmapWarnThrottleForTests(): void {
   heatmapSqlFallbackCount = 0;
 }
 
-// ABN：maxValue/minValue 前端無消費者（ABJ 移除最後的 prop/回傳），
+// maxValue/minValue 前端無消費者（ABJ 移除最後的 prop/回傳），
 // 合約一併移除；需要極值時由 data cells 自行計算。ABY：isEstimated
 // 同理移除（恆 false、無消費者），timeSeries 亦同。
 function buildHeatmapResponseFromCells(range: string, cells: HeatmapCell[]): HeatmapResponse {

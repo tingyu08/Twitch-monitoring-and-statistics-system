@@ -1,6 +1,6 @@
 import { reportClientError, resetClientErrorReportsForTests } from "../report-client-error";
 
-// 第 6 輪審查 VV（ERR-1）：production 才回報、去重、單 session 上限、
+// production 才回報、去重、單 session 上限、
 // 只送 pathname、絕不丟錯。
 describe("reportClientError (VV ERR-1)", () => {
   const env = process.env as Record<string, string | undefined>;
@@ -60,7 +60,7 @@ describe("reportClientError (VV ERR-1)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(5);
   });
 
-  // ABX：局部 boundary 傳 section，前綴併入 message 辨識失敗區段
+  // 局部 boundary 傳 section，前綴併入 message 辨識失敗區段
   it("prefixes message with section when provided", () => {
     env.NODE_ENV = "production";
     reportClientError(new Error("Loading chunk 1 failed"), "locale", "heatmap");
@@ -69,7 +69,7 @@ describe("reportClientError (VV ERR-1)", () => {
     expect(body.boundary).toBe("locale");
   });
 
-  // ABX：共用 chunk 失敗時多區段同時報，chunk 類跨區段只送第一筆，
+  // 共用 chunk 失敗時多區段同時報，chunk 類跨區段只送第一筆，
   // 不吃光 session 上限；一般錯誤不受影響照送。
   it("dedupes chunk-load errors across sections", () => {
     env.NODE_ENV = "production";
@@ -86,7 +86,7 @@ describe("reportClientError (VV ERR-1)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  // ACK：訊息只差變動內容（獨立數字/UUID/時間戳）視為同一根因，
+  // 訊息只差變動內容（獨立數字/UUID/時間戳）視為同一根因，
   // 輪詢每輪再 throw 只送第一筆、不吃光 session 上限；payload 原文。
   it("dedupes messages differing only by numbers, UUIDs or timestamps", () => {
     env.NODE_ENV = "production";
@@ -104,7 +104,7 @@ describe("reportClientError (VV ERR-1)", () => {
     expect(messages[2]).toBe("[section:a] totally different bug");
   });
 
-  // ACK：屬性名內嵌數字不併（tier1Count vs tier2Count 是不同根因）
+  // 屬性名內嵌數字不併（tier1Count vs tier2Count 是不同根因）
   it("does not merge property names with embedded digits", () => {
     env.NODE_ENV = "production";
     reportClientError(
@@ -120,7 +120,7 @@ describe("reportClientError (VV ERR-1)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  // ACK：Minified React error 跳過正規化，#31 與 #185 各送
+  // Minified React error 跳過正規化，#31 與 #185 各送
   it("does not merge distinct minified React errors", () => {
     env.NODE_ENV = "production";
     reportClientError(
@@ -136,7 +136,7 @@ describe("reportClientError (VV ERR-1)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  // ACK：同區段配額 2 筆，未預見的變動型態也吃不光 session 上限，
+  // 同區段配額 2 筆，未預見的變動型態也吃不光 session 上限，
   // 別的區段的新錯誤仍送得出。
   it("caps reports per section so other sections still report", () => {
     env.NODE_ENV = "production";
@@ -147,7 +147,7 @@ describe("reportClientError (VV ERR-1)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  // ACK：同訊息不同區段各送一筆（知道哪幾區段壞）
+  // 同訊息不同區段各送一筆（知道哪幾區段壞）
   it("reports the same message once per section", () => {
     env.NODE_ENV = "production";
     const sliceError = () => new TypeError("value.slice is not a function");
@@ -157,7 +157,7 @@ describe("reportClientError (VV ERR-1)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  // ACK：chunk 合併那筆不扣區段配額（但計入 session 上限）
+  // chunk 合併那筆不扣區段配額（但計入 session 上限）
   it("does not charge chunk-load reports to the section quota", () => {
     env.NODE_ENV = "production";
     reportClientError(
@@ -171,7 +171,7 @@ describe("reportClientError (VV ERR-1)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  // ACK：非 Error throw 送出正確訊息（舊版送 undefined 或沒送）
+  // 非 Error throw 送出正確訊息（舊版送 undefined 或沒送）
   it("reports non-Error throws with a usable message", () => {
     env.NODE_ENV = "production";
     reportClientError("string failure", "locale", "a");
@@ -188,7 +188,7 @@ describe("reportClientError (VV ERR-1)", () => {
     ]);
   });
 
-  // ACK：toString 會 throw 的物件不丟錯、不扣額度
+  // toString 會 throw 的物件不丟錯、不扣額度
   it("does not consume quota when String(error) throws", () => {
     env.NODE_ENV = "production";
     const evil = {

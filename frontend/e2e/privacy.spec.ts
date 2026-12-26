@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test";
 
 import type { components } from "../src/lib/api/openapi-types";
 
-// AEZ：API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
+// API mock 綁 OpenAPI 合約型別（比照 viewer-auth），後端改合約
 // 重新產生 openapi-types 後編譯期就爆，不靠 e2e 假綠。
 type Schemas = components["schemas"];
 
@@ -62,7 +62,7 @@ test.describe("Viewer Privacy Settings", () => {
       });
     });
 
-    // 第 6 輪審查 BQ：暫停開關要等 privacy settings 載入成功才可用
+    // 暫停開關要等 privacy settings 載入成功才可用
     await page.route("**/api/viewer/privacy/settings", async (route) => {
       if (route.request().method() === "GET") {
         await route.fulfill({
@@ -83,7 +83,7 @@ test.describe("Viewer Privacy Settings", () => {
     });
 
     // Mock preference status endpoints used by settings + consent banner
-    // 第 6 輪審查 BW 後 GET 必須帶 settings 物件，否則同意開關視為載入失敗而停用
+    // BW 後 GET 必須帶 settings 物件，否則同意開關視為載入失敗而停用
     await page.route("**/api/viewer/pref/status", async (route) => {
       if (route.request().method() === "GET") {
         await route.fulfill({
@@ -138,7 +138,7 @@ test.describe("Viewer Privacy Settings", () => {
   });
 
   test("should display privacy settings sections", async ({ page }) => {
-    // 第 6 輪審查 YQ：不用 networkidle（會等未 mock 的 socket/頭像流量），
+    // 不用 networkidle（會等未 mock 的 socket/頭像流量），
     // 靠 expect 自動等待；本支排第一可能遇冷啟動，首個斷言比照 VS 給 10 秒。
     // Verify Profile section
     await expect(page.getByText("個人資料")).toBeVisible({ timeout: 10000 });
@@ -171,7 +171,7 @@ test.describe("Viewer Privacy Settings", () => {
   });
 
   test("should handle export flow", async ({ page }) => {
-    // 第 6 輪審查 BH 後新建 job 是 processing，前端輪詢 GET export/:jobId
+    // BH 後新建 job 是 processing，前端輪詢 GET export/:jobId
     // 直到 completed 才顯示完成，mock 要一併提供狀態查詢
     await page.route("**/api/viewer/privacy/export/job1", async (route) => {
       await route.fulfill({
@@ -246,7 +246,7 @@ test.describe("Viewer Privacy Settings", () => {
   });
 });
 
-// AET（#72）：banner 掛在 [locale] layout 的 intl provider 內，
+// banner 掛在 [locale] layout 的 intl provider 內，
 // hasConsent=false 時中英文路徑都必須看得到（provider 外會靜默消失）。
 test.describe("Consent banner i18n (AET #72)", () => {
   for (const { locale, acceptLabel } of [

@@ -44,7 +44,7 @@ export async function createExportJob(viewerId: string): Promise<ExportJobResult
   // processing、沒有任何 worker 會再碰它，既有任務檢查會讓使用者 24 小時
   // 內都建不出新匯出。建立前先把建立超過 2 小時的 processing job 標成
   // failed，讓出位置；舊 job 就算之後被 worker 撿到，processExportJob
-  // 對 failed 早退（AAB），不會再寫回 completed。不用排程回收，
+  // 對 failed 早退，不會再寫回 completed。不用排程回收，
   // 建立時回收就夠了。
   const staleThreshold = new Date(Date.now() - STALE_PROCESSING_JOB_TTL_MS);
   const reclaimed = await prisma.exportJob.updateMany({
@@ -144,7 +144,7 @@ export async function processExportJob(
     return;
   }
 
-  // failed 也是終態（AAB）：入列失敗標 failed 後佇列其實已收下、
+  // failed 也是終態：入列失敗標 failed 後佇列其實已收下、
   // 或排隊逾 2 小時被回收後才輪到時，不再產生含個資的 ZIP——完成
   // 更新帶 processing 條件本來就寫不回去，只剩白工與刪檔。非最後
   // 一次嘗試失敗維持 processing，不影響佇列重試。
@@ -175,7 +175,7 @@ export async function processExportJob(
         data: { status: ExportJobStatus.COMPLETED, downloadPath, errorMessage: null },
       });
       if (updated.count === 0) return false;
-      // 第 6 輪審查 VT：expiresAt 建立 job 時必設定；null 代表資料異常，
+      // expiresAt 建立 job 時必設定；null 代表資料異常，
       // 明確 throw 讓交易回滾走既有 failed 路徑，不可默默變成永不過期
       if (!job.expiresAt) throw new Error("ExportJob.expiresAt 不可為 null");
       await tx.privacyAuditLog.create({
@@ -196,7 +196,7 @@ export async function processExportJob(
     }
   } catch (error) {
     if (isRecordNotFoundError(error)) {
-      // AET（#75）：依刪檔結果記錄，不無條件宣稱已清除。
+      // 依刪檔結果記錄，不無條件宣稱已清除。
       const removed = downloadPath ? await unlinkBestEffort(downloadPath) : false;
       logger.warn(
         "DataExport",

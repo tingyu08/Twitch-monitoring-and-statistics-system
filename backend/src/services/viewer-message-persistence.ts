@@ -11,7 +11,7 @@ import {
   WatchTimeRecalculationTarget,
 } from "./viewer-message.types";
 
-// ADM（rescore-2 #1）：自 viewer-message.repository 拆出，行為與原版完全相同。
+// 自 viewer-message.repository 拆出，行為與原版完全相同。
 // flush 交易內的持久化與 commit 後副作用。原方法只用 tx/參數、
 // 不讀 class 狀態，改模組層函式，SQL 與執行順序不變。
 
@@ -170,7 +170,7 @@ export async function persistBatch(
   );
   await upsertLifetimeStats(tx, lifetimeRows);
 
-  // WN（ARC-11，方案 C-3）：重算待辦與訊息同 tx 落 DB，崩潰/部署
+  // 重算待辦與訊息同 tx 落 DB，崩潰/部署
   // 不遺失。ON CONFLICT DO NOTHING：已有待辦時不更新 createdAt，
   // 補撈的年齡判斷才成立；重算 tx 刪除待辦與本 INSERT 同持
   // per-viewer advisory lock 序列化，不需 generation guard。

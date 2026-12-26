@@ -9,7 +9,7 @@ interface PrivacyToggleRowProps {
   /** 未載入／尚未生效：維持原生 disabled，不進 tab 序。 */
   disabled: boolean;
   /**
-   * ADB：儲存中（暫時狀態）改 aria-disabled+guard，比照 ACP 匯出鈕——
+   * 儲存中（暫時狀態）改 aria-disabled+guard，比照 ACP 匯出鈕——
    * 原生 disabled 會讓被聚焦的開關掉焦點到 body 且無還原；aria-disabled
    * 保留焦點與 tab 位置，onClick guard 擋重複送出（hook ref 為第二層）。
    */
@@ -19,7 +19,7 @@ interface PrivacyToggleRowProps {
   children?: ReactNode;
 }
 
-/** 隱私開關列（VX：pause 與各 category 共用，class 與拆分前相同）。 */
+/** 隱私開關列（pause 與各 category 共用，class 與拆分前相同）。 */
 export function PrivacyToggleRow({
   label,
   description,
@@ -29,7 +29,7 @@ export function PrivacyToggleRow({
   onToggle,
   children,
 }: PrivacyToggleRowProps) {
-  // ADB：說明與提示（Impact 警告等）程式化關聯到 switch，
+  // 說明與提示（Impact 警告等）程式化關聯到 switch，
   // 聚焦時 SR 會一併播報，不必靠 browse mode 逐行找。
   const descriptionId = useId();
   return (
@@ -47,7 +47,7 @@ export function PrivacyToggleRow({
           if (busy || disabled) return;
           onToggle();
         }}
-        // ADB：長按 Enter 的 repeat 在儲存完成後會再觸發 click，
+        // 長按 Enter 的 repeat 在儲存完成後會再觸發 click，
         // 開關反覆翻轉；擋 repeat keydown（Space 只在 keyup 觸發一次）。
         onKeyDown={(e) => {
           if (e.repeat && e.key === "Enter") e.preventDefault();

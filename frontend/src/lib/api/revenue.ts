@@ -16,7 +16,7 @@ import {
 } from "./response-guards";
 
 /**
- * 收益端點 API（第 6 輪審查 VQ / ARC-6）。
+ * 收益端點 API。
  *
  * 以前三個收益圖表與收益頁各自 useEffect + fetchWithRefresh 手寫抓取，
  * 現在集中在這裡，元件改用 useQuery/useMutation。URL 仍經 getApiUrl
@@ -29,7 +29,7 @@ import {
  */
 const REVENUE_QUERY_TIMEOUT_MS = 30_000;
 const REVENUE_SYNC_TIMEOUT_MS = 70_000;
-// ABR：匯出 blob 下載逾時（PDF 資料查詢上限 25 秒+串流產生+傳輸）。
+// 匯出 blob 下載逾時（PDF 資料查詢上限 25 秒+串流產生+傳輸）。
 // ABV 不隨 viewer zip 放寬到 180 秒：收益檔案小（PDF 天數/列數有
 // 上限、CSV 每天一列），超過 60 秒只可能是卡住，多等無益。
 const REVENUE_EXPORT_TIMEOUT_MS = 60_000;
@@ -55,7 +55,7 @@ export const revenueQueryOptions = {
 } as const;
 
 /**
- * WQ（TEST-7/TYP-2 殘餘）：型別由 openapi.yaml 產生（見 streamer.ts
+ * 型別由 openapi.yaml 產生（見 streamer.ts
  * 說明），本檔保留前端名稱別名。overview 與後端共用 fixture
  * （docs/technical/api/fixtures/revenue-overview.json）由合約測試鎖住。
  */
@@ -67,10 +67,10 @@ export type BitsRevenueDataPoint = Schemas["BitsRevenuePoint"];
 export type TopSupporter = Schemas["TopSupporter"];
 
 /**
- * ZQ（TYP-4）：收益回應守衛。形狀錯誤以前在 render 時爆掉
+ * 收益回應守衛。形狀錯誤以前在 render 時爆掉
  * 或顯示假零。
  *
- * ACV：overview 巢狀欄位分級（探針實測）。UI 裸用 toFixed/
+ * overview 巢狀欄位分級（探針實測）。UI 裸用 toFixed/
  * toLocaleString 的 subscriptions.estimatedMonthlyRevenue、
  * bits.estimatedRevenue、bits.totalBits、totalEstimatedRevenue
  * 必填 number，subscriptions/bits 必填 record（舊守衛錨點任一
@@ -205,7 +205,7 @@ export function syncRevenue(): Promise<unknown> {
 
 /**
  * 匯出報表檔案（blob 下載，不走 httpClient 的 JSON 解析）。
- * ABR：自帶逾時 signal 而不用 fetchWithRefresh 預設逾時——逾時
+ * 自帶逾時 signal 而不用 fetchWithRefresh 預設逾時——逾時
  * reject 的 DOMException（數字 code 23、無 status）經
  * useApiErrorMessage 會落 generic 而非 timeout 文案，須在此轉
  * RequestTimeoutError；blob 在 fetchWithRefresh 回傳後才讀，
@@ -221,7 +221,7 @@ export async function exportRevenue(format: "csv" | "pdf", days: number): Promis
       { credentials: "include", signal }
     );
     if (!res.ok) {
-      // VV（ERR-4）：原丟 plain Error("Export failed") 遺失 status/code，
+      // 原丟 plain Error("Export failed") 遺失 status/code，
       // 頁面 toast 只能顯示英文。改帶 HttpClientError 供在地化對應。
       const data: unknown =
         typeof res.json === "function" ? await res.json().catch(() => null) : null;

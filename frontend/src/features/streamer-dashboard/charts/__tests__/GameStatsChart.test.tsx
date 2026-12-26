@@ -66,7 +66,7 @@ describe("GameStatsChart", () => {
 
     expect(mockedStreamerApi.getStreamerGameStats).not.toHaveBeenCalled();
     expect(screen.getByTestId("bar-chart")).toBeInTheDocument();
-    // ACH：軸字 #9ca3af 改 currentColor＋容器淺/深色
+    // 軸字 #9ca3af 改 currentColor＋容器淺/深色
     expect(screen.getByTestId("y-axis")).toHaveAttribute("data-tick-fill", "currentColor");
   });
 
@@ -99,7 +99,7 @@ describe("GameStatsChart", () => {
     });
   });
 
-  // 第 6 輪審查 IP（II regression）：重試重新呼叫 API，成功後錯誤消失
+  // 重試重新呼叫 API，成功後錯誤消失
   it("API 失敗顯示錯誤，重試成功後渲染圖表", async () => {
     mockedStreamerApi.getStreamerGameStats
       .mockRejectedValueOnce(new Error("API Error"))
@@ -110,7 +110,7 @@ describe("GameStatsChart", () => {
     await waitFor(() => {
       expect(screen.getByText("errorTitle")).toBeInTheDocument();
     });
-    // VK（ERR-6）：錯誤顯示載入失敗文案，不是「暫無遊戲統計」
+    // 錯誤顯示載入失敗文案，不是「暫無遊戲統計」
     expect(screen.getByText("gameStatsLoadFailed")).toBeInTheDocument();
     expect(screen.queryByText("noGameStats")).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toBeInTheDocument();

@@ -1,5 +1,5 @@
 /**
- * Heartbeat Ingest Service（WG / ARC-1）
+ * Heartbeat Ingest Service
  * 瀏覽器擴充功能觀看心跳的領域邏輯：驗證/時鐘校正/裁剪、dedup、
  * buffer 背壓、批次 flush 交易、關機排水。HTTP 映射留在
  * extension.controller；server.ts 關機排水直接 import 本檔，

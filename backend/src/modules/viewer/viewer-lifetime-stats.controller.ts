@@ -16,7 +16,7 @@ export class ViewerLifetimeStatsController {
         return sendError(res, 401, "UNAUTHORIZED", "Unauthorized");
       }
 
-      // 第 6 輪審查 DY：與 message-stats 一致，路徑 :viewerId 必須等於登入者 viewerId，
+      // 與 message-stats 一致，路徑 :viewerId 必須等於登入者 viewerId，
       // 不符回 403（不再靜默忽略路徑參數）
       const pathViewerId = getSingleStringValue(req.params.viewerId);
       if (pathViewerId !== viewerId) {
@@ -30,7 +30,7 @@ export class ViewerLifetimeStatsController {
       const result = await viewerLifetimeStatsService.getStats(viewerId, channelId);
 
       if (!result || !result.lifetimeStats) {
-        // 返回一個空的預設結構，方便前端渲染 "無數據" 狀態（TZ：帶真實頻道名）
+        // 返回一個空的預設結構，方便前端渲染 "無數據" 狀態（帶真實頻道名）
         return res.json({
           channelId,
           channelName: result?.channelName ?? "",
@@ -77,7 +77,7 @@ export class ViewerLifetimeStatsController {
 
       res.json(result);
     } catch (error) {
-      // 第 6 輪審查 BS：不存在的 channelId 回 404 而非 500
+      // 不存在的 channelId 回 404 而非 500
       if (error instanceof LifetimeStatsChannelNotFoundError) {
         return sendError(res, 404, "CHANNEL_NOT_FOUND", "Channel not found");
       }

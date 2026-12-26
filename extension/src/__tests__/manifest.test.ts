@@ -1,5 +1,5 @@
 /**
- * Manifest coverage tests（第 6 輪審查 DH）。
+ * Manifest coverage tests。
  *
  * onInstalled 重新注入要對 content_scripts.matches 的分頁 tabs.query + executeScript，
  * 所以每個 matches pattern 都必須明列在 host_permissions，dashboard 也不例外。
@@ -48,7 +48,7 @@ describe("manifest host_permissions (DH)", () => {
     expect(manifest.permissions).toContain("scripting");
   });
 
-  // 第 6 輪審查 DT：不信任非 README 列出的第二個 vercel 網域
+  // 不信任非 README 列出的第二個 vercel 網域
   it("does not trust the unlisted ...-system.vercel.app domain", () => {
     for (const isDev of [false, true]) {
       const manifest = build(isDev);
@@ -60,13 +60,13 @@ describe("manifest host_permissions (DH)", () => {
     }
   });
 
-  // 第 6 輪審查 LJ：AbortSignal.timeout 需 Chrome 103+（LE）
+  // AbortSignal.timeout 需 Chrome 103+
   it("requires Chrome 103+ for AbortSignal.timeout", () => {
     expect(build(false).minimum_chrome_version).toBe("103");
     expect(build(true).minimum_chrome_version).toBe("103");
   });
 
-  // 第 6 輪審查 VR（SEC-8）：只注入 www 頻道頁（心跳目標），
+  // 只注入 www 頻道頁（心跳目標），
   // 不涵蓋登入頁等其他 *.twitch.tv 子網域。
   it("only matches www.twitch.tv, not all twitch subdomains (VR)", () => {
     for (const isDev of [false, true]) {
@@ -85,7 +85,7 @@ describe("manifest host_permissions (DH)", () => {
     expect(build(false).host_permissions).not.toContain("http://localhost:3000/*");
     expect(build(true).host_permissions).toContain("http://localhost:3000/*");
   });
-  // 第 6 輪審查 AEI（rescore-2 #8）：名稱/版本單一來源在 manifest.config，
+  // 名稱/版本單一來源在 manifest.config，
   // 字面值斷言防打錯；package.json 不得再出現 version（第二來源）；
   // popup title 必須與 manifest 名稱一致。popup footer 讀
   // chrome.runtime.getManifest().version，不另寫版號。

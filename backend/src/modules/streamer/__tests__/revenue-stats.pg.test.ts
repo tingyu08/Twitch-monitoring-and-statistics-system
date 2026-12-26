@@ -1,5 +1,5 @@
 /**
- * 收益/統計 raw SQL 的真 PostgreSQL 整合測試（第 6 輪審查 UI）。
+ * 收益/統計 raw SQL 的真 PostgreSQL 整合測試。
  *
  * 涵蓋 Bits 每日重算（覆寫冪等、範圍外不動）、訂閱趨勢 LAG（缺日 delta
  * 為 null、視窗首日靠 cutoff 前一天的快照算得出 delta）、遊戲統計
@@ -194,7 +194,7 @@ describePg("收益/統計 raw SQL（PostgreSQL）", () => {
     });
   });
 
-  // 第 6 輪審查 VR（PERF-9）：Top 贊助者一條 SQL（分組彙總 + LATERAL
+  // Top 贊助者一條 SQL（分組彙總 + LATERAL
   // 最新名稱），語意同舊 groupBy + 逐人 findFirst。
   it("Top 贊助者：改名不拆列、匿名不計入彙總、limit 生效", async () => {
     const streamerId = "streamer-top-pg";
@@ -234,7 +234,7 @@ describePg("收益/統計 raw SQL（PostgreSQL）", () => {
     ]);
   });
 
-  // WG / ARC-1：CSV 匯出（cheer_events 即時聚合）與 PDF/統計
+  // CSV 匯出（cheer_events 即時聚合）與 PDF/統計
   // （cheer_daily_agg）是兩個資料來源；資料剛寫入時每日 bits 必須
   // 對得上，口徑漂移時這支先紅。統一口徑留後續批次（行為不變）。
   it("CSV 匯出每日 bits 與 getBitsStats 對帳一致", async () => {

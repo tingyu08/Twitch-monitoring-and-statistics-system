@@ -1,5 +1,5 @@
 /**
- * AER（rescore-2 #61）：後端位址統一解析順序與 production 缺設定語意。
+ * 後端位址統一解析順序與 production 缺設定語意。
  */
 import { resolvePublicBackendUrl, resolveServerBackendUrl } from "../backend-url";
 import { resolveBackendOrigin } from "../server/backend-url";

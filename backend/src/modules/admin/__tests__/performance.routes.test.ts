@@ -142,7 +142,7 @@ describe("performance.routes", () => {
       expect(performanceLogger.warn).toHaveBeenCalled();
     });
 
-    // ZF：active 年齡告警（processor 卡住但無人排隊時 waiting 不響）
+    // active 年齡告警（processor 卡住但無人排隊時 waiting 不響）
     it("pushes alert when revenue queue oldestActiveMs > 180s (ZF)", async () => {
       (revenueSyncQueue.getStatus as jest.Mock).mockResolvedValue({
         oldestWaitingMs: 0,
@@ -185,7 +185,7 @@ describe("performance.routes", () => {
       expect(performanceLogger.warn).toHaveBeenCalled();
     });
 
-    // AES（#65）：Redis 斷線只降級佇列欄位，其餘統計照回不整支 500
+    // Redis 斷線只降級佇列欄位，其餘統計照回不整支 500
     it("degrades queue field instead of 500 when queue status throws (AES)", async () => {
       (revenueSyncQueue.getStatus as jest.Mock).mockRejectedValue(new Error("queue error"));
       const res = await request(app).get("/api/admin/performance/stats");
@@ -277,7 +277,7 @@ describe("performance.routes", () => {
       expect(res.status).toBe(200);
     });
 
-    // ZK：誤拼 limit 不再靜默用預設 20
+    // 誤拼 limit 不再靜默用預設 20
     it("rejects unknown query keys with 400 (ZK)", async () => {
       const res = await request(app).get("/api/admin/performance/queues/failed?limt=5");
       expect(res.status).toBe(400);
@@ -308,11 +308,11 @@ describe("performance.routes", () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(performanceMonitor.reset).toHaveBeenCalled();
-      // WI（ARC-7）：舊 monitoring reset 的快取統計重置合併後不遺失
+      // 舊 monitoring reset 的快取統計重置合併後不遺失
       expect(cacheManager.resetStats).toHaveBeenCalled();
     });
 
-    // ZK：?dryRun=true / body 誤用回 400 且不重置（production 亦先 400）
+    // ?dryRun=true / body 誤用回 400 且不重置（production 亦先 400）
     it("rejects dryRun misuse with 400 without resetting (ZK)", async () => {
       process.env.NODE_ENV = "test";
       (performanceMonitor.reset as jest.Mock).mockImplementation(() => undefined);
@@ -391,7 +391,7 @@ describe("performance.routes", () => {
       expect(res.body.success).toBe(false);
     });
 
-    // WI（ARC-7）：記憶體判定併入 health，門檻走 MEMORY_*_MB（heapUsed）
+    // 記憶體判定併入 health，門檻走 MEMORY_*_MB（heapUsed）
     describe("memory thresholds", () => {
       const origWarn = process.env.MEMORY_WARNING_MB;
       const origCrit = process.env.MEMORY_CRITICAL_MB;
@@ -450,7 +450,7 @@ describe("performance.routes", () => {
     });
   });
 
-  // WI（ARC-7）：舊 /api/monitoring/* 只轉址到 admin performance
+  // 舊 /api/monitoring/* 只轉址到 admin performance
   describe("monitoring compat redirects", () => {
     it.each([
       ["/api/monitoring/performance", "/api/admin/performance/stats"],
@@ -470,7 +470,7 @@ describe("performance.routes", () => {
       expect(res.headers.location).toBe("/api/admin/performance/reset");
     });
 
-    // ZK：307 轉址會丟 query，舊路徑須在轉址前先驗，?dryRun 不繞過
+    // 307 轉址會丟 query，舊路徑須在轉址前先驗，?dryRun 不繞過
     it("POST /api/monitoring/reset?dryRun=true rejects 400 without redirect (ZK)", async () => {
       const res = await request(app).post("/api/monitoring/reset?dryRun=true");
       expect(res.status).toBe(400);

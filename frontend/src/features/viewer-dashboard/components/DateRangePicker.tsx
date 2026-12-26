@@ -17,11 +17,11 @@ import { zhTW, enUS } from "date-fns/locale";
 import { useTranslations, useLocale } from "next-intl";
 import "react-day-picker/dist/style.css";
 
-// 第 6 輪審查 CD：自訂範圍上限（含頭尾天數），與後端 MAX_STATS_RANGE_DAYS 一致。
+// 自訂範圍上限（含頭尾天數），與後端 MAX_STATS_RANGE_DAYS 一致。
 export const MAX_CUSTOM_RANGE_DAYS = 365;
 
 /**
- * 第 6 輪審查 CD：自己算「點一個日期後的範圍」，不用 DayPicker v9 預設的 addToRange。
+ * 自己算「點一個日期後的範圍」，不用 DayPicker v9 預設的 addToRange。
  * - 預設（min=0）第一次點擊就回傳 { from: d, to: d }，單擊即送出單日並關閉。
  * - 若改傳 min={1}，同一天點第二下會被清空，無法選單日。
  * - 往回點（早於起點）不受 disabled.after 限制，可湊出超過 365 天的範圍。
@@ -40,7 +40,7 @@ export function nextRange(prev: DateRange | undefined, clicked: Date): DateRange
   return { from, to };
 }
 
-// ABU：彈出層開關＋焦點管理（主函式行數已近上限，抽 hook）。
+// 彈出層開關＋焦點管理（主函式行數已近上限，抽 hook）。
 // 開啟焦點移入彈出層容器本身（比照 DialogPanel 聚焦 panel；不聚焦特定
 // 日期——defaultMonth 是 30 天前、今天不在畫面，且長按 Enter repeat
 // 可能誤選起點）。關閉還原分兩類：Esc/選完自動關/清除/trigger 連點
@@ -139,12 +139,12 @@ function useDateRangePopup(disabled: boolean) {
 interface DateRangePickerProps {
   onRangeSelect: (range: { startDate: Date; endDate: Date }) => void;
   disabled?: boolean;
-  // 第 6 輪審查 BW：父層目前是否處於自訂範圍；切回預設時重設內部狀態。
+  // 父層目前是否處於自訂範圍；切回預設時重設內部狀態。
   active?: boolean;
-  // ACA：載入失敗退回時父層遞增；清舊選取與去重（原 key 重掛的目的），
+  // 載入失敗退回時父層遞增；清舊選取與去重（原 key 重掛的目的），
   // 但不重掛、不碰 pendingRestore，焦點還原得以存活。
   resetKey?: number;
-  // ACI：父層目前生效的自訂範圍（顯示專用）。失敗退回清內部選取後，
+  // 父層目前生效的自訂範圍（顯示專用）。失敗退回清內部選取後，
   // trigger 標籤顯示生效日期而非「自訂日期」；不灌回內部 range state，
   // 否則 emit effect 會觸發 onRangeSelect 清掉父層的失敗訊息。
   appliedRange?: { startDate: Date; endDate: Date } | null;
@@ -161,7 +161,7 @@ export function DateRangePicker({
   const localeStr = useLocale();
   const dateFnsLocale = localeStr === "zh-TW" ? zhTW : enUS;
 
-  // ABP：trigger 宣告 aria-haspopup=dialog，彈出層須有對應 role 與 id 供
+  // trigger 宣告 aria-haspopup=dialog，彈出層須有對應 role 與 id 供
   // aria-controls 指向（useId 避免多實例撞 id）。非 modal（無 trap），
   // 不加 aria-modal。ABU：Esc/焦點移入與還原見 useDateRangePopup。
   const dialogId = useId();
@@ -177,7 +177,7 @@ export function DateRangePicker({
     handleBlur,
   } = useDateRangePopup(disabled);
 
-  // 第 6 輪審查 BH：callback 用 ref 保存、同一範圍只觸發一次。舊寫法
+  // callback 用 ref 保存、同一範圍只觸發一次。舊寫法
   // deps 含 onRangeSelect，父層每次 render 都是新函式且 setCustomRange
   // 新物件，形成 effect→state→render→effect 無限循環卡死分頁。
   const onRangeSelectRef = useRef(onRangeSelect);
@@ -198,7 +198,7 @@ export function DateRangePicker({
     }
   }, [range, closeWithRestore]);
 
-  // 第 6 輪審查 BW：父層切到預設範圍後，選擇器仍顯示舊範圍，且 lastEmittedRef
+  // 父層切到預設範圍後，選擇器仍顯示舊範圍，且 lastEmittedRef
   // 去重會讓「再選回同一段」不觸發 callback。active 變 false 時清掉兩者。
   // 只依賴 active，不碰 callback，不影響上面 BH 的防迴圈。
   useEffect(() => {
@@ -208,7 +208,7 @@ export function DateRangePicker({
     }
   }, [active]);
 
-  // ACA：失敗退回重設（取代 key 重掛）。掛載時 range 本就 undefined、
+  // 失敗退回重設（取代 key 重掛）。掛載時 range 本就 undefined、
   // 清除為 no-op，不需跳過初值；不碰 isOpen/pendingRestore。
   useEffect(() => {
     lastEmittedRef.current = null;
@@ -218,7 +218,7 @@ export function DateRangePicker({
   const today = new Date();
   const defaultMonth = subDays(today, 30);
 
-  // ACI：trigger 顯示範圍——內部選取完整時優先（載入中的新目標）；半選
+  // trigger 顯示範圍——內部選取完整時優先（載入中的新目標）；半選
   // （只點起點後 Esc/點外部，range={from,to:undefined} 非 nullish）或已清
   // 時顯示仍生效的 appliedRange，active=false（預設範圍）不顯示。
   const shownRange =
@@ -248,7 +248,7 @@ export function DateRangePicker({
           tabIndex={-1}
           className="absolute z-50 mt-2 right-0 bg-white dark:bg-[#1a1b26] border border-purple-200 dark:border-white/10 rounded-lg shadow-xl p-4 min-w-[320px] outline-none"
         >
-          {/* ABH：舊樣式用 v8 class 名（.rdp/.rdp-button 等）且 :global 寫在一般
+          {/* 舊樣式用 v8 class 名（.rdp/.rdp-button 等）且 :global 寫在一般
               style 內，瀏覽器不認得整條丟棄，深色規則從未生效（僅 caption_label
               淺色規則活著，深色月份標題 #111827 疊深底幾乎看不見）。改 v9 class
               名＋.dark 後代選擇器，只修深色、淺色靜態外觀不變（淺色紫 accent/36px
@@ -293,10 +293,10 @@ export function DateRangePicker({
             mode="range"
             defaultMonth={defaultMonth}
             selected={range}
-            // 第 6 輪審查 CD：忽略 DayPicker 算好的範圍，只用點擊的日期自己組
+            // 忽略 DayPicker 算好的範圍，只用點擊的日期自己組
             onSelect={(_next, clicked) => setRange((prev) => nextRange(prev, clicked))}
             locale={dateFnsLocale}
-            // 第 6 輪審查 CD：選了起點後，前後都只開放上限內的日期
+            // 選了起點後，前後都只開放上限內的日期
             disabled={
               range?.from && !range?.to
                 ? [
@@ -329,7 +329,7 @@ export function DateRangePicker({
   );
 }
 
-// ACA：footer 抽同檔子元件（resetKey effect 使主函式超 150 行上限；
+// footer 抽同檔子元件（resetKey effect 使主函式超 150 行上限；
 // JSX 逐字搬移，hint/清除鈕 class 與文案不變）。
 function DateRangeFooter({
   range,
@@ -341,7 +341,7 @@ function DateRangeFooter({
   const t = useTranslations("datePicker");
   return (
     <div className="mt-3 pt-3 border-t border-gray-700 flex justify-between items-center">
-      {/* ABU：hint 深色 gray-500 疊 #1a1b26 僅約 3.5:1，補 dark:gray-400（約 6.6:1）比照清除鈕；淺色不變 */}
+      {/* hint 深色 gray-500 疊 #1a1b26 僅約 3.5:1，補 dark:gray-400（約 6.6:1）比照清除鈕；淺色不變 */}
       <span className="text-xs text-gray-500 dark:text-gray-400">
         {range?.from
           ? range?.to
@@ -354,7 +354,7 @@ function DateRangeFooter({
       <button
         type="button"
         onClick={onClear}
-        // ABP：舊 hover:text-white 淺色白字疊白底消失；比照中性弱化鈕慣例
+        // 舊 hover:text-white 淺色白字疊白底消失；比照中性弱化鈕慣例
         // （videos/ThemeToggle/ChannelVideosSection）淺色 gray-500→hover
         // gray-700（靜態對比約 2.5:1→4.8:1，淺色靜態色一併修），深色不變。
         className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-white"
@@ -374,7 +374,7 @@ interface DateRangeTriggerProps {
   buttonRef: RefObject<HTMLButtonElement | null>;
 }
 
-// 第 6 輪審查 ABB：trigger 按鈕抽同檔子元件（主函式 complexity 26/182 行
+// trigger 按鈕抽同檔子元件（主函式 complexity 26/182 行
 // 超基準 20/150，只抽 trigger 即達標，DayPicker/style/footer 零 diff）。
 // JSX 逐字搬移；className 模板字串內容不重新縮排，避免 class 屬性變樣。
 function DateRangeTrigger({

@@ -388,7 +388,7 @@ export interface paths {
         put?: never;
         /**
          * 核發 Socket.IO 連線 token
-         * @description 錯誤回應：500 核發失敗（AUTH_SOCKET_TOKEN_FAILED）
+         * @description 錯誤回應：401 無 viewer 身分（UNAUTHORIZED）、viewer 不存在（AUTH_USER_NOT_FOUND）或 tokenVersion 已失效（AUTH_TOKEN_INVALIDATED），另含共通規則的 AUTH_TOKEN_INVALID；500 核發失敗（AUTH_SOCKET_TOKEN_FAILED）
          */
         post: {
             parameters: {
@@ -429,7 +429,7 @@ export interface paths {
         put?: never;
         /**
          * 以 refresh cookie 換發 access token
-         * @description 錯誤回應：500 輪換失敗（AUTH_REFRESH_FAILED，cookie 未清、可重試，與 401 失效不同）
+         * @description 錯誤回應：401 無 refresh cookie（AUTH_REFRESH_TOKEN_MISSING）、refresh token 無效或過期（AUTH_REFRESH_TOKEN_INVALID），或 tokenVersion/family 已失效（AUTH_TOKEN_INVALIDATED，只有此種會清 cookie）；500 輪換失敗（AUTH_REFRESH_FAILED，cookie 未清、可重試，與 401 失效不同）
          */
         post: {
             parameters: {
@@ -2552,7 +2552,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 核發 extension JWT */
+        /**
+         * 核發 extension JWT
+         * @description 錯誤回應：401 無 access cookie（UNAUTHORIZED）、access token 無效或無 viewerId（AUTH_TOKEN_INVALID）、viewer 不存在（AUTH_USER_NOT_FOUND）或 tokenVersion 已失效（AUTH_TOKEN_INVALIDATED）
+         */
         post: {
             parameters: {
                 query?: never;
@@ -2592,7 +2595,7 @@ export interface paths {
         put?: never;
         /**
          * extension 觀看心跳
-         * @description 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或時間戳超前（BAD_REQUEST）；503 關機中或緩衝已滿，可重試（SERVICE_UNAVAILABLE）
+         * @description 錯誤回應：400 欄位不合法（VALIDATION_ERROR）或時間戳超前（BAD_REQUEST）；401 無 Bearer token（UNAUTHORIZED）、extension token 無效或過期（AUTH_TOKEN_INVALID）、viewer 不存在（AUTH_USER_NOT_FOUND）或 tokenVersion 已失效（AUTH_TOKEN_INVALIDATED）；503 關機中或緩衝已滿，可重試（SERVICE_UNAVAILABLE）
          */
         post: {
             parameters: {
@@ -4549,7 +4552,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description 登入憑證缺少、無效或已失效 */
+        /** @description 登入憑證缺少（UNAUTHORIZED）、無效或過期（AUTH_TOKEN_INVALID），或 tokenVersion 已失效（AUTH_TOKEN_INVALIDATED，含 viewer 已不存在/匿名化）；logout、refresh、socket-token、extension 兩操作的 401 code 集合見各自 description */
         Unauthorized: {
             headers: {
                 [name: string]: unknown;

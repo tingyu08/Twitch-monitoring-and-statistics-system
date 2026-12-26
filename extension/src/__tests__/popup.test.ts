@@ -1,5 +1,5 @@
 /**
- * AEO（rescore-2 #50）：popup 畫面 + 狀態輪詢接線測試。
+ * popup 畫面 + 狀態輪詢接線測試。
  *
  * extension 無 jsdom/RTL 依賴（借 frontend 的會本機綠、CI 紅），
  * 故畫面以 renderToStaticMarkup 測 PopupView 各狀態、輪詢以

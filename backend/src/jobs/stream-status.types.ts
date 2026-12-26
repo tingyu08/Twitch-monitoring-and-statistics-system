@@ -32,7 +32,7 @@ export interface StreamStatusResult {
   checked: number;
   online: number;
   offline: number;
-  /** 只計真正新建的 session；重開舊場計 reopenedSessions（YL） */
+  /** 只計真正新建的 session；重開舊場計 reopenedSessions */
   newSessions: number;
   /** 重開已結束的舊 session（endedAt 有值）數；沿用仍開著的不計 */
   reopenedSessions: number;
@@ -41,13 +41,13 @@ export interface StreamStatusResult {
   skipped: number;
   /**
    * 本輪結果整體不可靠：需補抓的頻道查詢全部失敗，或記憶體超限
-   * 整輪未跑。部分批次失敗看 skipped（YL：原註解「任何批次失敗」
+   * 整輪未跑。部分批次失敗看 skipped（原註解「任何批次失敗」
    * 與實作矛盾，部分失敗已由 skipped + recordJobRun failed 表達）。
    */
   degraded: boolean;
 }
 
-/** WV（ERR-2）：job-status 計數，不進 StreamStatusResult（回傳形狀不變）。 */
+/** job-status 計數，不進 StreamStatusResult（回傳形狀不變）。 */
 export interface StreamStatusRunStats {
   channelFailures: number;
   timeoutSkipped: number;
@@ -82,7 +82,7 @@ export interface LiveStreamInfo {
   startedAt: Date;
 }
 
-/** YL：createStreamSession 結果，呼叫端據此計數（見 handleLiveChannel）。 */
+/** createStreamSession 結果，呼叫端據此計數（見 handleLiveChannel）。 */
 export type CreateSessionOutcome = "created" | "reopened" | "alreadyOpen" | "aborted";
 
 /** XC 拆分：逐頻道處理共用狀態，result/runStats 一律就地修改（並行計數）。 */

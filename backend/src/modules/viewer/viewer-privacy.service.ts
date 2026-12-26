@@ -1,5 +1,5 @@
 /**
- * Viewer Privacy Service（WG / ZX，ARC-1）
+ * Viewer Privacy Service
  * 同意設定/接受/暫停收集的「設定＋稽核同 tx」交易與資料統計查詢，
  * 自 viewer-privacy.controller 移出。不併入 privacyConsentService：
  * 既有測試整支 mock 它，新方法會是 undefined。IP/UA 由 controller 傳入。
@@ -107,7 +107,7 @@ export interface ViewerDataSummary {
 }
 
 /**
- * 資料統計（第 6 輪審查 ZX 自 viewer-privacy.controller 移入）。
+ * 資料統計。
  * 五支查詢維持循序逐字搬移：第一支失敗後面的不發出（短路與連線池
  * 壓力為現行行為），不改 Promise.all、不加 tx（快照一致性與平行化
  * 列殘餘）。回傳即 response shape（先例 getViewerMessageStats），

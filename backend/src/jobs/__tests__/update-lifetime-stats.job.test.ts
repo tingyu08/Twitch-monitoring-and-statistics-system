@@ -40,7 +40,7 @@ jest.mock("../../utils/logger", () => ({
 }));
 
 jest.mock("../../services/lifetime-stats-aggregator.service", () => ({
-  // 第 6 輪審查 BU：視窗起點用真的實作，job 與 aggregator 共用同一定義
+  // 視窗起點用真的實作，job 與 aggregator 共用同一定義
   getActiveDaysWindowStarts: jest.requireActual("../../services/lifetime-stats-aggregator.service")
     .getActiveDaysWindowStarts,
   lifetimeStatsAggregator: {
@@ -56,7 +56,7 @@ jest.mock("../../services/viewer-summary-refresh.service", () => ({
 jest.mock("../../services/summary-refresh-queue.service", () => ({
   queueViewerSummaryRefresh: jest.fn(),
 }));
-// WI：update-lifetime side-effect import wiring 註冊 handler；測試 mock 掉
+// update-lifetime side-effect import wiring 註冊 handler；測試 mock 掉
 // 避免真 wiring 載入（viewer 已 mock，但註冊會污染佇列 mock 斷言）
 jest.mock("../summary-refresh-wiring", () => ({}));
 
@@ -105,7 +105,7 @@ describe("update-lifetime-stats.job", () => {
     ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
     ((prisma as any).viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValue([]);
     ((prisma as any).$queryRaw as jest.Mock).mockResolvedValue([]);
-    // 第 6 輪審查 WS：預設檢查點在 24 小時前（正常日，不觸發 backfill 查詢）。
+    // 預設檢查點在 24 小時前（正常日，不觸發 backfill 查詢）。
     // 不可預設缺失：缺失會回看 4 天發 backfill 查詢，弄壞斷言 findMany 次數的測試。
     ((prisma as any).systemSetting.findUnique as jest.Mock).mockResolvedValue({
       value: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
@@ -166,7 +166,7 @@ describe("update-lifetime-stats.job", () => {
       const first = runLifetimeStatsUpdate(false);
 
       // Second call should detect isRunning=true and return immediately
-      // YG：回傳 skipped 供離線腳本對映 exit code
+      // 回傳 skipped 供離線腳本對映 exit code
       await expect(run(false)).resolves.toMatchObject({ outcome: "skipped" });
 
       // findMany was only called once (from the first, still-running call)
@@ -261,7 +261,7 @@ describe("update-lifetime-stats.job", () => {
         "Lifetime Stats 更新失敗:",
         expect.any(Error)
       );
-      // WV：配對 2 成功 1 失敗整輪 partial
+      // 配對 2 成功 1 失敗整輪 partial
       expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
       expect(jobEntry("update-lifetime-stats")?.lastSucceeded).toBe(2);
       expect(jobEntry("update-lifetime-stats")?.lastFailed).toBe(1);
@@ -284,7 +284,7 @@ describe("update-lifetime-stats.job", () => {
       expect((prisma.viewerChannelMessageDailyAgg as any).groupBy).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 DU：streak 將斷改看最後活動日（daily_stats ∪ message_daily_aggs），
+    // streak 將斷改看最後活動日（daily_stats ∪ message_daily_aggs），
     // 不看 lastWatchedAt（CJ 後只計觀看日，純聊天 streak 會被誤判）
     it("detects breaking streaks by last activity date, not lastWatchedAt", async () => {
       await run(false);
@@ -306,7 +306,7 @@ describe("update-lifetime-stats.job", () => {
       expect(dates).toContain(yesterdayUtc);
     });
 
-    // 第 6 輪審查 BU：視窗含今天剛好 30/90 天（今天 UTC 午夜 -29/-89 天），不是 31/91
+    // 視窗含今天剛好 30/90 天（今天 UTC 午夜 -29/-89 天），不是 31/91
     it("uses 30/90-day windows (-29d/-89d) in the activeDays mismatch query", async () => {
       await run(false);
 
@@ -324,7 +324,7 @@ describe("update-lifetime-stats.job", () => {
       expect(dates.map((d) => d.getTime())).not.toContain(todayUtc - 90 * dayMs);
     });
 
-    // 第 6 輪審查 EZ：stale 查詢加 LIMIT 封頂載入量，命中上限要 warn
+    // stale 查詢加 LIMIT 封頂載入量，命中上限要 warn
     it("caps the stale query with LIMIT 20000 after ORDER BY", async () => {
       await run(false);
 
@@ -425,7 +425,7 @@ describe("update-lifetime-stats.job", () => {
       expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(4);
     });
 
-    // 第 6 輪審查 DO：超過 TARGET_FLUSH_SIZE（5000）後，collector 仍寫同一個 Set，
+    // 超過 TARGET_FLUSH_SIZE（5000）後，collector 仍寫同一個 Set，
     // flush 之後收集到的配對不可被丟掉
     it("processes every pair when targets exceed the flush size", async () => {
       const dailyPages = [
@@ -623,7 +623,7 @@ describe("update-lifetime-stats.job", () => {
     });
   });
 
-  // 第 6 輪審查 CK：排名/摘要刷新改 allSettled，失敗摘要交給 pending 佇列重試
+  // 排名/摘要刷新改 allSettled，失敗摘要交給 pending 佇列重試
   describe("ranking and summary refresh failures (review-r6-CK)", () => {
     const rows = [
       { id: "1", viewerId: "vA", channelId: "ch1" },
@@ -648,7 +648,7 @@ describe("update-lifetime-stats.job", () => {
         expect.stringContaining("Ranking 本批 1/2")
       );
       expect(logger.error).not.toHaveBeenCalled();
-      // WV：只有排名失敗也 partial（incomplete，不混配對單位）
+      // 只有排名失敗也 partial（incomplete，不混配對單位）
       expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
       expect(jobEntry("update-lifetime-stats")?.lastFailed).toBe(0);
     });
@@ -688,7 +688,7 @@ describe("update-lifetime-stats.job", () => {
         expect.stringContaining("摘要刷新本批 1/2")
       );
       expect(logger.error).not.toHaveBeenCalled();
-      // XU：只有摘要失敗也降 partial（rankingOrSummaryFailed 單獨成立，
+      // 只有摘要失敗也降 partial（rankingOrSummaryFailed 單獨成立，
       // 不混配對 failed 單位）
       expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("partial");
       expect(jobEntry("update-lifetime-stats")?.lastFailed).toBe(0);
@@ -696,7 +696,7 @@ describe("update-lifetime-stats.job", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 完成檢查點（review-r6-WS）
+  // 完成檢查點
   // -------------------------------------------------------------------------
   describe("completion checkpoint (review-r6-WS)", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
@@ -997,7 +997,7 @@ describe("update-lifetime-stats.job", () => {
       setCheckpoint(new Date(START.getTime() - 24 * HOUR).toISOString());
       upsert().mockRejectedValueOnce(new Error("DB down"));
 
-      // YG：不拋錯，但 outcome=incomplete（檢查點寫入失敗）
+      // 不拋錯，但 outcome=incomplete（檢查點寫入失敗）
       await expect(run(false)).resolves.toMatchObject({ outcome: "incomplete" });
 
       expect(logger.error).toHaveBeenCalledWith(
@@ -1041,7 +1041,7 @@ describe("update-lifetime-stats.job", () => {
       expect(jobEntry("update-lifetime-stats")?.lastOutcome).toBe("failure");
     });
 
-    // XK 拆分護欄：fullUpdate 成功與拋錯都不記 job-status（WV）。
+    // XK 拆分護欄：fullUpdate 成功與拋錯都不記 job-status。
     it("full update records no job-status on success or error (XK guard)", async () => {
       jest.setSystemTime(START);
       dailyFindMany().mockResolvedValueOnce([{ id: "1", viewerId: "v1", channelId: "ch1" }]);
@@ -1068,7 +1068,7 @@ describe("update-lifetime-stats.job", () => {
   });
 
   // -------------------------------------------------------------------------
-  // XK 拆分殘餘護欄（review-r6-XU）
+  // XK 拆分殘餘護欄
   // -------------------------------------------------------------------------
   describe("XK split residual guards (review-r6-XU)", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
@@ -1261,7 +1261,7 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      // AEK：逐配對檢查時限，第一組就推過預算，其餘跳過（原批次屏障跑滿 50）
+      // 逐配對檢查時限，第一組就推過預算，其餘跳過（原批次屏障跑滿 50）
       expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(1);
       expect(upsert()).toHaveBeenCalledTimes(1);
       expect(logger.warn).toHaveBeenCalledWith(
@@ -1364,7 +1364,7 @@ describe("update-lifetime-stats.job", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 摘要刷新逾時剩餘觀眾排入重試佇列（review-r6-YB，XU 殘餘）
+  // 摘要刷新逾時剩餘觀眾排入重試佇列
   // -------------------------------------------------------------------------
   describe("summary refresh timeout remainder queueing (review-r6-YB)", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
@@ -1439,7 +1439,7 @@ describe("update-lifetime-stats.job", () => {
       });
     });
 
-    // XU 殘餘：stale-only 排名逾時截斷不擋推進。用 50 fresh + 1 stale
+    // 殘餘：stale-only 排名逾時截斷不擋推進。用 50 fresh + 1 stale
     // （各自不同頻道）才能殺掉漏 slice(i) 的 some() 變異（純 stale 時
     // 整個 channelArray 都不是 changed，漏 slice 也假綠）。排名逾時
     // 同時使摘要 i=0 全排，含 stale-only 觀眾。
@@ -1552,7 +1552,7 @@ describe("update-lifetime-stats.job", () => {
   });
 
   // -------------------------------------------------------------------------
-  // 全量不受時限 + outcome 回傳（review-r6-YG，YB 殘餘）
+  // 全量不受時限 + outcome 回傳
   // -------------------------------------------------------------------------
   describe("full update unlimited runtime and outcome (review-r6-YG)", () => {
     const START = new Date("2026-12-25T02:00:00.000Z");
@@ -1697,7 +1697,7 @@ describe("update-lifetime-stats.job", () => {
       expect(queueMock()).not.toHaveBeenCalled();
     });
 
-    // YN（YG 殘餘）：排名 UPDATE 已在 aggregator 內包 retry（UZ），
+    // 排名 UPDATE 已在 aggregator 內包 retry，
     // job 層不另包——巢狀最壞 16 次嘗試/頻道。暫時性排名失敗只
     // 呼叫一次、以 incomplete 回報（全量 exit 1 重跑、增量擋檢查點）。
     it.each([true, false])(
@@ -1716,7 +1716,7 @@ describe("update-lifetime-stats.job", () => {
       }
     );
 
-    // YN：processedPairs 跨 flush/跨來源去重（此前無覆蓋：flush 測試
+    // processedPairs 跨 flush/跨來源去重（此前無覆蓋：flush 測試
     // 全不重複、去重測試跑增量）。daily 三頁各 2000 觸發 flush
     // （滿 5000 清空 targets），第 4 頁混入第 1、2 頁已 flush 的
     // 配對，message 頁混入第 2 頁配對＋1 組新配對；重複組必須取自

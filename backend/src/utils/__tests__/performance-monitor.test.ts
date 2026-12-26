@@ -347,7 +347,7 @@ describe("PerformanceMonitor", () => {
     expect(logger.error).toHaveBeenCalledWith("PERFORMANCE", "e", 4);
   });
 
-  // AEJ（#9/#64）：錯誤率、statusClasses、cumulative 彙總
+  // 錯誤率、statusClasses、cumulative 彙總
   it("aggregates error rate, status classes and cumulative stats", () => {
     const m = new PerformanceMonitor({ enableLogging: false, maxMetricsHistory: 2 });
     const rec = (statusCode: number, duration: number, path = "/a") =>

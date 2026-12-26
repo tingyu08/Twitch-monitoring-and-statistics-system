@@ -88,7 +88,7 @@ async function handlePendingTransition(
       startedAt: pendingStartedAt,
     })
   ) {
-    // YL：已被 cleanup 等其他路徑結束時 ended=false，不可計入
+    // 已被 cleanup 等其他路徑結束時 ended=false，不可計入
     if (await endStreamSessionJob(activeSession, pendingStartedAt, channel)) {
       result.endedSessions++;
     }
@@ -104,7 +104,7 @@ async function handleLiveChannel(
   ctx: ChannelProcessContext
 ): Promise<void> {
   const { result, runStats } = ctx;
-  // YL：建 session 結果決定計數——停用中止不計 online/newSessions
+  // 建 session 結果決定計數——停用中止不計 online/newSessions
   // （online 是「監控中且開播」，已停用下一輪連 checked 都不進），
   // 重開舊場計 reopenedSessions、沿用仍開著的只計 online。
   const applyCreateOutcome = (outcome: CreateSessionOutcome): boolean => {
@@ -158,7 +158,7 @@ async function handleOfflineSession(
   // 快照可能已過期（寫入佇列等待期間頻道重開台，EventSub /
   // update-live-status 已把 DB 改成直播中）。動作前重查，與快照
   // 不同才算重開台；未變（仍是舊場 isLive）照常結束，避免永遠關不掉。
-  // YL：唯讀查詢加逾時，永不返回時只讓本頻道計 failure，
+  // 唯讀查詢加逾時，永不返回時只讓本頻道計 failure，
   // 不卡住整輪 isRunning（被放棄的讀取之後不會寫入）。
   const current = await withTimeout(
     prisma.channel.findUnique({

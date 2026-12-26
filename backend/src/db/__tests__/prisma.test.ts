@@ -151,7 +151,7 @@ describe("db/prisma warmup 與 keep-alive（M8）", () => {
   });
 
   it("warmupConnection logs error when session TimeZone is not UTC", async () => {
-    // 第 3 輪審查 L7：啟動時的哨兵——raw SQL 的 ::timestamptz / CURRENT_TIMESTAMP
+    // L7：啟動時的哨兵——raw SQL 的 ::timestamptz / CURRENT_TIMESTAMP
     // 依賴 session TimeZone，不是 UTC 時寫 error log，但預熱本身仍算成功。
     mockPrismaClient.$queryRaw
       .mockResolvedValueOnce([{ ping: 1 }])
@@ -167,7 +167,7 @@ describe("db/prisma warmup 與 keep-alive（M8）", () => {
   });
 
   it("時區查詢永不返回時 warmup 5 秒逾時跳過、不重試，晚到非 UTC 仍記 error（YZ）", async () => {
-    // YZ：checkSessionTimeZone 原本無逾時，卡住時 warmupPromise
+    // checkSessionTimeZone 原本無逾時，卡住時 warmupPromise
     // 永不清除，keep-alive ping 失敗翻回未就緒後每輪 warmup 都接
     // 同一個卡死的 promise。逾時須就地 catch：漏接會被當 ping
     // 失敗重試（maxRetries=2 時 queryRaw 會超過 2 次）甚至回 false。
@@ -185,7 +185,7 @@ describe("db/prisma warmup 與 keep-alive（M8）", () => {
     await jest.advanceTimersByTimeAsync(5000);
     await expect(warmedPromise).resolves.toBe(true);
     expect(mod.isConnectionReady()).toBe(true);
-    // ADP：ping + 時區檢查 + job 池預熱 ping 共 3 次（無重試）
+    // ping + 時區檢查 + job 池預熱 ping 共 3 次（無重試）
     expect(mockPrismaClient.$queryRaw).toHaveBeenCalledTimes(3);
 
     // 被放棄的檢查晚到完成：非 UTC 仍要記 error log（包整個函式

@@ -1,4 +1,4 @@
-// 第 6 輪審查 EX：統計端點的日期參數驗證共用工具。
+// 統計端點的日期參數驗證共用工具。
 // 原 isValidIsoDate 只在 streamer-stats.controller 內，viewer 端三個端點
 // 只做 isNaN 檢查，負年份/超大年份等 JS 可解析的 ISO 擴充年份會一路
 // 進到 Prisma/PostgreSQL 或 toISOString() 拋 RangeError，client 錯誤變 500。

@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 UB：CSP 純函式測試（e2e 只看得到 dev header，production 字串在此驗）。
+ * CSP 純函式測試（e2e 只看得到 dev header，production 字串在此驗）。
  */
 const { buildCsp, buildReportOnlyCsp, buildSecurityHeaders } = require("../../../csp.js") as {
   buildCsp: (opts: { isDev?: boolean; backendUrl?: string | null; gaId?: string | null }) => string;
@@ -40,7 +40,7 @@ describe("buildCsp (UB)", () => {
     expect(d.get("base-uri")).toEqual(["'self'"]);
   });
 
-  // 第 6 輪審查 WB（SEC-1）：nonce 未上之前先擋 inline event handler 與 media；
+  // nonce 未上之前先擋 inline event handler 與 media；
   // 有無 GA、dev/production 都要有（dev HMR 也不用 inline handler）
   it("WB：script-src-attr/media-src 全擋，各變體一致", () => {
     for (const opts of [{}, { gaId: "G-TEST" }, { isDev: true }]) {
@@ -50,7 +50,7 @@ describe("buildCsp (UB)", () => {
     }
   });
 
-  // 第 6 輪審查 ABF：img-src 精確鎖定。外部圖片直連（<img>/backgroundImage/
+  // img-src 精確鎖定。外部圖片直連（<img>/backgroundImage/
   // unoptimized）靠這條 CSP 在開發時就壞掉現形，image-hosts 偵測器才可
   // 不重複擋那些路徑；有人把圖片 CDN 加進 img-src 必須先重新盤點。
   it("ABF：img-src 無 GA 時恰為 self+data，有 GA 只多 Google 兩 host", () => {
@@ -83,7 +83,7 @@ describe("buildCsp (UB)", () => {
   });
 });
 
-// 第 6 輪審查 WR（SEC-1）：nonce + strict-dynamic 的 Report-Only 版
+// nonce + strict-dynamic 的 Report-Only 版
 describe("buildReportOnlyCsp (WR)", () => {
   const nonce = "dGVzdC1ub25jZS0xMjM0NTY3OA==";
 
@@ -108,7 +108,7 @@ describe("buildReportOnlyCsp (WR)", () => {
     ]) {
       const enforced = directives(buildCsp(opts));
       const reportOnly = directives(buildReportOnlyCsp({ nonce, ...opts }));
-      // AEY（#22）：Report-Only 多 report-uri 收集端點，強制版不加
+      // Report-Only 多 report-uri 收集端點，強制版不加
       expect([...reportOnly.keys()]).toEqual([...enforced.keys(), "report-uri"]);
       expect(reportOnly.get("report-uri")).toEqual(["/api/csp-report"]);
       for (const [name, values] of enforced) {
@@ -146,7 +146,7 @@ describe("buildReportOnlyCsp (WR)", () => {
   });
 });
 
-// 第 6 輪審查 VR（SEC-8）：next.config 全站標頭清單
+// next.config 全站標頭清單
 describe("buildSecurityHeaders (VR)", () => {
   it("含 nosniff / Referrer-Policy / Permissions-Policy 與既有標頭", () => {
     const headers = buildSecurityHeaders({ backendUrl: "https://api.example.com" });
@@ -162,7 +162,7 @@ describe("buildSecurityHeaders (VR)", () => {
     for (const feature of ["camera", "microphone", "geolocation", "payment", "usb"]) {
       expect(permissions).toContain(`${feature}=()`);
     }
-    // WR：Report-Only 由 proxy 每請求產生，不在靜態清單
+    // Report-Only 由 proxy 每請求產生，不在靜態清單
     expect(byKey.has("Content-Security-Policy-Report-Only")).toBe(false);
     // 標頭 key 不重複（重複時 Next 只送一份，會默默蓋掉）
     expect(new Set(headers.map((h) => h.key)).size).toBe(headers.length);

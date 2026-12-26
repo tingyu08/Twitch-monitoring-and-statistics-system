@@ -6,7 +6,7 @@ const HOME_URL_PATTERN = /\/(?:zh-TW|en)?\/?$/;
 const LOGIN_BUTTON_NAME = /前往登入|登入|log\s?in|sign\s?in|twitch/i;
 
 /**
- * AEO（rescore-2 #51）：所有 API mock 綁 OpenAPI 合約型別
+ * 所有 API mock 綁 OpenAPI 合約型別
  * （components["schemas"]，不用前端別名——別名多了 socket 專用
  * 選填欄位會放行合約外內容）。satisfies 擋缺必填與直接寫出的
  * 多餘欄位；後端改合約、重新產生 openapi-types 後，這裡編譯期
@@ -104,7 +104,7 @@ const streamerDashboardBootstrap = {
 
 test.describe("Viewer Authentication Flow", () => {
   test.beforeEach(async ({ page }) => {
-    // 第 6 輪審查 UJ：CI 後端是假網址，未 mock /api/auth/me 會 proxy 500、
+    // CI 後端是假網址，未 mock /api/auth/me 會 proxy 500、
     // 首頁不顯示登入鈕。先 mock 401 再進首頁。
     await page.route("**/api/auth/me", async (route) => {
       await route.fulfill({
@@ -281,7 +281,7 @@ test.describe("Viewer Dashboard", () => {
     // Wait for channels to load
     await expect(page.getByText("已追蹤的頻道")).toBeVisible({ timeout: 5000 });
 
-    // AEO（rescore-2 #49）：先正向確認頻道真的出現，否則清單壞掉
+    // 先正向確認頻道真的出現，否則清單壞掉
     // 時「搜尋後消失」也會假綠。用 heading exact 避免同時命中
     // 卡片上的 @shroud（getByText 子字串比對會 strict mode 錯誤）。
     const shroudHeading = page.getByRole("heading", { name: "Shroud", exact: true });
@@ -390,7 +390,7 @@ test.describe("Dashboard Switch Feature", () => {
   test("streamer with viewer access can switch from viewer to streamer dashboard", async ({
     page,
   }) => {
-    // AEO（rescore-2 #51）：舊版用 viewer 身分，實況主頁 gate 判身分
+    // 舊版用 viewer 身分，實況主頁 gate 判身分
     // 不符根本不抓資料，四個 streamer mock 從沒被請求、只驗到網址。
     // 改用帶 viewerId 的 streamer 身分（統一登入可進兩邊），mock
     // bootstrap 端點並斷言實況主儀表板內容真的渲染。

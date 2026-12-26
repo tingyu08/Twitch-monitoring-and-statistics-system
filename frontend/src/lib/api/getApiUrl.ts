@@ -4,7 +4,7 @@
  * 在開發環境中，直接連接後端以避免 Next.js rewrites 的效能問題
  * 在生產環境中，使用相對路徑讓 Next.js rewrites 處理 CORS
  *
- * AER（#61）：位址解析統一走 lib/backend-url（順序與 socket/server
+ * 位址解析統一走 lib/backend-url（順序與 socket/server
  * 一致）；dev fallback 統一 http://localhost:4000（原 127.0.0.1
  * 跨站不帶 SameSite=Lax cookie，localhost 才帶）。
  */

@@ -2,17 +2,17 @@ import { httpClient } from "./httpClient";
 import { isRecord, isRecordArray } from "./response-guards";
 import type { components } from "./openapi-types";
 
-// React Grid Layout 項目（第 6 輪審查 VJ / TYP-3：不再用 any[]）。
-// WE/TYP-2：後端只存 i/x/y/w/h/minW/maxW/minH/maxH；ABY 起路由與
+// React Grid Layout 項目。
+// 後端只存 i/x/y/w/h/minW/maxW/minH/maxH；ABY 起路由與
 // service schema 皆不宣告 static/isDraggable/isResizable，送出即剝掉。
-// WU：型別改由 openapi.yaml 產生（見 streamer.ts 慣例）。
+// 型別改由 openapi.yaml 產生（見 streamer.ts 慣例）。
 type Schemas = components["schemas"];
 
 export type DashboardLayoutItem = Schemas["DashboardLayoutItem"];
 
 export type DashboardLayout = DashboardLayoutItem[];
 
-/** ZQ（TYP-4）：layout 必須是陣列或 null，形狀錯誤以前 data.layout 為 undefined 靜默當無佈局。 */
+/** layout 必須是陣列或 null，形狀錯誤以前 data.layout 為 undefined 靜默當無佈局。 */
 export function isDashboardLayoutResponse(
   data: unknown
 ): data is Schemas["DashboardLayoutResponse"] {

@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 ABM（ABI 殘餘）：三 hook 共用同一則 settings message，
+ * 三 hook 共用同一則 settings message，
  * 各自的清訊息 timer 不得清掉後來設的訊息（跨 hook 與同文案連發）。
  * 以真 useState 組三 hook（比照 page.tsx），斷言當前 message 值。
  */

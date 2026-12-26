@@ -14,7 +14,7 @@ export interface JWTPayload {
   consentedAt?: string | null;
   consentVersion?: number | null;
   tokenVersion?: number; // 用於 Token 失效機制
-  // 第 6 輪審查 WF（SEC-2）：僅 refresh token 帶。fid = refresh_token_families.id，
+  // 僅 refresh token 帶。fid = refresh_token_families.id，
   // gen = 代次（每次換發 +1，等同 jti 的唯一性；簽章保護不可偽造）。
   // access token 不帶，避免把 family 資訊擴散到每個請求。
   fid?: string;
@@ -39,7 +39,7 @@ export interface ExtensionJWTPayload {
 
 const ACCESS_EXPIRES_IN = "1h"; // Story 2.1 要求
 const REFRESH_EXPIRES_IN = "7d";
-// 第 1 輪審查次要項目：extension token 原本只有 1 小時，dashboard 關掉 1 小時
+// 次要項目：extension token 原本只有 1 小時，dashboard 關掉 1 小時
 // 後 background 拿 401、清掉 token、追蹤就停了。改成 7 天，剛好等於
 // REFRESH_EXPIRES_IN——extension token 的壽命不該超過使用者 session 的壽命。
 // 撤銷機制不受影響：登出或刪帳號會讓 tokenVersion +1，middleware 驗證時會擋掉。
@@ -81,7 +81,7 @@ export function verifyRefreshToken(token: string): JWTPayload | null {
 }
 
 /**
- * 第 5 輪審查 AN：限流 key 專用。簽章有效但已過期的 token 仍用 viewer
+ * 限流 key 專用。簽章有效但已過期的 token 仍用 viewer
  * session 當 key，避免過期使用者掉進 Vercel 共用 egress IP bucket 拿到
  * 429 而非 401、refresh 永遠不觸發。過期超過 7 天不接受，避免拿一堆
  * 舊 token 換獨立 bucket 繞過 IP 限制。不可用於授權判斷。
@@ -127,7 +127,7 @@ export function verifyExtensionToken(token: string): ExtensionJWTPayload | null 
   }
 }
 
-// 第 2 輪審查 H1：WebSocket 專用短效 token。前端 socket 直接連後端、
+// H1：WebSocket 專用短效 token。前端 socket 直接連後端、
 // HttpOnly cookie 到不了 handshake，所以用 token auth；效期只有 60 秒，
 // 因為每次（重）連線都會重新取一個新的，靜態 token 放著不用也會過期。
 export interface SocketJWTPayload {

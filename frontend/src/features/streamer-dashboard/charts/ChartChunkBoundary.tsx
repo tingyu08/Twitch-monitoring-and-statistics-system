@@ -1,6 +1,6 @@
 "use client";
 
-// 第 6 輪審查 ABX：dynamic 圖表的局部錯誤卡與包裝 HOC。不放
+// dynamic 圖表的局部錯誤卡與包裝 HOC。不放
 // ChartStates.tsx：streamer 測試以明列 export 的 factory mock 該檔，
 // 新 export 會是 undefined；且 ChartStates 無 "use client"。
 // 文案只用既有 key（messages/*.json 本批平行批次在動，不加新 key）：

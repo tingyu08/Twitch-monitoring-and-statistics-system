@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 
 import { ChannelSearchHeader } from "../ChannelSearchHeader";
 
-// ACH：placeholder purple-400/dark:purple-300/50（2.6/2.3:1）、計數
+// placeholder purple-400/dark:purple-300/50（2.6/2.3:1）、計數
 // purple-600/60（約 2.9:1）未達 AA，鎖加深後 token
 describe("ChannelSearchHeader 對比 token（ACH）", () => {
   it("placeholder 與計數淺/深 token 達 AA 階", () => {
@@ -26,7 +26,7 @@ describe("ChannelSearchHeader 對比 token（ACH）", () => {
     expect(icon).toHaveClass("text-purple-600", "dark:text-purple-300");
   });
 
-  // ADC：無資料傳 null 隱藏計數（首載等待/失敗不顯示 0 個頻道）
+  // 無資料傳 null 隱藏計數（首載等待/失敗不顯示 0 個頻道）
   it("filteredCount null 時不顯示計數 (ADC)", () => {
     render(
       <ChannelSearchHeader

@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WX（ERR-3）：eslint.config.mjs 的 no-restricted-syntax 規則禁止
+ * eslint.config.mjs 的 no-restricted-syntax 規則禁止
  * JSON 錯誤回應 { error } 不帶 code、限流 message 不帶 code（統一格式見
  * utils/error-response.ts）。CI 的 `npm run lint` 靠這條規則擋回歸；
  * 這裡確認 selector 真的會觸發、也不誤擋合法寫法（比照 log-pii-lint）。

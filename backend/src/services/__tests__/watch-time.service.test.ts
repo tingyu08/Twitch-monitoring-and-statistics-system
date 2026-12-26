@@ -20,11 +20,11 @@ import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { updateViewerWatchTime, __watchTimeTestables } from "../watch-time.service";
 
-// 第 2 輪審查 H2：實作改走 $transaction + raw upsert（WHERE source <> 'extension'）。
+// H2：實作改走 $transaction + raw upsert（WHERE source <> 'extension'）。
 // 用一個 spy 記錄每次 upsert 的 watchSeconds/messageCount，讓既有的斷言形狀不變。
 const upsertSpy = jest.fn();
 
-// WH（PERF-8）：訊息改由 DB 端 window function 分段回傳。測試以逐則
+// 訊息改由 DB 端 window function 分段回傳。測試以逐則
 // timestamp 描述案例、由 mockMessageSegments 用獨立的間隔邏輯轉成段列
 // （相鄰間隔 >10 分鐘切段），SQL 本身的分段語意由 pg 整合測試驗證。
 interface SegmentRow {
@@ -58,9 +58,9 @@ function segmentQueryCalls(): unknown[][] {
 
 function setupTxMock(eligible = true) {
   const txMock = {
-    // 第 6 輪審查 GB：讀取搬進 tx，tx client 委派同一組 mock
+    // 讀取搬進 tx，tx client 委派同一組 mock
     streamSession: prisma.streamSession,
-    // UO：虛擬場次補償讀 channel live 狀態，預設非直播
+    // 虛擬場次補償讀 channel live 狀態，預設非直播
     channel: { findUnique: jest.fn().mockResolvedValue(null) },
     viewerMessageClearMarker: { findFirst: jest.fn().mockResolvedValue(null) },
     viewerChannelDailyStat: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -109,7 +109,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     setupTxMock();
   });
 
-  // VB：暫時性 DB 錯誤往上拋（呼叫端不消耗次數上限），非暫時性回 false
+  // 暫時性 DB 錯誤往上拋（呼叫端不消耗次數上限），非暫時性回 false
   it("rethrows transient DB errors but returns false otherwise (VB)", async () => {
     const transient = Object.assign(new Error("can't reach database server"), { code: "P1001" });
     (prisma.$transaction as jest.Mock).mockRejectedValueOnce(transient);
@@ -170,7 +170,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     );
   });
 
-  // SJ：SC 有清除標記時 upsert 走 GREATEST 保留既有時數
+  // SC 有清除標記時 upsert 走 GREATEST 保留既有時數
   it("uses GREATEST when a clear marker exists today (SJ)", async () => {
     const txMock = setupTxMock();
     txMock.viewerMessageClearMarker.findFirst.mockResolvedValue({ id: "marker-1" });
@@ -188,7 +188,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(sqlText).toContain("GREATEST");
   });
 
-  // VE（#679）：下修同步分支原本 mock 恆回 null 從未執行。prevDaily 為
+  // 下修同步分支原本 mock 恆回 null 從未執行。prevDaily 為
   // 非 extension 且新秒數較小時，lifetime 與摘要都要以 daily 總和重算；
   // 有清除標記時不得下修（GREATEST 保留），WN 起改為只升不降同步。
   it("syncs lifetime and summary down when recalculation lowers daily (VE)", async () => {
@@ -226,7 +226,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(sqlText).toContain("FLOOR(SUM(");
     expect(sqlText).toContain("/ 60)::integer FROM viewer_channel_daily_stats");
 
-    // WN（ARC-11，方案 C-1）：清除標記時不精確覆寫下修，但做只升
+    // 清除標記時不精確覆寫下修，但做只升
     // 不降同步（col < minutes 才寫），讓 lifetime 跟上 daily 保留值。
     const clearSqlText = await setupDownward(true);
     expect(clearSqlText).toContain("viewer_channel_lifetime_stats");
@@ -235,7 +235,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(clearSqlText).not.toContain("= COALESCE((");
   });
 
-  // WN（ARC-11，方案 C-1/C-3）：上修（與 prevDaily 不存在）同 tx
+  // 上修（與 prevDaily 不存在）同 tx
   // 只升同步 lifetime/summary，不等每日 job；重算待辦同 tx 刪除。
   it("syncs lifetime and summary up on upward recalculation and deletes queue row (WN)", async () => {
     const setupUpward = async (prevWatchSeconds: number | null) => {
@@ -275,7 +275,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     }
   });
 
-  // WN（C-3）：不合資格提早 return 前也要刪待辦，否則補撈無限重排
+  // 不合資格提早 return 前也要刪待辦，否則補撈無限重排
   it("deletes queue row even when viewer is ineligible (WN)", async () => {
     const txMock = setupTxMock(false);
     await expect(
@@ -288,7 +288,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(sqlText).not.toContain("INSERT INTO viewer_channel_daily_stats");
   });
 
-  // XH：拆分重構的順序護欄。WN 的 DELETE 位置（advisory lock →
+  // 拆分重構的順序護欄。WN 的 DELETE 位置（advisory lock →
   // FOR SHARE 資格 → DELETE 待辦 → 提早 return 判斷）移錯會與刪帳
   // tx 死鎖或讓待辦被補撈無限重排，只驗存在擋不住，須驗呼叫順序。
   it("runs lock, eligibility, queue delete and writes in order (XH)", async () => {
@@ -348,7 +348,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     ]);
   });
 
-  // XH：下修判斷用捨入後秒數且嚴格小於。同值（1500）與捨入前
+  // 下修判斷用捨入後秒數且嚴格小於。同值（1500）與捨入前
   // 1499.6（捨入後 1500）都不得走精確覆寫下修，否則 lifetime 被拉低。
   it("does not revise down when rounded seconds equal prevDaily (XH)", async () => {
     const setupEqual = async (firstMessage: string) => {
@@ -377,7 +377,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     }
   });
 
-  // UO：同日第二場 session 尚未建立（stream-status 每 5 分鐘）但
+  // 同日第二場 session 尚未建立（stream-status 每 5 分鐘）但
   // channel 已標記直播中時，補虛擬場次，留言不再被上一場截成 0 秒
   it("uses virtual session for live stream without session row yet (UO)", async () => {
     const txMock = setupTxMock();
@@ -463,7 +463,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     );
   });
 
-  // 第 6 輪審查 BU：錯誤仍不往外丟，但回 false 讓呼叫端的 failed 計數是真的
+  // 錯誤仍不往外丟，但回 false 讓呼叫端的 failed 計數是真的
   it("handles query failures without throwing and reports failure", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockRejectedValue(new Error("db down"));
 
@@ -711,7 +711,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("does not double-count overlap when the message gap is 10-15 minutes (BM N1)", async () => {
-    // 第 6 輪審查 BM：舊算法第一段 09:55->10:10，第二段 10:07->10:22，
+    // 舊算法第一段 09:55->10:10，第二段 10:07->10:22，
     // 10:07~10:10 重疊被算兩次（1800 秒）。修正後第二段起點取前段終點 10:10。
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
       {
@@ -782,7 +782,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("does not overwrite extension-sourced rows (H2)", async () => {
-    // 第 2 輪審查 H2：訊息推算是估算值，不能覆寫 extension 實測秒數。
+    // H2：訊息推算是估算值，不能覆寫 extension 實測秒數。
     // raw upsert 帶 WHERE source <> 'extension'。
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
       {
@@ -805,7 +805,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(JSON.stringify(upsertCall![0])).toContain(
       "WHERE viewer_channel_daily_stats.source <> 'extension'"
     );
-    // 資格查詢以 FOR SHARE 鎖住 viewer 列（第 2 輪審查 M6 殘留窗口）
+    // 資格查詢以 FOR SHARE 鎖住 viewer 列
     const eligibilityCall = txMock.$queryRaw.mock.calls.find(([sql]) =>
       JSON.stringify(sql).includes("FROM viewers")
     );
@@ -813,7 +813,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(JSON.stringify(eligibilityCall![0])).toContain("FOR SHARE");
   });
 
-  // UW：當日列已是 extension 實測時提早返回，不讀 session 與全部訊息
+  // 當日列已是 extension 實測時提早返回，不讀 session 與全部訊息
   //（舊行為算完整天訊息後 upsert 被 WHERE source <> 'extension' 丟棄）
   it("skips recalculation entirely when the daily row is extension-sourced (UW)", async () => {
     const txMock = setupTxMock();
@@ -849,7 +849,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(upsertSpy).not.toHaveBeenCalled();
   });
 
-  // WH（PERF-8）：段查詢 SQL 形狀——window function 分段、COUNT 轉 integer
+  // 段查詢 SQL 形狀——window function 分段、COUNT 轉 integer
   //（否則 pg 回 BigInt 相加丟錯）、GROUP BY 後 ORDER BY grp 保證段序。
   it("queries message segments with window function instead of all timestamps (WH)", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
@@ -877,7 +877,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     );
   });
 
-  // WH（PERF-8）：段累加與逐則累加等價的性質測試。隨機留言（間隔含 0、
+  // 段累加與逐則累加等價的性質測試。隨機留言（間隔含 0、
   // 恰 10 分鐘、多 1ms、10-15 分鐘重疊區）與隨機場次（含未關閉場），
   // 兩邊秒數必須完全相等（浮點路徑相同，不用近似比對）。
   it("segment accumulation equals per-message accumulation on randomized cases (WH)", () => {

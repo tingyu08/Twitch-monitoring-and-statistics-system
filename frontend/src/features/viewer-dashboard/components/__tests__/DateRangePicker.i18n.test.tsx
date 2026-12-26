@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { DateRangePicker } from "../DateRangePicker";
 import zhMessages from "../../../../../messages/zh-TW.json";
 
-// 第 6 輪審查 ABB：拆 DateRangeTrigger 前補特徵測試。既有兩份測試靠
+// 拆 DateRangeTrigger 前補特徵測試。既有兩份測試靠
 // jest.setup 全域 key mock（BH/BW/CD 回歸證據，不動）；本檔用真 zh-TW
 // 文案代入，namespace/key/插值參數名寫錯直接 throw（比照 AAW）。
 const mockMessages = zhMessages as Record<string, unknown>;
@@ -137,7 +137,7 @@ describe("viewer DateRangePicker (real zh-TW messages)", () => {
     expect(screen.queryByText("已選擇 10 天")).not.toBeInTheDocument();
   });
 
-  // ABP：trigger 宣告 aria-haspopup=dialog，彈出層須有 role=dialog＋名稱，
+  // trigger 宣告 aria-haspopup=dialog，彈出層須有 role=dialog＋名稱，
   // aria-controls 指向彈出層 id；非 modal 不得有 aria-modal。選完範圍後
   // trigger 名稱會變，dialog 名稱須維持 selectRange（不用 labelledby 指 trigger）。
   it("exposes the popup as a named non-modal dialog wired via aria-controls", async () => {
@@ -163,7 +163,7 @@ describe("viewer DateRangePicker (real zh-TW messages)", () => {
     expect(screen.getByRole("dialog", { name: "選擇自訂日期範圍" })).toBeInTheDocument();
   });
 
-  // ABP：清除鈕舊 hover:text-white 淺色白字疊白底消失。toHaveClass 逐
+  // 清除鈕舊 hover:text-white 淺色白字疊白底消失。toHaveClass 逐
   // token 比對，dark:hover:text-white 不會誤判為裸 hover:text-white。
   it("clear button hover stays visible in light mode", async () => {
     const user = userEvent.setup();
@@ -190,7 +190,7 @@ describe("viewer DateRangePicker (real zh-TW messages)", () => {
     expect(screen.queryByText("請選擇開始日期")).not.toBeInTheDocument();
   });
 
-  // ABU：footer hint 深色對比。gray-500 疊深底 #1a1b26 僅約 3.5:1，
+  // footer hint 深色對比。gray-500 疊深底 #1a1b26 僅約 3.5:1，
   // 補 dark:text-gray-400（約 6.6:1）比照清除鈕，淺色維持 gray-500。
   it("footer hint keeps light color and gains a dark-mode contrast color (ABU)", async () => {
     const user = userEvent.setup();
@@ -361,7 +361,7 @@ describe("viewer DateRangePicker focus management (ABU)", () => {
     expect(document.activeElement).not.toBe(trigger);
   });
 
-  // ACA：載入失敗退回以 resetKey 清選取/去重（取代 key 重掛）；active 全程
+  // 載入失敗退回以 resetKey 清選取/去重（取代 key 重掛）；active 全程
   // true 排除 BW effect 代清，pendingRestore 須存活並在 disabled 解除後還原。
   it("resetKey clears selection and dedup while pending restore survives", async () => {
     const user = userEvent.setup();
@@ -406,7 +406,7 @@ describe("viewer DateRangePicker focus management (ABU)", () => {
     expect(document.activeElement).toBe(pickStart);
   });
 
-  // ACI：appliedRange（父層生效範圍）顯示於 trigger 標籤與 aria-label；
+  // appliedRange（父層生效範圍）顯示於 trigger 標籤與 aria-label；
   // 失敗退回清內部選取後不再只顯示「自訂日期」。
   it("shows appliedRange on the trigger when there is no internal selection", () => {
     render(
@@ -434,7 +434,7 @@ describe("viewer DateRangePicker focus management (ABU)", () => {
     expect(trigger).toHaveTextContent("自訂日期");
   });
 
-  // ACI：半選（只點起點）後 Esc 關閉，內部 range={from,to:undefined}
+  // 半選（只點起點）後 Esc 關閉，內部 range={from,to:undefined}
   // 非 nullish，標籤仍須顯示生效範圍而非「自訂日期」。
   it("keeps showing appliedRange after a half selection closed with Escape", async () => {
     const user = userEvent.setup();
@@ -455,7 +455,7 @@ describe("viewer DateRangePicker focus management (ABU)", () => {
     expect(trigger).toHaveTextContent("02/03 - 02/05");
   });
 
-  // ACI：清除只清內部選取、生效範圍不變，標籤顯示 appliedRange
+  // 清除只清內部選取、生效範圍不變，標籤顯示 appliedRange
   it("keeps showing appliedRange after clear", async () => {
     const user = userEvent.setup();
     render(
@@ -473,7 +473,7 @@ describe("viewer DateRangePicker focus management (ABU)", () => {
     expect(trigger).toHaveTextContent("02/03 - 02/05");
   });
 
-  // ACI：內部完整選取優先於 appliedRange（兩段日期不同才驗得出）
+  // 內部完整選取優先於 appliedRange（兩段日期不同才驗得出）
   it("prefers a complete internal selection over appliedRange", async () => {
     const user = userEvent.setup();
     const onRangeSelect = jest.fn();

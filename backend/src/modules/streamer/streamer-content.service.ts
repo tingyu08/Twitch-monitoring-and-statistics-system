@@ -1,4 +1,4 @@
-// ADZ（rescore-2 #1）：影片/剪輯清單與首頁空清單同步，自 streamer.service.ts 拆出。
+// 影片/剪輯清單與首頁空清單同步，自 streamer.service.ts 拆出。
 import { prisma } from "../../db/prisma";
 import { twurpleVideoService } from "../../services/twitch-video.service";
 import { cacheManager } from "../../utils/cache-manager";

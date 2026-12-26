@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 XE/XG：重啟後 stream.online 抑制。
+ * 重啟後 stream.online 抑制。
  *
  * XE 原鎖「熔斷略過不翻 isFirstRun、首輪真跑 notify:false、下一輪
  * notify:true」；XG 指出該旗標仍有缺口：DB 未就緒、groupBy 失敗、

@@ -52,7 +52,7 @@ describe("iso-date（第 6 輪審查 EX）", () => {
       expect(isSupportedStatsYear(new Date("2026-06-01T00:00:00.000Z"))).toBe(true);
       expect(isSupportedStatsYear(new Date("-100000-01-01"))).toBe(false);
       expect(isSupportedStatsYear(new Date("9999-12-31T00:00:00.000Z"))).toBe(false);
-      // AEN（#43 mutation 前置）：邊界年本身須接受，>= 改 > 的突變才殺得掉
+      // 邊界年本身須接受，>= 改 > 的突變才殺得掉
       expect(isSupportedStatsYear(new Date("2000-01-01T00:00:00.000Z"))).toBe(true);
       expect(isSupportedStatsYear(new Date("2100-12-31T00:00:00.000Z"))).toBe(true);
       expect(isSupportedStatsYear(new Date("1999-12-31T00:00:00.000Z"))).toBe(false);

@@ -198,7 +198,7 @@ export function getRedisClient(): Redis | null {
   return redisClient;
 }
 
-// ZE：首次連線總時限。connectTimeout（預設 10 秒）與
+// 首次連線總時限。connectTimeout（預設 10 秒）與
 // commandTimeout 2 秒大致有界，例外是 Redis 卡在 LOADING：
 // ready check 重試間隔有 cap、總時限沒有，connect() 永不返回
 // 會擋住 server 後續 jobs／Twitch／EventSub 排程且 health
@@ -227,7 +227,7 @@ export async function initRedis(): Promise<boolean> {
   const redisUrl = getRedisUrl();
   if (!redisUrl) return false;
 
-  // ZE：總時限逾時後 gaveUp——原流程晚到不再動 redisReady：
+  // 總時限逾時後 gaveUp——原流程晚到不再動 redisReady：
   // ready handler 已翻旗標並 adopt（重複 INCR 會多清一次 L1），
   // 且 ready→close 後 connect 晚到 resolve 不可把已斷線狀態
   // 蓋回 true。不可刪掉流程內的 redisReady = true：connect
@@ -303,7 +303,7 @@ export async function initRedis(): Promise<boolean> {
     }
   })();
 
-  // ZE：redisInitPromise 必須在總時限逾時時 settle，後續呼叫者
+  // redisInitPromise 必須在總時限逾時時 settle，後續呼叫者
   // 不可再 await 卡死的 connect；回 redisReady 現值而非寫死
   // false——逾時當下可能已 ready、只剩 adopt 未完。
   let timeoutHandle: NodeJS.Timeout | undefined;
@@ -421,7 +421,7 @@ export function getRedisCircuitBreakerStats() {
   const now = Date.now();
   return {
     enabled: isRedisEnabled(),
-    // ZE：LOADING 卡住時熔斷器顯示 closed 看似健康，加 ready
+    // LOADING 卡住時熔斷器顯示 closed 看似健康，加 ready
     // 旗標讓 admin 端分辨「已啟用但未就緒」與正常。
     ready: redisReady,
     open: isRedisCircuitOpen(),

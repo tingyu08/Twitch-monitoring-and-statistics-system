@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 
-// 第 6 輪審查 BL/AAL：直接從 ChartStates 引入，勿重建 charts barrel——
+// 直接從 ChartStates 引入，勿重建 charts barrel——
 // barrel 會把所有圖表元件（含 recharts）拉進頁面 chunk，抵銷 dynamic import 拆分。
 import {
   ChartLoading,
@@ -20,12 +20,12 @@ import type {
   ChartRange,
 } from "@/features/streamer-dashboard/hooks/useChartData";
 
-// ABQ：dynamic 圖表補 loading fallback，高度對齊圖表首次 render
+// dynamic 圖表補 loading fallback，高度對齊圖表首次 render
 // （算式見各處），避免 chunk 到達前容器高度 0 的版面跳動（CLS）。
 // 不帶 role=status/aria-busy：同頁多圖同時載入會重複播報同一句，
 // 且 fallback 直接被移除、aria-busy 永遠不會轉 false，語意不成立；
 // 可見載入文字已足夠（與資料載入中的 ChartLoading 同一外觀）。
-// ABX：withChartBoundary 包局部 error boundary（chunk 失敗只掛該圖、
+// withChartBoundary 包局部 error boundary（chunk 失敗只掛該圖、
 // 不整頁），錯誤卡高度與 loading fallback 一致（下同）。
 const TimeSeriesChart = withChartBoundary(
   dynamic(
@@ -73,7 +73,7 @@ const SubscriptionTrendChart = withChartBoundary(
   ["data"]
 );
 
-// AAG：自頁面函式抽出（行數上限）；aria-label 沿用圖表標題 key，
+// 自頁面函式抽出（行數上限）；aria-label 沿用圖表標題 key，
 // 粒度專屬文案待產品補 key 後再換。
 function GranularitySelect({
   granularity,
@@ -101,7 +101,7 @@ function GranularitySelect({
   );
 }
 
-// 第 6 輪審查 AAL：以下三個 section 自 streamer/page.tsx 抽出，JSX 與文案不變；
+// 以下三個 section 自 streamer/page.tsx 抽出，JSX 與文案不變；
 // 是否顯示（uiPrefs.showX）仍由頁面決定。
 export function StreamerTimeSeriesSection({
   t,
@@ -175,7 +175,7 @@ export function StreamerHeatmapSection({
           {t("timeDistribution")}
         </h2>
         {heatmap.isLoading || (!bootstrapLoaded && heatmap.data.length === 0) ? (
-          // ABQ：與 dynamic fallback 同高（320），資料到達不跳
+          // 與 dynamic fallback 同高（320），資料到達不跳
           <ChartLoading message={t("loadingCharts")} className="h-[320px]" />
         ) : heatmap.error ? (
           <ChartError error={heatmap.error} onRetry={heatmap.refresh} />
@@ -226,7 +226,7 @@ export function StreamerSubscriptionSection({
 
         {subscriptionTrend.isLoading ||
         (!bootstrapLoaded && subscriptionTrend.data.length === 0) ? (
-          // ABQ：與 dynamic fallback 同高，資料到達不跳
+          // 與 dynamic fallback 同高，資料到達不跳
           <ChartLoading
             message={t("loadingCharts")}
             className="h-[364px] sm:h-[348px] lg:h-[332px]"

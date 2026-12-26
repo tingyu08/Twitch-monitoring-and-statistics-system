@@ -155,7 +155,7 @@ describe("RevenueController", () => {
       );
     });
 
-    // 第 6 輪審查 BS：逾時回 504 + QUERY_TIMEOUT，不再回 200 + 假 0
+    // 逾時回 504 + QUERY_TIMEOUT，不再回 200 + 假 0
     it("returns 504 QUERY_TIMEOUT when service takes too long", async () => {
       jest.useFakeTimers();
       (revenueService.getRevenueOverview as jest.Mock).mockImplementation(
@@ -406,7 +406,7 @@ describe("RevenueController", () => {
       );
     });
 
-    // ZM：外層 25 秒上限（service 內無逾時）。24,999ms 不回應、
+    // 外層 25 秒上限（service 內無逾時）。24,999ms 不回應、
     // 25,000ms 回 504；晚到 resolve/reject 不得二次回應。拿掉外層
     // 或改長 QUERY_TIMEOUT_MS 本測試即紅（不等 jest 逾時）。
     it.each(["resolve", "reject"] as const)(
@@ -482,7 +482,7 @@ describe("RevenueController", () => {
       );
     });
 
-    // 第 6 輪審查 VK（ERR-5）：service 逾時丟 TimeoutError（訊息帶後綴）也要回 504
+    // service 逾時丟 TimeoutError（訊息帶後綴）也要回 504
     it("returns 504 when service throws TimeoutError with SYNC_TIMEOUT message", async () => {
       const { TimeoutError } = await import("../../../utils/timeout.utils");
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
@@ -497,7 +497,7 @@ describe("RevenueController", () => {
       expect(res.status).toHaveBeenCalledWith(504);
     });
 
-    // 第 6 輪審查 PB：分頁 TimeoutError 也回 504
+    // 分頁 TimeoutError 也回 504
     it("returns 504 when sync throws TimeoutError (PB)", async () => {
       const { TimeoutError } = await import("../../../utils/timeout.utils");
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
@@ -509,7 +509,7 @@ describe("RevenueController", () => {
       expect(res.status).toHaveBeenCalledWith(504);
     });
 
-    // 第 6 輪審查 KI/KU：逾時回 504 後背景同步完成，要再清一次快取
+    // 逾時回 504 後背景同步完成，要再清一次快取
     it("clears cache again when background sync finishes after 504 (KI)", async () => {
       jest.useFakeTimers();
       let resolveSync: () => void = () => {};
@@ -566,7 +566,7 @@ describe("RevenueController", () => {
       expect(cacheManager.deleteRevenueCache).toHaveBeenCalledTimes(1);
     });
 
-    // 第 6 輪審查 BK N6：Twitch 授權失效回 403 + TWITCH_REAUTH_REQUIRED。
+    // Twitch 授權失效回 403 + TWITCH_REAUTH_REQUIRED。
     it("returns 403 TWITCH_REAUTH_REQUIRED when token is invalid", async () => {
       const { TwitchReauthRequiredError } = await import("../../../utils/errors");
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
@@ -587,7 +587,7 @@ describe("RevenueController", () => {
     });
 
     it("returns 500 (not 403) when a 5xx message contains an ID with 403", async () => {
-      // 第 6 輪審查 TO：includes("403") 誤判含 403 的 Twitch ID 已移除
+      // includes("403") 誤判含 403 的 Twitch ID 已移除
       (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
         new Error("Twitch API error 500 URL: subscriptions?broadcaster_id=14032")
       );
@@ -664,7 +664,7 @@ describe("RevenueController", () => {
       await revenueController.syncSubscriptions(req, res);
 
       expect(res.status).toHaveBeenCalledWith(500);
-      // ZP：走 sendError，形狀恰為 Error（無 details/stack 鍵）
+      // 走 sendError，形狀恰為 Error（無 details/stack 鍵）
       expect(res.json).toHaveBeenCalledWith({
         error: "Failed to sync subscriptions",
         code: "INTERNAL_ERROR",
@@ -768,7 +768,7 @@ describe("RevenueController", () => {
       expect(pdfSpy).toHaveBeenCalled();
     });
 
-    // AEP #55：渲染中途拋錯先 unpipe+destroy doc，JSON 500 不帶 PDF header
+    // 渲染中途拋錯先 unpipe+destroy doc，JSON 500 不帶 PDF header
     it("unpipe and destroys pdf doc when rendering throws mid-stream", async () => {
       (revenueService.getSubscriptionStats as jest.Mock).mockResolvedValue([]);
       (revenueService.getBitsStats as jest.Mock).mockResolvedValue([]);
@@ -806,7 +806,7 @@ describe("RevenueController", () => {
       expect(res.status).toHaveBeenCalledWith(500);
     });
 
-    // 第 6 輪審查 BU：service 逾時往上丟 QUERY_TIMEOUT，PDF 匯出回 504 而非 500 / 空報表
+    // service 逾時往上丟 QUERY_TIMEOUT，PDF 匯出回 504 而非 500 / 空報表
     it("returns 504 QUERY_TIMEOUT when pdf data query times out", async () => {
       (revenueService.getSubscriptionStats as jest.Mock).mockResolvedValue([]);
       (revenueService.getBitsStats as jest.Mock).mockRejectedValue(
@@ -824,7 +824,7 @@ describe("RevenueController", () => {
       expect(pdfSpy).not.toHaveBeenCalled();
     });
 
-    // ZI：PDF 資料取得外層 25 秒上限（service 兩段串聯最久約 40 秒，
+    // PDF 資料取得外層 25 秒上限（service 兩段串聯最久約 40 秒，
     // 可能先被反向代理切斷）。24,999ms 不回應、25,000ms 回 504；
     // 晚到 resolve/reject 不得二次回應或產 PDF。拿掉外層或改長
     // QUERY_TIMEOUT_MS 本測試即紅（不等 jest 逾時）。
@@ -883,7 +883,7 @@ describe("RevenueController", () => {
       expect(res.json).toHaveBeenCalledWith(
         expect.objectContaining({ error: "PDF generation failed", code: "INTERNAL_ERROR" })
       );
-      // ZP：回 JSON 前清掉可能已設定的 PDF header
+      // 回 JSON 前清掉可能已設定的 PDF header
       expect(res.removeHeader).toHaveBeenCalledWith("Content-Type");
       expect(res.removeHeader).toHaveBeenCalledWith("Content-Disposition");
     });
@@ -959,7 +959,7 @@ describe("RevenueController", () => {
       await (revenueController as any).streamCsvExport(res, "streamer1", 30);
 
       expect(res.setHeader).toHaveBeenCalledWith("Content-Type", "text/csv; charset=utf-8");
-      // AEP #55：完整產物逐字比對（BOM+表頭+列，write 次數不拘）
+      // 完整產物逐字比對（BOM+表頭+列，write 次數不拘）
       const csv = (res.write as jest.Mock).mock.calls.map((c) => c[0]).join("");
       expect(csv).toBe(
         "\ufeffDate,Tier1,Tier2,Tier3,Total,SubRevenue,Bits,BitsRevenue\n" +
@@ -969,7 +969,7 @@ describe("RevenueController", () => {
       expect(res.end).toHaveBeenCalledTimes(1);
     });
 
-    // 第 6 輪審查 HT：HN 同日多列 bits 應累加而非覆寫
+    // HN 同日多列 bits 應累加而非覆寫
     it("accumulates bits rows sharing the same date (HT/HN)", async () => {
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([
         { date: "2025-01-01", totalBits: BigInt(250), eventCount: BigInt(2) },
@@ -1079,7 +1079,7 @@ describe("RevenueController", () => {
       expect(res.write).not.toHaveBeenCalled();
     });
 
-    // ZM：CSV 資料段外層 25 秒上限，逾時回 504 而非 500，且必在
+    // CSV 資料段外層 25 秒上限，逾時回 504 而非 500，且必在
     // 寫 header 前（不寫任何 byte）。三案：bits 查詢卡住晚到
     // resolve/reject、bits 已回但訂閱批次卡住（只包 bits 的錯誤
     // 實作會紅）。findMany 必須明確 mock，否則晚到 resolve 會在
@@ -1128,7 +1128,7 @@ describe("RevenueController", () => {
       }
     );
 
-    // ZM：同 streamer 同天數併發匯出共用同一 in-flight 查詢
+    // 同 streamer 同天數併發匯出共用同一 in-flight 查詢
     // （逾時重試不疊加）；不同天數不共用；完成後下一次重新查。
     it("dedupes concurrent csv exports for same streamer and range (ZM)", async () => {
       const resolvers: Array<(v: never[]) => void> = [];

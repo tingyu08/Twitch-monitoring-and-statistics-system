@@ -51,7 +51,7 @@ const baseProps = {
 };
 
 describe("StreamHourlyDialog", () => {
-  // ADJ：壞 date 標題不印 Invalid Date（fallback 空字串比照 null）
+  // 壞 date 標題不印 Invalid Date（fallback 空字串比照 null）
   it("does not show Invalid Date in the title for a bad date", async () => {
     mockGetHourly.mockResolvedValue([]);
     const { container } = render(<StreamHourlyDialog {...baseProps} date="not-a-date" />);
@@ -63,7 +63,7 @@ describe("StreamHourlyDialog", () => {
     mockGetHourly.mockReset();
   });
 
-  // 第 6 輪審查 BO N1：有 sessionId 時以 sessionId 查詢
+  // 有 sessionId 時以 sessionId 查詢
   it("requests hourly stats by sessionId when provided", async () => {
     mockGetHourly.mockResolvedValue([{ timestamp: "2026-03-10T14:00:00.000Z", viewers: 55 }]);
 
@@ -82,7 +82,7 @@ describe("StreamHourlyDialog", () => {
     expect(await screen.findByText("charts.noHourlyData")).toBeInTheDocument();
   });
 
-  // 第 6 輪審查 BO N2：切換場次時舊請求較晚回來不能覆蓋新場次，也不能提前關掉 loading
+  // 切換場次時舊請求較晚回來不能覆蓋新場次，也不能提前關掉 loading
   it("ignores stale responses after switching sessions", async () => {
     const first = deferred<HourlyViewerStat[] | null>();
     const second = deferred<HourlyViewerStat[] | null>();
@@ -128,7 +128,7 @@ describe("StreamHourlyDialog", () => {
     expect(screen.getByText("charts.noHourlyData")).toBeInTheDocument();
   });
 
-  // 第 6 輪審查 CF：失敗顯示錯誤與重試，不是「無詳細分析資料」；重試成功後顯示圖表
+  // 失敗顯示錯誤與重試，不是「無詳細分析資料」；重試成功後顯示圖表
   it("shows error with retry on failure and reloads on retry", async () => {
     mockGetHourly
       .mockRejectedValueOnce(new Error("boom"))
@@ -147,7 +147,7 @@ describe("StreamHourlyDialog", () => {
   });
 });
 
-// 第 6 輪審查 AAN：遷移 DialogPanel 後的 dialog 語意與鍵盤行為
+// 遷移 DialogPanel 後的 dialog 語意與鍵盤行為
 describe("StreamHourlyDialog dialog behavior (AAN)", () => {
   function Harness() {
     const [open, setOpen] = useState(false);
@@ -330,7 +330,7 @@ describe("StreamHourlyDialog dialog behavior (AAN)", () => {
     expect(opener).toHaveFocus();
   });
 
-  // AAS：重試鈕被 loading 分支移除後焦點拉回 panel 本身（不拉到 X，
+  // 重試鈕被 loading 分支移除後焦點拉回 panel 本身（不拉到 X，
   // 長按 Enter repeat 不會誤關），Esc 仍可關。
   it("pulls focus to the panel after retry removes the retry button", async () => {
     const user = userEvent.setup();

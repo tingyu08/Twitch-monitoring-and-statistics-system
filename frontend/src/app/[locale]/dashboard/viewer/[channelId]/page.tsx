@@ -19,7 +19,7 @@ import { ChannelViewerTrendsSection } from "./ChannelViewerTrendsSection";
 import { useChannelDetailRange } from "./useChannelDetailRange";
 import { useStreamDialogs } from "./useStreamDialogs";
 
-// 第 6 輪審查 AAE：自本檔抽出 useChannelDetailRange/useStreamDialogs 與
+// 自本檔抽出 useChannelDetailRange/useStreamDialogs 與
 // 同目錄子元件（JSX/文案/effect 順序不變），移出 eslint 凍結上限表。
 // 地標結構維持 ZZ：外層 div、麵包屑 header 在 main 外、內容區為唯一 main。
 export default function ViewerChannelStatsPage() {
@@ -59,7 +59,7 @@ export default function ViewerChannelStatsPage() {
   );
 
   const apiErrorMessage = useApiErrorMessage();
-  // VV（ERR-4）：原直接顯示英文 message，改依 code/status 在地化
+  // 原直接顯示英文 message，改依 code/status 在地化
   const error = pageError ? apiErrorMessage(pageError) : null;
 
   // 重定向未登入使用者
@@ -69,7 +69,7 @@ export default function ViewerChannelStatsPage() {
     }
   }, [authLoading, user, authUnknown, router]);
 
-  // ACI：authLoading 不再早退卸載選擇器。真實路徑是 getMe 暫時失敗進
+  // authLoading 不再早退卸載選擇器。真實路徑是 getMe 暫時失敗進
   // authUnknown 後的背景重試（user 仍 null、loading 翻 true），舊早退整頁
   // spinner 卸載子樹、焦點與 DateRangePicker 狀態遺失。改以身分封鎖判斷：
   // 未登入且非 authUnknown（初載/登出/401）才 spinner 擋內容（登出導頁前
@@ -83,11 +83,11 @@ export default function ViewerChannelStatsPage() {
     );
   }
 
-  // JU：有資料時背景重抓失敗不整頁錯誤，保留統計畫面等下一輪輪詢
+  // 有資料時背景重抓失敗不整頁錯誤，保留統計畫面等下一輪輪詢
   if (!stats) {
     return (
       <main className="min-h-screen flex flex-col items-center justify-center theme-text-primary">
-        {/* ACN：整頁錯誤走 alert 槽位（一般 claim），role 放 p 不
+        {/* 整頁錯誤走 alert 槽位（一般 claim），role 放 p 不
             蓋 main 地標；spinner 子節點是 div，此 p 真重掛。
             channel.noData 文案即「無法載入資料」（paused／缺
             channelId 亦屬失敗），一併播報。輪詢重抓保留此畫面

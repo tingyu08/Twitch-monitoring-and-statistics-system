@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { NO_STORE_CACHE_CONTROL } from "./cache-control";
 
 /**
- * 型別化錯誤回應 helper（第 6 輪審查 XW，XN 殘餘根治；XI 統一 { error, code }）。
+ * 型別化錯誤回應 helper。
  *
  * XN 的 eslint 守門管不到 computed key、code: undefined、變數 status 配
  * { message }、先組變數再傳入；改走本 helper 後，形狀由型別保證：
@@ -24,7 +24,12 @@ import { NO_STORE_CACHE_CONTROL } from "./cache-control";
  * 是明示例外（上游形狀不在本 helper 管轄）。
  */
 
-/** 前端 route handler 自產的錯誤 code 登記表（SCREAMING_SNAKE）。 */
+/**
+ * 前端 route handler 自產的錯誤 code 登記表（SCREAMING_SNAKE）。
+ * 後端 401 專屬 code（AUTH_TOKEN_INVALID 等）是上游透傳、不登記
+ * 在此，清單見 docs/technical/api/openapi.yaml 共通規則與
+ * Unauthorized 元件；透傳走 parseUpstreamErrorCode 品牌型別。
+ */
 export type KnownErrorCode =
   | "BAD_REQUEST"
   | "UNAUTHORIZED"
@@ -52,7 +57,7 @@ export interface ApiErrorBody {
   code: string;
 }
 
-// XI：上游 code 只在原樣透傳 status 時轉送，且須符合 SCREAMING_SNAKE
+// 上游 code 只在原樣透傳 status 時轉送，且須符合 SCREAMING_SNAKE
 // 形狀（長度上限防上游塞超長字串進回應/log）。
 const UPSTREAM_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 

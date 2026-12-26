@@ -17,7 +17,7 @@ export type ChangedChannelUpdate = {
   wasLive: boolean;
   isLive: boolean;
   firstCheck: boolean;
-  /** XM：轉換前 DB 的 currentStreamStartedAt（下播時 startedAt 為 null，前一場開台時間靠此欄） */
+  /** 轉換前 DB 的 currentStreamStartedAt（下播時 startedAt 為 null，前一場開台時間靠此欄） */
   previousStartedAt: Date | null;
   viewerCount: number;
   title: string;
@@ -70,9 +70,9 @@ export type LiveStatusRunState = {
   onlineChanges: number;
   offlineChanges: number;
   skippedBatchCount: number;
-  /** WV（ERR-2）：整批查詢/處理失敗跳過的頻道數（skippedBatchCount 是批數） */
+  /** 整批查詢/處理失敗跳過的頻道數（skippedBatchCount 是批數） */
   skippedChannelCount: number;
-  /** WV（ERR-2）：記憶體超限 break 未寫入的頻道數，不可算成功 */
+  /** 記憶體超限 break 未寫入的頻道數，不可算成功 */
   memorySkippedCount: number;
   lastError: unknown;
 };

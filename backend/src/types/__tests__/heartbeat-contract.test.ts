@@ -1,5 +1,5 @@
 /**
- * AER（rescore-2 #62）：心跳契約在 backend/extension 各一份鏡像，
+ * 心跳契約在 backend/extension 各一份鏡像，
  * 全文逐字相同；OpenAPI 第三份文件以欄位名/必填比對鎖定，
  * 任一邊漂移（改欄位、加必填）都要紅。
  */

@@ -1,4 +1,4 @@
-// 第 6 輪審查 ABA：未知圖片 host warn（AAV 殘餘）。
+// 未知圖片 host warn。
 // 後端已知清單與 frontend/image-hosts.js 白名單的一致性也在此鎖住。
 
 jest.mock("../logger", () => ({

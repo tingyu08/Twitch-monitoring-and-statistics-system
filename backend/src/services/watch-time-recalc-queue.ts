@@ -11,7 +11,7 @@ import {
   WatchTimeRecalculationTarget,
 } from "./viewer-message.types";
 
-// ADM（rescore-2 #1）：自 viewer-message.repository 拆出，行為與原版完全相同。
+// 自 viewer-message.repository 拆出，行為與原版完全相同。
 // watch-time 重算待辦佇列（記憶體 + DB 持久化補撈）。
 // shuttingDown 留在 facade 經 callback 即時讀取。
 
@@ -20,7 +20,7 @@ import {
 // 所以這就是同一 target 的最小重算間隔），讀取量約降為 1/12；代價是觀看時數
 // 最多晚約 1 分鐘更新，而這個值本身就以分鐘為粒度、儀表板也不是秒級刷新。
 // 關機 drainForShutdown 會直接 flush pending targets、不等
-// timer，但仍受關機期限限制。WN（ARC-11，方案 C-3）：target 同時落 DB
+// timer，但仍受關機期限限制。target 同時落 DB
 // 待辦表 watch_time_recalc_queue（flush 交易內 INSERT、重算交易內
 // DELETE），期限內沒算完的不再丟棄、重啟後補撈續跑，也不計入 dropped。
 // 60 秒內累積的 target 變多，所以 flush 改為限並行
@@ -35,7 +35,7 @@ const WATCH_TIME_RECALC_CONCURRENCY = 4;
 // target 移出記憶體——WN 起待辦在 DB 表裡，移出只是延後，之後補撈
 // 回來重算，不再遺失（最需要持久化的暴增時刻不能反而刪 DB 列）。
 export const WATCH_TIME_PENDING_MAX = readEnv("WATCH_TIME_PENDING_MAX");
-// WN（ARC-11，方案 C-3）：補撈只取建立已超過 debounce 窗口的待辦——
+// 補撈只取建立已超過 debounce 窗口的待辦——
 // 新待辦已由 post-commit enqueue 進記憶體，撈回來只是重複；超過窗口
 // 還在表裡的才是崩潰遺留、overflow 延後或 commit 成功但連線斷掉、
 // 重排批次被去重擋下而沒進記憶體的待辦。
@@ -44,7 +44,7 @@ const WATCH_TIME_QUEUE_REFILL_MIN_AGE_MS = WATCH_TIME_RECALC_DEBOUNCE_MS;
 // data-retention 清掉，更舊的待辦重算時沒有 GREATEST 保護，會把
 // 保留的時數往下覆寫。過期列由 data-retention 一併清理。
 const WATCH_TIME_QUEUE_MAX_AGE_DAYS = 6;
-// AEZ：transient 超限不再刪 DB 待辦（刪了該日該頻道時數不再補算），
+// transient 超限不再刪 DB 待辦（刪了該日該頻道時數不再補算），
 // 改把待辦列 createdAt 延後到未來 30 分鐘——createdAt 語意自此是
 // 「最早可補撈時間」：refill 的 createdAt < cutoff 條件自動跳過、
 // 不占 LIMIT 頁面，重啟/多實例都有效，DB 斷線時 UPDATE 失敗列維持
@@ -96,7 +96,7 @@ export class WatchTimeRecalcQueue {
 
     this.watchTimeFlushTimer = setTimeout(() => {
       this.watchTimeFlushTimer = null;
-      // AEJ（#64）：timer 可能繼承排程請求的 context，清掉再 flush。
+      // timer 可能繼承排程請求的 context，清掉再 flush。
       void runWithoutRequestContext(() => this.flushPendingWatchTimeTargets());
     }, WATCH_TIME_RECALC_DEBOUNCE_MS);
 
@@ -104,7 +104,7 @@ export class WatchTimeRecalcQueue {
   }
 
   /**
-   * WN（ARC-11，方案 C-3）：啟動時呼叫，只排 timer 不碰 DB——timer
+   * 啟動時呼叫，只排 timer 不碰 DB——timer
    * 到期的 flush 會先補撈 DB 待辦表裡崩潰/部署遺留的 target 再重算。
    * 由 server.ts 啟動流程呼叫，避免 constructor 副作用影響測試。
    */
@@ -113,7 +113,7 @@ export class WatchTimeRecalcQueue {
     this.scheduleWatchTimeFlush();
   }
 
-  // WN：從 DB 待辦表補撈不在記憶體的舊 target（崩潰遺留、overflow
+  // 從 DB 待辦表補撈不在記憶體的舊 target（崩潰遺留、overflow
   // 延後、commit 成功但連線斷掉沒進記憶體者）。補撈不能只在啟動做，
   // 每輪 flush 前都撈。撈滿一頁或撈失敗時標記 watchTimeRefillNeeded，
   // 本輪結束再排下一輪。待辦表穩態只有最近一輪的 target，全表掃描
@@ -162,7 +162,7 @@ export class WatchTimeRecalcQueue {
     }
   }
 
-  // WN：重算次數超限放棄時盡力刪 DB 待辦，否則補撈會無限重排毒性
+  // 重算次數超限放棄時盡力刪 DB 待辦，否則補撈會無限重排毒性
   // target。刪除失敗（DB 斷線）就留著重啟續跑；刪完再查一次 pending，
   // 期間有新訊息 enqueue 的話把待辦補回去（殘餘競態窗口極小：新訊息
   // 的 flush INSERT 在 delete 之後時本來就會留下新列）。
@@ -189,7 +189,7 @@ export class WatchTimeRecalcQueue {
     }
   }
 
-  // AEZ：transient 超限延後待辦（見 WATCH_TIME_TRANSIENT_DEFER_MS）。
+  // transient 超限延後待辦（見 WATCH_TIME_TRANSIENT_DEFER_MS）。
   // 延後成功後排 unref 喚醒 timer，到期 resume 補撈——否則閒置時
   // pending 為空、refillNeeded 為 false，沒有任何 timer 會喚醒。
   // 新訊息不經此路徑：記憶體 enqueue 立即重算，不受延後影響。
@@ -221,8 +221,8 @@ export class WatchTimeRecalcQueue {
     let promise!: Promise<number>;
     promise = (async (): Promise<number> => {
       let failed = 0;
-      // AET（#75）：attempts 超限放棄（刪 DB 待辦）要可觀測，整輪
-      // 彙總計數；已有較新 pending 取代者不算放棄。AEZ：transient
+      // attempts 超限放棄（刪 DB 待辦）要可觀測，整輪
+      // 彙總計數；已有較新 pending 取代者不算放棄。transient
       // 超限改延後待辦不放棄，另計 deferredTransient。
       let abandonedAttempts = 0;
       let deferredTransient = 0;
@@ -275,14 +275,14 @@ export class WatchTimeRecalcQueue {
             } else if (!withinLimit && !this.pendingWatchTimeTargets.has(key)) {
               if (transientFailure) {
                 deferredTransient += 1;
-                // AEZ：transient 超限延後 DB 待辦、冷卻後補撈重試，
+                // transient 超限延後 DB 待辦、冷卻後補撈重試，
                 // 不刪列少算；關機中不延後，列留待重啟立即補撈。
                 if (!this.deps.isShuttingDown()) {
                   void this.deferPersistedWatchTimeTarget(target);
                 }
               } else {
                 abandonedAttempts += 1;
-                // WN：attempts 只留記憶體。超限放棄且沒有更新的
+                // attempts 只留記憶體。超限放棄且沒有更新的
                 // pending 時盡力刪 DB 待辦，否則補撈無限重排毒性
                 // target；關機中 withinLimit 的失敗不刪。
                 void this.deletePersistedWatchTimeTarget(target);
@@ -293,7 +293,7 @@ export class WatchTimeRecalcQueue {
         }
       };
       try {
-        // WN：每輪先補撈 DB 待辦再 claim 記憶體佇列。關機中不補撈
+        // 每輪先補撈 DB 待辦再 claim 記憶體佇列。關機中不補撈
         //（drain 只排記憶體，沒排完的待辦留在 DB 重啟續跑）；補撈
         // await 期間開始關機時，撈進來的 target 由本輪或 drain 處理。
         if (!this.deps.isShuttingDown()) {

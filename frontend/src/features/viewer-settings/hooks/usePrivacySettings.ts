@@ -31,7 +31,7 @@ export function usePrivacySettings(source: PrivacyDataSource, setMessage: SetSet
   // 「關閉」且可點，但實際預設是全開，會誤導使用者。pauseCollection：
   // 未載入成功時停用開關、不顯示 Impact 警告，失敗時顯示錯誤。
   const [consentLoaded, setConsentLoaded] = useState(false);
-  // ADB：儲存中防重入第二層（第一層是開關 aria-disabled+guard）。
+  // 儲存中防重入第二層（第一層是開關 aria-disabled+guard）。
   // state guard 擋不住同 tick 程式化連點，ref 同步上鎖；放開與
   // setIsSaving(false) 同步、中間不插 await，避免舊 closure 重入。
   const consentSavingRef = useRef(false);

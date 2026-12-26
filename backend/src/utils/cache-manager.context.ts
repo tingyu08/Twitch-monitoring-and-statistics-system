@@ -222,7 +222,7 @@ export class CacheManagerContext {
       return null;
     }
 
-    // LRU: 讀取時提升為最近使用，避免熱點被錯誤淘汰
+    // 讀取時提升為最近使用，避免熱點被錯誤淘汰
     this.cache.delete(key);
     this.cache.set(key, entry as CacheEntry<unknown>);
 
@@ -358,7 +358,7 @@ export class CacheManagerContext {
   }
 
   /**
-   * LRU: 移除最舊的項目
+   * 移除最舊的項目
    */
   private evictOldest(): void {
     const firstKey = this.cache.keys().next().value;

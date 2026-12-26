@@ -8,7 +8,7 @@ jest.mock("next-intl", () => ({
   useLocale: () => "en-US",
 }));
 
-// ADJ：startDate 壞字串/非字串印 "-"（原 try/catch 死碼照印
+// startDate 壞字串/非字串印 "-"（原 try/catch 死碼照印
 // Invalid Date；lifetime-stats 守衛未驗 firstWatchedAt 型別）
 describe("TrackingDaysCard (ADJ)", () => {
   it("formats startDate as a UTC date", () => {

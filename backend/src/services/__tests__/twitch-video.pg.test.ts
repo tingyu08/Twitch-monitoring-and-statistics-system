@@ -1,5 +1,5 @@
 /**
- * 影片同步 raw upsert 的真 PostgreSQL 整合測試（第 6 輪審查 ADV，rescore-2 #39）。
+ * 影片同步 raw upsert 的真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 prisma，四條 INSERT ... ON CONFLICT DO UPDATE 的 SET
  * 清單（哪些欄位更新、哪些不動）寫錯或漏欄都驗不到。這支在

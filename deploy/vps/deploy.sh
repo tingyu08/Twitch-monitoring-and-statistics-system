@@ -1,15 +1,13 @@
 #!/bin/sh
-# 手動重新部署用的薄包裝（第 6 輪審查 CA）。
-#
+# 手動重新部署用的薄包裝。
 # 部署邏輯（建置、健康檢查、觀察期、回滾）只存在 deploy_entry.sh 一份；這支不含任何
 # 部署邏輯，只把一個 release 目錄打成 tar 餵給「VPS 上已安裝的」入口腳本
 # ~/bin/twitch-deploy-entry，避免兩份邏輯漂移。入口腳本不會執行這支，也不會執行
 # tar 內任何腳本。
-#
 # 用法（在 VPS 上）：
-#   sh deploy/vps/deploy.sh [RELEASE_DIR]   # 預設 ~/twitch-release（上一次部署收到的內容）
+# sh deploy/vps/deploy.sh [RELEASE_DIR]   # 預設 ~/twitch-release（上一次部署收到的內容）
 # 等同於：
-#   tar -C ~/twitch-release -cf - . | sh ~/bin/twitch-deploy-entry
+# tar -C ~/twitch-release -cf - . | sh ~/bin/twitch-deploy-entry
 
 set -eu
 

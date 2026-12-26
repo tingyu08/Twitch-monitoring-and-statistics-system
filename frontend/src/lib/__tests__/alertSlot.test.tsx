@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 
 import { claimAlertSlot, claimPriorityAlertSlot } from "../alertSlot";
 
-// ACJ：槽位語意單獨測（元件層重掛會遮住 cleanup 殘留等問題）。
+// 槽位語意單獨測（元件層重掛會遮住 cleanup 殘留等問題）。
 // 每案 unmount 釋放模組層 holder，避免漏到下一案。
 describe("alertSlot", () => {
   afterEach(() => {
@@ -21,7 +21,7 @@ describe("alertSlot", () => {
     unmount();
   });
 
-  // ACN：claim 型別放寬 HTMLElement，p 等非 div 元素也可 claim
+  // claim 型別放寬 HTMLElement，p 等非 div 元素也可 claim
   // （channel 整頁錯誤 p、rangeError p）
   it("非 div 元素（p）也可 claim", () => {
     const { unmount } = render(<p ref={claimAlertSlot}>整頁錯誤</p>);

@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WD（TEST-7）：openapi-routes.test.ts 只比 method/path，
+ * openapi-routes.test.ts 只比 method/path，
  * 後端改回應欄位名仍全綠。本測試用 openapi.yaml 同一份 schema 驗證
  * 實際回應形狀（required 為主、未文件化欄位嚴格模式為輔），並對真回應
  * 逐欄做改名/刪除變異自測，證明改名真的會紅。

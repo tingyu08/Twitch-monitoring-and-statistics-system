@@ -8,7 +8,7 @@ import { redirectToLogin } from "./navigation";
 function AuthErrorContent() {
   const searchParams = useSearchParams();
   const reason = searchParams.get("reason") || "unknown";
-  // 第 6 輪審查 GC：此頁在 [locale] 之外無 i18n provider，依 NEXT_LOCALE cookie 選語言
+  // 此頁在 [locale] 之外無 i18n provider，依 NEXT_LOCALE cookie 選語言
   const isEn =
     typeof document !== "undefined" && /(?:^|;\s*)NEXT_LOCALE=en(?:;|$)/.test(document.cookie);
 
@@ -60,7 +60,7 @@ function AuthErrorContent() {
   };
   const messages = isEn ? errorMessagesEn : errorMessages;
   const error = messages[reason] || messages.unknown;
-  // XD：補撤銷未完成時 redirectToLogin 回 false，要提示不可按了沒反應（同首頁 TJ）
+  // 補撤銷未完成時 redirectToLogin 回 false，要提示不可按了沒反應（同首頁 TJ）
   const [loginBlocked, setLoginBlocked] = useState(false);
   const handleRetry = async () => {
     if (!(await redirectToLogin())) {

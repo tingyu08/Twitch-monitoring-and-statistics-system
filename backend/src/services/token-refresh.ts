@@ -8,12 +8,12 @@
  * 最終都進 persistRefreshedToken。
  *
  * Error semantics:
- * - owner 查詢失敗（AAO，含 LONG 逾時）：在呼叫 Twitch 前原樣拋出、
+ * - owner 查詢失敗（含 LONG 逾時）：在呼叫 Twitch 前原樣拋出、
  *   不旋轉 refresh token。查詢與 persist 同表同池，查詢失敗時寫入
  *   多半也失敗，先旋轉只會讓新 pair 既沒存下也沒撤銷；四個呼叫端
  *   都把非 invalid 錯誤當暫時失敗，不會誤標 INVALID。查詢成功但
  *   列已消失（owner=null）維持續行，missing 撤銷路徑照舊。
- * - 列已被手動 REVOKED（AAR）：刷新前 throw TokenRevokedError
+ * - 列已被手動 REVOKED：刷新前 throw TokenRevokedError
  *   不旋轉（recover 長跑期間被 revoke 的顆直接 skipped）；刷新
  *   期間才被 revoke 由 persist outcome=revoked 撤 pair 後同樣
  *   throw。列上 refresh 已被別路徑換新時改用列上當下值刷新，
@@ -45,13 +45,13 @@ import { TokenStatus } from "../types/db-values";
 const twitchClient = new TwitchOAuthClient();
 
 /** True when the error means the refresh token itself is dead. */
-// 第 6 輪審查 VK（ERR-5）：以型別判斷，不再比對錯誤文案子字串。
+// 以型別判斷，不再比對錯誤文案子字串。
 export function isRefreshTokenInvalidError(error: unknown): boolean {
   return error instanceof RefreshTokenInvalidError;
 }
 
 /**
- * ACC：同行程 single-flight。設定 get/save、validate、recover、chat
+ * 同行程 single-flight。設定 get/save、validate、recover、chat
  * 四路並行撞同一顆 token 時只打一次 Twitch refresh，共用結果/錯誤
  * （呼叫端各自錯誤處理不變）；輪替模式下後到者不再拿舊 refresh
  * 換 400 靠守衛兜底。
@@ -65,7 +65,7 @@ export function isRefreshTokenInvalidError(error: unknown): boolean {
  *
  * flight 包 120 秒上限（Claude 辯論補強）：查列 LONG 30 秒＋OAuth
  * 重試約 61.2 秒（TWITCH_OAUTH_* 調高須同步此值）後留約 29 秒給
- * persist/撤銷。AEM（ADP 後）：該段 DB 語句由主池
+ * persist/撤銷。AEM：該段 DB 語句由主池
  * statement_timeout 預設 60 秒封頂，但單句 60 秒已大於 29 秒
  * 餘裕、persist 又可能多句（CAS 多圈加重試），卡死時仍是
  * 120 秒 flight 上限先到；env 設 0 且 role 無預設或網路停滯時
@@ -141,7 +141,7 @@ export async function refreshAndPersistToken(
   return flight;
 }
 
-/** ACG：列上 access 剩餘壽命門檻（重送上限 10 秒、expiresAt 最多
+/** 列上 access 剩餘壽命門檻（重送上限 10 秒、expiresAt 最多
  *  因回應延遲高估約 20 秒，60 秒足夠；expiresIn 無呼叫端依賴）。 */
 const ROW_ACCESS_FRESH_MARGIN_MS = 60_000;
 
@@ -153,7 +153,7 @@ interface RowTokenSnapshot {
 }
 
 /**
- * ACG：列上 pair 已是別的世代且 access 新鮮時回列上 access，
+ * 列上 pair 已是別的世代且 access 新鮮時回列上 access，
  * 否則 null（照刷/原樣拋錯）。世代認明文（reencrypt 只換密文
  * 不算換世代）；解密失敗回 null 不拋錯，維持 AAR 行為。
  */
@@ -211,13 +211,13 @@ async function runRefreshAndPersistToken(
   tokenId: string,
   encryptedRefreshToken: string
 ): Promise<{ accessToken: string; expiresIn: number }> {
-  // 第 6 輪審查 UZ：刷新前先記下擁有者，寫回 missing（列被重新登入換掉）
+  // 刷新前先記下擁有者，寫回 missing（列被重新登入換掉）
   // 時才能查現存列濾同值再撤銷（owner=null 時撤銷端只撤 access）。
-  // AAO：純讀包 LONG（與批次 job 共用尺寸、比照 AAF 首查與 chat ZE
+  // 純讀包 LONG（與批次 job 共用尺寸、比照 AAF 首查與 chat ZE
   // 同表 PK 查詢；大於 lock_timeout 20 秒，等鎖時 DB 先回 55P03
   // 釋放連線，SHORT 只會反覆放棄占池連線），且查詢任何失敗都在
   // 呼叫 Twitch 前拋出、不吞成 owner=null 照樣旋轉（理由見檔頭）。
-  // AAR：同查 status/refreshToken 做 REVOKED 預檢與改用列上當下值。
+  // 同查 status/refreshToken 做 REVOKED 預檢與改用列上當下值。
   const row = await withTimeout(
     prisma.twitchToken.findUnique({
       where: { id: tokenId },
@@ -292,7 +292,7 @@ async function runRefreshAndPersistToken(
     owner,
     { knownRefreshTokens: new Set([refreshToken]) }
   );
-  // 第 6 輪審查 GK：列已被登出/刪帳刪除，新 token 已撤銷且不回傳使用
+  // 列已被登出/刪帳刪除，新 token 已撤銷且不回傳使用
   if (outcome === "missing") {
     throw new Error("Token row deleted during refresh; new token revoked");
   }
@@ -300,9 +300,9 @@ async function runRefreshAndPersistToken(
     throw new TokenRevokedError();
   }
   // superseded：別路徑 pair 已落庫且正在用，本次 access 有效未撤，
-  // 正常回傳（AAR，見 token-persistence 檔頭）。
+  // 正常回傳（見 token-persistence 檔頭）。
 
-  // ABS：Twitch refresh 沿用同值或輪替未實測，搭既有 info 行記布林
+  // Twitch refresh 沿用同值或輪替未實測，搭既有 info 行記布林
   // 供日後確認（出現一次 false 即確認輪替；連續 true 只代表目前
   // 沿用、不可據此拆 AAR 守衛）。只記布林不記 token 值；比對實際
   // 送出的明文 refreshToken（AAR 可能已改用列上值），不是參數密文。

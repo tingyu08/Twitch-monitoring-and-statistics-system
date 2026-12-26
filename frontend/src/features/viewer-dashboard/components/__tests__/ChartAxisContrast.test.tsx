@@ -8,7 +8,7 @@ jest.mock("@/components/charts/SafeResponsiveContainer", () => ({
   SafeResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
-// ACH：軸字原寫死 #9ca3af/#888888 雙主題皆未達 AA，改容器色＋
+// 軸字原寫死 #9ca3af/#888888 雙主題皆未達 AA，改容器色＋
 // currentColor；Legend 文字原由 recharts 以系列色 inline 上色，
 // formatter 須包 span 自帶淺/深 token。mock 暴露 tick/stroke/formatter。
 jest.mock("recharts", () => {

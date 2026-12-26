@@ -2,7 +2,7 @@ import { Clock, Eye, MessageSquare, Smile, Activity, Calendar, History } from "l
 
 import type { ViewerChannelStats } from "@/lib/api/viewer";
 
-// 第 6 輪審查 AAE：自 [channelId]/page.tsx 抽出，JSX 與文案不變。
+// 自 [channelId]/page.tsx 抽出，JSX 與文案不變。
 export function ChannelSummaryCards({
   t,
   summary,

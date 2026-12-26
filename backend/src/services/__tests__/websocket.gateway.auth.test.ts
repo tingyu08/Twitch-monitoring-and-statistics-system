@@ -1,4 +1,4 @@
-// 第 6 輪審查 BX：Socket.IO handshake auth middleware 的錯誤處理。
+// Socket.IO handshake auth middleware 的錯誤處理。
 // DB/快取錯誤原文不能回給客戶端，且必須留 server log。
 
 jest.mock("../../db/prisma", () => ({
@@ -38,7 +38,7 @@ import { logger } from "../../utils/logger";
 import { WebSocketGateway } from "../websocket.gateway";
 
 type AuthSocket = { handshake: { auth?: Record<string, unknown> }; data: Record<string, unknown> };
-// XJ：io.use 現在是 void wrapper（authenticateSocket 內部 async），
+// io.use 現在是 void wrapper（authenticateSocket 內部 async），
 // 完成訊號是 next 被呼叫，不是 middleware 回傳的 Promise。
 type AuthMiddleware = (socket: AuthSocket, next: (err?: Error) => void) => void;
 
@@ -112,7 +112,7 @@ describe("WebSocketGateway handshake auth (BX)", () => {
     );
   });
 
-  // 第 6 輪審查 DJ N2：DB 故障期間每條連線都失敗，WARN 每分鐘只記一筆並帶抑制計數。
+  // DB 故障期間每條連線都失敗，WARN 每分鐘只記一筆並帶抑制計數。
   it("throttles repeated handshake failure warnings with a suppressed count", async () => {
     jest.useFakeTimers();
     try {

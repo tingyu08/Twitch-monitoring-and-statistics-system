@@ -1,5 +1,5 @@
 /**
- * AEO（rescore-2 #51）：原名 streamer.integration.test.ts，但
+ * 原名 streamer.integration.test.ts，但
  * streamer.service、subscription-sync.service 與 auth middleware
  * 全 mock——只驗 HTTP 路由 + controller 的請求/回應形狀，不是整合
  * 測試，故改名 mocked-service。streamer HTTP 到真 DB 目前無後端
@@ -101,10 +101,10 @@ describe("Streamer routes（mocked service，非整合）", () => {
       // isolateModules reloads config/env, which requires FRONTEND_URL in production
       // (env.ts frontendUrl: getRequiredEnv, round 2 L4).
       process.env.FRONTEND_URL = "https://frontend.example.test";
-      // 第 6 輪審查 EH：production 要求 APP_JWT_SECRET >= 32 字元且非佔位值
+      // production 要求 APP_JWT_SECRET >= 32 字元且非佔位值
       const originalJwtSecret = process.env.APP_JWT_SECRET;
       process.env.APP_JWT_SECRET = "k3Jv9qR2xT8mW4nZ7bL1cF6hP0sD5gY2";
-      // 第 6 輪審查 EN：production 拒絕 setupTests 的公開測試金鑰，改用隨機 32 bytes
+      // production 拒絕 setupTests 的公開測試金鑰，改用隨機 32 bytes
       const originalEncKey = process.env.VIEWER_TOKEN_ENCRYPTION_KEY;
       process.env.VIEWER_TOKEN_ENCRYPTION_KEY = Buffer.alloc(32, 0x5a).toString("base64");
 
@@ -451,7 +451,7 @@ describe("Streamer routes（mocked service，非整合）", () => {
     });
   });
 
-  // 第 6 輪審查 VJ（ARC-4）：舊手動同步端點已移除（前端用 /revenue/sync，
+  // 舊手動同步端點已移除（前端用 /revenue/sync，
   // cron 用 revenueService），打舊路徑應 404，不可再有第二份同步實作。
   describe("POST /api/streamer/me/sync-subscriptions (removed)", () => {
     it("回 404", async () => {

@@ -1,11 +1,11 @@
 /**
- * viewer 摘要 raw SQL 剩餘分支的真 PostgreSQL 整合測試（第 6 輪審查 AEA，
- * rescore-2 #39；ADU 拆分後位置）。
+ * viewer 摘要 raw SQL 剩餘分支的真 PostgreSQL 整合測試（
+ * ADU 拆分後位置）。
  *
  * viewer-summary-privacy.pg.test.ts 已覆蓋重建 insert/update/delete 分流
  * 與來源聯集基本路徑；本檔補：persistSummaryRows 空 rows 的快照時間守衛、
  * insert/update/delete 超過分批大小（50/50/100）、無變化列不寫入、
- * applyLifetimeCounts 覆寫規則、直播三欄停維護（AEP #53：insert 寫
+ * applyLifetimeCounts 覆寫規則、直播三欄停維護（insert 寫
  * 中性值、只有直播欄位不同不寫入）、fetchSummaryRows 的
  * COALESCE/GREATEST fallback（直播欄位只讀 channels）、
  * buildFollowedChannelsFromSource 的 active session 判 live 與排序、
@@ -252,7 +252,7 @@ describePg("viewer 摘要 raw SQL 剩餘分支（PostgreSQL）", () => {
         displayName: "FullFields",
         avatarUrl: "https://example.com/full.png",
         category: "FullGame",
-        // AEP #53：直播三欄停維護，insert 寫中性值不寫 build 快照
+        // 直播三欄停維護，insert 寫中性值不寫 build 快照
         isLive: false,
         viewerCount: null,
         streamStartedAt: null,
@@ -305,7 +305,7 @@ describePg("viewer 摘要 raw SQL 剩餘分支（PostgreSQL）", () => {
         displayName: "Renamed-channel-sraw-chunk-1",
         avatarUrl: "https://example.com/full.png",
         category: "FullGame",
-        // AEP #53：update 不覆寫直播三欄（維持 insert 的中性值）
+        // update 不覆寫直播三欄（維持 insert 的中性值）
         isLive: false,
         viewerCount: null,
         streamStartedAt: null,
@@ -342,7 +342,7 @@ describePg("viewer 摘要 raw SQL 剩餘分支（PostgreSQL）", () => {
       rows.map((row) => ({
         ...row,
         displayName: `Renamed-${row.id}`,
-        // AEP #53：只有直播三欄不同也不寫入（停維護、不進 diff）
+        // 只有直播三欄不同也不寫入（停維護、不進 diff）
         isLive: !row.isLive,
         viewerCount: 999,
         streamStartedAt: `${dayKey(0)}T09:09:09.000Z`,

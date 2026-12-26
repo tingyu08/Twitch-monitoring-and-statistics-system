@@ -4,7 +4,7 @@
  * 使用 @twurple/auth 統一管理 Twitch OAuth Token：
  * - App Access Token (用於公開 API)
  *
- * 第 6 輪審查 NY：移除 createUserAuthProvider 等整組 user provider 死碼
+ * 移除 createUserAuthProvider 等整組 user provider 死碼
  * （正式程式碼無呼叫者，chat 與 Helix follow-sync 各自建
  * RefreshingAuthProvider 並自行註冊 onRefreshFailure），連帶 admin
  * token 統計的 activeProviders/activeUserIds 假欄位（永遠 0/[]）一併移除。

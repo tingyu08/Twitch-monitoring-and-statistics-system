@@ -44,7 +44,7 @@ describe("isTransientDbConnectivityError", () => {
     expect(isTransientDbConnectivityError(new Error("fetch failed"))).toBe(true);
   });
 
-  // 第 6 輪審查 HQ：adapter-pg 改寫的 Prisma 連線錯誤碼
+  // adapter-pg 改寫的 Prisma 連線錯誤碼
   it("recognizes P1001/P1017/P1008 by code", () => {
     for (const code of ["P1001", "P1017", "P1008", "P2024"]) {
       const err = Object.assign(new Error("db error"), { code });

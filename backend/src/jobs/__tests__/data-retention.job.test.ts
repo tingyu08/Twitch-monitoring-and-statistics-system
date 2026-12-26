@@ -102,11 +102,11 @@ function mockExecuteRaw(downsampleResults: Array<number | Error>, messageDeleted
     if (query.text.includes("viewer_channel_messages")) {
       return messageDeleted;
     }
-    // WF（SEC-2）：refresh family 過期清理，不消耗降採樣結果佇列
+    // refresh family 過期清理，不消耗降採樣結果佇列
     if (query.text.includes("refresh_token_families")) {
       return 0;
     }
-    // WN（ARC-11）：watch-time 重算待辦過期清理，同上
+    // watch-time 重算待辦過期清理，同上
     if (query.text.includes("watch_time_recalc_queue")) {
       return 0;
     }
@@ -200,7 +200,7 @@ describe("DataRetentionJob", () => {
         expect.objectContaining({ message: "deletion down" })
       );
       expect(dataExportService.cleanupExpiredExports).toHaveBeenCalledTimes(1);
-      // 第 6 輪審查 OF：7 天前 OA 清除標記全表清理
+      // 7 天前 OA 清除標記全表清理
       expect(prisma.viewerMessageClearMarker.deleteMany).toHaveBeenCalledWith({
         where: { clearedAt: { lt: expect.any(Date) } },
       });
@@ -212,7 +212,7 @@ describe("DataRetentionJob", () => {
         "Job 執行完成，但 1 個步驟失敗: 帳號刪除"
       );
       expect(logger.info).not.toHaveBeenCalledWith("DataRetention", "Job 執行完成");
-      // WV：一步失敗整輪 partial（AEX 後 7 步，成功 6/7 步）
+      // 一步失敗整輪 partial（7 步，成功 6/7 步）
       expect(jobEntry("data-retention")?.lastOutcome).toBe("partial");
       expect(jobEntry("data-retention")?.lastSucceeded).toBe(6);
       expect(jobEntry("data-retention")?.lastFailed).toBe(1);
@@ -255,7 +255,7 @@ describe("DataRetentionJob", () => {
       expect(downsampleQueries).toHaveLength(1);
       const [query] = downsampleQueries;
       // SQL 參數順序：target(from, before, batch) → removed(from, before)
-      // OR：merged 依 removed RETURNING 計算，多實例並行不寫重複列
+      // merged 依 removed RETURNING 計算，多實例並行不寫重複列
       expect(query.text).toContain("RETURNING");
       expect(query.text).toContain("FROM removed");
       expect(query.values[0]).toEqual(new Date(CUTOFF_HOUR_MS - DAY_MS));
@@ -273,7 +273,7 @@ describe("DataRetentionJob", () => {
       await new DataRetentionJob().execute();
 
       expect(watermarkWrites()).toEqual([]);
-      // WV：降採樣沒做完 incomplete，整輪 partial
+      // 降採樣沒做完 incomplete，整輪 partial
       expect(jobEntry("data-retention")?.lastOutcome).toBe("partial");
       expect(jobEntry("data-retention")?.lastError?.code).toBe("DOWNSAMPLE_INCOMPLETE");
     });

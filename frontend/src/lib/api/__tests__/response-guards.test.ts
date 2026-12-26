@@ -1,7 +1,7 @@
 /**
- * 第 6 輪審查 ZQ（TYP-4 擴大）：回應守衛單元測試 + 覆蓋守門。
+ * 回應守衛單元測試 + 覆蓋守門。
  *
- * rescore-1 #67「validate 約 6/41」指 lib/api 的 httpClient 呼叫
+ * 「validate 約 6/41」指 lib/api 的 httpClient 呼叫
  * 只有 6 處帶 validate 守衛（WJ auth/隱私先行）。本批補齊全部
  * 消費回應的呼叫（33/41）；其餘 8 處不消費回應（void），守衛
  * 只會在操作已成功後誤報失敗，明列豁免並由下方掃描鎖定：
@@ -121,7 +121,7 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(guard("<html>")).toBe(false);
   });
 
-  // ACK：dailyBreakdown 非物件陣列擋下（放行會讓 recharts 尺寸
+  // dailyBreakdown 非物件陣列擋下（放行會讓 recharts 尺寸
   // 到達後延遲 throw、輪詢每輪錯誤卡重播）。ACV 起 messageStats
   // 存在時 summary 必填（缺失整頁 throw），base 帶合法 summary
   // 才測得到 dailyBreakdown 本身；messageStats 缺席/null 放行。
@@ -146,7 +146,7 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     ).toBe(false);
   });
 
-  // ACV：dailyStats 逐筆分級。date/watchHours 必填（裸 slice 與
+  // dailyStats 逐筆分級。date/watchHours 必填（裸 slice 與
   // reduce 串接/NaN），messageCount/emoteCount 存在才驗。
   it("channel-detail dailyStats 逐筆欄位分級", () => {
     const good = { date: "2026-03-10", watchHours: 2, messageCount: 5, emoteCount: 1 };
@@ -165,7 +165,7 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isViewerChannelStatsResponse({ dailyStats: [{ ...good, date: 1 }] })).toBe(false);
   });
 
-  // ACV：channel 存在才驗欄位型別，缺/null/{} 子集放行。
+  // channel 存在才驗欄位型別，缺/null/{} 子集放行。
   it("channel-detail channel 欄位存在才驗", () => {
     const wrap = (channel: unknown) => ({ channelStats: { dailyStats: [], channel } });
     expect(isChannelDetailResponse(wrap(undefined))).toBe(true);
@@ -180,7 +180,7 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isChannelDetailResponse(wrap({ isLive: true }))).toBe(true);
   });
 
-  // ACV：messageStats.summary 必填與欄位分級。ACY：
+  // messageStats.summary 必填與欄位分級。ACY：
   // interactionBreakdown 驗容器（合約物件過、陣列擋、缺席放行）。
   it("channel-detail messageStats summary 分級", () => {
     const base = { channelStats: { dailyStats: [] } };
@@ -218,7 +218,7 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isChannelDetailResponse(wrap({ ...summary, mostActiveDateCount: "10" }))).toBe(false);
   });
 
-  // ACV：viewerTrends 逐筆分級（DaySessionsDialog 在 boundary
+  // viewerTrends 逐筆分級（DaySessionsDialog 在 boundary
   // 外裸用三數值與 title/category）。
   it("channel-detail viewerTrends 逐筆欄位分級", () => {
     const base = { channelStats: { dailyStats: [] } };
@@ -249,7 +249,7 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isChannelDetailResponse(wrap([{ ...good, sessionId: 1 }]))).toBe(false);
   });
 
-  // ACY：公開與 /me videos/clips 逐筆分級。viewCount/url/日期/
+  // 公開與 /me videos/clips 逐筆分級。viewCount/url/日期/
   // clip duration 必填，title 等存在才驗，thumbnailUrl 可 null。
   it("videos/clips 逐筆欄位分級（公開與 /me）", () => {
     const video = {
@@ -301,7 +301,7 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isClipResponse({ data: [clip] })).toBe(false);
   });
 
-  // ACV：revenue overview 巢狀欄位分級。金額/totalBits 必填，
+  // revenue overview 巢狀欄位分級。金額/totalBits 必填，
   // child 欄位存在才驗且拒 null，缺 tier 子集放行。
   it("revenue overview 巢狀欄位分級", () => {
     const good = {
@@ -365,7 +365,7 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isTopSupporterArray([null])).toBe(false);
   });
 
-  // ACO：revenue 陣列逐筆分級。date 必填 string 是 Bits/Subs 裸
+  // revenue 陣列逐筆分級。date 必填 string 是 Bits/Subs 裸
   // slice(5) 前提（數字 date 延遲 throw、重複日+缺 date 也 throw）；
   // UI 裸用數值必填，有 fallback 者存在才驗，UI 未讀者不驗。
   it("revenue bits 逐筆欄位分級", () => {
@@ -492,7 +492,7 @@ describe("ZQ 覆蓋守門：lib/api 每處 httpClient 呼叫不是有守衛就�
   });
 });
 
-// ADS（rescore-2 #80）：streamer 四守衛逐筆加深 + lifetime 巢狀分級，
+// streamer 四守衛逐筆加深 + lifetime 巢狀分級，
 // 壞 payload 必須擋下（原只驗頂層會放行進圖表/快取）。
 describe("ADS 守衛加深：逐筆與巢狀壞 payload", () => {
   it("summary 三數值必填、isEstimated 存在才驗", () => {

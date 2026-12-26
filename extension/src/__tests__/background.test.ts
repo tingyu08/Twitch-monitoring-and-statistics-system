@@ -11,7 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// 第 6 輪審查 DT：改用 README 列出的正式網域
+// 改用 README 列出的正式網域
 const DASHBOARD_URL = "https://twitch-monitoring-and-statistics-sy.vercel.app/dashboard";
 const UNLISTED_DASHBOARD_URL =
   "https://twitch-monitoring-and-statistics-system.vercel.app/dashboard";
@@ -48,13 +48,13 @@ let alarmListener: AlarmListener | null;
 let startupListener: StartupListener | null;
 let installedListener: InstalledListener | null;
 let openTabs: Array<{ id?: number; url: string; discarded?: boolean; status?: string }>;
-// 第 6 輪審查 ES：有「本 runtime」存活 content script（會回應 ping）的分頁
+// 有「本 runtime」存活 content script（會回應 ping）的分頁
 let liveTabs: Set<number>;
 let alarms: Map<string, { name: string }>;
 let deferredGets: Array<{ snapshot: Record<string, unknown>; resolve: () => void }>;
 let deferNextGet: boolean;
 let fetchImpl: ((url: string) => Promise<FetchResponse>) | null;
-// 第 6 輪審查 LE：記錄 fetch init 以斷言逾時 signal
+// 記錄 fetch init 以斷言逾時 signal
 let fetchInits: Array<RequestInit | undefined>;
 
 // Real chrome.storage.local serializes values on set and hands back fresh
@@ -106,7 +106,7 @@ function installChromeMock(): void {
           for (const key of Array.isArray(keys) ? keys : [keys]) store.delete(key);
           return Promise.resolve();
         }),
-        // AEL #34：記錄 access level 收緊呼叫供斷言
+        // 記錄 access level 收緊呼叫供斷言
         setAccessLevel: vi.fn(() => Promise.resolve()),
       },
     },
@@ -137,7 +137,7 @@ function installChromeMock(): void {
     },
     tabs: {
       query: vi.fn(() => Promise.resolve(openTabs)),
-      // 第 6 輪審查 ES：只有存活實例會回應 ping；否則同 Chrome 以「無接收端」reject
+      // 只有存活實例會回應 ping；否則同 Chrome 以「無接收端」reject
       sendMessage: vi.fn((tabId: number, message: { type?: string }) =>
         liveTabs.has(tabId) && message.type === "BMAD_CONTENT_PING"
           ? Promise.resolve({ alive: true })
@@ -145,7 +145,7 @@ function installChromeMock(): void {
       ),
     },
     scripting: {
-      // 第 6 輪審查 ES：注入成功後新 content script 會回應 ping
+      // 注入成功後新 content script 會回應 ping
       executeScript: vi.fn((injection: { target: { tabId: number } }) => {
         const tabId = injection.target.tabId;
         if (tabId === 13) return Promise.reject(new Error("Cannot access contents of the page"));
@@ -214,7 +214,7 @@ function resolveDeferredGets(): void {
   for (const entry of queued) entry.resolve();
 }
 
-// 第 6 輪審查 EP/ES：實際注入 content script 檔案的呼叫
+// 實際注入 content script 檔案的呼叫
 function fileInjections(): Array<{ target: { tabId: number }; files?: string[] }> {
   return vi
     .mocked(chrome.scripting.executeScript)
@@ -245,7 +245,7 @@ describe("background service worker (stage Q)", () => {
     vi.resetModules();
   });
 
-  // AEL #34：token 所在 storage.local 須收緊為 trusted contexts，
+  // token 所在 storage.local 須收緊為 trusted contexts，
   // content script（untrusted）讀不到。
   it("restricts storage.local access level to TRUSTED_CONTEXTS on startup", async () => {
     await importBackground();
@@ -304,7 +304,7 @@ describe("background service worker (stage Q)", () => {
       expect(store.has("bmadCurrentSession")).toBe(false);
     });
 
-    // 第 6 輪審查 DT：未列於 README 的 ...-system.vercel.app 不是可信 dashboard 來源
+    // 未列於 README 的 ...-system.vercel.app 不是可信 dashboard 來源
     it("rejects SYNC_TOKEN from the unlisted ...-system.vercel.app origin", async () => {
       await importBackground();
       await flush();
@@ -378,12 +378,12 @@ describe("background service worker (stage Q)", () => {
       await fireAlarm();
       await flush();
       expect(getPending()).toHaveLength(0);
-      // 第 6 輪審查 LE：心跳 fetch 帶逾時 signal，半開連線不會永遠卡住
+      // 心跳 fetch 帶逾時 signal，半開連線不會永遠卡住
       expect(fetchInits.length).toBeGreaterThan(0);
       expect(fetchInits.every((init) => init?.signal instanceof AbortSignal)).toBe(true);
     });
 
-    // 第 6 輪審查 LJ：fetch reject（LE 逾時 TimeoutError）走 transient，session 留 pending
+    // fetch reject（LE 逾時 TimeoutError）走 transient，session 留 pending
     it("fetch timeout rejection keeps session in pending (LE/LJ)", async () => {
       seedViewerA();
       store.set(PENDING_SESSIONS_KEY, [
@@ -667,7 +667,7 @@ describe("background service worker (stage Q)", () => {
     });
   });
 
-  // 第 6 輪審查 CL：null 章 / 舊章的 session 在登入後同頻道持續觀看時要重新開段。
+  // null 章 / 舊章的 session 在登入後同頻道持續觀看時要重新開段。
   describe("CL: re-stamp session after login on the same channel", () => {
     beforeEach(() => {
       vi.useFakeTimers();
@@ -730,7 +730,7 @@ describe("background service worker (stage Q)", () => {
       expect(submitted).toHaveLength(1);
       expect(submitted[0].auth).toBe(`Bearer ${tokenA}`);
       expect(submitted[0].body.duration).toBe(60);
-      // 第 6 輪審查 EW：body 帶 sentAt（送出當下時間，後端校正時鐘誤差）
+      // body 帶 sentAt（送出當下時間，後端校正時鐘誤差）
       expect(submitted[0].body.sentAt).toBeDefined();
       expect(Number.isNaN(new Date(submitted[0].body.sentAt as string).getTime())).toBe(false);
       expect(getPending()).toHaveLength(0);
@@ -769,7 +769,7 @@ describe("background service worker (stage Q)", () => {
     });
   });
 
-  // 第 6 輪審查 DA：更新/重載後重新注入已開分頁，否則舊分頁無聲停止記錄
+  // 更新/重載後重新注入已開分頁，否則舊分頁無聲停止記錄
   describe("DA: onInstalled re-injects content scripts into open tabs", () => {
     async function fireInstalled(reason: string): Promise<void> {
       if (!installedListener) throw new Error("no onInstalled listener registered");
@@ -790,7 +790,7 @@ describe("background service worker (stage Q)", () => {
       expect(chrome.tabs.query).toHaveBeenCalledWith({
         url: ["*://*.twitch.tv/*", "https://dash.example/*"],
       });
-      // 第 6 輪審查 EP：模組載入與 onInstalled 兩次掃描，每個分頁仍只注入一次
+      // 模組載入與 onInstalled 兩次掃描，每個分頁仍只注入一次
       expect(fileInjections()).toEqual([
         { target: { tabId: 11 }, files: ["assets/content.js"] },
         { target: { tabId: 12 }, files: ["assets/content.js"] },
@@ -808,7 +808,7 @@ describe("background service worker (stage Q)", () => {
 
       const tabIds = fileInjections().map((injection) => injection.target.tabId);
       expect(tabIds.filter((id) => id === 15)).toHaveLength(1);
-      // 第 6 輪審查 ES：注入失敗會清掉佔位，onInstalled 那一輪仍會重試
+      // 注入失敗會清掉佔位，onInstalled 那一輪仍會重試
       expect(tabIds.filter((id) => id === 13)).toHaveLength(2);
       expect(warnSpy).toHaveBeenCalled();
       warnSpy.mockRestore();
@@ -827,7 +827,7 @@ describe("background service worker (stage Q)", () => {
     });
   });
 
-  // 第 6 輪審查 EP：停用再啟用不觸發 onInstalled，模組載入時補注入失效分頁
+  // 停用再啟用不觸發 onInstalled，模組載入時補注入失效分頁
   describe("EP: module load re-injects tabs without a live content script", () => {
     it("injects tabs whose content script does not answer the ping on load", async () => {
       openTabs = [
@@ -858,7 +858,7 @@ describe("background service worker (stage Q)", () => {
       );
     });
 
-    // 第 6 輪審查 ES：舊 orphan 留下的 globalThis 標記不再影響判斷，只看 ping
+    // 舊 orphan 留下的 globalThis 標記不再影響判斷，只看 ping
     it("re-injects when only an orphaned instance (stale marker, no ping reply) remains", async () => {
       openTabs = [{ id: 11, url: "https://www.twitch.tv/foo", status: "complete" }];
       const scope = globalThis as unknown as Record<string, unknown>;
@@ -904,7 +904,7 @@ describe("background service worker (stage Q)", () => {
     });
   });
 
-  // 第 6 輪審查 VZ（rescore TEST-6）：401/403、429、其他 4xx 的提交分類
+  // 401/403、429、其他 4xx 的提交分類
   // 與 25 秒 heartbeat 去重過去完全沒測，分類錯了會遺失或重複計時。
   // 三個入口都測：切頻道 live 提交、alarm 週期提交、pending 重試迴圈——
   // 同一狀態在不同入口的 fetch 次數與 pending 語意不同（例如 alarm 先存
@@ -989,7 +989,7 @@ describe("background service worker (stage Q)", () => {
       expect(store.get("bmadToken")).toBe(makeJwt(VIEWER_A));
     });
 
-    // AET（#73）：404/408 是暫時性（部署中/逾時），換頻道先落盤、
+    // 404/408 是暫時性（部署中/逾時），換頻道先落盤、
     // 退避重試後仍留 pending，不直接丟棄
     it.each([404, 408])(
       "live submit %i is transient: pre-saved pending kept after backoff",

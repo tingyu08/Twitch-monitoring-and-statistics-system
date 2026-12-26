@@ -6,7 +6,7 @@ async function main(): Promise<void> {
   console.log("\n[SCHEMA-03] 套用 channels_isMonitored_id_idx\n");
 
   try {
-    // ADP：主池 statement_timeout 60s 可能砍大表建索引，交易內
+    // 主池 statement_timeout 60s 可能砍大表建索引，交易內
     // SET LOCAL 0 只放寬本交易（CREATE INDEX 非 CONCURRENT 可入交易）。
     await prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SET LOCAL statement_timeout = 0`;

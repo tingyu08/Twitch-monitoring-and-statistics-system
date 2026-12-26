@@ -84,7 +84,7 @@ describe("auth.routes", () => {
     prismaMock = {
       viewer: {
         update: jest.fn().mockResolvedValue({ twitchUserId: "tw-updated" }),
-        // TY/TI：正式路徑是版本條件 updateMany + findUnique
+        // 正式路徑是版本條件 updateMany + findUnique
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
         findUnique: jest.fn().mockResolvedValue({ twitchUserId: "tw-updated" }),
       },
@@ -95,7 +95,7 @@ describe("auth.routes", () => {
         findMany: jest.fn().mockResolvedValue([]),
       },
       $queryRaw: jest.fn().mockResolvedValue([]),
-      // WF：登出 tx 刪 refresh family 走 $executeRaw
+      // 登出 tx 刪 refresh family 走 $executeRaw
       $executeRaw: jest.fn().mockResolvedValue(1),
       $transaction: jest.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback(prismaMock)
@@ -133,7 +133,7 @@ describe("auth.routes", () => {
       revokeTwitchTokensBestEffort: revokeMock,
     }));
 
-    // ZS：gateway 必須 mock，否則真實例 io 為 null 直接返回，漏斷 socket 也假綠
+    // gateway 必須 mock，否則真實例 io 為 null 直接返回，漏斷 socket 也假綠
     jest.doMock("../../../services/websocket.gateway", () => ({
       webSocketGateway: { disconnectViewerSockets: disconnectViewerSocketsMock },
     }));
@@ -183,12 +183,12 @@ describe("auth.routes", () => {
   });
 
   it("registers authenticated API routes with middleware and handlers", () => {
-    // requireAuth 只用在 /me 與 /socket-token；第 2 輪審查 M1：登出改掛 resolveLogoutUser。
+    // requireAuth 只用在 /me 與 /socket-token；1：登出改掛 resolveLogoutUser。
     expect(requireAuthMock).toHaveBeenCalledTimes(2);
     expect(requireAuthMock).toHaveBeenNthCalledWith(1);
     expect(requireAuthMock).toHaveBeenNthCalledWith(2);
 
-    // PS：/me 掛 noCache（身分資料不進瀏覽器快取）
+    // /me 掛 noCache（身分資料不進瀏覽器快取）
     expect(apiRouter.get).toHaveBeenCalledWith(
       "/me",
       authGuardForMe,
@@ -250,7 +250,7 @@ describe("auth.routes", () => {
         consentVersion: 3,
       })
     );
-    // 第 6 輪審查 DP：info log 不帶 viewerId
+    // info log 不帶 viewerId
     expect(loggerMock.info).toHaveBeenCalledWith("AuthAPI", "Preheated channels cache");
     expect(JSON.stringify(loggerMock.info.mock.calls)).not.toContain("viewer-1");
   });
@@ -354,7 +354,7 @@ describe("auth.routes", () => {
     );
   });
 
-  // ZY：以下六案鎖 resolveStreamerProfile 搬入 me-profile.service 前的行為
+  // 以下六案鎖 resolveStreamerProfile 搬入 me-profile.service 前的行為
   it("getMeHandler DB avatarUrl 為 null 時回空字串、不退回 JWT 頭像（ZY）", async () => {
     const req = {
       user: {
@@ -471,7 +471,7 @@ describe("auth.routes", () => {
     expect(getFollowedChannelsMock).not.toHaveBeenCalled();
   });
 
-  // AAF：profile 兩查詢各包 SHORT，任一卡死 5 秒回 500（不退回 JWT、
+  // profile 兩查詢各包 SHORT，任一卡死 5 秒回 500（不退回 JWT、
   // 不查 snapshot/不預熱）；兩方向各一支，漏包任一支都會紅。
   it.each([
     ["streamer", "resolveMeProfile streamer lookup timed out"],
@@ -602,7 +602,7 @@ describe("auth.routes", () => {
       error: "Failed to load user profile",
       code: "INTERNAL_ERROR",
     });
-    // 第 6 輪審查 BX：catch 必須留 log
+    // catch 必須留 log
     expect(loggerMock.error).toHaveBeenCalledWith("AuthAPI", "GET /me failed", expect.any(Error));
   });
 
@@ -624,7 +624,7 @@ describe("auth.routes", () => {
 
     expect(snapshotServiceMock.getViewerAuthSnapshotById).not.toHaveBeenCalled();
     expect(getFollowedChannelsMock).not.toHaveBeenCalled();
-    // ZY：無 streamerId 時 profile 兩查詢都不呼叫
+    // 無 streamerId 時 profile 兩查詢都不呼叫
     expect(prismaMock.streamer.findUnique).not.toHaveBeenCalled();
     expect(prismaMock.channel.findFirst).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith(
@@ -767,7 +767,7 @@ describe("auth.routes", () => {
       expect.objectContaining({ values: ["viewer-4"] })
     );
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
-    expect(revokeMock).toHaveBeenCalledWith(["enc-1", "enc-r1", "enc-2"]); // 第 6 輪審查 GI/GE
+    expect(revokeMock).toHaveBeenCalledWith(["enc-1", "enc-r1", "enc-2"]); // GI/GE
   });
 
   it("logoutHandler still returns 200 when the Twitch revoke fails (M1)", async () => {
@@ -806,7 +806,7 @@ describe("auth.routes", () => {
     expect(snapshotServiceMock.refreshViewerAuthSnapshot).not.toHaveBeenCalled();
   });
 
-  // TY/TI：版本已不符（已撤銷/已重新登入）時不刪新 token，仍回 200
+  // 版本已不符（已撤銷/已重新登入）時不刪新 token，仍回 200
   it("logoutHandler does not delete tokens when tokenVersion already changed", async () => {
     const req = {
       user: { role: "viewer", viewerId: "viewer-8", twitchUserId: "tw-8", tokenVersion: 3 },
@@ -821,7 +821,7 @@ describe("auth.routes", () => {
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
   });
 
-  // ZS：登出交易移 service 前先鎖順序——snapshot/disconnect 在回應前、revoke 在回應後
+  // 登出交易移 service 前先鎖順序——snapshot/disconnect 在回應前、revoke 在回應後
   it("logoutHandler orders snapshot/disconnect before response and revoke after it (ZS)", async () => {
     const req = {
       user: { role: "streamer", streamerId: "streamer-1", viewerId: "viewer-4", tokenVersion: 3 },
@@ -863,7 +863,7 @@ describe("auth.routes", () => {
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
   });
 
-  // ZS：count=0（已撤銷/已重新登入）仍清 cookie、仍呼叫 revoke([])，但不斷 socket
+  // count=0（已撤銷/已重新登入）仍清 cookie、仍呼叫 revoke([])，但不斷 socket
   it("logoutHandler clears cookies and revokes empty list when tokenVersion already changed (ZS)", async () => {
     const req = {
       user: { role: "viewer", viewerId: "viewer-8", twitchUserId: "tw-8", tokenVersion: 3 },
@@ -879,7 +879,7 @@ describe("auth.routes", () => {
     expect(res.json).toHaveBeenCalledWith({ message: "Logged out successfully" });
   });
 
-  // ZS：tx callback 跑完才 reject（commit 失敗）——已收集的 token 不可撤銷、不清 cookie
+  // tx callback 跑完才 reject（commit 失敗）——已收集的 token 不可撤銷、不清 cookie
   it("logoutHandler returns 500 without side effects when commit fails after callback (ZS)", async () => {
     const req = {
       user: { role: "viewer", viewerId: "viewer-7", tokenVersion: 3 },
@@ -909,7 +909,7 @@ describe("auth.routes", () => {
     expect(revokeMock).not.toHaveBeenCalled();
   });
 
-  // ZS/TY：有 viewerId 但缺 tokenVersion——tx 仍開、零刪除（含 streamer token）、仍回 200
+  // 有 viewerId 但缺 tokenVersion——tx 仍開、零刪除（含 streamer token）、仍回 200
   it("logoutHandler deletes nothing when viewerId present but tokenVersion missing (ZS)", async () => {
     const req = {
       user: { role: "streamer", streamerId: "streamer-1", viewerId: "viewer-9" },

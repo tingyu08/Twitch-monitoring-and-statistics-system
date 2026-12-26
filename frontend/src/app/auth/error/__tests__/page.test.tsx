@@ -59,7 +59,7 @@ describe("AuthErrorPage", () => {
     expect(redirectToLogin).toHaveBeenCalledTimes(1);
   });
 
-  // XD：補撤銷未完成（回 false）要提示，不可按了沒反應；真實導向行為
+  // 補撤銷未完成（回 false）要提示，不可按了沒反應；真實導向行為
   // 在 lib/api/auth 的 startLoginRedirect 測試覆蓋，不再測 mock 本身。
   it("shows blocked message when redirectToLogin returns false", async () => {
     jest.mocked(redirectToLogin).mockResolvedValueOnce(false);

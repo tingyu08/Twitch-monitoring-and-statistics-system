@@ -1,5 +1,5 @@
 /**
- * viewer 服務 facade（rescore-2 #1 拆分）：實作已依職責拆到同目錄模組，
+ * viewer 服務 facade：實作已依職責拆到同目錄模組，
  * 本檔 re-export 公開 API 與型別，呼叫端（含動態 import）零修改；
  * 內部模組不得 import 本檔（避免循環）。
  * - viewer-channel-stats.service：getChannelStats

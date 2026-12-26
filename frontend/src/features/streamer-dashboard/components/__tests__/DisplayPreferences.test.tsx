@@ -3,10 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { DisplayPreferences } from "../DisplayPreferences";
 import { useUiPreferences, type UiPreferences } from "../../hooks/useUiPreferences";
 
-// 第 6 輪審查 AAU：全域 next-intl mock 丟掉 namespace 與參數值，拆分子元件
+// 全域 next-intl mock 丟掉 namespace 與參數值，拆分子元件
 // 各自呼叫 useTranslations 時寫錯 namespace 也測不出來；本檔改用感知
 // namespace/values 的 mock（比照 ChannelVideosSection.test.tsx 先例）。
-// ADF：非 compact 版面與內部 hook fallback 已刪（零正式消費者），
+// 非 compact 版面與內部 hook fallback 已刪（零正式消費者），
 // 原非 compact 案的覆蓋逐案核對後由 compact 案承接（見各案註解）。
 jest.mock("next-intl", () => ({
   useTranslations: (ns: string) => (key: string, values?: Record<string, unknown>) =>
@@ -24,7 +24,7 @@ const defaultPrefs: UiPreferences = {
 describe("DisplayPreferences", () => {
   it("should show trigger with current visible count", () => {
     render(<DisplayPreferences preferences={defaultPrefs} onToggle={jest.fn()} />);
-    // ADA（原 internal.test.tsx 搬入）：計數 span 在 bg-gray-800/hover
+    // 計數 span 在 bg-gray-800/hover
     // gray-700 鈕內，gray-400 hover 僅 3.96，須 gray-300
     expect(screen.getByText(/\(4\/4\)/)).toHaveClass("text-gray-300");
   });
@@ -51,7 +51,7 @@ describe("DisplayPreferences", () => {
 
     await user.click(triggerBtn);
     expect(screen.queryByTestId("display-preferences-panel")).not.toBeInTheDocument();
-    // ADF：收合後 aria-expanded 回 false 原僅非 compact 案在守，搬至此
+    // 收合後 aria-expanded 回 false 原僅非 compact 案在守，搬至此
     expect(triggerBtn).toHaveAttribute("aria-expanded", "false");
   });
 
@@ -68,14 +68,14 @@ describe("DisplayPreferences", () => {
     await user.click(summaryToggle);
 
     expect(onToggle).toHaveBeenCalledWith("showSummaryCards");
-    // AAU：點面板內部不應觸發 click-outside 關閉
+    // 點面板內部不應觸發 click-outside 關閉
     expect(screen.getByTestId("display-preferences-panel")).toBeInTheDocument();
   });
 
   it("should show all using show-all button", async () => {
     const onToggle = jest.fn();
     const user = userEvent.setup();
-    // AAU：1 顯示 3 隱藏，條件寫反時呼叫次數也不同（2 比 2 抓不到）
+    // 1 顯示 3 隱藏，條件寫反時呼叫次數也不同（2 比 2 抓不到）
     const partialPrefs: UiPreferences = {
       showSummaryCards: true,
       showTimeSeriesChart: false,
@@ -88,7 +88,7 @@ describe("DisplayPreferences", () => {
     const triggerBtn = screen.getByTestId("display-preferences-button");
     await user.click(triggerBtn);
 
-    // ADF：以文字找鈕點擊，鎖 showAll 文字與行為綁定（原僅非 compact
+    // 以文字找鈕點擊，鎖 showAll 文字與行為綁定（原僅非 compact
     // 案以文字點擊，testid 點擊分不出 showAll/hideAll 文字對調）
     await user.click(screen.getByRole("button", { name: /showAll/ }));
 
@@ -108,7 +108,7 @@ describe("DisplayPreferences", () => {
     const triggerBtn = screen.getByTestId("display-preferences-button");
     await user.click(triggerBtn);
 
-    // ADF：同上，鎖 hideAll 文字與行為綁定
+    // 同上，鎖 hideAll 文字與行為綁定
     await user.click(screen.getByRole("button", { name: /hideAll/ }));
 
     // All 4 items are visible, so onToggle called for each, in item order
@@ -193,7 +193,7 @@ describe("DisplayPreferences", () => {
 
     await user.click(screen.getByTestId("display-preferences-button"));
 
-    // AAU：子元件各自取 t，namespace 寫錯要抓得到（label 來自主函式
+    // 子元件各自取 t，namespace 寫錯要抓得到（label 來自主函式
     // translatedItems，抓不到子元件自己的 t）；計數也要驗非 4 的情況
     expect(screen.getByText("streamer.layout.displaySettings")).toBeInTheDocument();
     expect(screen.getByText("streamer.layout.showAll")).toBeInTheDocument();
@@ -219,7 +219,7 @@ describe("DisplayPreferences", () => {
     }
   });
 
-  // ADF：內部 fallback 刪除後，整合案改以真 useUiPreferences harness
+  // 內部 fallback 刪除後，整合案改以真 useUiPreferences harness
   // 比照 streamer/page 接線（不可用 useState 代替：本案價值是驗同一
   // 事件連續 toggle 4 次靠 hook 的 functional update，頁面測試全
   // mock hook、hook 自家測試無批次切換）。
@@ -251,7 +251,7 @@ describe("DisplayPreferences", () => {
     localStorage.clear();
   });
 
-  // ADL：Esc 關閉下拉並還原焦點至 trigger（原只有點擊外部/再點 trigger）
+  // Esc 關閉下拉並還原焦點至 trigger（原只有點擊外部/再點 trigger）
   it("Escape closes dropdown and restores focus to trigger", async () => {
     const user = userEvent.setup();
     render(<DisplayPreferences preferences={defaultPrefs} onToggle={jest.fn()} />);
@@ -265,7 +265,7 @@ describe("DisplayPreferences", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  // ADL：組字中/repeat 的 Esc 不誤關（比照 DateRangePicker/DialogPanel）
+  // 組字中/repeat 的 Esc 不誤關（比照 DateRangePicker/DialogPanel）
   it("composing or repeat Escape does not close dropdown", async () => {
     const user = userEvent.setup();
     render(<DisplayPreferences preferences={defaultPrefs} onToggle={jest.fn()} />);
@@ -277,7 +277,7 @@ describe("DisplayPreferences", () => {
     expect(screen.getByTestId("display-preferences-panel")).toBeInTheDocument();
   });
 
-  // ADL：點面板留白焦點落容器（tabIndex=-1），Esc 仍關得掉；
+  // 點面板留白焦點落容器（tabIndex=-1），Esc 仍關得掉；
   // 無 tabIndex 時焦點掉 body、容器收不到 Esc（殭屍面板）
   it("clicking panel blank area keeps Escape working", async () => {
     const user = userEvent.setup();
@@ -291,7 +291,7 @@ describe("DisplayPreferences", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  // ADL：焦點 Tab 移出容器關閉（比照 DateRangePicker onBlur）；
+  // 焦點 Tab 移出容器關閉（比照 DateRangePicker onBlur）；
   // relatedTarget null（點留白/視窗失焦）不關
   it("focus leaving container closes, null relatedTarget does not", async () => {
     const user = userEvent.setup();
@@ -309,7 +309,7 @@ describe("DisplayPreferences", () => {
     expect(screen.queryByTestId("display-preferences-panel")).not.toBeInTheDocument();
   });
 
-  // ADL：sr-only Enabled/Disabled 硬編碼英文刪除（與 checkbox 原生
+  // sr-only Enabled/Disabled 硬編碼英文刪除（與 checkbox 原生
   // checked 播報重複）；aria-describedby 改指可見說明逐項播報
   it("toggles describe via visible description, no Enabled/Disabled text", async () => {
     const user = userEvent.setup();

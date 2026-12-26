@@ -12,7 +12,7 @@ import { withTimeout } from "../utils/timeout.utils";
 
 const JOB_STATUS_NAME = "watch-time-reconciliation";
 
-// YY：純唯讀 job，三查詢整包 withTimeout 讓卡住的輪次自己結束、
+// 純唯讀 job，三查詢整包 withTimeout 讓卡住的輪次自己結束、
 // 記 failure，不需看門狗。全表 join 合法可能慢，每日 job 不急，
 // 門檻取 10 分鐘避免天天誤報；被放棄的查詢仍占連線池至 job 池
 // statement_timeout 預設 9 分鐘封頂（AEM/ADP，刻意短於 10 分鐘
@@ -20,7 +20,7 @@ const JOB_STATUS_NAME = "watch-time-reconciliation";
 const QUERY_TIMEOUT_MS = 10 * 60 * 1000;
 
 /**
- * 第 6 輪審查 UL：觀看時數每日唯讀對帳（方案見
+ * 觀看時數每日唯讀對帳（方案見
  * docs/technical/watch-time-single-source.md）。
  *
  * daily（viewer_channel_daily_stats.watchSeconds）規劃為唯一權威來源；
@@ -34,7 +34,7 @@ const QUERY_TIMEOUT_MS = 10 * 60 * 1000;
 // 心跳增量以分鐘差值累加、daily 以秒計，floor 取整可差 1 分鐘，容忍之。
 export const RECONCILIATION_TOLERANCE_MINUTES = 1;
 
-// ADP（rescore-2 #13）：台北 06:10，排在 lifetime 02:30、retention
+// 台北 06:10，排在 lifetime 02:30、retention
 // 03:00、token 驗證 04:00、heartbeat cleanup 05:20 之後、
 // sync-subscriptions 08:20 之前，減少「等每日 job 同步中」的假性
 // 偏低。FW 教訓：程序 TZ=UTC，須明示 timezone。
@@ -92,7 +92,7 @@ function toTableReconciliation(
 }
 
 /**
- * AEK（rescore-2 #20d）：lifetime/summary 逐配對比對
+ * lifetime/summary 逐配對比對
  * FLOOR(SUM(daily.watchSeconds)/60) 改單支查詢共用 daily_totals
  * CTE（多次引用 PG 會 materialize，daily 全表只掃一次、兩表同
  * 快照）；FULL JOIN 一次算出缺列數，省 NOT EXISTS 第二次掃描。
@@ -155,7 +155,7 @@ export class WatchTimeReconciliationJob {
   private isRunning = false;
 
   async run(now: Date = new Date()): Promise<WatchTimeReconciliationResult | null> {
-    // ADP（rescore-2 #10）：批次 job 走 job 連線池
+    // 批次 job 走 job 連線池
     if (!isBackgroundDbContext()) {
       return runWithBackgroundDb(() => this.run(now));
     }
@@ -169,7 +169,7 @@ export class WatchTimeReconciliationJob {
       const todayUtcMidnight = new Date(
         Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
       );
-      // AEK：兩支重查詢循序跑、各自 withTimeout（原三支平行搶連線池，
+      // 兩支重查詢循序跑、各自 withTimeout（原三支平行搶連線池，
       // 且單一 timeout 涵蓋總和會誤殺合法慢查詢）。
       const { lifetime, summary } = await withTimeout(
         reconcileTables(),
@@ -177,7 +177,7 @@ export class WatchTimeReconciliationJob {
         "watch-time reconciliation table query timed out"
       );
       const zeroRows = await withTimeout(
-        // UM：只算「從未重算」的列。source='chat' 是 flush 建的 0 秒列；
+        // 只算「從未重算」的列。source='chat' 是 flush 建的 0 秒列；
         // 重算過的列 source='message'，即使合法算出 0 秒（關台後才留言）
         // 也不算漂移。另排除重算資格不符者（關閉 collectDailyWatchTime、
         // 暫停/匿名/未同意，資格口徑同 watch-time.service），其 0 秒列
@@ -227,7 +227,7 @@ export class WatchTimeReconciliationJob {
       } else {
         logger.info("Jobs", `${message}（容忍 ${RECONCILIATION_TOLERANCE_MINUTES} 分內無漂移）`);
       }
-      // WV（ERR-2）：drift 是資料發現不是 job 失敗（偏高不自癒，降級
+      // drift 是資料發現不是 job 失敗（偏高不自癒，降級
       // 會永久 partial）；對帳跑完即 success，計數以 1 輪為單位。
       recordJobRun(JOB_STATUS_NAME, { succeeded: 1, failed: 0 });
       return result;

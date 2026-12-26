@@ -1,5 +1,5 @@
 /**
- * 追蹤同步寫入的真 PostgreSQL 整合測試（第 6 輪審查 ADO，rescore-2 #39）。
+ * 追蹤同步寫入的真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 prisma，follow-sync 的 raw INSERT ... ON CONFLICT
  * （streamers / channels / user_follows 三條）與刪除差異都驗不到語意：

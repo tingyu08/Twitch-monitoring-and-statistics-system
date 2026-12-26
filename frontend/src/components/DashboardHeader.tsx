@@ -171,7 +171,7 @@ export function DashboardHeader({ variant = "viewer" }: DashboardHeaderProps) {
   );
 }
 
-// AAG：自 DashboardHeader 抽出（行數上限）；目前角色以
+// 自 DashboardHeader 抽出（行數上限）；目前角色以
 // aria-current="page" 標示，不只靠顏色。手機版已有可見「目前」
 // badge 文字，不重複加。
 function DesktopRoleSwitcher({

@@ -22,12 +22,12 @@ let mockAuthUser: any = null;
 let mockChannels: any[] = [];
 let mockChannelsLoading = false;
 let mockChannelsError: Error | null = null;
-// ADC：fetchStatus/failureReason 供背景失敗 polite 與首載等待判定
+// fetchStatus/failureReason 供背景失敗 polite 與首載等待判定
 let mockFetchStatus: "fetching" | "paused" | "idle" = "idle";
 let mockFailureReason: Error | null = null;
 let mockSocketConnected = false;
 let mockSocket: { on: jest.Mock; off: jest.Mock } | null = null;
-// 第 6 輪審查 ZV 特徵測試：可換 join/leave identity 與穩定 queryClient
+// ZV 特徵測試：可換 join/leave identity 與穩定 queryClient
 let mockJoinChannelFn: jest.Mock = mockJoinChannel;
 let mockLeaveChannelFn: jest.Mock = mockLeaveChannel;
 let mockStableQueryClient: { setQueryData: jest.Mock } | null = null;
@@ -110,12 +110,12 @@ describe("ViewerDashboardPage", () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     jest.setSystemTime(new Date("2026-03-12T12:00:00.000Z"));
-    // 第 6 輪審查 BO N4：預設成功（真實 API 成功時回 { success: true, ... }，失敗回 null）
+    // 預設成功（真實 API 成功時回 { success: true, ... }，失敗回 null）
     mockSetListenChannels.mockResolvedValue({ success: true, message: "ok", listening: [] });
 
     mockAuthLoading = false;
     mockAuthUnknown = false;
-    // ACT：handleRetry await refetch 結果，mock 須回 QueryObserverResult 形狀
+    // handleRetry await refetch 結果，mock 須回 QueryObserverResult 形狀
     mockRefetchChannels.mockResolvedValue({ isError: false });
     mockAuthUser = {
       role: "viewer",
@@ -159,7 +159,7 @@ describe("ViewerDashboardPage", () => {
     jest.useRealTimers();
   });
 
-  // 第 6 輪審查 WB（PERF-1）：socket 連線狀態要傳給 useChannels 調整輪詢
+  // socket 連線狀態要傳給 useChannels 調整輪詢
   it("passes socketConnected to useChannels (WB)", () => {
     mockSocketConnected = true;
     render(<ViewerDashboardPage />);
@@ -220,7 +220,7 @@ describe("ViewerDashboardPage", () => {
     expect(watchNowLinks[1]).toHaveAttribute("href", "https://twitch.tv/livealpha");
 
     const search = screen.getByPlaceholderText("viewer.searchPlaceholder");
-    // AAG：搜尋框不只有 placeholder，要有可讀標籤
+    // 搜尋框不只有 placeholder，要有可讀標籤
     expect(screen.getByLabelText("viewer.searchPlaceholder")).toBe(search);
     await user.type(search, "zzzzz");
     expect(screen.getByText("viewer.noChannels")).toBeInTheDocument();
@@ -236,8 +236,8 @@ describe("ViewerDashboardPage", () => {
     await user.click(screen.getByRole("button", { name: /viewer.prevPage/ }));
   });
 
-  // 第 6 輪審查 CQ：join 當頁 + 開台頻道（<= 50），換頁時先 leave 再 join。
-  // 第 6 輪審查 CV：餘額以其餘追蹤頻道補滿至 50。
+  // join 當頁 + 開台頻道（<= 50），換頁時先 leave 再 join。
+  // 餘額以其餘追蹤頻道補滿至 50。
   it("joins page, live, then filler channel rooms (<= 50) and diffs on page change", async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     mockChannels = buildChannels(); // 163 筆，2 筆開台
@@ -247,7 +247,7 @@ describe("ViewerDashboardPage", () => {
 
     const { rerender } = render(<ViewerDashboardPage />);
 
-    // 第 6 輪審查 CV：當頁 24（含 2 開台）後，以其餘追蹤頻道依清單順序補滿至 50
+    // 當頁 24（含 2 開台）後，以其餘追蹤頻道依清單順序補滿至 50
     // （off-a、pager-0 ~ pager-24），總數仍不超過 50（舊行為會對全部 163 個頻道 join）。
     expect(mockJoinChannel).toHaveBeenCalledTimes(50);
     expect(mockJoinChannel).toHaveBeenCalledWith("live-a");
@@ -302,9 +302,9 @@ describe("ViewerDashboardPage", () => {
 
     render(<ViewerDashboardPage />);
 
-    // VV（ERR-4）：不再直接顯示英文 message，改在地化（mock t 回鍵名）
+    // 不再直接顯示英文 message，改在地化（mock t 回鍵名）
     expect(screen.getByText("generic")).toBeInTheDocument();
-    // TT：載入失敗不再誤顯示未追蹤，改顯示失敗+重試
+    // 載入失敗不再誤顯示未追蹤，改顯示失敗+重試
     expect(screen.getByText("viewer.loadFailed")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "viewer.retry" })).toBeInTheDocument();
   });
@@ -415,7 +415,7 @@ describe("ViewerDashboardPage", () => {
     });
   });
 
-  // 第 6 輪審查 BO N4：通知失敗（回 null）要還原去重 key，下次輪詢同一清單仍會重送；
+  // 通知失敗（回 null）要還原去重 key，下次輪詢同一清單仍會重送；
   // 成功之後同一清單則不再重送。
   it("re-sends listen channels on the next poll when the previous notification failed", async () => {
     mockChannels = buildChannels().slice(0, 2);
@@ -521,11 +521,11 @@ describe("ViewerDashboardPage", () => {
     });
 
     expect(mockChannels.find((channel) => channel.id === "live-a")?.viewerCount).toBe(123);
-    // 第 6 輪審查 CW：追蹤清單不再寫入 sessionStorage
+    // 追蹤清單不再寫入 sessionStorage
     expect(window.sessionStorage.setItem).not.toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 ZV 特徵測試（拆分前先鎖行為）：join/leave identity 變更時，
+  // ZV 特徵測試（拆分前先鎖行為）：join/leave identity 變更時，
   // cleanup effect 先用舊 leave 全部離開並清空紀錄，diff effect 再用新 join
   // 全部加入；兩 effect 與 joinedChannelIdsRef 不可合併或改空依賴。
   it("leaves all rooms with old leaveChannel and rejoins with new joinChannel on identity change", () => {
@@ -552,7 +552,7 @@ describe("ViewerDashboardPage", () => {
     expect(mockJoinChannel).toHaveBeenCalledTimes(3);
   });
 
-  // 第 6 輪審查 ZV：正式環境 queryClient 穩定，rerender 不得重訂閱 socket
+  // 正式環境 queryClient 穩定，rerender 不得重訂閱 socket
   // 事件，且 180ms 待套用更新跨 rerender 不得遺失（舊 mock 每次回新物件，
   // 測不到依賴抽壞的情況）。
   it("does not resubscribe socket handlers or drop pending updates on rerender with stable queryClient", () => {
@@ -581,7 +581,7 @@ describe("ViewerDashboardPage", () => {
     expect(mockChannels.find((ch) => ch.id === "live-a")?.viewerCount).toBe(321);
   });
 
-  // 第 6 輪審查 ZV：有待套用更新時卸載，flush timer 必須清掉，不再 setQueryData。
+  // 有待套用更新時卸載，flush timer 必須清掉，不再 setQueryData。
   it("does not flush pending socket updates after unmount", () => {
     mockChannels = buildChannels().slice(0, 2);
     mockSocketConnected = true;
@@ -598,7 +598,7 @@ describe("ViewerDashboardPage", () => {
     expect(mockSetQueryData).not.toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 ZV：翻到第 2 頁後搜尋，searchQuery effect 把頁碼重置回第 1 頁
+  // 翻到第 2 頁後搜尋，searchQuery effect 把頁碼重置回第 1 頁
   // （不可順手改寫進 onChange，會改變 join/leave 次序）。
   it("resets to first page when searching after paging to page 2", async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
@@ -612,7 +612,7 @@ describe("ViewerDashboardPage", () => {
     expect(screen.getByText(/"current":1/)).toBeInTheDocument();
   });
 
-  // 第 6 輪審查 ZV（BO N4 守衛）：舊的 setListenChannels 晚到失敗，
+  // 舊的 setListenChannels 晚到失敗，
   // 不得把去重 key 還原成舊值蓋掉較新清單，否則同清單會重複通知。
   it("does not let a stale failed listen notification overwrite the newer dedupe key", async () => {
     mockChannels = buildChannels().slice(0, 2);
@@ -647,7 +647,7 @@ describe("ViewerDashboardPage", () => {
     expect(mockSetListenChannels).toHaveBeenCalledTimes(2);
   });
 
-  // ACT：無資料錯誤 banner 走 alert 槽位；手動重試中按鈕有
+  // 無資料錯誤 banner 走 alert 槽位；手動重試中按鈕有
   // aria-disabled 載入回饋且不失焦，再失敗 banner 重掛重播。
   it("手動重試再失敗重掛 banner 播報且按鈕不失焦 (ACT)", async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
@@ -678,7 +678,7 @@ describe("ViewerDashboardPage", () => {
     expect(retryButton).toHaveTextContent("viewer.retry");
   });
 
-  // ADC：有資料背景失敗改常駐 role=status polite 播報（不走
+  // 有資料背景失敗改常駐 role=status polite 播報（不走
   // alert 槽位），文案帶原因。拿掉 notice 設定即紅。
   it("有資料時背景失敗以 status polite 播報不帶 alert (ADC)", () => {
     mockChannels = [];
@@ -690,7 +690,7 @@ describe("ViewerDashboardPage", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  // ACT：authUnknown 期間 query 失敗不記 retained，登入恢復、
+  // authUnknown 期間 query 失敗不記 retained，登入恢復、
   // 重抓進行中顯示 spinner 而非舊錯誤 banner。拿掉 scope 綁定
   // （user null 也記錄）即紅。
   it("登入恢復時不播 authUnknown 期間的舊錯誤 (ACT)", () => {
@@ -718,7 +718,7 @@ describe("ViewerDashboardPage", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByText("generic")).not.toBeInTheDocument();
   });
-  // ADC：socket setQueryData 清 error（failureReason 不變）後
+  // socket setQueryData 清 error（failureReason 不變）後
   // status 文字常駐不卸載；下一輪輪詢同因再失敗內層節點不
   // 重掛不重播。改以 error 判定 notice 即紅（清 error 就消失）。
   it("socket 清 error 後 status 常駐、輪詢同因再失敗不重掛 (ADC)", () => {
@@ -756,7 +756,7 @@ describe("ViewerDashboardPage", () => {
     expect(status).toHaveTextContent("serverError");
   });
 
-  // ADC：首試失敗 retry 未完（fetching、failureReason 已寫、
+  // 首試失敗 retry 未完（fetching、failureReason 已寫、
   // error 未定）不播；paused（離線/隱藏 retry 等待）也不更新
   // 既有 notice。拿掉 idle 條件即紅（paused 時 429 提前換文）。
   it("retry 進行中與 paused 不提前播報或換文 (ADC)", () => {
@@ -788,7 +788,7 @@ describe("ViewerDashboardPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("rateLimited");
   });
 
-  // ADC：fetch 成功（idle 且 failureReason 清空）清除 notice，
+  // fetch 成功（idle 且 failureReason 清空）清除 notice，
   // 之後新失敗再播。拿掉成功清除即紅。
   it("fetch 成功清除 notice、新失敗再播 (ADC)", () => {
     mockChannels = [];
@@ -813,7 +813,7 @@ describe("ViewerDashboardPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("viewer.refreshFailed");
   });
 
-  // ADC：data=[] 手動重試再失敗，status 內層 banner 重掛重播
+  // data=[] 手動重試再失敗，status 內層 banner 重掛重播
   // 且重試鈕不失焦；重試進行中 notice 不先清空。拿掉
   // announceKey 或先清 notice 即紅。
   it("空清單手動重試再失敗重掛 status banner 不失焦 (ADC)", async () => {
@@ -849,7 +849,7 @@ describe("ViewerDashboardPage", () => {
     expect(document.activeElement).toBe(retryButton);
   });
 
-  // ADC：首載 paused（離線）顯示等待文案進 status，不顯示
+  // 首載 paused（離線）顯示等待文案進 status，不顯示
   // 未追蹤/探索連結/0 個頻道；搜尋輸入不改等待優先序；連線
   // 恢復 fetching 不翻 spinner、搜尋框同節點；成功後空狀態。
   // 拿掉 waiting 或 spinner 抑制即紅。
@@ -886,7 +886,7 @@ describe("ViewerDashboardPage", () => {
     expect(screen.getByText("viewer.noChannels")).toBeInTheDocument();
   });
 
-  // ADC：retained error 後離線 paused，alert banner 與重試鈕
+  // retained error 後離線 paused，alert banner 與重試鈕
   // 保留，status 另顯示等待文案說明重試卡住原因。拿掉
   // waiting 與 error 並存即紅。
   it("retained error 且 paused 時 alert 與等待文案並存 (ADC)", () => {
@@ -901,7 +901,7 @@ describe("ViewerDashboardPage", () => {
     expect(screen.getByRole("button", { name: "viewer.retry" })).toBeInTheDocument();
   });
 
-  // ADK：有資料離線 paused（無 error/failureReason）顯示
+  // 有資料離線 paused（無 error/failureReason）顯示
   // refreshWaiting 進 status，與空狀態並存、不走 alert；
   // fetching 維持同節點，idle 清除，之後正常輪詢 fetching
   // 不再顯示（latch 已清）。拿掉 paused 設定、latch 維持或
@@ -931,7 +931,7 @@ describe("ViewerDashboardPage", () => {
     expect(status).toBeEmptyDOMElement();
   });
 
-  // ADK：有 LIVE 卡片時 stale banner 與清單並存（清單照常
+  // 有 LIVE 卡片時 stale banner 與清單並存（清單照常
   // 顯示、banner 說明可能不是最新）。
   it("有 LIVE 卡片 paused 時清單與 refreshWaiting 並存 (ADK)", () => {
     mockChannels = [buildChannels()[0]];
@@ -941,7 +941,7 @@ describe("ViewerDashboardPage", () => {
     expect(screen.getByText("Live Alpha")).toBeInTheDocument();
   });
 
-  // ADK：首試失敗 retry paused（failureReason 已寫、notice 未
+  // 首試失敗 retry paused（failureReason 已寫、notice 未
   // 定案）先顯 refreshWaiting 不提前播 refreshFailed；idle
   // 失敗定案 notice 接手、stale 消失不雙播。拿掉 notice 抑制
   // 或 idle 條件即紅。
@@ -961,7 +961,7 @@ describe("ViewerDashboardPage", () => {
     expect(status).not.toHaveTextContent("viewer.refreshWaiting");
   });
 
-  // ADK：已有 notice 再離線 paused 只顯 notice（已含可能不
+  // 已有 notice 再離線 paused 只顯 notice（已含可能不
   // 是最新），不疊 refreshWaiting 雙播、節點不重掛。拿掉
   // activeNotice 抑制即紅。
   it("已有 notice 再 paused 不疊 refreshWaiting (ADK)", () => {

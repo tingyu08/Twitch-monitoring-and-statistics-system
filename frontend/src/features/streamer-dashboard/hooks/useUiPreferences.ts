@@ -135,7 +135,7 @@ export function useUiPreferences() {
   /**
    * 計算當前顯示的區塊數量
    */
-  // ADL：由 PREFERENCE_ITEMS 衍生，與 DisplayPreferences 計數同源；
+  // 由 PREFERENCE_ITEMS 衍生，與 DisplayPreferences 計數同源；
   // Object.values 會把 localStorage 合併的未知舊 key 多算，害
   // page.tsx 的 visibleCount===0 提示與按鈕計數不一致。
   const visibleCount = PREFERENCE_ITEMS.filter((item) => preferences[item.key]).length;

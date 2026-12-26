@@ -49,7 +49,7 @@ export interface StreamSessionResult {
 /**
  * EventSub 先寫入開台/下播時，Helix job 之後看到 DB 已
  * 一致、不會補清直播快照，前端輪詢拿到舊快照會讓狀態來回跳。
- * 真的改變 DB 狀態後、推播前清快照 tag（AEK：不再清所有觀眾
+ * 真的改變 DB 狀態後、推播前清快照 tag（不再清所有觀眾
  * 清單）；失敗只 warn 不擋推播。
  */
 export async function invalidateViewerChannelsCache(
@@ -284,7 +284,7 @@ export class EventSubEventHandlers {
             return;
           }
 
-          // 結束語意集中 stream-session.service（WL）。offline 是即時
+          // 結束語意集中 stream-session.service。offline 是即時
           // 事件：channel 目前場次與 session 同場（startedAt 差 60 秒內）
           // 時信任事件時刻，不因 metrics 停採低估；不符/null 代表孤兒
           // 場次，套 lastMetric 上限防灌大。endedAt 先固定，重試不漂移；
@@ -527,7 +527,7 @@ export class EventSubEventHandlers {
               twitchUserId: anonymize ? null : event.userId,
               userName: anonymize ? null : event.userDisplayName,
               bits: event.bits,
-              // AEQ #57：cheer 留言原文不落地，message 欄 phase 1 停寫。
+              // cheer 留言原文不落地，message 欄 phase 1 停寫。
               isAnonymous: anonymize,
               cheeredAt,
               cheeredDate,

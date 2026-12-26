@@ -138,7 +138,7 @@ describe("revenue.routes", () => {
   });
 });
 
-// 第 6 輪審查 ZK：誤拼參數不再靜默用預設天數/格式，sync 誤用不執行
+// 誤拼參數不再靜默用預設天數/格式，sync 誤用不執行
 describe("revenue.routes strict validation (ZK)", () => {
   const app = express();
   app.use(express.json());

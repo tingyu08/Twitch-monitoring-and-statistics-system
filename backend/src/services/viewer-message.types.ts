@@ -1,7 +1,7 @@
 import { ParsedMessage, RawChatMessage } from "../utils/message-parser";
 import { type MessageTypeValue } from "../types/db-values";
 
-// ADM（rescore-2 #1）：自 viewer-message.repository 拆出，行為與原版完全相同。
+// 自 viewer-message.repository 拆出，行為與原版完全相同。
 // 只放跨模組共用型別與真正共用的常數；單一使用者常數跟著使用者模組走。
 
 // 可以接受 ParsedMessage 或 RawChatMessage
@@ -16,7 +16,7 @@ export interface BufferedMessage {
   displayName?: string | null;
   channelId: string | null;
   channelName?: string;
-  // AEQ #57：原文不落地；此欄只保留空字串供無 fingerprint 的
+  // 原文不落地；此欄只保留空字串供無 fingerprint 的
   // fallback 去重材料形狀不變，DB 已不再寫 messageText/badges/emotesUsed。
   messageText: string;
   messageType: MessageTypeValue;
@@ -32,7 +32,7 @@ export interface BufferedMessage {
 export type ViewerLookupResult =
   { kind: "found"; viewerId: string } | { kind: "skip" } | { kind: "unknown" };
 
-// WH（PERF-3）：微批次 lookup 的單一 id 條目。epoch 在派送（呼叫 findMany）
+// 微批次 lookup 的單一 id 條目。epoch 在派送（呼叫 findMany）
 // 當下同步記錄、不可由各 waiter 進佇列時各自記：查詢進行中同意/失效後才
 // 併入的 waiter 若記新 epoch，會把舊快照結果當新鮮、寫入 10 分鐘 sentinel
 // 靜默丟棄剛同意者的訊息（GP/GS 舊 bug 的微批次版）。進行中條目只有

@@ -42,8 +42,8 @@ router.use("/revenue", revenueRoutes);
 router.get(
   "/me/summary",
   requireAuth(),
-  noCache, // 第 6 輪審查 DA：私人統計不可進瀏覽器快取（同機換帳號會看到上一位資料）
-  validateRequest(rangeQuerySchema), // ZK：誤拼參數不再靜默用預設範圍
+  noCache, // 私人統計不可進瀏覽器快取（同機換帳號會看到上一位資料）
+  validateRequest(rangeQuerySchema), // 誤拼參數不再靜默用預設範圍
   getSummaryHandler
 );
 
@@ -51,7 +51,7 @@ router.get(
 router.get(
   "/me/time-series",
   requireAuth(),
-  noCache, // 第 6 輪審查 DA：私人統計不可進瀏覽器快取
+  noCache, // 私人統計不可進瀏覽器快取
   validateRequest(timeSeriesQuerySchema), // ZK
   getTimeSeriesHandler
 );
@@ -60,7 +60,7 @@ router.get(
 router.get(
   "/me/heatmap",
   requireAuth(),
-  noCache, // 第 6 輪審查 DA：私人統計不可進瀏覽器快取（伺服端仍有 cacheManager 快取）
+  noCache, // 私人統計不可進瀏覽器快取（伺服端仍有 cacheManager 快取）
   validateRequest(rangeQuerySchema), // ZK
   getHeatmapHandler
 );
@@ -69,7 +69,7 @@ router.get(
 router.get(
   "/me/subscription-trend",
   requireAuth(),
-  noCache, // PL：私人統計不可進瀏覽器快取（同 DA）
+  noCache, // 私人統計不可進瀏覽器快取（同 DA）
   validateRequest(rangeQuerySchema), // ZK
   getSubscriptionTrendHandler
 );
@@ -111,7 +111,7 @@ if (process.env.NODE_ENV !== "production") {
   );
 }
 
-// 第 6 輪審查 CH N2：公開端點匿名可打，任意 channelId 會產生快取 key 與 DB 查詢；
+// 公開端點匿名可打，任意 channelId 會產生快取 key 與 DB 查詢；
 // 凡帶 :streamerId 的路由先驗證格式（與 WebSocket 房間共用同一 pattern）。
 router.param("streamerId", (req, res, next, value: unknown) => {
   if (!isValidChannelId(value)) {

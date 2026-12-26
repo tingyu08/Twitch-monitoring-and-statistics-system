@@ -69,7 +69,7 @@ describe("validateTokensJob", () => {
     expect(result.stats.valid).toBe(8);
     expect(result.stats.invalid).toBe(2);
     expect(logger.info).toHaveBeenCalled();
-    // WV：已判定失效算 notFound 不降級
+    // 已判定失效算 notFound 不降級
     expect(jobEntry("validate-tokens")?.lastOutcome).toBe("success");
     expect(jobEntry("validate-tokens")?.lastNotFound).toBe(2);
   });
@@ -86,7 +86,7 @@ describe("validateTokensJob", () => {
 
     const result = (await validateTokensJob()) as { success: boolean };
 
-    // AAO：全 errored 不可 success:true 假成功
+    // 全 errored 不可 success:true 假成功
     expect(result.success).toBe(false);
     expect(jobEntry("validate-tokens")?.lastOutcome).toBe("failure");
     expect(jobEntry("validate-tokens")?.lastFailed).toBe(3);
@@ -110,7 +110,7 @@ describe("validateTokensJob", () => {
     expect(jobEntry("validate-tokens")?.lastOutcome).toBe("failure");
   });
 
-  // AAO：partial（有 valid 也有 errored/transient）同樣非完整成功，
+  // partial（有 valid 也有 errored/transient）同樣非完整成功，
   // success 由 recordJobRun outcome 推導；lastRunResult 同步。
   it.each([
     ["errored", { total: 2, valid: 1, invalid: 1, transient: 0, errored: 1, errors: [] }],
@@ -168,7 +168,7 @@ describe("validateTokensJob", () => {
       success: boolean;
       stats: { transient: number };
     };
-    // AAO：transient>0 為 partial，success=false（本案主題仍是分母）
+    // transient>0 為 partial，success=false（本案主題仍是分母）
     expect(result.success).toBe(false);
     expect(result.stats.transient).toBe(1);
     expect(logger.warn).toHaveBeenCalled();

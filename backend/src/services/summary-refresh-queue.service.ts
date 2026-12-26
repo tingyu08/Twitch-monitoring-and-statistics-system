@@ -1,11 +1,11 @@
 /**
- * 摘要刷新佇列 + follow-sync 維護狀態（第 6 輪審查 WI / ARC-7）。
+ * 摘要刷新佇列 + follow-sync 維護狀態。
  *
  * 原本藏在 jobs/sync-user-follows.job.ts（69-470 行）：pending/inFlight
  * 集合、debounce timer、失敗重試上限、Redis/檔案持久化、live-status
  * 合併刷新。抽到 services 後，實際刷新實作以依賴注入註冊
  * （jobs/summary-refresh-wiring.ts）：摘要實作已下移 services/viewer-summary-refresh、
- * live 實作在 jobs，services 依 ARC-2 不得直接 import 兩者。
+ * live 實作在 jobs，services 不得直接 import 兩者。
  *
  * AEP #53 查證：本佇列維護的不是 summary 直播欄位（已停維護、
  * 讀取以 channels 為準），而是仍被採用的摘要列本身（刪取消追蹤後
@@ -76,7 +76,7 @@ const FOLLOW_SYNC_MAINTENANCE_STATE_TTL_SECONDS = 24 * 60 * 60;
 // 單一 viewer 摘要刷新失敗的最多嘗試次數（含第一次）。
 const SUMMARY_REFRESH_MAX_ATTEMPTS = readEnv("SUMMARY_REFRESH_MAX_ATTEMPTS");
 
-// ZF：flush 無進展看門狗。任一 viewer await 永不返回時 batch 的
+// flush 無進展看門狗。任一 viewer await 永不返回時 batch 的
 // Promise.all 永不完成、isSummaryRefreshFlushing 永不清除、pending
 // 只增不減且無 log/health 訊號。合法 flush 時長隨 pending 數線性
 // 增長（大 flush 是常態），固定總時長或依人數縮放都會誤報或太晚
@@ -85,11 +85,11 @@ const SUMMARY_REFRESH_MAX_ATTEMPTS = readEnv("SUMMARY_REFRESH_MAX_ATTEMPTS");
 // invalidateTag），5 分鐘約 3.5 倍。每位 viewer 結束（成功或失敗）
 // 重新 arm；不釋放守衛、不包 per-viewer 逾時（寫入 race+被放棄
 // 查詢占連線池，YY 先例），卡住靠 health degraded 讓人重啟。
-// ZL：ensureMaintenanceStateLoaded 與 persist 的卡住/失敗可見性
+// ensureMaintenanceStateLoaded 與 persist 的卡住/失敗可見性
 // 由下方有界等待 + summary-refresh-persist 獨立記帳涵蓋。
 const SUMMARY_REFRESH_NO_PROGRESS_MS = 5 * 60 * 1000;
 
-// ZL：維護狀態載入有界等待。Redis 命令有 commandTimeout 2 秒，
+// 維護狀態載入有界等待。Redis 命令有 commandTimeout 2 秒，
 // 但 readFile（volume 卡住）無界；載入永不 settle 時 flush 入口
 // （看門狗未 arm）、live flush、關機、persist 全無限等。不取消
 // 底層載入（標 loaded 會讓 persist 覆寫未讀舊待辦），只讓
@@ -99,14 +99,14 @@ const MAINTENANCE_STATE_LOAD_WAIT_MS = 10 * 1000;
 // 等待要更短，否則期限到先被砍、persist 根本沒執行。
 const MAINTENANCE_STATE_SHUTDOWN_LOAD_WAIT_MS = 2 * 1000;
 const MAINTENANCE_STATE_SHUTDOWN_PERSIST_WAIT_MS = 5 * 1000;
-// ZL：flush/live 結尾 persist 有界等待，寫入卡住不永久佔守衛；
+// flush/live 結尾 persist 有界等待，寫入卡住不永久佔守衛；
 // 底層續跑，persisting 旗標只由底層放（同 pid tmp 檔不可併發寫）。
 const MAINTENANCE_STATE_PERSIST_WAIT_MS = 10 * 1000;
-// ZL：persist 卡住看門狗。合法最壞約載入等待 10 秒 + Redis
+// persist 卡住看門狗。合法最壞約載入等待 10 秒 + Redis
 // commandTimeout 2 秒 + 檔案寫入，30 秒不誤報；schedule 路徑
 // void persist 原本無任何涵蓋。
 const MAINTENANCE_STATE_PERSIST_STUCK_MS = 30 * 1000;
-// ZL：flush 本體拋錯（如 importPLimit）的重排最小退避。
+// flush 本體拋錯（如 importPLimit）的重排最小退避。
 // debounce 允許 0，無下限會熱迴圈重試 + 洗 log。
 const SUMMARY_REFRESH_ERROR_BACKOFF_MS = 30 * 1000;
 
@@ -139,15 +139,15 @@ let liveStatusClearedAt = 0;
 const adoptedSummaryViewerAddedAt = new Map<string, number>();
 let maintenanceStateLoaded = false;
 let maintenanceStateLoading: Promise<void> | null = null;
-// ZL：與本次載入綁定的有界等待（逾時 resolve 並 warn 一次）；
+// 與本次載入綁定的有界等待（逾時 resolve 並 warn 一次）；
 // 之後 awaiter 直接先行，不再每次重等 10 秒。
 let maintenanceStateLoadWait: Promise<void> | null = null;
-// ZL：載入未完成時 persist 跳過檔案寫入（見 persist），載入
+// 載入未完成時 persist 跳過檔案寫入（見 persist），載入
 // 完成後補 persist 一次，待辦不靠下次 flush 才落盤。
 let maintenanceStatePersistSkippedWhileLoading = false;
 let maintenanceStatePersisting = false;
 let maintenanceStatePersistQueued = false;
-// ZL：persist 進行中時呼叫者等 queued 重跑完成才 resolve，
+// persist 進行中時呼叫者等 queued 重跑完成才 resolve，
 // flush 結尾/關機的 persist 才真的含自己狀態落盤。
 let maintenanceStatePersistWaiters: Array<() => void> = [];
 // 本實例上次寫出的 payload 快照，只採用遠端新增的 id
@@ -210,7 +210,7 @@ async function ensureMaintenanceStateLoaded(maxWaitMs?: number): Promise<void> {
       }
     })();
     maintenanceStateLoading = loading;
-    // ZL：有界等待與本次載入綁定，逾時只 warn 一次、awaiter
+    // 有界等待與本次載入綁定，逾時只 warn 一次、awaiter
     // 先行；底層載入不取消，loaded 只在底層 finally 設。
     maintenanceStateLoadWait = Promise.race([
       loading,
@@ -273,7 +273,7 @@ function adoptMergedPendingSummaryIds(merged: {
 async function persistMaintenanceState(): Promise<void> {
   if (maintenanceStatePersisting) {
     maintenanceStatePersistQueued = true;
-    // ZL：等 queued 重跑完成才 resolve（重跑快照才含呼叫者
+    // 等 queued 重跑完成才 resolve（重跑快照才含呼叫者
     // 當下狀態）；舊寫法立刻 return，flush/關機誤以為已落盤。
     return new Promise<void>((resolve) => {
       maintenanceStatePersistWaiters.push(resolve);
@@ -300,7 +300,7 @@ async function persistMaintenanceState(): Promise<void> {
   }
 }
 
-// ZL：flush/live/關機結尾有界等待 persist；逾時先行釋放守衛，
+// flush/live/關機結尾有界等待 persist；逾時先行釋放守衛，
 // 底層續跑並由 summary-refresh-persist 記帳/看門狗呈現結果。
 async function persistMaintenanceStateBounded(
   waitMs: number = MAINTENANCE_STATE_PERSIST_WAIT_MS
@@ -318,7 +318,7 @@ async function persistMaintenanceStateBounded(
 }
 
 async function persistMaintenanceStateOnce(): Promise<void> {
-  // ZL：每次實際執行獨立記帳（summary-refresh-persist）：
+  // 每次實際執行獨立記帳（summary-refresh-persist）：
   // Redis/檔案各計一目標，merged===null（Redis 失敗回 null
   // 不 throw）算失敗；全成功 success、壞一個 partial、全壞
   // failure，下次成功自動恢復，不污染 summary-refresh 結果。
@@ -333,9 +333,9 @@ async function persistMaintenanceStateOnce(): Promise<void> {
   let failed = 0;
   let lastError: unknown;
   try {
-    // YG：載入未完成就快照會漏掉檔案/Redis 裡的舊待辦，寫回後舊待辦
+    // 載入未完成就快照會漏掉檔案/Redis 裡的舊待辦，寫回後舊待辦
     // 被蓋掉（此時被 kill 就遺失）。等載入完成再快照；載入路徑呼叫
-    // persist 都是 void 不 await，不會死鎖。ZL：等待有界（10 秒），
+    // persist 都是 void 不 await，不會死鎖。等待有界（10 秒），
     // 逾時仍未載入時只做 Redis merge、跳過檔案——寫入目標與卡住的
     // readFile 同目錄多半也卡，且慢讀時 rename 會毀掉未讀舊待辦。
     if (maintenanceStateLoadWait) {
@@ -435,14 +435,14 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
     return;
   }
 
-  // WI：handler 未註冊不出隊（見檔頭），pending 保留、失敗次數不增。
+  // handler 未註冊不出隊（見檔頭），pending 保留、失敗次數不增。
   if (!handlers) {
     warnUnregisteredOnce();
     return;
   }
 
   isSummaryRefreshFlushing = true;
-  // ZF：看門狗在取得守衛且通過空佇列/handler 檢查後才 arm，
+  // 看門狗在取得守衛且通過空佇列/handler 檢查後才 arm，
   // 維持「有 arm 就一定有 record」；flush 結尾 persist 仍在
   // 守衛內，一併涵蓋。每位 viewer 完成時 noteProgress 重新 arm。
   const counts: SummaryFlushCounts = { succeeded: 0, abandoned: 0, retried: 0 };
@@ -467,7 +467,7 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
   };
   try {
     await runSummaryRefreshFlush(noteProgress, counts);
-    // ZF：計數語意——failed 只算達上限放棄者；放回重試者以
+    // 計數語意——failed 只算達上限放棄者；放回重試者以
     // incomplete 記 partial（單人 flush 第一次失敗若算 failed，
     // succeeded=0 會立刻 failure 降 health）。整輪全放棄才
     // failure，此時至少已連續失敗 SUMMARY_REFRESH_MAX_ATTEMPTS 次。
@@ -492,7 +492,7 @@ async function flushPendingSummaryRefreshes(): Promise<void> {
     flushFinished = true;
     disarmWatchdog();
     isSummaryRefreshFlushing = false;
-    // ZL：重排 timer 移進 finally，拋錯路徑也走得到（舊寫法在
+    // 重排 timer 移進 finally，拋錯路徑也走得到（舊寫法在
     // try/catch 之後，rethrow 時不可達，pending 卡到下個事件）。
     // 有失敗放回（或刷新期間新加入）的 viewer 時重排；debounce
     // 當重試退避，本體拋錯另加最小退避防 debounce=0 熱迴圈。
@@ -506,13 +506,13 @@ async function runSummaryRefreshFlush(
   noteProgress: () => void,
   counts: SummaryFlushCounts
 ): Promise<void> {
-  // WI：flush 入口已守衛 handler 存在，這裡取本地參照避免 non-null assertion
+  // flush 入口已守衛 handler 存在，這裡取本地參照避免 non-null assertion
   const refreshSummary = handlers?.refreshSummary;
   if (!refreshSummary) {
     warnUnregisteredOnce();
     return;
   }
-  // ZL：先 import 並建好 limiter 再取快照出隊。舊順序先 clear
+  // 先 import 並建好 limiter 再取快照出隊。舊順序先 clear
   // 移入 inFlight 才 import，拋錯時逐筆 finally 永不跑，inFlight
   // 永不清除、pending 為空不排 timer，id 在程序內永久遺失。
   // import 期間新加入的 id 也一起進這輪。
@@ -591,7 +591,7 @@ async function runSummaryRefreshFlush(
             }
           } finally {
             inFlightSummaryRefreshViewerIds.delete(viewerId);
-            // ZF：成功或失敗都算進展，重置無進展看門狗
+            // 成功或失敗都算進展，重置無進展看門狗
             noteProgress();
           }
         })
@@ -603,14 +603,14 @@ async function runSummaryRefreshFlush(
 }
 
 function scheduleSummaryFlushTimer(minDelayMs: number = 0): void {
-  // WI：handler 未註冊不排 timer（persist 的 Redis 合併也會走到這裡，
+  // handler 未註冊不排 timer（persist 的 Redis 合併也會走到這裡，
   // 不擋會每 debounce 空轉）；註冊時 register 會補排。
   if (!handlers) {
     warnUnregisteredOnce();
     return;
   }
   if (summaryRefreshTimer) {
-    // ZL：錯誤退避比既有 timer 晚時改排，否則 debounce=0 的
+    // 錯誤退避比既有 timer 晚時改排，否則 debounce=0 的
     // 既有 timer 會繞過最小退避熱迴圈。
     if (minDelayMs <= SUMMARY_REFRESH_DEBOUNCE_MS) {
       return;
@@ -621,9 +621,9 @@ function scheduleSummaryFlushTimer(minDelayMs: number = 0): void {
   summaryRefreshTimer = setTimeout(
     () => {
       summaryRefreshTimer = null;
-      // ADP（rescore-2 #10）：摘要刷新是背景工作，timer 由登入流程
+      // 摘要刷新是背景工作，timer 由登入流程
       // 與 job 共用排程，flush 入口明確走 job 連線池，不看誰先排。
-      // AEJ（#64）：timer 可能繼承排程請求的 context，清掉再 flush。
+      // timer 可能繼承排程請求的 context，清掉再 flush。
       void runWithoutRequestContext(() =>
         runWithBackgroundDb(() => flushPendingSummaryRefreshes())
       ).catch((err) =>
@@ -659,7 +659,7 @@ export function queueViewerSummaryRefresh(viewerId: string): void {
 async function flushLiveStatusRefresh(): Promise<void> {
   await ensureMaintenanceStateLoaded();
 
-  // WI：handler 未註冊不清 pending 旗標/不清 clearedAt，註冊後補排。
+  // handler 未註冊不清 pending 旗標/不清 clearedAt，註冊後補排。
   const refreshLiveStatus = handlers?.refreshLiveStatus;
   if (!refreshLiveStatus) {
     warnUnregisteredOnce();
@@ -726,7 +726,7 @@ export function scheduleLiveStatusRefresh(): void {
  * ensureMaintenanceStateLoaded 接手（summary 集合、liveStatus pending）。
  */
 export async function flushPendingFollowSyncMaintenance(): Promise<void> {
-  // ZL：關機期限 10 秒，載入/persist 等待縮短（見常數註解）。
+  // 關機期限 10 秒，載入/persist 等待縮短（見常數註解）。
   await ensureMaintenanceStateLoaded(MAINTENANCE_STATE_SHUTDOWN_LOAD_WAIT_MS);
 
   if (summaryRefreshTimer) {

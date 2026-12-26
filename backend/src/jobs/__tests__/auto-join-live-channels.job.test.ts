@@ -128,7 +128,7 @@ describe("AutoJoinLiveChannelsJob join pacing (review-r6-EG)", () => {
   });
 
   it("does not wait 600ms when requestListen returns false (capacity full)", async () => {
-    // 第 6 輪審查 EG：名額已滿沒送 JOIN，不應每頻道空等 600ms
+    // 名額已滿沒送 JOIN，不應每頻道空等 600ms
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([
       { channelName: "full1", isLive: true },
       { channelName: "full2", isLive: true },
@@ -139,14 +139,14 @@ describe("AutoJoinLiveChannelsJob join pacing (review-r6-EG)", () => {
     await new AutoJoinLiveChannelsJob().execute();
 
     expect(chatListenerManager.requestListen).toHaveBeenCalledTimes(2);
-    // WV：requestListen 回 false 算 skipped，整輪 partial
+    // requestListen 回 false 算 skipped，整輪 partial
     expect(jobEntry("auto-join-live-channels")?.lastOutcome).toBe("partial");
     expect(jobEntry("auto-join-live-channels")?.lastSkipped).toBe(2);
     expect(setTimeoutSpy).not.toHaveBeenCalledWith(expect.any(Function), 600);
     setTimeoutSpy.mockRestore();
   });
 
-  // YY：重查唯讀查詢卡住時 10 秒逾時中止整輪，不逐台繼續查
+  // 重查唯讀查詢卡住時 10 秒逾時中止整輪，不逐台繼續查
   // （被放棄的查詢各占一條連線會吃光池子），記 failure。
   it("aborts the round when the channel recheck query hangs", async () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([

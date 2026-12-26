@@ -1,5 +1,5 @@
 #!/bin/sh
-# 第 6 輪審查 VR（TEST-10）：ci.yml「Detect backend changes」部署決策
+# ci.yml「Detect backend changes」部署決策
 # shell 邏輯的測試。比照 ci_latest_guard.test.sh 直接從 ci.yml 抽出
 # 該步驟的 run 段，用假 curl 回放 Actions API 的各種結論組合，確保
 # 測的就是實際上線的腳本（此邏輯曾因基準選錯漏部署，見 ci.yml 註解）。

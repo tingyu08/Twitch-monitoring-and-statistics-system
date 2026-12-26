@@ -12,7 +12,7 @@ import {
   ViewerLookupResult,
 } from "./viewer-message.types";
 
-// ADM（rescore-2 #1）：自 viewer-message.repository 拆出，行為與原版完全相同。
+// 自 viewer-message.repository 拆出，行為與原版完全相同。
 // viewer lookup 微批次與 flush 時 viewer/channel 解析。
 // shuttingDown 留在 facade 經 callback 即時讀取；resolve 兩函式無狀態。
 
@@ -22,7 +22,7 @@ const NULL_LOOKUP_TTL_SECONDS = CacheTTL.SHORT;
 // localOnly（getCachedViewerId 只讀本機快取，寫 Redis 純屬浪費）。登入、同意、
 // 暫停/恢復、collectChatMessages 變更、刪除帳號都會主動失效 lookup。
 export const VIEWER_NULL_LOOKUP_TTL_SECONDS = CacheTTL.LONG;
-// WH（PERF-3）：viewer lookup cache miss 微批次。以前每位陌生聊天者各打一次
+// viewer lookup cache miss 微批次。以前每位陌生聊天者各打一次
 // findUnique，raid/開台湧入時瞬間打滿預設 10 條的連線池。改為 100ms 窗口
 // 累積 distinct twitchUserId、用單一 findMany IN 查（訊息本來就等 5 秒或滿
 // 50 則才寫入，多 100ms 無感）；累積 100 個立即派送，單批上限 500、在途
@@ -79,7 +79,7 @@ export class ViewerLookupBatcher {
    * 同意（recordConsent / acceptAllConsent）也會失效。
    */
   async getCachedViewerId(twitchUserId: string): Promise<ViewerLookupResult> {
-    // WH（PERF-3）：非字串/空 id 直接 unknown，不進 IN 讓整批驗證失敗
+    // 非字串/空 id 直接 unknown，不進 IN 讓整批驗證失敗
     //（handleMessage 直接用 msg.userInfo.userId、無備援值；以前一個
     // undefined 只壞一則訊息）。
     if (typeof twitchUserId !== "string" || twitchUserId.length === 0) {
@@ -145,7 +145,7 @@ export class ViewerLookupBatcher {
   }
 
   /**
-   * WH（PERF-3）：派送佇列中的 lookup 條目（在途上限內、每批至多 500 個
+   * 派送佇列中的 lookup 條目（在途上限內、每批至多 500 個
    * distinct id）。epoch 在呼叫 findMany 前同步記錄，中間不 await——同意/
    * 恢復收集的失效若在查詢期間發生，完成時 epoch 比對會擋下舊結果寫
    * sentinel，否則訊息被靜默丟棄最多 10 分鐘。
@@ -172,7 +172,7 @@ export class ViewerLookupBatcher {
   }
 
   /**
-   * WH（PERF-3）：執行一批 lookup。永不 reject、每個條目必 settle——漏掉
+   * 執行一批 lookup。永不 reject、每個條目必 settle——漏掉
    * 一筆會讓關機排水耗到期限。逾時（10 秒）整批回 unknown 並釋放批次槽，
    * 底層查詢之後完成也不寫快取（settled 旗標擋），下一則留言重新查詢。
    * 不過濾 isAnonymized（與原 findUnique 一致）：刪帳會換掉 twitchUserId

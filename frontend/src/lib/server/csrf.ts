@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 
 /**
- * BFF route handler 的 CSRF 判斷（第 6 輪審查 AEL / rescore-2 #36）。
+ * BFF route handler 的 CSRF 判斷。
  *
  * auth cookie 是 SameSite=Lax：跨站 POST 不帶 cookie，但 logout route
  * 把後端 401 當已撤銷並在回應清 cookie，頂層導航的 Set-Cookie 瀏覽器
@@ -35,7 +35,7 @@ export function isCrossSiteRequest(request: NextRequest): boolean {
 }
 
 /**
- * GET /api/auth/login 是否清舊 auth cookie（RU：取消登入維持登出）。
+ * GET /api/auth/login 是否清舊 auth cookie（取消登入維持登出）。
  * 跨站頂層導航（外部連結、window.open、meta refresh）也能觸發 GET，
  * 無條件清 cookie 等於登出 CSRF；只在使用者自本站或手動輸入/書籤
  * （Sec-Fetch-Site same-origin / none）時清。same-site（子網域）沒有

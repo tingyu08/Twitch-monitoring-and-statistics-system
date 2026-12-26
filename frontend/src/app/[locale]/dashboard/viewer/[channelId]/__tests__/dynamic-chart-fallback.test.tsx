@@ -1,11 +1,11 @@
 import type { ReactElement } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-// 第 6 輪審查 ABQ：mock next/dynamic 為「chunk 永遠不到」，一直渲染
+// mock next/dynamic 為「chunk 永遠不到」，一直渲染
 // options.loading，鎖 channel 頁圖表 fallback 高度 class（拿掉
 // loading 時 mock 回 null、斷言即紅；dialog 的 null fallback 無法以
 // DOM 區分，由 eslint 守門鎖存在）。高度算式見各 dynamic 定義處註解。
-// ABX：mockChunkFails=true 時模擬 chunk 載入失敗（render throw），
+// mockChunkFails=true 時模擬 chunk 載入失敗（render throw），
 // 驗局部 error boundary 接住、不冒泡整頁。
 let mockChunkFails = false;
 jest.mock("next/dynamic", () => (_loader: unknown, options?: { loading?: () => unknown }) => {
@@ -101,13 +101,13 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
         dialogs={dialogs as never}
       />
     );
-    // AES（#66）：viewerTrends=null 為查詢失敗，顯示提示不消失；
+    // viewerTrends=null 為查詢失敗，顯示提示不消失；
     // dialog 本身仍靜默（無 dialog 元素）
     expect(screen.getByText("stats.sectionUnavailable")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  // ABX：chunk 失敗只掛該圖，錯誤卡與 fallback 同高/外觀
+  // chunk 失敗只掛該圖，錯誤卡與 fallback 同高/外觀
   it("chunk 失敗時 Message/Interaction 各自 466 錯誤卡、標題保留", () => {
     mockChunkFails = true;
     render(
@@ -116,7 +116,7 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
         messageStats={{ summary: {}, dailyBreakdown: [], interactionBreakdown: [] } as never}
       />
     );
-    // ACB：兩張錯誤卡同高 466，但共用 chunk 失敗只播報一次，
+    // 兩張錯誤卡同高 466，但共用 chunk 失敗只播報一次，
     // 只有第一張 role=alert（其餘仍在 a11y tree、按鈕可達）
     const cards = screen.getAllByText("streamer.charts.states.errorTitle");
     expect(cards).toHaveLength(2);
@@ -162,7 +162,7 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
     expect(screen.getByRole("alert")).toHaveClass("h-[422px]");
   });
 
-  // ABX：dialog 無條件掛載、closed 也載 chunk；失敗 closed 時靜默，
+  // dialog 無條件掛載、closed 也載 chunk；失敗 closed 時靜默，
   // 使用者開 dialog 時才顯示可關閉的錯誤對話框（DialogPanel）
   it("dialog chunk 失敗：closed 靜默、open 顯示錯誤對話框且可關閉", () => {
     mockChunkFails = true;
@@ -186,7 +186,7 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
         dialogs={dialogs as never}
       />
     );
-    // AES（#66）：viewerTrends=null 為查詢失敗，顯示提示不消失；
+    // viewerTrends=null 為查詢失敗，顯示提示不消失；
     // dialog 本身仍靜默（無 dialog 元素）
     expect(screen.getByText("stats.sectionUnavailable")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -200,7 +200,7 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
       />
     );
     expect(screen.getByRole("dialog")).toBeInTheDocument();
-    // ACB：dialog 內錯誤卡不帶 role=alert（DialogPanel ariaLabel
+    // dialog 內錯誤卡不帶 role=alert（DialogPanel ariaLabel
     // 已是同一句文案），文案仍可見
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByText("streamer.charts.states.errorTitle")).toBeInTheDocument();
@@ -255,13 +255,13 @@ describe("StreamHourlyDialog boundary key (ACB)", () => {
     );
     // 新場次 boundary 重置、dialog chunk 正常（mock loading null）
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    // AES（#66）：viewerTrends=null 為查詢失敗，顯示提示不消失；
+    // viewerTrends=null 為查詢失敗，顯示提示不消失；
     // dialog 本身仍靜默（無 dialog 元素）
     expect(screen.getByText("stats.sectionUnavailable")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  // AES（#66）：messageStats/gameStats null（查詢失敗）顯示提示，
+  // messageStats/gameStats null（查詢失敗）顯示提示，
   // gameStats=[]（無資料）維持隱藏
   it("部分失敗區塊顯示提示而非消失 (AES)", () => {
     const { rerender } = render(<ChannelChatSection t={t} messageStats={null} />);

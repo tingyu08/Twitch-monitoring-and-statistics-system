@@ -15,7 +15,7 @@ import { streamerLogger } from "../../utils/logger";
 import { getSingleStringValue, getStringWithDefault } from "../../utils/request-values";
 import { isValidIsoDate, isSupportedStatsYear } from "../../utils/iso-date";
 
-// 第 6 輪審查 ZT：DB 查詢與快取編排移至 streamer-stats.service，
+// DB 查詢與快取編排移至 streamer-stats.service，
 // controller 只做 HTTP 層（參數驗證、狀態碼、回應）；service 回 null
 // 代表頻道/場次不存在，轉 404。
 

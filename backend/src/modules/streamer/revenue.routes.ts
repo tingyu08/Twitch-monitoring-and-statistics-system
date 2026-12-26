@@ -51,7 +51,7 @@ const exportLimiter = rateLimit({
 // 所有路由都需要認證，且必須是 Streamer
 router.use(requireAuth());
 router.use(requireStreamer);
-router.use(noCache); // PS：營收為私人資料，全 router 不可進瀏覽器快取（同 DA/PL）
+router.use(noCache); // 營收為私人資料，全 router 不可進瀏覽器快取（同 DA/PL）
 
 // GET /api/streamer/revenue/overview - 收益總覽
 router.get("/overview", (req, res) => revenueController.getOverview(req, res));
@@ -72,7 +72,7 @@ router.get("/top-supporters", validateRequest(revenueLimitQuerySchema), (req, re
 );
 
 // POST /api/streamer/revenue/sync - 手動同步訂閱
-// ZK：驗證在 limiter 前，?dryRun 誤用回 400 不吃同步額度
+// 驗證在 limiter 前，?dryRun 誤用回 400 不吃同步額度
 router.post("/sync", validateRequest(syncRevenueSchema), syncLimiter, (req, res) =>
   revenueController.syncSubscriptions(req, res)
 );

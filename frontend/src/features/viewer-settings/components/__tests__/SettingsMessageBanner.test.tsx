@@ -5,7 +5,7 @@ import { SettingsMessageBanner } from "../SettingsMessageBanner";
 import type { SettingsMessage } from "../../types";
 
 /**
- * ACU：常駐雙 live region。jsdom 證明不了 SR 真的播，只能鎖 DOM
+ * 常駐雙 live region。jsdom 證明不了 SR 真的播，只能鎖 DOM
  * 變動語意：region 先存在且不換節點、文字只進對應 region、
  * 同文案新訊息換橫幅節點（mutation 觸發重播）、同物件不換。
  */

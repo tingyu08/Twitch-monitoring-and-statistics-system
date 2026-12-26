@@ -1,6 +1,6 @@
 /**
  * 摘要重建、清除訊息、刪帳匿名化與刪帳/flush 雙連線互斥的真 PostgreSQL
- * 整合測試（第 6 輪審查 VM，TEST-1）。
+ * 整合測試。
  *
  * 單元測試 mock 掉 prisma，persistSummaryRows 的 insert/update/delete 分流、
  * fetchSummaryRows 的來源聯集、clearMessageData 的衍生統計歸零、
@@ -37,10 +37,10 @@ import {
   refreshViewerChannelSummaryForViewer,
   syncSummaryStatsFromLifetime,
 } from "../viewer.service";
-import { scheduleSummaryStatsSync } from "../viewer-summary-refresh.service";
+import { scheduleSummaryStatsSync } from "../../../services/viewer-summary-refresh.service";
 
 /**
- * AEO（rescore-2 #51）：等 getFollowedChannels 觸發的背景
+ * 等 getFollowedChannels 觸發的背景
  * scheduleSummaryStatsSync 落地，避免 teardown 競態。取代固定
  * setTimeout(100)：scheduleSummaryStatsSync 有 pending 去重，進行中
  * 回同一 promise、已完成則落在 5 分鐘節流窗內直接 resolve；就算
@@ -211,7 +211,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       expect(byChannel.get(CH_A)).toMatchObject({
         channelName: "summaryachannel",
         displayName: "StreamerA",
-        // AEP #53：summary isLive 停維護，刷新不再把 channels 的 true 寫入
+        // summary isLive 停維護，刷新不再把 channels 的 true 寫入
         isLive: false,
         totalWatchMin: 120,
         messageCount: 18,
@@ -275,7 +275,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
       await waitForBackgroundSummarySync(viewer);
     });
 
-    // 第 6 輪審查 WB（PERF-1）：daily 加總獨立快取只掛 viewer tag；
+    // daily 加總獨立快取只掛 viewer tag；
     // 舊頻道 daily 加總大於 lifetime 時顯示不倒退（不可只算近期頻道）
     it("daily 加總快取：清 VIEWER_CHANNELS 不重算，清 viewer tag 才重算（WB）", async () => {
       const viewer = "viewer-summary-daily-cache";
@@ -464,7 +464,7 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
         `SELECT "channelId" FROM viewer_message_clear_markers WHERE "viewerId" = $1`,
         [VIEWER]
       );
-      // 預刪前短 tx（SE）與主 tx（OA）各寫一筆同頻道標記
+      // 預刪前短 tx（SE）與主 tx各寫一筆同頻道標記
       expect(markers).toEqual([{ channelId: CH_A }, { channelId: CH_A }]);
       const exportJob = await pg.query<{ status: string }>(
         `SELECT status FROM export_jobs WHERE id = 'export-clear'`

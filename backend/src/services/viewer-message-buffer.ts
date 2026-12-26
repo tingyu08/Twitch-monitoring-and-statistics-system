@@ -2,14 +2,14 @@ import { logger } from "../utils/logger";
 import { readEnv } from "../config/env-schema";
 import { BufferedMessage } from "./viewer-message.types";
 
-// ADM（rescore-2 #1）：自 viewer-message.repository 拆出，行為與原版完全相同。
+// 自 viewer-message.repository 拆出，行為與原版完全相同。
 // 訊息 buffer / retry buffer 與 flush 迴圈。flush 觸發、單批寫入與
 // 溢出 log 經同步 callback 回到 facade 動態分派，編排行為不變。
 
 // 批次寫入配置
 const MESSAGE_BATCH_SIZE = 50;
 const MESSAGE_BATCH_FLUSH_MS = 5000;
-// XX：<50/非法退 3000 的 fallback 移至 env-schema（寬鬆+警告）。
+// <50/非法退 3000 的 fallback 移至 env-schema（寬鬆+警告）。
 export const MESSAGE_BATCH_MAX_SIZE = readEnv("VIEWER_MESSAGE_BUFFER_MAX");
 const MESSAGE_BATCH_SOFT_THRESHOLD = Math.max(
   MESSAGE_BATCH_SIZE,

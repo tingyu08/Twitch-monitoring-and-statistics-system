@@ -31,7 +31,7 @@ export function buildConsentBannerHandlers(args: {
 interface ConsentBannerProps {
   onAcceptAll: () => void;
   onCustomize: () => void;
-  // AET（rescore-2 #72）：接受失敗的可見提示與進行中狀態。
+  // 接受失敗的可見提示與進行中狀態。
   acceptError?: string | null;
   accepting?: boolean;
   // 401（登入失效）重試無意義，按鈕停用只顯示提示。
@@ -45,7 +45,7 @@ export function ConsentBanner({
   accepting = false,
   acceptRetryable = true,
 }: ConsentBannerProps) {
-  // AET（#72）：文案走 i18n（zh-TW/en），不再中文寫死。本元件掛在
+  // 文案走 i18n（zh-TW/en），不再中文寫死。本元件掛在
   // [locale] layout 的 NextIntlClientProvider 內（見 ConsentBannerClient）。
   const t = useTranslations("common.consentBanner");
   const locale = useLocale();
@@ -111,7 +111,7 @@ export function ConsentBannerWrapper() {
   useEffect(() => {
     const checkConsent = async () => {
       try {
-        // AEY（#21）：先問 API 再看 localStorage。舊順序下同一瀏覽器
+        // 先問 API 再看 localStorage。舊順序下同一瀏覽器
         // 換帳號、刪帳重註冊、或 explicit 模式按「自訂設定」（不寫
         // consentedAt）後，橫幅永遠不再出現，使用者卡在未同意狀態。
         // login 模式 hasConsent 恆 true，行為不變，只是多一次查詢。
@@ -139,7 +139,7 @@ export function ConsentBannerWrapper() {
   }, []);
 
   const handleAcceptAll = async () => {
-    // AET（#72）：防連點；失敗可見提示且可重試，不寫 localStorage、
+    // 防連點；失敗可見提示且可重試，不寫 localStorage、
     // 不隱藏 banner（同意語意不變，#21 待使用者決策）。
     if (acceptingRef.current) return;
     acceptingRef.current = true;
@@ -151,7 +151,7 @@ export function ConsentBannerWrapper() {
       });
 
       localStorage.setItem("consent_banner_shown", "true");
-      // AEY（#28）：GA 同意閘門訊號（專屬 key，與 banner_shown 分開；
+      // GA 同意閘門訊號（專屬 key，與 banner_shown 分開；
       // 自訂設定路徑不寫，見 GoogleAnalyticsGate 檔頭缺口說明）
       localStorage.setItem("ga_consent", "granted");
       window.dispatchEvent(new Event("ga-consent-granted"));

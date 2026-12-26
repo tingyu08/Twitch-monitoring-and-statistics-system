@@ -1,5 +1,5 @@
 /**
- * Message Clear Service（WG / ARC-1）
+ * Message Clear Service
  * 清除 viewer 訊息與衍生統計的交易邏輯，自 viewer-privacy.controller
  * 移出。放 src/services：account-deletion.service 有同一套「寫清除
  * 標記＋分批刪」，未來共用時 services 不可 import modules。

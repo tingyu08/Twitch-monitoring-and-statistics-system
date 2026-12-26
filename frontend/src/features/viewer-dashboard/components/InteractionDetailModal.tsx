@@ -133,7 +133,7 @@ export function InteractionDetailModal({
 }: InteractionDetailModalProps) {
   const t = useTranslations();
   // 原本 X 與 footer 關閉鈕都有 autoFocus，footer 後掛載實際取得焦點；
-  // 遷移 DialogPanel 後以 initialFocusRef 鎖定同一落點（AAN）。
+  // 遷移 DialogPanel 後以 initialFocusRef 鎖定同一落點。
   const footerCloseRef = useRef<HTMLButtonElement>(null);
   const interactionTypes = getInteractionTypes(t);
   const typeInfo = interactionTypes[type];

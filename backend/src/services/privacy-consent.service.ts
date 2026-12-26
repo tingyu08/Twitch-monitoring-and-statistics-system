@@ -8,7 +8,7 @@
 import { prisma } from "../db/prisma";
 import type { Prisma, ViewerPrivacyConsent } from "@prisma/client";
 
-// 第 3 輪審查 H1：10 個 collect* 欄位的唯一來源。Zod schema
+// H1：10 個 collect* 欄位的唯一來源。Zod schema
 //（viewer.schema.ts）與 controller 的 validFields 都用它，不要再寫第三份。
 export const PRIVACY_COLLECT_FIELDS = [
   "collectDailyWatchTime",
@@ -37,7 +37,7 @@ export class PrivacyConsentService {
     viewerId: string,
     client: Prisma.TransactionClient | typeof prisma = prisma
   ): Promise<ViewerPrivacyConsent> {
-    // 第 6 輪審查 AX：upsert 避免兩個並行首次登入/設定請求撞 unique 變 500；
+    // upsert 避免兩個並行首次登入/設定請求撞 unique 變 500；
     // update:{} 不動既有 collect* 設定。
     try {
       return await client.viewerPrivacyConsent.upsert({
@@ -46,7 +46,7 @@ export class PrivacyConsentService {
         update: {},
       });
     } catch (error) {
-      // TZ：tx 內撞 P2002 後交易已中止（25P02），同 tx 後備查詢必失敗；
+      // tx 內撞 P2002 後交易已中止（25P02），同 tx 後備查詢必失敗；
       // 直接拋出讓外層 runConsentTx 重跑整個 tx。非 tx 才走後備。
       if ((error as { code?: unknown } | null)?.code !== "P2002" || client !== prisma) throw error;
       const existing = await client.viewerPrivacyConsent.findUnique({ where: { viewerId } });
@@ -79,7 +79,7 @@ export class PrivacyConsentService {
         update: settings,
       });
     } catch (error) {
-      // TZ：同 createDefaultConsent，tx 內直接拋 P2002 讓外層重跑整個 tx
+      // 同 createDefaultConsent，tx 內直接拋 P2002 讓外層重跑整個 tx
       if ((error as { code?: unknown } | null)?.code !== "P2002" || client !== prisma) throw error;
       return client.viewerPrivacyConsent.update({
         where: { viewerId },

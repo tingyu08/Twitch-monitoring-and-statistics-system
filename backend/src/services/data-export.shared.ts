@@ -18,7 +18,7 @@ export const STALE_PROCESSING_JOB_TTL_MS = readEnv("EXPORT_STALE_PROCESSING_JOB_
 // errorMessage 會經 API 回給使用者，只存固定訊息；原始錯誤只進 logger。
 export const EXPORT_FAILED_USER_MESSAGE = "匯出失敗，請稍後重新匯出";
 export const EXPORT_RETRYING_USER_MESSAGE = "匯出暫時失敗，系統將自動重試";
-// 入列失敗原因（AAB）：佇列滿與連線/入列錯誤文案分開，errorMessage
+// 入列失敗原因：佇列滿與連線/入列錯誤文案分開，errorMessage
 // 會經 getExportStatus 回給使用者，只存固定文案、原始錯誤只進 logger。
 export type ExportEnqueueFailureReason = "queue-full" | "enqueue-error";
 export const EXPORT_ENQUEUE_FAILED_MESSAGES: Record<ExportEnqueueFailureReason, string> = {
@@ -84,7 +84,7 @@ export function isRecordNotFoundError(error: unknown): boolean {
 }
 
 /**
- * 盡力刪除檔案（失敗只 log，不丟錯）。AET（#75）：直接 unlink，
+ * 盡力刪除檔案（失敗只 log，不丟錯）。直接 unlink，
  * 只有 ENOENT 算不存在——舊 pathExists 把 EACCES 也當不存在，
  * 檔案沒刪、沒紀錄、路徑還被清掉。log 只記 errno 不記路徑
  * （檔名含 viewerId 前綴）。
@@ -159,7 +159,7 @@ export class ExportStreamWriter {
 }
 
 /**
- * 匯出檔案清單（AEF，rescore-2 #30）：README 由此生成、測試以此鎖定
+ * 匯出檔案清單：README 由此生成、測試以此鎖定
  * 實際產出集合，避免文件與實作漂移。optional = 無該資料時不產生
  * （目前只有 privacy-settings：無 consent 列時缺席，既有行為）。
  * 刻意不匯出的資料與理由寫在 README 生成處（data-export.archive）。

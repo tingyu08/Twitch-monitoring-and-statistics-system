@@ -9,7 +9,7 @@ const mockGetStreamerVideos = jest.fn();
 const mockGetStreamerClips = jest.fn();
 const mockMessages = zhMessages as Record<string, unknown>;
 
-// 第 6 輪審查 AAQ：翻譯 mock 驗 namespace 存在於 zh-TW.json（子元件
+// 翻譯 mock 驗 namespace 存在於 zh-TW.json（子元件
 // 拆分後寫錯 namespace 不再假綠），帶 values 時一併輸出（頁碼可斷言）。
 jest.mock("next-intl", () => ({
   useTranslations: (namespace?: string) => {
@@ -21,14 +21,14 @@ jest.mock("next-intl", () => ({
     return (key: string, values?: Record<string, unknown>) =>
       values ? `${key}:${Object.values(values).join(",")}` : key;
   },
-  // 第 6 輪審查 NZ：LO 讓 VideosPage 用 useLocale，mock 未補導致
+  // LO 讓 VideosPage 用 useLocale，mock 未補導致
   // frontend 全套測試 1 失敗、CI 會擋
   useLocale: () => "zh-TW",
 }));
 
 jest.mock("next/image", () => ({
   __esModule: true,
-  // AAQ：fill 不剝掉、改以 data-fill 暴露，搬移漏 fill 會紅
+  // fill 不剝掉、改以 data-fill 暴露，搬移漏 fill 會紅
   default: ({ fill, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { fill?: boolean }) => (
     // eslint-disable-next-line @next/next/no-img-element -- 測試 mock next/image 本體
     <img {...props} data-fill={fill ? "true" : undefined} alt={props.alt || ""} />
@@ -40,7 +40,7 @@ jest.mock("@/lib/api/streamer", () => ({
   getStreamerClips: (...args: unknown[]) => mockGetStreamerClips(...args),
 }));
 
-// ACQ：頁面經 StreamerAuthGate 讀 auth。session 物件須穩定 ref
+// 頁面經 StreamerAuthGate 讀 auth。session 物件須穩定 ref
 // （每 render 新物件會讓 gate effect 無限 setState）；預設 streamer，
 // ACQ 案例改寫 mockSession 模擬 authUnknown/未登入後再解析。
 const mockStreamerSession = {
@@ -107,8 +107,8 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-// 第 6 輪審查 EM：請求失敗不得留下 unhandled rejection。
-// VB：失敗顯示錯誤與重試、不再冒充空狀態；重試成功後恢復清單。
+// 請求失敗不得留下 unhandled rejection。
+// 失敗顯示錯誤與重試、不再冒充空狀態；重試成功後恢復清單。
 describe("VideosPage error handling (EM/VB)", () => {
   beforeEach(() => {
     mockGetStreamerVideos.mockReset();
@@ -123,7 +123,7 @@ describe("VideosPage error handling (EM/VB)", () => {
     render(<VideosPage />);
 
     expect(await screen.findByText("loadFailed")).toBeInTheDocument();
-    // ZZ：唯一 main 含 h1
+    // 唯一 main 含 h1
     expect(screen.getByRole("main")).toContainElement(
       screen.getByRole("heading", { level: 1, name: "videosLibrary" })
     );
@@ -143,7 +143,7 @@ describe("VideosPage error handling (EM/VB)", () => {
     expect(screen.queryByText("loadingClips")).not.toBeInTheDocument();
   });
 
-  // ACT：錯誤 banner 文字 span 走 alert 槽位；重試再失敗只
+  // 錯誤 banner 文字 span 走 alert 槽位；重試再失敗只
   // 重掛文字重播、重試鈕焦點不掉。拿掉計數 key 即紅（同節點）。
   it("重試再失敗重掛錯誤文字播報且重試鈕不失焦 (ACT)", async () => {
     mockGetStreamerVideos.mockRejectedValue(new Error("down"));
@@ -158,7 +158,7 @@ describe("VideosPage error handling (EM/VB)", () => {
     expect(document.activeElement).toBe(retryButton);
   });
 
-  // ACT：切 tab 先清目標 tab 舊錯誤，重抓未完成時無 alert，
+  // 切 tab 先清目標 tab 舊錯誤，重抓未完成時無 alert，
   // 失敗後才播報（不播舊錯誤、成功不誤播、失敗不連播兩次）。
   it("切 tab 重抓未完成時不播舊錯誤，失敗後才播報 (ACT)", async () => {
     mockGetStreamerVideos.mockResolvedValue({ data: [], totalPages: 1 });
@@ -187,7 +187,7 @@ describe("VideosPage error handling (EM/VB)", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("loadFailed");
   });
 
-  // 第 6 輪審查 AAG：分頁鈕選取狀態隨切換更新
+  // 分頁鈕選取狀態隨切換更新
   it("exposes tab pressed state that follows switching (AAG)", async () => {
     mockGetStreamerVideos.mockResolvedValue({ data: [], totalPages: 1 });
     mockGetStreamerClips.mockResolvedValue({ data: [], totalPages: 1 });
@@ -204,7 +204,7 @@ describe("VideosPage error handling (EM/VB)", () => {
   });
 });
 
-// 第 6 輪審查 AAQ：拆分前特徵測試（原清單全空陣列，卡片/分頁零覆蓋）
+// 拆分前特徵測試（原清單全空陣列，卡片/分頁零覆蓋）
 describe("VideosPage cards and pagination (AAQ characterization)", () => {
   beforeEach(() => {
     mockGetStreamerVideos.mockReset();
@@ -385,7 +385,7 @@ describe("VideosPage cards and pagination (AAQ characterization)", () => {
     await userEvent.click(screen.getByRole("button", { name: "next" }));
     expect(screen.getByText("page:3")).toBeInTheDocument();
 
-    // 被取代的 p2 先回：內容不顯示、loading 不被 finally 清掉（GW）
+    // 被取代的 p2 先回：內容不顯示、loading 不被 finally 清掉
     await act(async () => {
       page2.resolve({ data: [makeVideo({ title: "VOD 2" })], totalPages: 3 });
     });
@@ -399,7 +399,7 @@ describe("VideosPage cards and pagination (AAQ characterization)", () => {
     expect(screen.queryByText("loadingVideos")).not.toBeInTheDocument();
   });
 
-  // 第 6 輪審查 AAV：thumbnailUrl 為 null 時不得渲染 src="" 的 Image
+  // thumbnailUrl 為 null 時不得渲染 src="" 的 Image
   // （Next 不 throw、dev console.error + 破圖），卡片連結/標題/badge 保留。
   it("renders no img for null thumbnails but keeps card link, title and badge (AAV)", async () => {
     mockGetStreamerVideos.mockResolvedValue({
@@ -431,7 +431,7 @@ describe("VideosPage cards and pagination (AAQ characterization)", () => {
   });
 });
 
-// ACQ（ACL 殘餘）：auth 未確認前不抓清單（useState 資料 invalidate
+// auth 未確認前不抓清單（useState 資料 invalidate
 // 清不到舊身分），解析成 streamer 後才掛載抓取；未登入顯示 gate
 // 錯誤不抓。首幀 loading 初值 true，不閃「沒有影片」。
 describe("VideosPage auth gate (ACQ)", () => {

@@ -16,7 +16,7 @@ import {
   applyStreamOnlineUpdate,
 } from "./viewerDashboard.helpers";
 
-// 第 6 輪審查 ZV：自 viewer/page.tsx 抽出（原頁面函式 454 行超標），
+// 自 viewer/page.tsx 抽出（原頁面函式 454 行超標），
 // effect 本體、依賴與清理順序與原版相同，呼叫端須在早退判斷前呼叫。
 export function useChannelSocketEvents(
   socket: AppSocket | null,
@@ -72,7 +72,7 @@ export function useChannelSocketEvents(
       flushTimer = setTimeout(flushMutations, 180);
     };
 
-    // 處理開台事件（即時通知）。ADS（#79）：先收 unknown 過守衛，
+    // 處理開台事件（即時通知）。ADS：先收 unknown 過守衛，
     // startedAt 為 string | null；channelId/channelName 有其一即可套用。
     const handleStreamOnline = (raw: unknown) => {
       const data = parseStreamOnlinePayload(raw);
@@ -123,7 +123,7 @@ export function useChannelSocketEvents(
     };
 
     const handleStatsUpdate = (raw: unknown) => {
-      // ADS：delta 必須是有限數字，undefined/NaN 曾通過 <= 0 把 NaN 寫進快取。
+      // delta 必須是有限數字，undefined/NaN 曾通過 <= 0 把 NaN 寫進快取。
       const data = parseStatsUpdatePayload(raw);
       if (!data) {
         console.warn("[WebSocket] Ignoring malformed stats-update payload");

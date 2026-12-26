@@ -2,7 +2,7 @@ import { logger } from "../utils/logger";
 import { findChannelIdByName } from "./channel-lookup.service";
 import { webSocketGateway } from "./websocket.gateway";
 
-// ADT（rescore-2 #1）：自 twitch-chat.service 拆出，行為與原版完全相同。
+// 自 twitch-chat.service 拆出，行為與原版完全相同。
 // 聊天熱度追蹤、channelId 快取與定期清理。cleanup interval callback
 // 經同步 callback 回 facade 動態分派（prototype spy 行為不變）。
 

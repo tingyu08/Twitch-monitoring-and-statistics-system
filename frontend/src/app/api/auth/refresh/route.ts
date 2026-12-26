@@ -8,13 +8,13 @@ import { isCrossSiteRequest } from "@/lib/server/csrf";
 export const dynamic = "force-dynamic";
 
 /**
- * Session refresh 轉送（第 4 輪審查 AD）。
+ * Session refresh 轉送。
  * 比照 logout route handler：不依賴 Vercel rewrite 轉送 Set-Cookie，
  * 由前端網域的 route handler 把後端簽的新 auth_token/refresh_token
  * cookie 原樣寫回。後端 cookie 沒有 Domain 屬性，寫回時 host 就是前端網域。
  */
 export async function POST(request: NextRequest) {
-  // AEL #36：同 logout，跨站請求先擋（refresh 會輪換並重設 cookie）。
+  // 同 logout，跨站請求先擋（refresh 會輪換並重設 cookie）。
   if (isCrossSiteRequest(request)) {
     return errorResponse(403, "CSRF_ORIGIN_REJECTED", "Cross-origin request rejected");
   }
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
 
     return response;
   } catch (error) {
-    // 第 6 輪審查 BX：上游失敗留 server log；只記 message，不記 cookie/body
+    // 上游失敗留 server log；只記 message，不記 cookie/body
     console.error("[Auth Refresh] Upstream request failed", {
       message: error instanceof Error ? error.message : String(error),
     });

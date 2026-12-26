@@ -9,7 +9,7 @@ import { lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 jest.mock("../../db/prisma", () => {
   const mockPrisma = {
     $executeRaw: jest.fn(),
-    // UX：cheer 暫停收集檢查（預設查無 viewer 列 = 未暫停）
+    // cheer 暫停收集檢查（預設查無 viewer 列 = 未暫停）
     $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(),
     streamer: { findFirst: jest.fn() },
@@ -22,7 +22,7 @@ jest.mock("../../db/prisma", () => {
   return { prisma: mockPrisma };
 });
 
-// 第 6 輪審查 LL：cheer 寫入前鎖 streamer 資格
+// cheer 寫入前鎖 streamer 資格
 jest.mock("../../utils/viewer-eligibility", () => ({
   lockFollowOwnerEligible: jest.fn(),
 }));
@@ -37,7 +37,7 @@ jest.mock("../../utils/logger", () => ({
   },
 }));
 
-// 第 6 輪審查 FV：mock 帶真重試語意（可重試錯誤重跑 operation），
+// mock 帶真重試語意（可重試錯誤重跑 operation），
 // 否則 cheer create 改回包重試也測不出來（FS regression 防護）
 jest.mock("../../utils/db-retry", () => ({
   retryDatabaseOperation: async (operation: () => Promise<unknown>) => {
@@ -78,7 +78,7 @@ jest.mock("../../constants", () => ({
   CacheTags: { VIEWER_CHANNELS: "viewer:channels" },
 }));
 
-// 第 6 輪審查 FF：service 現在會清追蹤列表快取，mock 掉避免載入真 cacheManager
+// service 現在會清追蹤列表快取，mock 掉避免載入真 cacheManager
 jest.mock("../../utils/cache-manager", () => ({
   cacheManager: {
     invalidateTag: jest.fn().mockResolvedValue(1),
@@ -87,7 +87,7 @@ jest.mock("../../utils/cache-manager", () => ({
 
 const service = eventSubServiceAccess(twurpleEventSubService) as any;
 
-// 第 6 輪審查 CU：cheer 成功記錄不得以 info 帶出觀眾名稱與頻道
+// cheer 成功記錄不得以 info 帶出觀眾名稱與頻道
 describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
   const db = prisma as unknown as {
     streamer: { findFirst: jest.Mock };
@@ -124,7 +124,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
     expect(allArgs.some((arg) => /SecretViewer|SomeStreamer/.test(String(arg)))).toBe(false);
   });
 
-  // 第 6 輪審查 LL：streamer 已刪帳匿名化時不寫入 cheer
+  // streamer 已刪帳匿名化時不寫入 cheer
   it("does not save cheer when streamer anonymized (LL)", async () => {
     (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
 
@@ -140,7 +140,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
     expect(db.cheerEvent.create).not.toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 UX：暫停收集的觀眾 cheer 改存匿名（bits 照存、營收不受影響），
+  // 暫停收集的觀眾 cheer 改存匿名（bits 照存、營收不受影響），
   // 未暫停維持實名（舊行為）
   it("anonymizes cheer from collection-paused viewer, keeps named otherwise (UX)", async () => {
     const queryRaw = prisma.$queryRaw as jest.Mock;
@@ -184,7 +184,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
     });
   });
 
-  // 第 6 輪審查 DF：cheer_daily_agg 只由 revenue 從 cheer_events 重算（單一寫入者），
+  // cheer_daily_agg 只由 revenue 從 cheer_events 重算（單一寫入者），
   // EventSub 只寫 cheer_events，不得再增量累加聚合表（避免與重算覆寫競態重複計數）。
   it("writes only cheer_events and never increments cheer_daily_agg", async () => {
     jest.useFakeTimers();
@@ -203,7 +203,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
       expect(db.cheerEvent.create).toHaveBeenCalledTimes(1);
       expect(prisma.$executeRaw as jest.Mock).not.toHaveBeenCalled();
       expect(service.incrementCheerDailyAgg).toBeUndefined();
-      // 第 6 輪審查 FV/FS：create 失敗不重試（無冪等鍵，重試會重複計 bits）
+      // create 失敗不重試（無冪等鍵，重試會重複計 bits）
       db.cheerEvent.create.mockClear();
       db.cheerEvent.create.mockRejectedValue(new Error("timeout"));
       await service.handleChannelCheer({
@@ -221,7 +221,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
     }
   });
 
-  // VB：交易開始前的暫時性 DB 錯誤（streamer 查詢失敗）退避重試，cheer 不遺失
+  // 交易開始前的暫時性 DB 錯誤（streamer 查詢失敗）退避重試，cheer 不遺失
   it("retries cheer when streamer lookup hits a transient DB error (VB)", async () => {
     jest.useFakeTimers();
     try {
@@ -244,7 +244,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
     }
   });
 
-  // VB：已進入交易 callback 後的暫時性錯誤不重試（FS，COMMIT 結果不明）
+  // 已進入交易 callback 後的暫時性錯誤不重試（FS，COMMIT 結果不明）
   it("does not retry cheer after entering the transaction (VB/FS)", async () => {
     const transient = Object.assign(new Error("can't reach database server"), { code: "P1001" });
     db.cheerEvent.create.mockRejectedValue(transient);
@@ -259,7 +259,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
     expect(db.cheerEvent.create).toHaveBeenCalledTimes(1);
   });
 
-  // VE：$transaction 在 callback 進入前失敗（取連線逾時）原本 mock 一律
+  // $transaction 在 callback 進入前失敗（取連線逾時）原本 mock 一律
   // 直接執行 callback 從未發生；SE 內層重試後應只寫入一次。
   it("retries cheer when $transaction fails before entering callback (VE)", async () => {
     jest.useFakeTimers();
@@ -282,7 +282,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
     }
   });
 
-  // VE：交易前持續暫時性失敗，退避耗盡後放棄、記 error、計數歸零
+  // 交易前持續暫時性失敗，退避耗盡後放棄、記 error、計數歸零
   it("gives up cheer after pre-transaction retries are exhausted (VE)", async () => {
     jest.useFakeTimers();
     try {
@@ -312,7 +312,7 @@ describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
   });
 });
 
-// 第 6 輪審查 CW：撤銷合併成一次 reconcile、reconcile 不重入、重訂前 stop 舊物件
+// 撤銷合併成一次 reconcile、reconcile 不重入、重訂前 stop 舊物件
 describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
   const db = prisma as unknown as { channel: { findMany: jest.Mock } };
   type Stoppable = { stop: jest.Mock };
@@ -349,11 +349,11 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     service.revokedChannels.clear();
     service.pendingTopicResubscribe.clear();
     service.cheerForbiddenAt.clear();
-    // YA：建立失敗計數跨測試殘留會污染 cap/24h 重置斷言
+    // 建立失敗計數跨測試殘留會污染 cap/24h 重置斷言
     service.createFailureRetries.clear();
     service.pendingUnsubscribeChannels.clear();
     service.subscriptionObjects.clear();
-    // YM：adopt/逾時熔斷狀態跨測試殘留會污染斷言
+    // adopt/逾時熔斷狀態跨測試殘留會污染斷言
     service.revokedRemoteAt.clear();
     service.inFlightDeleteIds.clear();
     service.remoteTimeoutsThisReconcile = 0;
@@ -376,7 +376,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     jest.useRealTimers();
   });
 
-  // 第 6 輪審查 KA/QK：暫時性失敗與 409 排補訂（計數上限），403 核心 topic 標記撤銷保留 pending
+  // 暫時性失敗與 409 排補訂（計數上限），403 核心 topic 標記撤銷保留 pending
   it("create failure 5xx/409 resubscribe topic, 403 marks revoked (JV/QK)", async () => {
     db.channel.findMany.mockResolvedValue([
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
@@ -397,7 +397,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       Object.assign(new Error("exists"), { statusCode: 409 })
     );
     await jest.advanceTimersByTimeAsync(60_000);
-    // QK：409 排補訂重建 cheer（計數上限內）
+    // 409 排補訂重建 cheer（計數上限內）
     expect(created.filter((c) => c.topic === "channel.cheer")).toHaveLength(1);
 
     created = [];
@@ -410,7 +410,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(created.filter((c) => c.topic === "stream.online")).toHaveLength(0);
   });
 
-  // QK：撤銷物件留有 _twitchSubscriptionData 也不可被當活訂閱跳過補訂
+  // 撤銷物件留有 _twitchSubscriptionData 也不可被當活訂閱跳過補訂
   it("resubscribes revoked topic even if object kept twitch data (QK)", async () => {
     db.channel.findMany.mockResolvedValue([{ twitchChannelId: "b1", channelName: "b1" }]);
     await service.subscribeToChannel("b1", "b1");
@@ -425,7 +425,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(created.filter((c) => c.topic === "stream.online")).toHaveLength(1);
   });
 
-  // UR：漏收撤銷通知時，reconcile 比對遠端訂閱發現 cheer 遺失要補訂，
+  // 漏收撤銷通知時，reconcile 比對遠端訂閱發現 cheer 遺失要補訂，
   // 並清 Twurple 舊快取避免 resume 死訂閱；遠端抓取失敗不可誤判全遺失
   it("resubscribes topic missing remotely and drops stale twurple cache (UR)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -480,7 +480,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // UU：遠端列還在但狀態失效也要先刪壞列再補訂；建立未滿 10 分鐘不可誤判
+  // 遠端列還在但狀態失效也要先刪壞列再補訂；建立未滿 10 分鐘不可誤判
   it("resubscribes remotely failed topic after deleting it, spares young entries (UU)", async () => {
     db.channel.findMany.mockResolvedValue([
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
@@ -604,7 +604,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(entries.some((e) => e.subscription === oldOnline)).toBe(false);
   });
 
-  // WL（ARC-3）：job 模式不訂 channel.update，連 onlyTopics 明確指定也擋；
+  // job 模式不訂 channel.update，連 onlyTopics 明確指定也擋；
   // 過濾後為空不可誤標已訂閱。v2 revoke 對應物件的測試在 eventsub 模式檔。
   it("does not subscribe channel.update in job mode (WL)", async () => {
     await service.subscribeToChannel("b1", "b1");
@@ -620,7 +620,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.subscribedChannels.has("b2")).toBe(false);
   });
 
-  // WL：job 模式 reconcile 主動刪遠端既有 channel.update 訂閱釋放 quota
+  // job 模式 reconcile 主動刪遠端既有 channel.update 訂閱釋放 quota
   it("deletes remote channel.update subscriptions in job mode (WL)", async () => {
     db.channel.findMany.mockResolvedValue([
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
@@ -654,7 +654,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // VG：無 bits:read 授權證據的外部頻道只訂核心 topic，不打必定 403 的
+  // 無 bits:read 授權證據的外部頻道只訂核心 topic，不打必定 403 的
   // cheer；有 active bits:read token 的頻道多訂 cheer（WL job 模式不訂 channel.update）
   it("skips cheer for channels without bits:read authorization (VG)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -691,7 +691,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     );
   });
 
-  // VG：啟動時未授權、之後登入授權，reconcile 補訂 cheer 不必等重啟；
+  // 啟動時未授權、之後登入授權，reconcile 補訂 cheer 不必等重啟；
   // 已補訂後下一輪不重複建立
   it("adds cheer on reconcile after streamer authorizes bits:read (VG)", async () => {
     await service.subscribeToChannel("b1", "b1", undefined, false);
@@ -709,7 +709,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(created).toHaveLength(0);
   });
 
-  // VG：cheer 403 降 debug 不印 ERROR；授權證據消失後 pending 直接丟棄，
+  // cheer 403 降 debug 不印 ERROR；授權證據消失後 pending 直接丟棄，
   // 不再每小時重打
   it("logs cheer 403 at debug and drops pending without authorization (VG)", async () => {
     const logMock = logger as unknown as Record<"info" | "warn" | "error" | "debug", jest.Mock>;
@@ -771,7 +771,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // XF：遠端抓取失敗只跳過比對，本輪仍要訂閱新監控頻道
+  // 遠端抓取失敗只跳過比對，本輪仍要訂閱新監控頻道
   it("still subscribes new channels when remote fetch fails (XF)", async () => {
     db.channel.findMany.mockResolvedValue([
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
@@ -798,7 +798,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // XF：核心 topic 建立拋錯，pending 放回全部 effective topic 且不標已訂閱
+  // 核心 topic 建立拋錯，pending 放回全部 effective topic 且不標已訂閱
   it("queues all effective topics when a core subscription throws (XF)", async () => {
     service.middleware.onStreamOffline = jest.fn().mockRejectedValue(new Error("boom"));
     await service.subscribeToChannel("b1", "b1");
@@ -808,7 +808,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     );
   });
 
-  // XF：cheer 建立拋錯被內層吞掉，仍標已訂閱且不排 pending
+  // cheer 建立拋錯被內層吞掉，仍標已訂閱且不排 pending
   it("marks subscribed when only cheer subscription throws (XF)", async () => {
     service.middleware.onChannelCheer = jest.fn().mockRejectedValue(new Error("no bits:read"));
     await service.subscribeToChannel("b1", "b1");
@@ -816,7 +816,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
   });
 
-  // XF：requested topic 全都還活著（effective 為空）標已訂閱、不重建
+  // requested topic 全都還活著（effective 為空）標已訂閱、不重建
   it("marks subscribed without recreating when topics are alive (XF)", async () => {
     await service.subscribeToChannel("b1", "b1");
     for (const entry of service.subscriptionObjects.get("b1")) {
@@ -829,7 +829,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.subscribedChannels.has("b1")).toBe(true);
   });
 
-  // XF：建立失敗快速補訂達上限（>5）不再排 timer，pending 保留低頻重試
+  // 建立失敗快速補訂達上限（>5）不再排 timer，pending 保留低頻重試
   it("stops fast retry scheduling after create failure cap (XF)", () => {
     for (let i = 0; i < 5; i++) {
       createFailureHandler(
@@ -848,7 +848,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.pendingTopicResubscribe.get("b9")).toEqual(new Set(["stream.online"]));
   });
 
-  // XF：未監控頻道的 pending/cheerForbidden 清理，訂閱物件 stop 並移除
+  // 未監控頻道的 pending/cheerForbidden 清理，訂閱物件 stop 並移除
   it("cleans pending and unsubscribes unmonitored channels (XF)", async () => {
     db.channel.findMany.mockResolvedValue([]);
     service.pendingTopicResubscribe.set("b1", new Set(["channel.cheer"]));
@@ -878,7 +878,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YA：遠端查詢逾時（30 秒）視同抓取失敗跳過比對，不可誤判存活
+  // 遠端查詢逾時（30 秒）視同抓取失敗跳過比對，不可誤判存活
   // entry 全遺失；逾時後本輪仍要訂閱新監控頻道
   it("skips remote comparison after 30s fetch timeout, still subscribes new (YA)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -926,7 +926,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YA：job mode 刪遠端 channel.update 部分失敗不中斷本輪，
+  // job mode 刪遠端 channel.update 部分失敗不中斷本輪，
   // 成功者照刪、核心 topic 照訂，失敗者下輪 reconcile 重刪
   it("retries failed job-mode channel.update delete next reconcile (YA)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -983,7 +983,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YA：遠端壞列刪除 404 照常補訂；非 404（503）保留本地 entry
+  // 遠端壞列刪除 404 照常補訂；非 404（503）保留本地 entry
   // 下輪重刪（移除後新 entry 無 twitch data，壞列永不再刪、重建反覆
   // 409），且同頻道其他遺失 topic 本輪照常補訂
   it("keeps local entry when bad remote row delete fails non-404 (YA)", async () => {
@@ -1054,7 +1054,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
           .find((e: { topic: string }) => e.topic === "stream.online").subscription
       ).toBe(oldB1Online);
       expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
-      // YH：sweep 為唯一刪壞列點，同輪只刪一次（queueMissing 不再刪）
+      // sweep 為唯一刪壞列點，同輪只刪一次（queueMissing 不再刪）
       expect(
         deleteSubscription.mock.calls.filter(([id]) => id === "remote-stream.online.b1")
       ).toHaveLength(1);
@@ -1079,7 +1079,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YA：verification_pending 視存活不重建；外來 callback 前綴
+  // verification_pending 視存活不重建；外來 callback 前綴
   // （與本服務等長，slice 後仍對得上）的列不算存活、其 channel.update
   // 也不得被 job mode 誤刪
   it("ignores foreign-prefix remote rows, spares verification_pending (YA)", async () => {
@@ -1141,7 +1141,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YA：核心 topic 403 標記撤銷期間 pending 保留不丟，1 小時過期後補訂
+  // 核心 topic 403 標記撤銷期間 pending 保留不丟，1 小時過期後補訂
   it("keeps core 403 pending until revoked mark expires (YA)", async () => {
     db.channel.findMany.mockResolvedValue([
       { twitchChannelId: "b1", channelName: "b1", streamer: null },
@@ -1164,7 +1164,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.revokedChannels.has("b1")).toBe(false);
   });
 
-  // YA：cheer 403 且仍有授權證據時，1 小時內 pending 保留不重打，
+  // cheer 403 且仍有授權證據時，1 小時內 pending 保留不重打，
   // 滿 1 小時補訂並清 cheerForbiddenAt
   it("retries cheer 403 only after one hour (YA)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -1189,7 +1189,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.cheerForbiddenAt.has("b1")).toBe(false);
   });
 
-  // YA：reconcile 查監控頻道失敗（DB 錯誤）整輪跳過，不可當成
+  // reconcile 查監控頻道失敗（DB 錯誤）整輪跳過，不可當成
   // 「無監控頻道」把既有訂閱全退訂；pending/已訂閱狀態保留，下輪正常
   it("keeps subscriptions when monitored-channel query fails (YA)", async () => {
     // 訊息不可含 timeout/econnreset，db-retry mock 會重試吃掉 Once
@@ -1230,7 +1230,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YA：建立失敗計數滿 24 小時窗重置，快速補訂 timer 重新排程
+  // 建立失敗計數滿 24 小時窗重置，快速補訂 timer 重新排程
   it("resets create-failure count after 24h window (YA)", () => {
     for (let i = 0; i < 6; i++) {
       createFailureHandler(
@@ -1251,7 +1251,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.revokeReconcileTimer).not.toBeNull();
   });
 
-  // YA：reconcile 部分失敗——一頻道核心建立拋錯排 pending，
+  // reconcile 部分失敗——一頻道核心建立拋錯排 pending，
   // 另一頻道照常訂閱；下輪只補失敗 topic，已存活者不重建
   it("isolates one channel subscribe failure from others (YA)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -1289,7 +1289,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
   });
 
-  // YH：可重試撤銷後本地 entry 已移除，遠端壞列仍要由 sweep 刪掉
+  // 可重試撤銷後本地 entry 已移除，遠端壞列仍要由 sweep 刪掉
   // 再同輪補訂（Twurple revoke 不刪遠端列）；刪除成功重置建立失敗
   // 計數，否則 409 累計達上限後失去快速補訂
   it("sweeps broken remote row after retryable revoke removed local entry (YH)", async () => {
@@ -1346,7 +1346,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YH：同一後綴同時有死列與健康列（撤銷後重建成功、死列未清），
+  // 同一後綴同時有死列與健康列（撤銷後重建成功、死列未清），
   // 不論遠端排序都只刪死列、不誤判遺失重建健康訂閱
   it("deletes dead duplicate row without recreating healthy topic (YH)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -1406,7 +1406,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YH：cheer authorization_revoked 只節流 cheer（比照 403 路徑），
+  // cheer authorization_revoked 只節流 cheer（比照 403 路徑），
   // 不標記整個頻道、不移出 subscribedChannels，滿 1 小時補訂；
   // 核心 topic user_removed 維持全頻道標記
   it("throttles only cheer on authorization_revoked, marks channel on user_removed (YH)", async () => {
@@ -1434,7 +1434,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(service.subscribedChannels.has("b1")).toBe(false);
   });
 
-  // YH：退訂刪除失敗（非 404）或列表查詢失敗記入待退訂，
+  // 退訂刪除失敗（非 404）或列表查詢失敗記入待退訂，
   // 下輪 reconcile 對仍未監控頻道重試，成功後清除；恢復監控
   // 直接清除標記不退訂
   it("retries failed unsubscribe on next reconcile (YH)", async () => {
@@ -1498,7 +1498,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YH：verified=false 超過 5 分鐘視失效重建（只 stop 該 topic）；
+  // verified=false 超過 5 分鐘視失效重建（只 stop 該 topic）；
   // 未滿 5 分鐘與 verified=true 的舊 entry 視存活不重建
   it("rebuilds unverified topic only after five minutes (YH)", async () => {
     await service.subscribeToChannel("b1", "b1");
@@ -1531,7 +1531,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(offlineStop).not.toHaveBeenCalled();
   });
 
-  // YM：遠端已有 enabled 列但本地 entry 無 data（建立 POST 成功回應
+  // 遠端已有 enabled 列但本地 entry 無 data（建立 POST 成功回應
   // 遺失、死列覆蓋 resume 快取等）時 adopt 健康列進 Twurple 快取、
   // 移除 entry 排 pending 重建 resume，不再每輪 POST 撞 409；
   // 建立失敗計數 adopt 當下不重置，entry 有 data 且遠端健康才清
@@ -1605,7 +1605,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YM：adopt 只收 enabled、監控頻道、condition 相符、非 job 模式
+  // adopt 只收 enabled、監控頻道、condition 相符、非 job 模式
   // channel.update；pending 列/condition 不符/未監控/job update 不填
   // 快取不移除 entry；同後綴 enabled+pending 並存優先 enabled
   it("skips adopt for pending, condition mismatch, unmonitored, job update (YM)", async () => {
@@ -1694,7 +1694,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YM：遠端列表抓取期間收到撤銷，舊快照 enabled 列不可 adopt
+  // 遠端列表抓取期間收到撤銷，舊快照 enabled 列不可 adopt
   // resume 假存活；pending 補訂照常重建
   it("does not adopt row revoked during remote fetch (YM)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -1739,7 +1739,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YM：sweep 刪除 hang 住 30 秒逾時，reconcile 不被拖死、保留
+  // sweep 刪除 hang 住 30 秒逾時，reconcile 不被拖死、保留
   // entry 下輪重刪補訂；逾時刪除仍進行中時該列不 adopt
   it("times out hung broken-row delete and retries next reconcile (YM)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -1802,7 +1802,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YM：本輪遠端逾時達 3 次熔斷，後續刪除不再打 API（未嘗試的壞列
+  // 本輪遠端逾時達 3 次熔斷，後續刪除不再打 API（未嘗試的壞列
   // 仍保留 entry），下輪計數重置恢復
   it("circuit-breaks remote calls after three timeouts in one reconcile (YM)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -1869,7 +1869,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     }
   });
 
-  // YM：建立失敗達上限 log 只記跨上限那次；達上限 topic 距上次
+  // 建立失敗達上限 log 只記跨上限那次；達上限 topic 距上次
   // 失敗未滿一個 reconcile 週期不被其他觸發的 reconcile 連帶重打
   it("logs create-failure cap once and throttles capped pending retry (YM)", async () => {
     db.channel.findMany.mockResolvedValue([
@@ -1903,7 +1903,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
   });
 });
 
-// 第 6 輪審查 DJ N3：取消訂閱時 404 忽略，其他 status 記 WARN（type/status）並計數
+// 取消訂閱時 404 忽略，其他 status 記 WARN（type/status）並計數
 describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", () => {
   const logMock = logger as unknown as Record<"info" | "warn" | "error" | "debug", jest.Mock>;
   const httpError = (statusCode: number) =>
@@ -1977,7 +1977,7 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
     expect(service.subscribedChannels.has("b1")).toBe(false);
   });
 
-  // YH：只刪本服務 callback 前綴且後綴末段為該頻道的列；別環境
+  // 只刪本服務 callback 前綴且後綴末段為該頻道的列；別環境
   // 前綴、別頻道後綴、無 callback、condition 不符者一律不刪
   it("deletes only own-prefix rows for the channel (YH)", async () => {
     deleteSubscription.mockResolvedValue(undefined);
@@ -2017,7 +2017,7 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
     expect(service.pendingUnsubscribeChannels.has("b1")).toBe(false);
   });
 
-  // YH：callback 前綴未知時 fail-closed 跳過遠端刪除（不盲刪別
+  // callback 前綴未知時 fail-closed 跳過遠端刪除（不盲刪別
   // 環境訂閱），仍移出 subscribedChannels 且不記入待退訂
   it("skips remote delete when callback prefix unknown (YH)", async () => {
     service.callbackUrlPrefix = null;
@@ -2040,7 +2040,7 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
     expect(service.getStatus().unsubscribeDeleteFailures).toBe(0);
   });
 
-  // YM：退訂列表查詢與逐列刪除 hang 住 30 秒逾時，記入待退訂下輪
+  // 退訂列表查詢與逐列刪除 hang 住 30 秒逾時，記入待退訂下輪
   // 重試，不拖死 reconcile；刪除成功/404 清 Twurple 快取後綴，
   // 恢復監控不 resume 死列
   it("times out hung unsubscribe list/delete and drops cache on success (YM)", async () => {
@@ -2094,7 +2094,7 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
   });
 });
 
-// 第 6 輪審查 KG/KU：initialize 重試不重複 apply、失敗不設 isInitialized
+// initialize 重試不重複 apply、失敗不設 isInitialized
 describe("TwurpleEventSubService initialize retry (KG)", () => {
   it("markAsReady 連續失敗後可重新 initialize，apply 只呼叫一次", async () => {
     const { importTwurpleApi, importTwurpleEventSub } = jest.requireMock(
@@ -2150,7 +2150,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
     }
   });
 
-  // YZ：啟動訂閱的監控頻道查詢永不返回時，30 秒逾時讓 initialize
+  // 啟動訂閱的監控頻道查詢永不返回時，30 秒逾時讓 initialize
   // 照常完成（isInitialized／reconcile timer 建立），並排 60 秒後
   // reconcile 補訂，不等 30 分鐘週期（cheer 無輪詢備援）。
   it("監控頻道查詢永不返回時 initialize 逾時完成並排 60 秒補訂（YZ）", async () => {
@@ -2199,7 +2199,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
       expect(prisma.channel.findMany).toHaveBeenCalledTimes(2);
       expect(service.reconcilePromise).toBeNull();
 
-      // ADN：reconcile interval 真的接到 reconcileSubscriptions
+      // reconcile interval 真的接到 reconcileSubscriptions
       // （預設 30 分鐘），推進後再查一次
       await jest.advanceTimersByTimeAsync(30 * 60 * 1000);
       expect(prisma.channel.findMany).toHaveBeenCalledTimes(3);
@@ -2215,7 +2215,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
     }
   });
 
-  // UU：TQ webhook 入口守衛與 callbackUrlPrefix 組字要有真 express 測試，
+  // TQ webhook 入口守衛與 callbackUrlPrefix 組字要有真 express 測試，
   // 否則兩個 app.post 全刪測試仍綠（匿名刪訂閱/無簽名大 body 防護失效無人知）
   it("guards webhook entry points and builds callbackUrlPrefix (UU)", async () => {
     const { importTwurpleApi, importTwurpleEventSub } = jest.requireMock(
@@ -2286,7 +2286,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
     }
   });
 
-  // UX：Twurple handler next(e)（假簽名非 JSON 的 SyntaxError）與 %FF
+  // Twurple handler next(e)（假簽名非 JSON 的 SyntaxError）與 %FF
   // 解碼失敗不得落到 Express 預設處理逐筆 console.error 印 stack，
   // 應由 prefix error handler 回 400
   it("handles EventSub route errors with 400 instead of default handler (UX)", async () => {
@@ -2346,7 +2346,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
   });
 });
 
-// ADN：channel.cheer callback 接線到 handleChannelCheer（拆分後跨檔，
+// channel.cheer callback 接線到 handleChannelCheer（拆分後跨檔，
 // 接錯 handler 時 cheerEvent.create 不會被呼叫）
 describe("TwurpleEventSubService cheer callback wiring (ADN)", () => {
   const db = prisma as unknown as {

@@ -77,7 +77,7 @@ describe("StreamerService", () => {
     it("should return empty zeros when channel not found", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
       const res = await getStreamerSummary("s1", "7d");
-      // ACE：完整五欄鎖合約（isEstimated 必填）。channel 缺失佔位
+      // 完整五欄鎖合約（isEstimated 必填）。channel 缺失佔位
       // 是否應回 true 觸發 UI dataSyncing 警告待產品決策，此處鎖
       // 現況 false、非定論。
       expect(res).toStrictEqual({
@@ -89,7 +89,7 @@ describe("StreamerService", () => {
       });
     });
 
-    // 第 6 輪審查 LI：LF 零值不快取——頻道接回後第二次呼叫須拿到真資料
+    // LF 零值不快取——頻道接回後第二次呼叫須拿到真資料
     it("does not cache zero summary when channel missing (LF)", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce(null);
       const first = await getStreamerSummary("s_lf_summary", "7d");
@@ -183,7 +183,7 @@ describe("StreamerService", () => {
   });
 
   // ============================================================
-  // ADQ（rescore-2 #7）：同頁 range 統一定義
+  // 同頁 range 統一定義
   // ============================================================
   describe("range cutoff unification (ADQ)", () => {
     // now 固定 2026-03-11T15:30Z；期望值寫死 ISO，不用同一公式重算。
@@ -237,11 +237,11 @@ describe("StreamerService", () => {
     it("should return empty data array when no channel found", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
       const res = await getStreamerTimeSeries("s1", "30d");
-      // ABY：精確形狀鎖合約（isEstimated 已移除）
+      // 精確形狀鎖合約（isEstimated 已移除）
       expect(res).toEqual({ range: "30d", granularity: "day", data: [] });
     });
 
-    // 第 6 輪審查 LI：LF 空值不快取——頻道接回後第二次呼叫須查 DB
+    // LF 空值不快取——頻道接回後第二次呼叫須查 DB
     it("does not cache empty time series when channel missing (LF)", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce(null);
       const first = await getStreamerTimeSeries("s_lf_ts", "30d");
@@ -268,7 +268,7 @@ describe("StreamerService", () => {
     });
 
     it("should match rows whose bucketDate comes back as a Date object", async () => {
-      // 第 1 輪審查次要項目：Prisma $queryRaw 會把 Postgres date 欄位反序列化
+      // 次要項目：Prisma $queryRaw 會把 Postgres date 欄位反序列化
       // 成 JS Date（UTC 午夜），不是字串。舊程式直接拿 Date 當 Map key，
       // 永遠比對不到字串 key，整段 time-series 全是 0。
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
@@ -292,7 +292,7 @@ describe("StreamerService", () => {
     it("should match weekly rows whose bucketDate comes back as a Date object", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
       // 取一週前的星期一（UTC 算法；一定落在 90 天範圍的週格子裡）。
-      // 第 2 輪審查 M3：舊測試用本地 getDay，時區非 UTC 時算出的週一會差一天。
+      // M3：舊測試用本地 getDay，時區非 UTC 時算出的週一會差一天。
       const ref = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
       const d = new Date(ref);
       d.setUTCHours(0, 0, 0, 0);
@@ -413,7 +413,7 @@ describe("StreamerService", () => {
     });
 
     it("should map weekly aggregate row values when bucketDate matches week key", async () => {
-      // 第 2 輪審查 M3：舊測試用 `now - 7d` 配本地 getDay 算 weekKey。新的 cutoff
+      // M3：舊測試用 `now - 7d` 配本地 getDay 算 weekKey。新的 cutoff
       // 是今天午夜往前 6 天：當天是週日時，`now-7d` 落在上上週日、對應兩週前的
       // 週一，新 cutoff 卻落在上週一，算出的 key 不在 map 裡。改用 fake timers
       // 固定在週日與週一，key 一律用 UTC 算。
@@ -523,7 +523,7 @@ describe("StreamerService", () => {
   // ============================================================
   describe("getStreamerHeatmap", () => {
     beforeEach(() => {
-      // AEN（#45）：fallback 計數每案例歸零，斷言精確次數不靠執行順序
+      // fallback 計數每案例歸零，斷言精確次數不靠執行順序
       resetHeatmapWarnThrottleForTests();
       // loadHeatmapAggregate uses $queryRaw: return empty array to force recalculation
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
@@ -533,7 +533,7 @@ describe("StreamerService", () => {
     it("should return empty data when channel not found", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
       const res = await getStreamerHeatmap("s1", "30d");
-      // ABN：精確形狀鎖合約（maxValue/minValue 已移除）
+      // 精確形狀鎖合約（maxValue/minValue 已移除）
       expect(res).toEqual({ range: "30d", data: [] });
     });
 
@@ -544,7 +544,7 @@ describe("StreamerService", () => {
       const res = await getStreamerHeatmap("s1", "30d");
       expect(res.data).toHaveLength(7 * 24);
       expect(res.data.every((cell) => cell.value === 0)).toBe(true);
-      // ABN：cells 路徑形狀同樣鎖死，不帶 maxValue/minValue
+      // cells 路徑形狀同樣鎖死，不帶 maxValue/minValue
       expect(Object.keys(res).sort()).toEqual(["data", "range"]);
     });
 
@@ -564,10 +564,10 @@ describe("StreamerService", () => {
 
       const res = await getStreamerHeatmap("s1", "30d");
       expect(res.data).toHaveLength(7 * 24);
-      // ABN：fallback 唯一數值斷言改驗 cells 本身（週日 10 時 1 小時）
+      // fallback 唯一數值斷言改驗 cells 本身（週日 10 時 1 小時）
       const nonzero = res.data.filter((cell) => cell.value !== 0);
       expect(nonzero).toEqual([{ dayOfWeek: 0, hour: 10, value: 1 }]);
-      // AEN（#45）：fallback 觸發必須可觀測，pg 測試靠此計數分辨主路徑
+      // fallback 觸發必須可觀測，pg 測試靠此計數分辨主路徑
       expect(getHeatmapSqlFallbackCountForTests()).toBe(1);
     });
 
@@ -583,7 +583,7 @@ describe("StreamerService", () => {
       const validCell = res.data.find((cell) => cell.dayOfWeek === 1 && cell.hour === 10);
 
       expect(validCell?.value).toBe(2.6);
-      // AEN（#45）：主 SQL 成功不得觸發 fallback
+      // 主 SQL 成功不得觸發 fallback
       expect(getHeatmapSqlFallbackCountForTests()).toBe(0);
       expect(res.data).toHaveLength(7 * 24);
     });
@@ -633,7 +633,7 @@ describe("StreamerService", () => {
       expect(res.data).toHaveLength(7 * 24);
     });
 
-    // 第 6 輪審查 CN：降級路徑不再空 catch 吞錯，記 warn 且節流。
+    // 降級路徑不再空 catch 吞錯，記 warn 且節流。
     it("should log throttled warnings when aggregate read/write and SQL build fail", async () => {
       resetHeatmapWarnThrottleForTests();
       const warnSpy = jest.spyOn(logger, "warn").mockImplementation(() => undefined);
@@ -776,7 +776,7 @@ describe("StreamerService", () => {
       expect(res.data).toHaveLength(7 * 24);
     });
 
-    // 第 6 輪審查 LS：聚合未過 TTL 但有更新的已結束場次時視為過期
+    // 聚合未過 TTL 但有更新的已結束場次時視為過期
     it("ignores aggregate when a session ended after it was computed (LS)", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
       const recentDate = new Date(Date.now() - 5 * 60 * 1000);
@@ -795,7 +795,7 @@ describe("StreamerService", () => {
       const res = await getStreamerHeatmap("s1_agg_ls", "30d");
 
       expect(res.data).toHaveLength(7 * 24);
-      // ABN：聚合值 9 全被忽略的唯一證明改驗 cells 全零
+      // 聚合值 9 全被忽略的唯一證明改驗 cells 全零
       expect(res.data.every((cell) => cell.value === 0)).toBe(true);
     });
 
@@ -844,7 +844,7 @@ describe("StreamerService", () => {
       expect(res).toEqual([]);
     });
 
-    // 第 6 輪審查 LI：LF 空陣列不快取——頻道接回後第二次呼叫須拿到真資料
+    // LF 空陣列不快取——頻道接回後第二次呼叫須拿到真資料
     it("does not cache empty game stats when channel missing (LF)", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce(null);
       expect(await getStreamerGameStats("s_lf_game", "30d")).toEqual([]);
@@ -1170,7 +1170,7 @@ describe("StreamerService", () => {
       expect(res.data).toHaveLength(1);
     });
 
-    // 第 6 輪審查 EM：並行首頁請求共用同一次 sync，且 sync 開始前就寫節流 key
+    // 並行首頁請求共用同一次 sync，且 sync 開始前就寫節流 key
     it("coalesces concurrent first-page syncs per streamer and throttles before sync (EM)", async () => {
       (prisma.video.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.video.count as jest.Mock).mockResolvedValue(0);
@@ -1203,7 +1203,7 @@ describe("StreamerService", () => {
       (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({ twitchUserId: "tw-user-1" });
       (twurpleVideoService.syncVideos as jest.Mock).mockRejectedValueOnce(new Error("helix down"));
 
-      // 第 6 輪審查 LR：sync 失敗回空清單不拋錯，節流 key 保留防連打
+      // sync 失敗回空清單不拋錯，節流 key 保留防連打
       await expect(getStreamerVideos("s1")).resolves.toMatchObject({ total: 0 });
       await expect(getStreamerVideos("s1")).resolves.toMatchObject({ total: 0 });
       expect(twurpleVideoService.syncVideos).toHaveBeenCalledTimes(1);
@@ -1281,7 +1281,7 @@ describe("StreamerService", () => {
       expect(twurpleVideoService.syncClips).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 EM：clips 也合併 in-flight，且不與同實況主的 videos sync 共用
+    // clips 也合併 in-flight，且不與同實況主的 videos sync 共用
     it("coalesces concurrent clip syncs separately from video syncs (EM)", async () => {
       (prisma.clip.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.clip.count as jest.Mock).mockResolvedValue(0);

@@ -1,5 +1,5 @@
 /**
- * QA：部署 migration 守衛。production 健康檢查比對映像內
+ * 部署 migration 守衛。production 健康檢查比對映像內
  * prisma/migrations 目錄與 _prisma_migrations 已套用紀錄，
  * 有未套用 migration 時 health 回 503，部署走既有回滾流程，
  * 不再出現「新碼已部署、schema 未套用、CI 綠燈」的假成功。
@@ -53,7 +53,7 @@ export async function getPendingMigrations(
     rows.map((row) => row.migration_name)
   );
   if (pending.length > 0) {
-    // QD：同一份 pending 清單 10 分鐘只記一次，避免 health 每 5 秒洗 log
+    // 同一份 pending 清單 10 分鐘只記一次，避免 health 每 5 秒洗 log
     const key = pending.join(",");
     const now = Date.now();
     if (key !== lastLoggedPendingKey || now - lastLoggedPendingAt >= 10 * 60 * 1000) {

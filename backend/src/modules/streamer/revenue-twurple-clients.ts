@@ -11,7 +11,7 @@ import { TimeoutError, withTimeout } from "../../utils/timeout.utils";
 import { readEnv } from "../../config/env-schema";
 import type { TwurpleClientEntry } from "./revenue.types";
 
-// AEE（rescore-2 #1）：自 revenue.service 拆出，行為與原版完全相同。
+// 自 revenue.service 拆出，行為與原版完全相同。
 // per-streamer Twurple ApiClient 快取與清理 timer；facade 以 accessor
 // 委派欄位讀寫（測試整包賦值 twurpleClients / 改 timer 行為不變）。
 // timer callback 經 callbacks 回 facade this 分派，測試 spy 攔得到。
@@ -22,7 +22,7 @@ export interface RevenueTwurpleClientsCallbacks {
 
 export class RevenueTwurpleClients {
   twurpleClients = new Map<string, TwurpleClientEntry>();
-  // YF：改走 env-schema（寬鬆，非法退預設+啟動警告）；實例建立時讀取，時機不變。
+  // 改走 env-schema（寬鬆，非法退預設+啟動警告）；實例建立時讀取，時機不變。
   twurpleClientTtlMs = readEnv("REVENUE_TWURPLE_CLIENT_TTL_MS");
   twurpleClientMaxEntries = readEnv("REVENUE_TWURPLE_CLIENT_MAX_ENTRIES");
   twurpleCleanupIntervalMs = readEnv("REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS");
@@ -35,7 +35,7 @@ export class RevenueTwurpleClients {
       return;
     }
 
-    // YF：interval 已由 env-schema 保證 >0 且不溢位，舊 finite>0 守衛移除。
+    // interval 已由 env-schema 保證 >0 且不溢位，舊 finite>0 守衛移除。
     this.twurpleCleanupTimer = setInterval(() => {
       this.callbacks.cleanupTwurpleClients(Date.now());
     }, this.twurpleCleanupIntervalMs);
@@ -80,7 +80,7 @@ export class RevenueTwurpleClients {
     const now = Date.now();
     this.cleanupTwurpleClients(now);
 
-    // AAR：快取比對 refresh 明文指紋（比照 helix cache key），DB
+    // 快取比對 refresh 明文指紋（比照 helix cache key），DB
     // 已被別路徑換新 refresh 時重建 provider，不沿用世代過時的
     // client 誤報重新登入；沿用模式明文不變、指紋不變照常重用。
     const refreshFingerprint = tokenData.refreshToken
@@ -103,12 +103,12 @@ export class RevenueTwurpleClients {
       const refreshToken = tokenData.refreshToken ? decryptToken(tokenData.refreshToken) : null;
 
       if (!refreshToken) {
-        // AES（#68）：無 refresh token 重試結果相同，標不可重試，
+        // 無 refresh token 重試結果相同，標不可重試，
         // 否則每天重試到底並記 worker 失敗
         throw new TwitchReauthRequiredError("No refresh token available for revenue sync", false);
       }
 
-      // WI（QUA-4）：onRefresh 落庫統一走工廠（欄位見 token-persistence；
+      // onRefresh 落庫統一走工廠（欄位見 token-persistence；
       // 本路徑因此新增 status=ACTIVE/failureCount=0 寫入）
       const authProvider = await createRefreshingAuthProvider({
         clientId,

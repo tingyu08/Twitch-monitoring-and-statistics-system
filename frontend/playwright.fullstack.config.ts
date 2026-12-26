@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * 全端 E2E 設定（第 6 輪審查 AEB，rescore-2 #41）
+ * 全端 E2E 設定
  *
  * 與 playwright.config.ts（page.route mock、假後端）不同：這裡起真
  * backend（production 模式、真 PostgreSQL/Redis）+ frontend 正式建置，

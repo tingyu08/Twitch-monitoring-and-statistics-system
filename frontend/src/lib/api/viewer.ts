@@ -25,7 +25,7 @@ function formatLocalDate(date: Date): string {
 export type GameStats = StreamerGameStats;
 
 /**
- * WU（TEST-7/TYP-2 殘餘）：型別改由 openapi.yaml 產生（見 streamer.ts
+ * 型別改由 openapi.yaml 產生（見 streamer.ts
  * 慣例），本檔只保留前端名稱別名。FollowedChannel 另交集 socket
  * 即時欄位（前端合併狀態、非 API 回應）；isExternal 後端必回、
  * 先前前端漏宣告，normalize 一併補上。
@@ -231,7 +231,7 @@ export type MessageDailyStat = Schemas["MessageDailyStat"];
 export type ViewerMessageStatsResponse = Schemas["ViewerMessageStatsResponse"];
 
 /**
- * ZQ（TYP-4）：viewer 回應守衛。channels 非陣列以前 normalize 成 []
+ * viewer 回應守衛。channels 非陣列以前 normalize 成 []
  * 當成功、清空頻道清單（與 getFollowedChannels 註解想避免的同一件事）；
  * 其餘端點形狀錯誤以前靜默變假零/假空或 render 爆掉。錨點欄位必驗、
  * 其餘存在才驗（子集 mock 相容）；catch→null/fallback 的端點守衛
@@ -253,7 +253,7 @@ export function isViewerConsentResponse(data: unknown): data is ViewerConsentRes
 }
 
 /**
- * ACV：dailyStats 逐筆分級。date 必填 string 是頻道頁 useMemo 裸
+ * dailyStats 逐筆分級。date 必填 string 是頻道頁 useMemo 裸
  * stat.date.slice(5) 與 normalize computedSummary.firstWatchDate
  * （卡片再 .slice）的安全前提，數字/缺/null 皆整頁 throw（探針
  * 實測）；watchHours 必填 number，字串會讓 summary reduce 變字串
@@ -276,7 +276,7 @@ function isDailyStatArray(data: unknown): boolean {
 }
 
 /**
- * ACV：channel 整包直通 normalize，displayName/name 物件會讓
+ * channel 整包直通 normalize，displayName/name 物件會讓
  * React child throw、avatarUrl 物件進 next/image src、isLive
  * 字串 "false" 亮 LIVE／0 印出 0，皆存在才驗；avatarUrl null
  * 有 buildAvatarUrl fallback 放行。channel 缺/null 走 normalize
@@ -364,11 +364,11 @@ function isPublicPagedResponse(
 }
 
 /**
- * ACY：公開 videos/clips 逐筆分級。ChannelVideosSection 無
+ * 公開 videos/clips 逐筆分級。ChannelVideosSection 無
  * boundary，viewCount 缺/null 裸 toLocaleString 整頁 throw
  * （探針實測），故 viewCount 必填 number；日期缺/物件印
  * Invalid Date 假值，publishedAt/createdAt 必填 string（壞字串
- * 由呈現層 formatDateOrDash 擋、守衛不加 Date.parse，ADJ 共識）；
+ * 由呈現層 formatDateOrDash 擋、守衛不加 Date.parse，共識）；
  * clip duration 缺/物件 Math.round
  * 印 NaNs，必填 number。url 缺席不 throw，但整張卡就是連結、
  * 會靜默變點不動的卡，必填 string（分級字面唯一例外）。
@@ -415,13 +415,13 @@ export function isHourlyViewerStatArray(data: unknown): data is HourlyViewerStat
 }
 
 /**
- * ACV：messageStats 存在時 ChannelChatSection 無 boundary 直接
+ * messageStats 存在時 ChannelChatSection 無 boundary 直接
  * MessageStatsSummary，summary 缺失即 summary.totalMessages 整頁
  * throw，故 summary 必填 record、totalMessages/avgMessagesPerStream
  * 裸 toLocaleString 必填 number；mostActiveDate 物件 child throw、
  * lastMessageAt 物件變 Invalid Date，皆 optionalNullableString
  * （null 合法）；mostActiveDateCount 模板字串不 throw，存在才驗。
- * ACY：interactionBreakdown 驗容器不驗欄位（比照 gameStats）——
+ * interactionBreakdown 驗容器不驗欄位（比照 gameStats）——
  * 合約是物件，陣列放行會讓圖表欄位全 undefined、假顯示無資料
  * 且 boundary 接不到；缺/null 子集放行（圖表 throw 由 boundary
  * 接）。e2e mock 已改合約物件形狀並以 satisfies 鎖住。
@@ -437,7 +437,7 @@ function isMessageStatsShape(messageStats: unknown): boolean {
     optionalNullableString(summary, "mostActiveDate") &&
     optionalNullableString(summary, "lastMessageAt") &&
     optionalNumber(summary, "mostActiveDateCount") &&
-    // ACK：dailyBreakdown 存在時必須是物件陣列。只驗 isRecord 時
+    // dailyBreakdown 存在時必須是物件陣列。只驗 isRecord 時
     // 非陣列（{}、"abc"、{length:1}）放行，MessageTrendChart 同步
     // 只看 length、等 SafeResponsiveContainer 尺寸到達後 recharts
     // 才 throw（實測 chartData.slice/data.map is not a function），
@@ -451,7 +451,7 @@ function isMessageStatsShape(messageStats: unknown): boolean {
 }
 
 /**
- * ACV：viewerTrends 不全在 boundary 內——DaySessionsDialog 在
+ * viewerTrends 不全在 boundary 內——DaySessionsDialog 在
  * boundary 外裸用 avgViewers/peakViewers.toLocaleString、
  * durationHours.toFixed、title/category child，缺值要等使用者
  * 點開多場次日子才整頁 throw；date 另是圖表 slice/localeCompare
@@ -487,7 +487,7 @@ export function isChannelDetailResponse(data: unknown): data is Schemas["Channel
     (data.viewerTrends === undefined ||
       data.viewerTrends === null ||
       isViewerTrendArray(data.viewerTrends)) &&
-    // AES（#66）：partialFailures optional（舊快取缺欄位容忍），
+    // partialFailures optional（舊快取缺欄位容忍），
     // 有值時須為已知區塊字串陣列，否則整包判失敗不顯示假提示。
     (data.partialFailures === undefined ||
       (Array.isArray(data.partialFailures) &&

@@ -2,7 +2,7 @@ import request from "supertest";
 import app from "../../../app";
 import { HEARTBEAT_PATH } from "../../../types/heartbeat-contract";
 
-// 第 1 輪審查 #7：直接對 app.ts 掛載的真實路由斷言，不要在測試裡自己
+// #7：直接對 app.ts 掛載的真實路由斷言，不要在測試裡自己
 // 掛 router——舊測試就是這樣把「後端掛在 /api/sync、extension 打
 // /api/extension/heartbeat」的錯位藏起來的。不帶 token 時
 // extensionAuthMiddleware 在查 DB 之前就回 401，所以這些測試不需要 DB。
@@ -18,7 +18,7 @@ describe("extension app mounts (#7)", () => {
   });
 
   it("POST /api/sync/heartbeat (removed alias) returns 404", async () => {
-    // 第 6 輪審查 FW：/api/sync 舊掛載點已移除，前端全走 /api/extension
+    // /api/sync 舊掛載點已移除，前端全走 /api/extension
     const response = await request(app).post("/api/sync/heartbeat").send({
       channelName: "somechannel",
       timestamp: new Date().toISOString(),

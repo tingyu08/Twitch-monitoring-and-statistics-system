@@ -48,7 +48,7 @@ export function MessageStatsSummary({ summary, isLoading }: MessageStatsSummaryP
     },
     {
       title: t("stats.recentMessage"),
-      // RP：lastMessageAt 只有日期，只顯示日期不假裝時間戳
+      // lastMessageAt 只有日期，只顯示日期不假裝時間戳
       value: formatDateOrDash(summary.lastMessageAt, locale, "UTC"),
       icon: ChevronRight,
       description: "",

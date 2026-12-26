@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 XM：重啟後 stream.offline 抑制（XG 殘餘）。
+ * 重啟後 stream.offline 抑制。
  *
  * XG 以 startedAt 抑制重啟前已開台的 stream.online；下播無下播時間，
  * 停機期間已下播、DB 仍 isLive=true 者首掃會爆下播 toast。共識方案：

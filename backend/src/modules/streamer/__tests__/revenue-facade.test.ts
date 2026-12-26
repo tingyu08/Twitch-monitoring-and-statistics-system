@@ -1,4 +1,4 @@
-// AEE（rescore-2 #1）：revenue.service 拆分接線測試——facade 匯出清單、
+// revenue.service 拆分接線測試——facade 匯出清單、
 // 單例、公開/私有委派表面、欄位 accessor 與跨元件 this 分派必須維持
 // 原樣，呼叫端零修改。方法存在不夠：prewarm 參數、ensure 起始日、
 // setter 後 cleanup、sync 去重都斷言實際接線。

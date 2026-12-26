@@ -61,13 +61,14 @@ describe("UnifiedTwitchService", () => {
       setIntervalSpy.mockRestore();
     });
 
-    it("starts chat, jobs and logs a warning when helix health check fails", async () => {
+    it("starts chat and logs a warning when helix health check fails", async () => {
       (twurpleHelixService.healthCheck as jest.Mock).mockResolvedValue(false);
 
       await service.initialize();
 
       expect(twurpleChatService.initialize).toHaveBeenCalledTimes(1);
-      expect(autoJoinLiveChannelsJob.start).toHaveBeenCalledTimes(1);
+      // auto-join 改由 server 組合根顯式啟動，initialize 不再啟動
+      expect(autoJoinLiveChannelsJob.start).not.toHaveBeenCalled();
       expect(logger.warn).toHaveBeenCalledWith(
         "Twitch Service",
         "Helix API 連線失敗，部分功能可能無法使用"

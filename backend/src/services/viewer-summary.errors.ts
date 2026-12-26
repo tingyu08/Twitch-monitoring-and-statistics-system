@@ -1,5 +1,5 @@
 /**
- * viewer_channel_summary 查詢錯誤分類（rescore-2 #15）。
+ * viewer_channel_summary 查詢錯誤分類。
  *
  * 只有「schema 未就緒」（summary 表或欄位尚不存在，migration 未套用）
  * 才允許 getFollowedChannels 回退到來源重建；連線失敗、逾時、權限或

@@ -1,10 +1,10 @@
 "use client";
 
-// 第 6 輪審查 VX（QUA-8）：表單/模板/遊戲搜尋狀態機拆至 hooks、
+// 表單/模板/遊戲搜尋狀態機拆至 hooks、
 // 欄位與對話框拆至子元件，本體只組裝，行為與畫面不變。
 // hook 呼叫順序：form（settings）→ templates → gameSearch，與拆分前
 // 的抓取順序相同。
-// 第 6 輪審查 AAZ（ZV 殘餘）：Header/TemplateLoader/Footer 拆為同檔
+// Header/TemplateLoader/Footer 拆為同檔
 // 未匯出子元件（模組層定義，避免重掛載掉焦點），主函式降回行數
 // 基準內；state/hooks 全留主函式，DialogPanel 焦點行為不變。
 import { useTranslations } from "next-intl";
@@ -80,7 +80,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
               <Loader2 className="w-8 h-8 text-purple-400 animate-spin" />
             </div>
           ) : error ? (
-            // ACN：設定載入錯誤原無 role 也無 toast，與模板失敗同波
+            // 設定載入錯誤原無 role 也無 toast，與模板失敗同波
             // 時主要錯誤無聲。走 alert 槽位播報，key 防與 spinner
             // div 沿用節點。
             <div

@@ -7,7 +7,7 @@ jest.mock("../logger", () => ({
 import { logger } from "../logger";
 import { awaitCronJitter, stopCronTask } from "../cron-task";
 
-// XZ：鎖定 stopCronTask 承諾（XJ 抽出、XZ 起 sync-user-follows 亦用）：
+// 鎖定 stopCronTask 承諾（XJ 抽出、XZ 起 sync-user-follows 亦用）：
 // stop/destroy 同步依序呼叫、Promise reject 只記 warn 不外漏、
 // 同步 throw 照舊往外拋且不呼叫 destroy。
 describe("stopCronTask", () => {
@@ -48,7 +48,7 @@ describe("stopCronTask", () => {
   });
 });
 
-// AED/AEM（rescore-2 #5）：鎖定抖動分布與關閉語意（原 7 處 inline 版相同）。
+// 鎖定抖動分布與關閉語意（原 7 處 inline 版相同）。
 describe("awaitCronJitter", () => {
   afterEach(() => {
     jest.restoreAllMocks();

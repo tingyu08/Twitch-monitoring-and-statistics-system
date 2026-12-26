@@ -17,7 +17,7 @@ if (!databaseUrl) {
   throw new Error("DATABASE_URL 環境變數未設定，請設定 PostgreSQL 連線字串");
 }
 
-// 第 4 輪審查 U：seed 會清空多張表，連線前先確認目標不是正式 DB
+// seed 會清空多張表，連線前先確認目標不是正式 DB
 // （正式 DB 就在本機，host 是 localhost 不能當安全依據）。
 const seedTarget = assertSeedTargetAllowed(databaseUrl);
 console.log(`Seed 目標：${seedTarget.host}/${seedTarget.database}`);

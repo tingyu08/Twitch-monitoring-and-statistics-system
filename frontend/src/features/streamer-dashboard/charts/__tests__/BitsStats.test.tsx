@@ -11,7 +11,7 @@ jest.mock("@/lib/api/httpClient", () => ({
   fetchWithRefresh: jest.fn(),
 }));
 
-// 第 6 輪審查 VQ（ARC-6）：元件改 useQuery，render 需 QueryClientProvider
+// 元件改 useQuery，render 需 QueryClientProvider
 // （每次 render 新 client，避免快取跨測試外洩）。
 function render(ui: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -26,7 +26,7 @@ jest.mock("@/lib/api/getApiUrl", () => ({
   getApiUrl: (path: string) => path,
 }));
 
-// 第 6 輪審查 AAW：翻譯 mock 用真 zh-TW 文案代入，namespace/key 寫錯或
+// 翻譯 mock 用真 zh-TW 文案代入，namespace/key 寫錯或
 // 缺插值直接 throw（子元件自呼 useTranslations 後不再假綠）。
 const mockMessages = zhMessages as Record<string, unknown>;
 
@@ -59,7 +59,7 @@ jest.mock("@/components/charts/SafeResponsiveContainer", () => ({
   SafeResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
-// AAW：recharts mock 暴露 props（data/dataKey/tickFormatter/formatter 結果），
+// recharts mock 暴露 props（data/dataKey/tickFormatter/formatter 結果），
 // 只渲染空 div 的話 formatter 永遠不會被呼叫、改壞也不會紅。
 jest.mock("recharts", () => ({
   BarChart: ({ data, children }: { data: unknown; children: React.ReactNode }) => (
@@ -95,11 +95,11 @@ describe("BitsStats", () => {
     mockHttpClient.mockReset();
   });
 
-  // 第 6 輪審查 BO N3：上一次失敗後重新抓取成功，錯誤畫面要清掉
+  // 上一次失敗後重新抓取成功，錯誤畫面要清掉
   it("clears a previous error when refetching succeeds", async () => {
     mockHttpClient.mockRejectedValue(httpError());
     const { rerender } = render(<BitsStats days={30} />);
-    // ACJ：錯誤走 alert 槽位播報
+    // 錯誤走 alert 槽位播報
     expect(await screen.findByRole("alert")).toHaveTextContent(SERVER_ERROR);
 
     mockHttpClient.mockReset();
@@ -113,7 +113,7 @@ describe("BitsStats", () => {
     // loading 期間錯誤也會被隱藏，所以要等到真正渲染出資料畫面再檢查
     expect(await screen.findByText("Bits 總數")).toBeInTheDocument();
     expect(screen.queryByText(SERVER_ERROR)).not.toBeInTheDocument();
-    // ACJ：恢復後 role 不殘留在面板上
+    // 恢復後 role 不殘留在面板上
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(mockHttpClient).toHaveBeenCalledWith(
       "/api/streamer/revenue/bits?days=7",
@@ -211,7 +211,7 @@ describe("BitsStats", () => {
     expect(screen.queryByText("找不到請求的資料。")).not.toBeInTheDocument();
   });
 
-  // ABJ：後端無名贊助者 userName 一律 "Unknown"，兩位同名時 key 不可重複
+  // 後端無名贊助者 userName 一律 "Unknown"，兩位同名時 key 不可重複
   it("renders two Unknown supporters without duplicate key warnings", async () => {
     const consoleError = jest.spyOn(console, "error").mockImplementation(() => {});
     try {

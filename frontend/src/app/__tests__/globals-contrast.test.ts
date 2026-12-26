@@ -7,7 +7,7 @@ import path from "node:path";
 import postcss from "postcss";
 import tailwindcss from "@tailwindcss/postcss";
 
-// ACH：bg-card 等 shadcn token 曾因缺 @theme 映射編譯後不存在（class 在
+// bg-card 等 shadcn token 曾因缺 @theme 映射編譯後不存在（class 在
 // DOM 上也測不出來），故實際編譯 globals.css 鎖產生結果；theme-text-*
 // 曾重複定義兩組互相覆蓋，鎖單一定義與合併後的值（primary 粗體不可丟）。
 const globalsPath = path.join(__dirname, "..", "globals.css");
@@ -52,7 +52,7 @@ describe("globals.css 對比 token（ACH）", () => {
   }, 30000);
 });
 
-// ACM：fade-in/zoom-in-95/slide-in-from-bottom-4/animate-fade-in 曾無
+// fade-in/zoom-in-95/slide-in-from-bottom-4/animate-fade-in 曾無
 // 定義、編譯後不存在（class 在 DOM 上測不出來）；改以 CSS 變數組合
 // 入場動畫，鎖編譯結果、順序與 fill 模式，並掃 src 實際用到的
 // 動畫 class 逐一斷言有對應規則，防再寫死 class。
@@ -81,7 +81,7 @@ describe("globals.css 入場動畫（ACM）", () => {
     const reducedAt = css.indexOf("@media (prefers-reduced-motion: reduce)");
     expect(reducedAt).toBeGreaterThan(animateInAt);
     expect(css.slice(reducedAt)).toMatch(/\.animate-in \{\s*animation: none;/);
-    // ACR：reduced 涵蓋 pulse/heatmap-cell；spin 改透明度呼吸不靜止
+    // reduced 涵蓋 pulse/heatmap-cell；spin 改透明度呼吸不靜止
     // （多數 spinner 無伴隨文字，animation:none 像當機）
     expect(css.slice(reducedAt)).toMatch(/\.animate-pulse \{\s*animation: none;/);
     expect(css.slice(reducedAt)).toMatch(/\.heatmap-cell \{\s*animation: none;/);
@@ -128,7 +128,7 @@ describe("globals.css 入場動畫（ACM）", () => {
     expect(used.size).toBeGreaterThan(0);
     const probe = `${source}\n@source inline("${[...used].join(" ")}");\n`;
     const result = await postcss([tailwindcss()]).process(probe, { from: globalsPath });
-    // ACR：reduced 區塊自帶 .animate-spin/.animate-pulse 規則，只查
+    // reduced 區塊自帶 .animate-spin/.animate-pulse 規則，只查
     // 全文會讓 Tailwind 未產生也綠；改查 reduced 區塊之前的 CSS
     const beforeReduced = result.css.slice(
       0,
@@ -140,7 +140,7 @@ describe("globals.css 入場動畫（ACM）", () => {
   }, 30000);
 });
 
-// ACR：實心紫鈕 hover purple-500 白字約 4.12:1 不過 AA（三處已改
+// 實心紫鈕 hover purple-500 白字約 4.12:1 不過 AA（三處已改
 // 700 階）；Heatmap inline animation reduced-motion 關不掉。掃 src
 // 鎖兩者不回潮，平行批合併帶回舊寫法也會紅。
 describe("ACR 對比與 reduced-motion 掃描鎖", () => {
@@ -165,7 +165,7 @@ describe("ACR 對比與 reduced-motion 掃描鎖", () => {
     expect(offenders).toEqual([]);
   });
 
-  // ACX：設定對話框寫死 gray-900/gray-800，gray-500 小字僅
+  // 設定對話框寫死 gray-900/gray-800，gray-500 小字僅
   // 3.67/3.04；匯出綠鈕白字 green-600/hover green-500 僅
   // 3.22/2.22；privacy-policy 漸層最差站 purple-900 上 gray-400
   // 小字 3.33–4.21、purple-400 徽章/連結 2.92/3.50。鎖三處不回潮
@@ -200,7 +200,7 @@ describe("ACR 對比與 reduced-motion 掃描鎖", () => {
     expect(page).not.toMatch(/(?<![\w-])text-(?:gray-[45]00|purple-400)(?![\w-])/);
   });
 
-  // ADA：revenue 圖表卡底最差 gray-800，gray-500 小字僅 3.03；
+  // revenue 圖表卡底最差 gray-800，gray-500 小字僅 3.03；
   // DisplayPreferences 計數 span hover 底 gray-700 僅 2.13。
   // 鎖四檔無 gray-500 文字（gray-300 退回 gray-400 由各檔
   // DOM 斷言鎖，掃描鎖分不出合法 gray-400）。
@@ -216,7 +216,7 @@ describe("ACR 對比與 reduced-motion 掃描鎖", () => {
     }
   });
 
-  // ADA：匯出完成綠鈕白字 green-600 階僅 3.22，須 700/800 階
+  // 匯出完成綠鈕白字 green-600 階僅 3.22，須 700/800 階
   // （4.94/7.09，比照 RevenueExportMenu）。
   it("ADA DataManagementSection 綠鈕 700/800 階（白字達 AA）", () => {
     const section = readFileSync(

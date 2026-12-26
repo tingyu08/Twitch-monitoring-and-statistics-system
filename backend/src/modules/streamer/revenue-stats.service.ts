@@ -9,7 +9,7 @@ import { REVENUE_QUERY_TIMEOUT } from "./revenue.helpers";
 import { isTimeoutWithCode } from "../../utils/timeout.utils";
 import type { BitsStats, RevenueOverview, SubscriptionStats } from "./revenue.types";
 
-// AEE（rescore-2 #1）：自 revenue.service 拆出，行為與原版完全相同。
+// 自 revenue.service 拆出，行為與原版完全相同。
 // 收益查詢（訂閱/Bits 趨勢、總覽、Top 贊助者）。對 withQueryTimeout /
 // ensureBitsDailyAggFresh 的呼叫經 callbacks 回 facade this 分派，
 // 既有測試 spy 行為不變；prewarm 留在 facade 編排三個公開 getter。
@@ -305,7 +305,7 @@ export class RevenueStats {
       );
     }
 
-    // 第 6 輪審查 VR（PERF-9）：原本每次彙總全歷史再逐人查最新名稱
+    // 原本每次彙總全歷史再逐人查最新名稱
     // （limit 上限 100 人 = 101 條查詢）且無快取。改一條 SQL：先以
     // twitchUserId 分組（改名不拆列）取前 limit 名，再 LATERAL 取每人
     // 最新名稱（語意同舊 findFirst：不濾 isAnonymous）；結果快取

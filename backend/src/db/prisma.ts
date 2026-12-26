@@ -9,7 +9,7 @@ import { logger } from "../utils/logger";
 import { withTimeout } from "../utils/timeout.utils";
 import { readEnv, validateEnv } from "../config/env-schema";
 
-// WA（ARC-5）：deploy 換版前的一次性檢查容器只 require 本模組，
+// deploy 換版前的一次性檢查容器只 require 本模組，
 // 在此驗證已宣告變數，壞值在換版前就擋下、舊容器不動。
 // 警告由 env.ts 啟動時統一印出，這裡不重複。
 validateEnv();
@@ -46,8 +46,8 @@ if (process.env.NODE_ENV === "development") {
   logger.debug("Prisma", `databaseUrl = ${safeUrl}`);
 }
 
-// 第 6 輪審查 KR：連線池必須有取得連線逾時，否則池滿時查詢無限排隊
-// ADP（rescore-2 #10）：主池（互動/API/即時 job）與批次 job 池分離，
+// 連線池必須有取得連線逾時，否則池滿時查詢無限排隊
+// 主池（互動/API/即時 job）與批次 job 池分離，
 // 單一 PrismaClient 以 RoutedPool 依 ALS context 路由（db-context）。
 // 總連線上限 = DB_POOL_MAX + DB_JOB_POOL_MAX（預設 10+6=16），
 // 分池只隔離連線、不隔離 DB 的 CPU/IO。子池 error 必須各自掛
@@ -59,7 +59,7 @@ mainPool.on("error", (error) => logger.error("Prisma", "主連線池 idle client
 jobPool.on("error", (error) => logger.error("Prisma", "job 連線池 idle client 錯誤", error));
 const adapter = new PrismaPg(new RoutedPool(mainPool, jobPool), { disposeExternalPool: true });
 
-// 第 3 輪審查 L7：DB session 時區必須是 UTC。schema 的 DateTime 欄位是
+// L7：DB session 時區必須是 UTC。schema 的 DateTime 欄位是
 // `timestamp(3)`（無時區），多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP`
 // 寫入，轉換依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，兩邊會漂移。
 // 固定方式是資料庫角色預設值（見 prisma/legacy-manual-sql/manual_20261211_db_session_timezone_utc.sql），
@@ -90,7 +90,7 @@ let warmupPromise: Promise<boolean> | null = null;
 /**
  * 檢查目前 DB session 的時區是否為 UTC。
  *
- * 第 3 輪審查 L7：raw SQL 的 `::timestamptz` 與 `CURRENT_TIMESTAMP` 寫入
+ * L7：raw SQL 的 `::timestamptz` 與 `CURRENT_TIMESTAMP` 寫入
  * `timestamp(3)` 欄位時依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，
  * 兩邊漂移會變成同一天的兩個 row。角色預設值（見 migration）是真正的修復，
  * 這裡只是啟動時的哨兵：不是 UTC 時寫 error log，但不讓預熱失敗（連線本身
@@ -137,7 +137,7 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
   warmupPromise = (async () => {
     logger.info("Prisma", "開始預熱連線...");
 
-    // 第 3 輪審查 M8：keep-alive 不管預熱成不成功都要跑。以前只在預熱成功
+    // M8：keep-alive 不管預熱成不成功都要跑。以前只在預熱成功
     // 時啟動，預熱失敗就永遠沒人再試，isConnectionWarmed 卡在 false 直到
     // 重啟；keep-alive 的 ping 成功時會自己把 isConnectionWarmed 翻回 true。
     startConnectionKeepAlive();
@@ -162,8 +162,8 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
           isConnectionWarmed = true;
           registerShutdownHooks();
           logger.info("Prisma", `連線預熱成功 (第 ${attempt} 次嘗試)`);
-          // 第 3 輪審查 L7：啟動時檢查 session 時區（best-effort，見上）。
-          // YZ：此查詢原本無逾時，卡住時 warmupPromise 永不清除——
+          // L7：啟動時檢查 session 時區（best-effort，見上）。
+          // 此查詢原本無逾時，卡住時 warmupPromise 永不清除——
           // server 背景 init（Redis、jobs、Twitch、EventSub 排程）全擋在
           // 後面，keep-alive ping 失敗把 isConnectionWarmed 翻回 false
           // 後，update-live-status 每輪又接到同一個卡死的 promise。
@@ -189,7 +189,7 @@ export async function warmupConnection(maxRetries = 3, timeoutMs = 15000): Promi
               error
             );
           }
-          // ADP：job 池也預熱一次（部署健康檢查只看主池，批次 job
+          // job 池也預熱一次（部署健康檢查只看主池，批次 job
           // 最早數分鐘後才跑，job 池設定錯誤要提早在 log 露出來）。
           // 失敗只記 log、不擋預熱成功（主池已通）。
           try {
@@ -242,7 +242,7 @@ function startConnectionKeepAlive(): void {
   const keepAliveTimeoutMs = readEnv("PRISMA_KEEP_ALIVE_TIMEOUT_MS");
   const intervalMs = Math.max(1, keepAliveMinutes) * 60 * 1000;
 
-  // XJ：setInterval callback 型別為 void，async 函式直接傳入是
+  // setInterval callback 型別為 void，async 函式直接傳入是
   // misused-promise；抽具名函式 void 呼叫，內部 try/catch/finally 已全接。
   const keepAlivePing = async (): Promise<void> => {
     let timeoutTimer: NodeJS.Timeout | null = null;
@@ -302,7 +302,7 @@ function registerShutdownHooks(): void {
   };
 
   // 只保留 beforeExit，避免與 server.ts 的 SIGINT/SIGTERM 優雅關閉流程互相競態。
-  // XJ：beforeExit handler 型別為 void，gracefulDisconnect 內部已 catch。
+  // beforeExit handler 型別為 void，gracefulDisconnect 內部已 catch。
   process.once("beforeExit", () => {
     void gracefulDisconnect();
   });

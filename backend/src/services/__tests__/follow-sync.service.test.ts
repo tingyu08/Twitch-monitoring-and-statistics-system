@@ -1,7 +1,7 @@
 import { prisma } from "../../db/prisma";
 import { syncFollowsForOwner } from "../follow-sync.service";
 
-// 第 6 輪審查 UF：cron/登入兩份追蹤同步合併至 follow-sync.service 後的
+// cron/登入兩份追蹤同步合併至 follow-sync.service 後的
 // 統一行為（日期未變不寫、先讀 DB 再抓、匿名化即停、已寫入後拋錯仍排刷新）。
 
 const mockTx = {
@@ -151,7 +151,7 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     expect(mockTx.$executeRaw).not.toHaveBeenCalled();
     expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
     expect(onFollowsWritten).not.toHaveBeenCalled();
-    // XQ：匿名化在頻道交易就停，尾段資格複查不得再開交易
+    // 匿名化在頻道交易就停，尾段資格複查不得再開交易
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
@@ -227,7 +227,7 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     expect(channelInsert).toContain('"channelUrl" = excluded."channelUrl"');
   });
 
-  // VY（PERF-2）：追蹤沒變的同步不排摘要刷新
+  // 追蹤沒變的同步不排摘要刷新
   it("does not queue summary refresh when follows are unchanged (VY)", async () => {
     const sameDate = new Date("2026-03-11T00:00:00.000Z");
     (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([
@@ -252,7 +252,7 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     expect(onFollowsWritten).not.toHaveBeenCalled();
   });
 
-  // VY：forceSummaryRefresh 是兜底（刷新失敗/當機遺失後定期強制補排）
+  // forceSummaryRefresh 是兜底（刷新失敗/當機遺失後定期強制補排）
   it("queues summary refresh when forced even without changes (VY)", async () => {
     const onFollowsWritten = jest.fn();
 
@@ -268,7 +268,7 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     expect(onFollowsWritten).toHaveBeenCalledTimes(1);
   });
 
-  // VY：upsert 回 0 筆（retry 被 IS DISTINCT guard 擋下、第一次已
+  // upsert 回 0 筆（retry 被 IS DISTINCT guard 擋下、第一次已
   // commit）仍算嘗試寫入，必須排刷新
   it("queues summary refresh when upsert affects 0 rows (VY)", async () => {
     mockTx.$executeRaw.mockResolvedValue(0);
@@ -290,7 +290,7 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     expect(onFollowsWritten).toHaveBeenCalledTimes(1);
   });
 
-  // VY：清單不完整且無寫入時不排刷新
+  // 清單不完整且無寫入時不排刷新
   it("does not queue summary refresh on incomplete list without writes (VY)", async () => {
     const onFollowsWritten = jest.fn();
 
@@ -305,7 +305,7 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     expect(onFollowsWritten).not.toHaveBeenCalled();
   });
 
-  // VY（PERF-4）：查詢次數防線——追蹤沒變時 DB 查詢數不隨追蹤數
+  // 查詢次數防線——追蹤沒變時 DB 查詢數不隨追蹤數
   // 成長（分塊 200 內恆定），且零寫入。N+1 退化會讓這支紅。
   it("keeps query count constant for unchanged follows as N grows (VY PERF-4)", async () => {
     const sameDate = new Date("2026-03-11T00:00:00.000Z");
@@ -359,7 +359,7 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     expect(large).toBe(small);
   });
 
-  // XQ（QUA-1 拆分鎖定）：追蹤 upsert 第 1 批成功、第 2 批才匿名化時，
+  // 追蹤 upsert 第 1 批成功、第 2 批才匿名化時，
   // 已寫入筆數照樣回報、停止後續且不刪除不排刷新
   it("keeps followsCreated from earlier batches when a later batch finds owner ineligible (XQ)", async () => {
     const items = Array.from({ length: 150 }, (_, i) =>
@@ -389,7 +389,7 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     expect(onFollowsWritten).not.toHaveBeenCalled();
   });
 
-  // XQ：force 模式首讀 DB 失敗也要先排刷新再拋錯（loadExistingFollowMap
+  // force 模式首讀 DB 失敗也要先排刷新再拋錯（loadExistingFollowMap
   // 必須留在外層 try 內）
   it("queues forced refresh then rethrows when the initial DB read fails (XQ)", async () => {
     (prisma.userFollow.findMany as jest.Mock).mockRejectedValue(new Error("db down"));
@@ -411,7 +411,7 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
     expect(onFollowsWritten).toHaveBeenCalledTimes(1);
   });
 
-  // XQ：單批追蹤 INSERT 失敗被吞錯（warn），不拋錯且仍排刷新
+  // 單批追蹤 INSERT 失敗被吞錯（warn），不拋錯且仍排刷新
   it("swallows a follow upsert batch failure and still queues refresh (XQ)", async () => {
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([channelRow("b1")]);
     mockTx.$executeRaw.mockRejectedValue(new Error("insert failed"));
@@ -430,12 +430,12 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
 
     expect(result.followsCreated).toBe(0);
     expect(result.ownerIneligible).toBe(false);
-    // AES（#67）：整批失敗計入 writeFailures，呼叫端不可假成功
+    // 整批失敗計入 writeFailures，呼叫端不可假成功
     expect(result.writeFailures).toBe(1);
     expect(onFollowsWritten).toHaveBeenCalledTimes(1);
   });
 
-  // XQ：頻道交易拋錯時已標記 wrote，拋錯前仍排刷新
+  // 頻道交易拋錯時已標記 wrote，拋錯前仍排刷新
   it("queues refresh then rethrows when the channel transaction fails (XQ)", async () => {
     (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("channel tx failed"));
     const onFollowsWritten = jest.fn();

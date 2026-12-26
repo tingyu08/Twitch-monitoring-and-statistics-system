@@ -26,7 +26,7 @@ import { ChatEventHandlers } from "./twitch-chat-events";
 import { ChatChannelManager } from "./twitch-chat-channels";
 import { ChatConnectionManager } from "./twitch-chat-connection";
 
-// ADT（rescore-2 #1）：原 1503 行單一 class 依職責拆分——
+// 原 1503 行單一 class 依職責拆分——
 // twitch-chat-state（跨職責連線狀態）、twitch-chat-heat（熱度/channelId
 // 快取/清理）、twitch-chat-events（事件註冊與訊息處理）、
 // twitch-chat-channels（加入/離開/rejoin）、twitch-chat-connection
@@ -320,7 +320,7 @@ export class TwurpleChatService {
    * 聊天監聽是否處於不可用狀態（已初始化過、目前不在初始化中、
    * 卻沒有連線）。涵蓋未設 TWITCH_CHAT_BOT_STREAMER_ID、找不到 token、缺 client
    * 憑證、連線失敗與執行中斷線。尚未初始化（啟動中）不算，避免剛啟動就誤報。
-   * ZE：initializing 超過 5 分鐘（與 server twitch 看門狗同門檻）
+   * initializing 超過 5 分鐘（與 server twitch 看門狗同門檻）
    * 且未連線也算不可用——登入先觸發 initialize 卡住時 server
    * 看門狗會被「已在初始化」直接返回解除，這裡是唯一可見性。
    * 已連線時重建卡住不算（舊 client 仍在監聽）。

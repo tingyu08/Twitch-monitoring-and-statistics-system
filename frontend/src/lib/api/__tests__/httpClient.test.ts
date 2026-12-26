@@ -7,7 +7,7 @@ import {
   __resetSessionRefreshForTesting,
 } from "../httpClient";
 
-// 第 6 輪審查 CH N1
+// CH N1
 describe("parseRetryAfterMs", () => {
   it("parses delta-seconds and HTTP-date, rejects garbage", () => {
     const now = Date.parse("2026-12-11T00:00:00Z");
@@ -72,7 +72,7 @@ describe("httpClient", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    // AAJ：clearAllMocks 不清 Once 佇列與併發測試留下的 mockImplementation
+    // clearAllMocks 不清 Once 佇列與併發測試留下的 mockImplementation
     mockFetch.mockReset();
     __resetSessionRefreshForTesting();
     window.localStorage.removeItem("logout_pending");
@@ -175,7 +175,7 @@ describe("httpClient", () => {
     expect(headers.has("Content-Type")).toBe(false);
   });
 
-  // WJ（TYP-4）：成功回應非 JSON 不再以字串冒充 T，合成 502
+  // 成功回應非 JSON 不再以字串冒充 T，合成 502
   // （AuthContext 當暫時性不登出，與舊 TypeError 路徑一致）
   it("rejects non-JSON success responses as INVALID_RESPONSE 502", async () => {
     mockFetch.mockResolvedValueOnce(textResponse("<html>challenge</html>", 200, "text/html"));
@@ -210,7 +210,7 @@ describe("httpClient", () => {
     });
   });
 
-  // WJ（TYP-4）：錯誤回應壞 JSON 保留原 status，不變 SyntaxError 登出
+  // 錯誤回應壞 JSON 保留原 status，不變 SyntaxError 登出
   it("keeps original status when error response body is malformed JSON", async () => {
     const badJson503 = {
       ok: false,
@@ -230,7 +230,7 @@ describe("httpClient", () => {
     });
   });
 
-  // WJ（TYP-4）：401 帶壞 JSON 仍先 refresh，refresh 成功重試拿到正常回應
+  // 401 帶壞 JSON 仍先 refresh，refresh 成功重試拿到正常回應
   it("still refreshes on 401 with malformed JSON body", async () => {
     const badJson401 = {
       ok: false,
@@ -259,7 +259,7 @@ describe("httpClient", () => {
     });
   });
 
-  // WJ（TYP-4）：validate 形狀不符用實際 status（合約錯誤不合成 5xx）
+  // validate 形狀不符用實際 status（合約錯誤不合成 5xx）
   it("enforces validate guard on success responses", async () => {
     const isShape = (data: unknown): data is { id: number } =>
       !!data && typeof data === "object" && typeof (data as { id?: unknown }).id === "number";
@@ -294,7 +294,7 @@ describe("httpClient", () => {
     await expect(httpClient("/test-502")).rejects.toThrow("Request failed with status 502");
   });
 
-  // 第 6 輪審查 CF：後端多用 error 欄位，優先 error、其次 message
+  // 後端多用 error 欄位，優先 error、其次 message
   it("prefers payload error over message", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ error: "Internal error" }, 500));
     mockFetch.mockResolvedValueOnce(
@@ -309,7 +309,7 @@ describe("httpClient", () => {
     await expect(httpClient("/d")).rejects.toThrow("Request failed with status 400");
   });
 
-  // 第 6 輪審查 CF：429 以本地化訊息取代後端英文技術字串，語系依網址前綴
+  // 429 以本地化訊息取代後端英文技術字串，語系依網址前綴
   it("maps 429 to a localized message based on the URL locale", async () => {
     const rateLimited = { error: "Too many requests, please try again later." };
     mockFetch.mockResolvedValueOnce(jsonResponse(rateLimited, 429));
@@ -328,7 +328,7 @@ describe("httpClient", () => {
     window.history.pushState({}, "", "/");
   });
 
-  // 第 6 輪審查 CH N1：429 的 Retry-After 帶進 HttpClientError，供輪詢退避
+  // 429 的 Retry-After 帶進 HttpClientError，供輪詢退避
   it("exposes Retry-After on the thrown error", async () => {
     const response = jsonResponse({ error: "Too many" }, 429);
     response.headers.set("Retry-After", "42");
@@ -373,7 +373,7 @@ describe("httpClient", () => {
     expect(mockFetch.mock.calls[2][0]).toBe("/secure");
   });
 
-  // 第 6 輪審查 HP：refresh 暫時失敗（502）丟 503，不誤判登出
+  // refresh 暫時失敗（502）丟 503，不誤判登出
   it("throws 503 when refresh fails transiently, not 401 (HP)", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
     mockFetch.mockResolvedValueOnce(jsonResponse({ error: "bad gateway" }, 502));
@@ -381,7 +381,7 @@ describe("httpClient", () => {
     await expect(httpClient("/secure")).rejects.toMatchObject({ status: 503 });
   });
 
-  // WJ（TYP-4）：refresh 回 HTML 200 不是成功，當暫時失敗不誤判登出
+  // refresh 回 HTML 200 不是成功，當暫時失敗不誤判登出
   it("throws 503 when refresh returns HTML 200, not 401 (WJ)", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
     mockFetch.mockResolvedValueOnce(textResponse("<html>challenge</html>", 200, "text/html"));
@@ -393,7 +393,7 @@ describe("httpClient", () => {
     expect(mockFetch).toHaveBeenCalledTimes(2); // 不重打原請求
   });
 
-  // 第 6 輪審查 HT：fetchWithRefresh 的 HP 分支回歸測試
+  // fetchWithRefresh 的 HP 分支回歸測試
   it("fetchWithRefresh returns synthetic 503 when refresh fails with 502 (HT)", async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse({ message: "Unauthorized" }, 401));
     mockFetch.mockResolvedValueOnce(jsonResponse({ error: "bad gateway" }, 502));
@@ -419,7 +419,7 @@ describe("httpClient", () => {
     expect(res.status).toBe(401);
   });
 
-  // ABR（ABM 殘餘）：fetchWithRefresh 預設逾時，blob 下載卡住不再
+  // fetchWithRefresh 預設逾時，blob 下載卡住不再
   // 讓按鈕永遠停用；同一 signal 貫穿首打與 refresh 後重打。
   it("fetchWithRefresh adds a 60s timeout signal when caller passes none (ABR)", async () => {
     const timeoutSpy = jest.spyOn(AbortSignal, "timeout");
@@ -513,7 +513,7 @@ describe("httpClient", () => {
     expect(refreshCalls).toHaveLength(1);
   });
 
-  // 第 6 輪審查 AAP（AAJ 殘餘）：refresh fetch 同步拋錯時 IIFE 在賦值前
+  // refresh fetch 同步拋錯時 IIFE 在賦值前
   // 就跑完 finally 清除，賦值把已 settle 的 transient 寫回 refreshPromise
   // 卡死、永不重試。修後同步拋錯仍合成 transient，但下次呼叫可重試；
   // 同一同步區塊內的併發呼叫仍共用同一次 refresh。
@@ -559,7 +559,7 @@ describe("httpClient", () => {
     expect(refreshCalls).toHaveLength(2);
   });
 
-  // AAP：清除守衛只在 __reset 後有用——舊一輪 settle 不可清掉新一輪的
+  // 清除守衛只在 __reset 後有用——舊一輪 settle 不可清掉新一輪的
   // 共用 promise，否則新一輪進行中會再打一次 refresh。
   it("stale refresh settle does not clear current refresh after reset (AAP)", async () => {
     const resolvers: Array<(response: Response) => void> = [];
@@ -583,7 +583,7 @@ describe("httpClient", () => {
     await expect(current).resolves.toBe("ok");
   });
 
-  // AAP：成功後清除的主路徑——10 秒窗內不重打，窗外（約 1 小時後過期）
+  // 成功後清除的主路徑——10 秒窗內不重打，窗外（約 1 小時後過期）
   // 必須能再 refresh，不可被已 settle 的 promise 卡住。
   it("refreshes again after the 10s success window expires (AAP)", async () => {
     const nowSpy = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
@@ -630,7 +630,7 @@ describe("httpClient", () => {
     const request = httpClient("/slow", { timeout: 10 });
     jest.advanceTimersByTime(20);
 
-    // VV（ERR-4）：逾時帶 code 供在地化，但不是 HttpClientError、
+    // 逾時帶 code 供在地化，但不是 HttpClientError、
     // 不帶 status（AuthContext/useChartData 行為不變），訊息維持原文
     await expect(request).rejects.toMatchObject({
       name: "RequestTimeoutError",
@@ -644,7 +644,7 @@ describe("httpClient", () => {
     errorSpy.mockRestore();
   });
 
-  // 第 6 輪審查 VQ（ARC-6）：呼叫端 signal 要與內部 timeout 合併，
+  // 呼叫端 signal 要與內部 timeout 合併，
   // 以前被覆蓋，React Query 取消完全沒作用。
   it("aborts the fetch when the caller signal aborts, rethrowing AbortError", async () => {
     const caller = new AbortController();

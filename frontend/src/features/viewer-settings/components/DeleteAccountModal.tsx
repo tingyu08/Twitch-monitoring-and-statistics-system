@@ -11,7 +11,7 @@ interface DeleteAccountModalProps {
   deletionActionInFlight: boolean;
   onClose: () => void;
   onConfirmDelete: () => void;
-  // ACU：刪除失敗訊息（scope=deleteDialog）顯示在對話框內；
+  // 刪除失敗訊息（scope=deleteDialog）顯示在對話框內；
   // 頁面橫幅在 aria-modal 外播不到。無訊息時常駐空 region 不佔版面。
   message?: SettingsMessage | null;
 }
@@ -56,23 +56,23 @@ export function DeleteAccountModal({
               <button
                 ref={cancelButtonRef}
                 onClick={() => setShowDeleteModal(false)}
-                // ADG：擋 Enter repeat——刪除入口長按 Enter 開對話框、
+                // 擋 Enter repeat——刪除入口長按 Enter 開對話框、
                 // 焦點移到本鈕，下一個 repeat 會立刻把它關掉。
                 onKeyDown={(e) => {
                   if (e.repeat && e.key === "Enter") e.preventDefault();
                 }}
                 className="flex-1 px-4 py-2 bg-gray-600 hover:bg-gray-700 rounded-lg transition-colors text-white"
               >
-                {/* ADG：送出中本鈕只關對話框、不取消已送出的刪除請求，
+                {/* 送出中本鈕只關對話框、不取消已送出的刪除請求，
                     文案改「關閉」免誤解為可取消刪除（真正撤銷在頁面
                     橫幅）；同一顆 button 只換文字，不掉焦點。 */}
                 {t(deletionActionInFlight ? "common.close" : "common.cancel")}
               </button>
               <button
-                // ADB：送出中 aria-disabled+guard 保焦點（原生 disabled
+                // 送出中 aria-disabled+guard 保焦點（原生 disabled
                 // 掉焦點、AAS 守衛拉回 panel；改後焦點留在確認鈕，
                 // 長按 Enter repeat 擋 keydown 防完成後重複 POST）。
-                // 取消/Esc 維持可用（ACU：送出中關閉、失敗走頁面橫幅）。
+                // 取消/Esc 維持可用（送出中關閉、失敗走頁面橫幅）。
                 aria-disabled={deletionActionInFlight || undefined}
                 onClick={() => {
                   if (deletionActionInFlight) return;

@@ -43,7 +43,7 @@ jest.mock("../../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-// ZI：不再 mock validateRequest——handler 已刪不可達的 400 備援分支，
+// 不再 mock validateRequest——handler 已刪不可達的 400 備援分支，
 // 驗證層是唯一 400 來源，本檔以真驗證鎖住（拿掉 validateRequest 會紅）。
 
 import request from "supertest";
@@ -88,7 +88,7 @@ describe("token-management.routes", () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data).toHaveProperty("tokenStats");
-      // NY：假統計欄位已移除
+      // 假統計欄位已移除
       expect(res.body.data).not.toHaveProperty("activeProviders");
       expect(res.body.data).not.toHaveProperty("activeUserIds");
     });
@@ -207,7 +207,7 @@ describe("token-management.routes", () => {
       );
     });
 
-    // ZI：400 一律驗證層 Error 形狀（VALIDATION_ERROR、無 success），
+    // 400 一律驗證層 Error 形狀（VALIDATION_ERROR、無 success），
     // 且不得進 service。涵蓋壞 status／缺 status／無 body／reason 過長／
     // PATCH 與 POST 的非 uuid tokenId。
     it.each([
@@ -243,7 +243,7 @@ describe("token-management.routes", () => {
       expect(res.body.success).toBe(false);
     });
 
-    // 第 6 輪審查 HL：不存在的 tokenId（P2025）回 404 不是 500
+    // 不存在的 tokenId（P2025）回 404 不是 500
     it("returns 404 when token does not exist (P2025)", async () => {
       const err = Object.assign(new Error("Record not found"), { code: "P2025" });
       (tokenValidationService.markTokenStatus as jest.Mock).mockRejectedValueOnce(err);

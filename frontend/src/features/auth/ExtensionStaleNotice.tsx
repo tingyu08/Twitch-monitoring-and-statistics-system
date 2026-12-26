@@ -7,7 +7,7 @@ import { toast } from "sonner";
 export const EXTENSION_STALE_TOAST_ID = "bmad-extension-stale";
 
 /**
- * 第 6 輪審查 DH：extension 更新後，這個分頁裡舊的 content script 會失效，
+ * extension 更新後，這個分頁裡舊的 content script 會失效，
  * token 同步 / 登出轉送不到 background。content script 偵測到時會送
  * BMAD_EXTENSION_STALE，這裡提示使用者重新整理頁面（固定 toast id 去重）。
  * 放在 [locale] layout（NextIntlClientProvider 內）才能用 t()；AuthProvider 在其外。

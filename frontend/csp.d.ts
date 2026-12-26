@@ -1,4 +1,4 @@
-// 第 6 輪審查 WR（SEC-1）：csp.js 的型別宣告。tsconfig allowJs: false，
+// csp.js 的型別宣告。tsconfig allowJs: false，
 // src/proxy.ts import ../csp.js 需此宣告才不會 TS7016；next.config.mjs
 // 與 jest require 不受影響。簽名與 csp.js 保持一致。
 export interface CspOptions {

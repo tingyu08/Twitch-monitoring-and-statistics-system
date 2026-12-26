@@ -32,7 +32,7 @@ describe("ThemeToggle", () => {
     expect(screen.getByRole("button", { name: "switchToTheme:themeLight" }).className).toContain(
       "bg-white"
     );
-    // AAG：選取狀態不只靠顏色
+    // 選取狀態不只靠顏色
     expect(screen.getByRole("button", { name: "switchToTheme:themeLight" })).toHaveAttribute(
       "aria-pressed",
       "true"

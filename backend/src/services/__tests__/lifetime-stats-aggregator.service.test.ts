@@ -10,7 +10,7 @@ jest.mock("../../db/prisma", () => ({
   prisma: {
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn(),
-    // 第 6 輪審查 EV：寫入段包 interactive tx，mock 執行 callback（tx 即 prisma mock）
+    // 寫入段包 interactive tx，mock 執行 callback（tx 即 prisma mock）
     $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
       const { prisma: mockPrisma } = jest.requireMock("../../db/prisma") as { prisma: unknown };
       return fn(mockPrisma);
@@ -88,7 +88,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // 含 advisory lock
   });
 
   it("should calculate watch time and messages correctly", async () => {
@@ -122,13 +122,13 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
-    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0]; // SO：[0] 是 advisory lock
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // 含 advisory lock
+    const sqlArg = (prisma.$executeRaw as jest.Mock).mock.calls[1][0]; // [0] 是 advisory lock
     expect(sqlArg.strings.join(" ")).toContain('"mostActiveMonth"');
     expect(sqlArg.values).toContain("2025-12");
   });
 
-  // 第 6 輪審查 CJ：觀看類欄位只算 watchSeconds > 0 的日子，活動日欄位維持任何活動日
+  // 觀看類欄位只算 watchSeconds > 0 的日子，活動日欄位維持任何活動日
   it("counts sessions/first/last watch only from days with watchSeconds > 0", async () => {
     (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
       _sum: { watchSeconds: 3600 },
@@ -165,7 +165,7 @@ describe("LifetimeStatsAggregatorService", () => {
         where: { viewerId, channelId, watchSeconds: { gt: 0 } },
       })
     );
-    // 第 6 輪審查 KT：完整重算先拿 advisory lock，upsert 是第二個 $executeRaw
+    // 完整重算先拿 advisory lock，upsert 是第二個 $executeRaw
     const lockSql = (prisma.$executeRaw as jest.Mock).mock.calls[0][0];
     expect(lockSql.strings.join(" ")).toContain("pg_advisory_xact_lock");
     expect(lockSql.values).toContain(727001);
@@ -212,7 +212,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // 含 advisory lock
   });
 
   it("should calculate current streak correctly if active recently", async () => {
@@ -246,7 +246,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // 含 advisory lock
   });
 
   it("prevents key lifetime totals from decreasing by default", async () => {
@@ -278,7 +278,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // 含 advisory lock
   });
 
   it("allows decreases when preventDecreases is false", async () => {
@@ -312,7 +312,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStats(viewerId, channelId, { preventDecreases: false });
 
-    // 第 6 輪審查 KT：advisory lock + upsert 共兩次 $executeRaw
+    // advisory lock + upsert 共兩次 $executeRaw
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     expect(prisma.viewerChannelLifetimeStats.findUnique).not.toHaveBeenCalled();
     expect(prisma.viewerChannelLifetimeStats.upsert).not.toHaveBeenCalled();
@@ -369,7 +369,7 @@ describe("LifetimeStatsAggregatorService", () => {
       preventDecreases: true,
     });
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // 含 advisory lock
     expect(prisma.viewerChannelLifetimeStats.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
         include: { channel: { select: { channelName: true } } },
@@ -419,7 +419,7 @@ describe("LifetimeStatsAggregatorService", () => {
 
     await service.aggregateStatsWithChannel(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // SO：含 advisory lock
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // 含 advisory lock
     expect(prisma.viewerChannelLifetimeStats.findUnique).toHaveBeenCalledTimes(1);
   });
 
@@ -466,7 +466,7 @@ describe("LifetimeStatsAggregatorService", () => {
       preventDecreases: false,
     });
 
-    // 第 6 輪審查 KT：advisory lock + upsert
+    // advisory lock + upsert
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     expect(prisma.viewerChannelLifetimeStats.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -481,7 +481,7 @@ describe("LifetimeStatsAggregatorService", () => {
     );
   });
 
-  // 第 6 輪審查 BS：完全沒有資料時不 upsert 全 0 列，回 null 讓上層走空結構
+  // 完全沒有資料時不 upsert 全 0 列，回 null 讓上層走空結構
   it("aggregateStatsWithChannel skips upsert and returns null when stats are all zero", async () => {
     (prisma.viewerChannelDailyStat.aggregate as jest.Mock).mockResolvedValue({
       _sum: { watchSeconds: null },
@@ -514,11 +514,11 @@ describe("LifetimeStatsAggregatorService", () => {
 
     const result = await service.aggregateStatsWithChannel(viewerId, channelId);
 
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1); // SO：只剩 advisory lock
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1); // 只剩 advisory lock
     expect(result).toBeNull();
   });
 
-  // YN：視窗閘門已刪除，呼叫即重算，不先 count 猜頻道有沒有變
+  // 視窗閘門已刪除，呼叫即重算，不先 count 猜頻道有沒有變
   // （全量跑超過視窗時早期頻道會被靜默略過、重跑也不收斂）。
   it("updatePercentileRankings executes ranking SQL without a window gate (YN)", async () => {
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(2);
@@ -531,7 +531,7 @@ describe("LifetimeStatsAggregatorService", () => {
     const queryText = sqlArg.strings.join(" ");
     expect(queryText).not.toContain("updatedAt = CURRENT_TIMESTAMP");
     expect(queryText).not.toContain("SELECT ranked.");
-    // 第 6 輪審查 BL：全頻道重算，不再只寫近期變動的列；只寫值有變的列
+    // 全頻道重算，不再只寫近期變動的列；只寫值有變的列
     expect(queryText).not.toContain("JOIN changed");
     expect(queryText).toContain(
       'target."watchTimePercentile" IS DISTINCT FROM ranked."watchPercentile"'
@@ -539,15 +539,15 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(queryText).toContain(
       'target."messagePercentile" IS DISTINCT FROM ranked."messagePercentile"'
     );
-    // YN：無視窗 cutoff，SQL 不帶日期參數
+    // 無視窗 cutoff，SQL 不帶日期參數
     expect(sqlArg.values).not.toContainEqual(expect.any(Date));
-    // 第 6 輪審查 BM：同分同名次，PERCENT_RANK 的 ORDER BY 不得帶 id tie-breaker
+    // 同分同名次，PERCENT_RANK 的 ORDER BY 不得帶 id tie-breaker
     expect(queryText).toContain('PERCENT_RANK() OVER (ORDER BY "totalWatchTimeMinutes")');
     expect(queryText).toContain('PERCENT_RANK() OVER (ORDER BY "totalMessages")');
     expect(queryText).not.toMatch(/PERCENT_RANK\(\) OVER \(ORDER BY [^)]*, id\)/);
   });
 
-  // 第 6 輪審查 UZ：全頻道 UPDATE 與 flush 死鎖（40P01）時重跑，不停舊值到隔天
+  // 全頻道 UPDATE 與 flush 死鎖（40P01）時重跑，不停舊值到隔天
   it("updatePercentileRankings retries the ranking UPDATE on deadlock (UZ)", async () => {
     jest.useRealTimers();
     const deadlock = Object.assign(new Error("deadlock detected"), { code: "40P01" });
@@ -558,7 +558,7 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
   });
 
-  // YN：空頻道 UPDATE 影響 0 列即正常返回，不需 count 先行判斷。
+  // 空頻道 UPDATE 影響 0 列即正常返回，不需 count 先行判斷。
   it("updatePercentileRankings resolves when UPDATE changes 0 rows (YN)", async () => {
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(0);
 
@@ -568,7 +568,7 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
-  // YN：只剩一層 retry——非暫時性錯誤執行一次就拋，不巢狀重試。
+  // 只剩一層 retry——非暫時性錯誤執行一次就拋，不巢狀重試。
   it("updatePercentileRankings does not retry non-transient errors (YN)", async () => {
     (prisma.$executeRaw as jest.Mock).mockRejectedValueOnce(new Error("syntax error"));
 
@@ -583,7 +583,7 @@ describe("LifetimeStatsAggregatorService", () => {
     );
 
     await expect(service.aggregateStats(viewerId, channelId)).rejects.toThrow("agg failed");
-    // 第 6 輪審查 DP：error log 以短 hash 關聯，不含 viewerId 明文
+    // error log 以短 hash 關聯，不含 viewerId 明文
     expect(logger.error).toHaveBeenCalledWith(
       "LifetimeStats",
       expect.stringContaining(`Error aggregating stats for viewer=${hashLogId(viewerId)}`)
@@ -793,7 +793,7 @@ describe("LifetimeStatsAggregatorService", () => {
   });
 });
 
-// 第 6 輪審查 BU：activeDaysLast30/90 視窗以前是 31/91 天
+// activeDaysLast30/90 視窗以前是 31/91 天
 describe("getActiveDaysWindowStarts", () => {
   it("covers exactly 30/90 calendar days including today (UTC)", () => {
     const now = new Date("2026-12-11T23:30:00.000Z");

@@ -119,7 +119,7 @@ function createMockWritable(options?: { writeReturnValues?: boolean[] }): MockWr
       return stream;
     }),
     // events.once(stream, ..., { signal }) 在 abort 時會呼叫 removeListener，
-    // mock 少了它會讓 Node 丟 ERR_INVALID_ARG_TYPE（第 5 輪 AN 的 stream 錯誤處理）。
+    // mock 少了它會讓 Node 丟 ERR_INVALID_ARG_TYPE。
     removeListener: jest.fn((event: string, handler: (...args: unknown[]) => void) => {
       emitter.removeListener(event, handler);
       return stream;
@@ -145,7 +145,7 @@ describe("DataExportService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     jest.restoreAllMocks();
-    // createExportJob 用 $transaction(callback) + advisory lock 串行化（第 5 輪 AR），
+    // createExportJob 用 $transaction(callback) + advisory lock 串行化，
     // processExportJob 用 $transaction([...]) 陣列形式；mock 兩種都要真的執行，
     // 否則 createExportJob 回傳 undefined。tx.exportJob 沿用 prisma.exportJob，
     // 既有 findFirst/create 斷言不用改。
@@ -270,7 +270,7 @@ describe("DataExportService", () => {
     });
 
     it("reclaims stale processing jobs older than 2h before creating a new one", async () => {
-      // 第 1 輪審查次要項目：重啟後卡住的匯出（memory-adapter 模式下舊 job
+      // 次要項目：重啟後卡住的匯出（memory-adapter 模式下舊 job
       // 列還留在 processing、沒有 worker 會再碰它）。建立前先把逾時的
       // processing job 標成 failed，讓出位置。
       const createdJob = {
@@ -338,7 +338,7 @@ describe("DataExportService", () => {
       expect(prisma.exportJob.updateMany).not.toHaveBeenCalled();
     });
 
-    // AAB：failed 也是終態（入列失敗標 failed 後佇列其實已收下、或
+    // failed 也是終態（入列失敗標 failed 後佇列其實已收下、或
     // 排隊逾時被回收），不得再產生含個資的 ZIP。generateExport 先
     // spy 成成功，否則拿掉早退也會因別的錯誤轉紅、鎖不到早退本身。
     it("returns early for completed, expired and failed jobs", async () => {
@@ -376,7 +376,7 @@ describe("DataExportService", () => {
 
       await service.processExportJob("job-1");
 
-      // 第 3 輪審查 M9：完成更新與 audit log 在同一個 batch transaction 裡；
+      // M9：完成更新與 audit log 在同一個 batch transaction 裡；
       // 兩個操作在組 array 時就會被呼叫（mock 回 undefined），$transaction
       // 收到 [undefined, undefined]，await 它即可。
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
@@ -415,7 +415,7 @@ describe("DataExportService", () => {
 
       await expect(service.processExportJob("job-1")).rejects.toThrow("zip failed");
 
-      // 第 3 輪審查 M9：標 failed 時同時把 downloadPath 寫回 null，避免 row
+      // M9：標 failed 時同時把 downloadPath 寫回 null，避免 row
       // 指向已刪除的檔案（這裡 generateExport 失敗，downloadPath 本來就是
       // undefined，仍寫 null 保持語意一致）。
       expect(prisma.exportJob.updateMany).toHaveBeenCalledWith({
@@ -423,7 +423,7 @@ describe("DataExportService", () => {
         data: {
           status: "failed",
           downloadPath: null,
-          // 第 6 輪審查 BQ：只存固定使用者訊息，不回原始錯誤。
+          // 只存固定使用者訊息，不回原始錯誤。
           errorMessage: "匯出失敗，請稍後重新匯出",
         },
       });
@@ -447,13 +447,13 @@ describe("DataExportService", () => {
         data: {
           status: "failed",
           downloadPath: null,
-          // 第 6 輪審查 BQ：只存固定使用者訊息，不回原始錯誤。
+          // 只存固定使用者訊息，不回原始錯誤。
           errorMessage: "匯出失敗，請稍後重新匯出",
         },
       });
     });
 
-    // 第 6 輪審查 BQ：佇列會重試，非最後一次嘗試不可標 failed。
+    // 佇列會重試，非最後一次嘗試不可標 failed。
     it("keeps the job processing on a non-final attempt and only records the retry message", async () => {
       const job = {
         id: "job-1",
@@ -499,7 +499,7 @@ describe("DataExportService", () => {
         rawError
       );
 
-      // AAB：標 failed 寫的是 updateMany，查 update 的 calls 恆空、假綠
+      // 標 failed 寫的是 updateMany，查 update 的 calls 恆空、假綠
       expect(prisma.exportJob.updateMany).toHaveBeenCalledTimes(1);
       const persisted = JSON.stringify([
         ...(prisma.exportJob.update as jest.Mock).mock.calls,
@@ -528,7 +528,7 @@ describe("DataExportService", () => {
       // unlinkBestEffort only unlinks when the file exists (pathExists -> fs.promises.access).
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
       const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
-      // 第 3 輪審查 M9 缺口 (b)：完成更新失敗（非 P2025，例如 DB 斷線）時，
+      // M9 缺口 (b)：完成更新失敗（非 P2025，例如 DB 斷線）時，
       // downloadPath 沒寫進 row，ZIP 會變孤兒；catch 必須先清檔再標 failed。
       (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("db down"));
 
@@ -540,7 +540,7 @@ describe("DataExportService", () => {
         data: {
           status: "failed",
           downloadPath: null,
-          // 第 6 輪審查 BQ：只存固定使用者訊息，不回原始錯誤。
+          // 只存固定使用者訊息，不回原始錯誤。
           errorMessage: "匯出失敗，請稍後重新匯出",
         },
       });
@@ -593,19 +593,19 @@ describe("DataExportService", () => {
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
       const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
       const p2025 = Object.assign(new Error("Record to update not found."), { code: "P2025" });
-      // 第 3 輪審查 M9：完成更新與 audit log 在同一個 batch transaction 裡，
+      // M9：完成更新與 audit log 在同一個 batch transaction 裡，
       // P2025 現在是從 $transaction 丟出來；組 array 時 update 與 audit create
       // 各被呼叫一次（mock），標 failed 不會再被嘗試。
       (prisma.$transaction as jest.Mock).mockRejectedValueOnce(p2025);
 
-      // 第 1 輪審查 #8：列在產生期間被刪（例如帳號刪除），完成更新丟 P2025；
+      // #8：列在產生期間被刪（例如帳號刪除），完成更新丟 P2025；
       // 剛產生的 ZIP 是孤兒，必須清掉，且不應再嘗試標示 failed、不應丟錯。
       await service.processExportJob("job-1");
 
       expect(unlinkSpy).toHaveBeenCalledWith(zipPath);
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       expect(prisma.exportJob.update).not.toHaveBeenCalled();
-      // AAB：標 failed 走 updateMany，只查 update 鎖不到誤標
+      // 標 failed 走 updateMany，只查 update 鎖不到誤標
       expect(prisma.exportJob.updateMany).not.toHaveBeenCalled();
     });
   });
@@ -635,7 +635,7 @@ describe("DataExportService", () => {
       (prisma.exportJob.updateMany as jest.Mock).mockResolvedValueOnce({ count: 3 });
       jest.spyOn(fs.promises, "readdir").mockResolvedValue([] as any);
 
-      // AET（#75）：直接 unlink，ENOENT 算不存在、EACCES 計 failed
+      // 直接 unlink，ENOENT 算不存在、EACCES 計 failed
       const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockImplementation(async (targetPath) => {
         if (targetPath === "/tmp/b.zip") {
           throw Object.assign(new Error("missing"), { code: "ENOENT" });
@@ -666,7 +666,7 @@ describe("DataExportService", () => {
     });
 
     it("cleans expired exports regardless of status", async () => {
-      // 第 3 輪審查 M9：cleanup 不再只看 completed——歷史上 failed 卻仍有
+      // M9：cleanup 不再只看 completed——歷史上 failed 卻仍有
       // downloadPath 的 row 也要能被清掉。
       const expiredJobs = [
         { id: "job-failed", status: "failed", downloadPath: "/tmp/f.zip" },
@@ -692,7 +692,7 @@ describe("DataExportService", () => {
     });
 
     it("sweeps orphan export zips older than expiry and ignores fresh ones", async () => {
-      // 第 3 輪審查 M9：目錄掃描是後備——DB 裡沒有對應 row 的孤兒 ZIP
+      // M9：目錄掃描是後備——DB 裡沒有對應 row 的孤兒 ZIP
       //（例如 process 在 processing 期間被 kill）也要被清掉；只清超過
       //「有效期 + 1 小時」的，不碰新檔案與非匯出檔。
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([]);
@@ -710,7 +710,7 @@ describe("DataExportService", () => {
         const mtimeMs = fileName.includes("2026-01-01")
           ? nowMs - 26 * 60 * 60 * 1000
           : nowMs - 60 * 60 * 1000;
-        // 第 6 輪審查 CC：無 .zip 的同名項目視為暫存目錄；這裡回報非目錄，
+        // 無 .zip 的同名項目視為暫存目錄；這裡回報非目錄，
         // 只驗證 ZIP 掃描本身（暫存目錄掃描另有測試）。
         return { mtimeMs, isDirectory: () => false } as any;
       });
@@ -727,7 +727,7 @@ describe("DataExportService", () => {
     });
 
     it("sweeps stale export temp directories (killed mid-export) but keeps fresh ones", async () => {
-      // 第 6 輪審查 CC：匯出中途被 kill 留下含個資明文的暫存目錄，mtime 超過
+      // 匯出中途被 kill 留下含個資明文的暫存目錄，mtime 超過
       // STALE_PROCESSING_JOB_TTL_MS（2h）就遞迴刪除；ZIP 與非匯出項目不碰。
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([]);
       jest
@@ -766,7 +766,7 @@ describe("DataExportService", () => {
     });
 
     it("removeExportTempDirsForJobs only removes directories of the given job ids", async () => {
-      // 第 6 輪審查 CC：帳號刪除時依 jobId 精確刪掉暫存目錄，不誤刪他人（viewerId
+      // 帳號刪除時依 jobId 精確刪掉暫存目錄，不誤刪他人（viewerId
       // 前 8 碼相同）的目錄，也不碰 ZIP。
       jest
         .spyOn(fs.promises, "readdir")
@@ -998,8 +998,8 @@ describe("DataExportService", () => {
       await (service as any).generateMessageAggFiles(exportDir, "viewer-1");
 
       expect(prisma.viewerChannelMessageDailyAgg.findMany).toHaveBeenCalledTimes(2);
-      // 第 6 輪審查 EB：改用 keyset 分頁，不再依賴會被 replace 換掉的 id
-      // 第 6 輪審查 EG：排序/游標為 (channelId, date)，對齊唯一索引 (viewerId, channelId, date)
+      // 改用 keyset 分頁，不再依賴會被 replace 換掉的 id
+      // 排序/游標為 (channelId, date)，對齊唯一索引 (viewerId, channelId, date)
       const findMany = prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock;
       expect(findMany.mock.calls[0][0]).toEqual(
         expect.objectContaining({
@@ -1106,7 +1106,7 @@ describe("DataExportService", () => {
       expect(zipSpy).toHaveBeenCalledTimes(1);
       expect(rmSpy).toHaveBeenCalledTimes(1);
       expect(zipPath).toContain("viewer-data-export-viewer-1");
-      // 第 6 輪審查 CC：名稱帶 jobId，帳號刪除時才能精確清暫存目錄
+      // 名稱帶 jobId，帳號刪除時才能精確清暫存目錄
       expect(zipPath).toContain("-job-1-");
       expect(zipPath).toMatch(/\.zip$/);
     });
@@ -1125,7 +1125,7 @@ describe("DataExportService", () => {
 
       expect(accessSpy).toHaveBeenCalled();
       expect(rmSpy).toHaveBeenCalledTimes(1);
-      // 第 3 輪審查 M9：zipPath 不在 exportDir 底下，半成品 ZIP 也要清掉。
+      // M9：zipPath 不在 exportDir 底下，半成品 ZIP 也要清掉。
       expect(unlinkSpy).toHaveBeenCalledTimes(1);
       expect(unlinkSpy).toHaveBeenCalledWith(
         expect.stringContaining("viewer-data-export-viewer-1")
@@ -1170,12 +1170,12 @@ describe("DataExportService", () => {
       await expect(
         (service as any).createZipArchive("/tmp/source", "/tmp/out.zip")
       ).rejects.toThrow("archive failed");
-      // 第 3 輪審查 M9：archive 錯誤時先關掉還開著的 output stream。
+      // M9：archive 錯誤時先關掉還開著的 output stream。
       expect(mockStream.destroy).toHaveBeenCalledTimes(1);
     });
 
     it("rejects createZipArchive when the zip output stream errors", async () => {
-      // 第 3 輪審查 M9：pipe 不會轉送錯誤，output（WriteStream）本來沒有
+      // M9：pipe 不會轉送錯誤，output（WriteStream）本來沒有
       // error 監聽器；磁碟滿（ENOSPC）時 Promise 會永遠不結束。
       const mockStream = createMockWritable();
       (fs.createWriteStream as unknown as jest.Mock).mockReturnValueOnce(mockStream);
@@ -1235,7 +1235,7 @@ describe("DataExportService", () => {
       });
     });
 
-    // AAB：count=0（已 completed/expired/failed 或列已刪）不覆寫、
+    // count=0（已 completed/expired/failed 或列已刪）不覆寫、
     // 不 throw，記 warn 供辨識「入列其實成功」與狀態條件寫錯
     it("markExportJobEnqueueFailed resolves with a warn on zero rows", async () => {
       (prisma.exportJob.updateMany as jest.Mock).mockResolvedValueOnce({ count: 0 });
@@ -1280,7 +1280,7 @@ describe("DataExportService", () => {
       await expect(
         service.markExportJobFileMissing({ jobId: "job-1", viewerId: "viewer-1" })
       ).resolves.toBeUndefined();
-      // AAB：count=0 多半是並行已標 expired，安靜不 warn（與入列標記不同）
+      // count=0 多半是並行已標 expired，安靜不 warn（與入列標記不同）
       expect(logger.warn).not.toHaveBeenCalled();
 
       const dbError = new Error("db down");
@@ -1305,7 +1305,7 @@ describe("DataExportService", () => {
     });
   });
 
-  // AEF（rescore-2 #30）：匯出涵蓋清單鎖定。政策不再宣稱「完整副本」，
+  // 匯出涵蓋清單鎖定。政策不再宣稱「完整副本」，
   // 改以 manifest + schema 分類 + 哨兵值鎖住實際涵蓋與排除。
   describe("export coverage manifest (AEF #30)", () => {
     it("produces exactly the manifest files and never leaks sentinel secrets", async () => {

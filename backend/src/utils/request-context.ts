@@ -1,5 +1,5 @@
 /**
- * AEJ（rescore-2 #64）：request id 的 AsyncLocalStorage context。
+ * request id 的 AsyncLocalStorage context。
  *
  * request-id middleware 在請求入口建立 context，logger 與效能指標
  * 從這裡讀 id 做 log 關聯，不必把 id 一路透傳每個函式簽名。

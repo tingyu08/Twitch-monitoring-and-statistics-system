@@ -28,7 +28,7 @@ import { createRefreshTokenFamily } from "../../services/refresh-token-family.se
  * 走授權流程時 upsert 會建新列。訊息不可含 "timeout"（controller 會誤判 504）。
  */
 export class LoginAccountStateError extends Error {
-  // ZH：ACCOUNT_STATE_CHANGED 不可改名，前端 callback route 靠它分流專屬提示
+  // ACCOUNT_STATE_CHANGED 不可改名，前端 callback route 靠它分流專屬提示
   readonly code = "ACCOUNT_STATE_CHANGED";
   constructor() {
     super("Account state changed during login, please sign in again");
@@ -46,7 +46,7 @@ export interface Streamer {
 }
 
 const CHANNEL_UPSERT_MAX_ATTEMPTS = 5;
-// AEY（rescore-2 #69）：登入 OAuth（token 交換 + userinfo）總預算 35 秒。
+// 登入 OAuth（token 交換 + userinfo）總預算 35 秒。
 // 前端交換逾時預設 75 秒（frontend callback route）；後端其後還有
 // upsert 與 token 交易（最壞約 21 秒），OAuth 壓在 35 秒內時
 // 35 + 21 = 56 秒，一般情況下連 60 秒的反向代理都放得下。
@@ -72,7 +72,7 @@ type ChatServiceModule = {
 };
 
 async function upsertChannelWithCompensation(payload: ChannelUpsertPayload): Promise<void> {
-  // VW（QUA-7）：外層手刻重試迴圈收斂到 retryDatabaseOperation。
+  // 外層手刻重試迴圈收斂到 retryDatabaseOperation。
   // 語意：共 5 次嘗試、退避 2→4→8→16 秒、逐次 warn、最終 error 後吞掉
   // （呼叫端 void，漏接會變 unhandledRejection）；資料錯誤（毒丸）不重試，
   // 不再白等 30 秒。內層短重試用預設 isTransientDbError 以 error code 分類
@@ -313,7 +313,7 @@ export async function handleStreamerTwitchCallback(
   }
 }
 
-// XA：以下兩個 helper 由 completeStreamerLogin 原樣抽出（行數豁免拆分），
+// 以下兩個 helper 由 completeStreamerLogin 原樣抽出（行數豁免拆分），
 // 呼叫點位置與時序不變。
 function revokeReplacedTokensIfDifferent(
   replacedEncryptedTokens: string[],
@@ -379,7 +379,7 @@ async function completeStreamerLogin(
 }> {
   // 2. 取得 Twitch 使用者資訊
   const user = await fetchTwitchUser(tokenData.access_token, { deadlineAt: oauthDeadlineAt });
-  // ABA：登入頭像 host 不在前端白名單時記 warn（只加 log、行為不變）
+  // 登入頭像 host 不在前端白名單時記 warn（只加 log、行為不變）
   warnUnknownImageHost("avatar", user.profile_image_url);
   loginTokenState.twitchUserId = user.id;
 
@@ -415,7 +415,7 @@ async function completeStreamerLogin(
         twitchUserId: user.id,
         displayName: user.display_name,
         avatarUrl: user.profile_image_url,
-        // AEY（#21）：CONSENT_MODE=explicit 時登入不寫同意，等橫幅/
+        // CONSENT_MODE=explicit 時登入不寫同意，等橫幅/
         // 同意頁主動接受才寫（預設 login 行為不變）。
         ...(readEnv("CONSENT_MODE") === "explicit"
           ? {}
@@ -468,7 +468,7 @@ async function completeStreamerLogin(
   // 舊 token 列刪除時 RETURNING 取回加密值，tx commit 後
   // 向 Twitch 撤銷；只刪列不撤銷，舊 refresh token 對 Twitch 仍有效。
   let replacedEncryptedTokens: string[] = [];
-  // WF（SEC-2）：family 與 token 同 tx 建立，避免 token 已存、session
+  // family 與 token 同 tx 建立，避免 token 已存、session
   // 卻沒建成而簽出無法換發的 refresh token。
   let refreshFamilyId = "";
   await prisma.$transaction(
@@ -485,7 +485,7 @@ async function completeStreamerLogin(
         throw new LoginAccountStateError();
       }
 
-      // AEY（#21）：explicit 模式不補寫；切回 login 後下次登入會補寫，
+      // explicit 模式不補寫；切回 login 後下次登入會補寫，
       // 等於把未同意者記成已同意——切換/回滾都須使用者拍板（見
       // docs/technical/pending-decisions.md）。
       if (!viewerRecord.consentedAt && readEnv("CONSENT_MODE") !== "explicit") {

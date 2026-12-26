@@ -3,20 +3,20 @@
 import dynamic from "next/dynamic";
 
 import { MessageStatsSummary } from "@/features/viewer-dashboard/components/MessageStatsSummary";
-// ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
+// 直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
 import type { TimeRange } from "@/features/viewer-dashboard/components/TimeRangeSelector";
 import type { GameStats, ViewerMessageStatsResponse } from "@/lib/api/viewer";
 
 // 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk
-// （第 6 輪審查 AAE 自 [channelId]/page.tsx 隨區塊搬移，寫法不變）。
-// ABQ：loading fallback 高度對齊圖表首次 render（算式見各處）避免
+//。
+// loading fallback 高度對齊圖表首次 render（算式見各處）避免
 // CLS；不帶 role=status/aria-busy（同頁多圖重複播報、fallback 直接
 // 被移除語意不成立），可見載入文字已足夠。
-// ABX：withChartBoundary 包局部 error boundary（chunk 失敗只掛該圖），
+// withChartBoundary 包局部 error boundary（chunk 失敗只掛該圖），
 // 錯誤卡高度/外觀與 loading fallback 一致（下同）。Message/Interaction
-// 無資料空狀態已改同高 466（ABX，見兩元件），三方高度一致不跳。
+// 無資料空狀態已改同高 466（見兩元件），三方高度一致不跳。
 const MessageTrendChart = withChartBoundary(
   dynamic(
     () =>
@@ -82,7 +82,7 @@ const WatchTimeTrendChart = withChartBoundary(
   ["data"]
 );
 
-// 第 6 輪審查 AAE：自 [channelId]/page.tsx 抽出，JSX 與文案不變。
+// 自 [channelId]/page.tsx 抽出，JSX 與文案不變。
 export function ChannelChatSection({
   t,
   messageStats,
@@ -90,7 +90,7 @@ export function ChannelChatSection({
   t: (key: string, values?: Record<string, string | number | Date>) => string;
   messageStats: ViewerMessageStatsResponse | null;
 }) {
-  // AES（#66）：null 只代表子查詢失敗（成功必回物件），顯示提示
+  // null 只代表子查詢失敗（成功必回物件），顯示提示
   // 不讓區塊直接消失。純文字不搶 alert 槽位（多卡同文案重複播報）。
   if (!messageStats) {
     return (
@@ -160,7 +160,7 @@ export function ChannelGameSection({
   gameStats: GameStats[] | null;
   loading: boolean;
 }) {
-  // AES（#66）：null=查詢失敗顯示提示；[]=無資料維持隱藏。
+  // null=查詢失敗顯示提示；[]=無資料維持隱藏。
   if (!gameStats) {
     return (
       <div className="mb-8">

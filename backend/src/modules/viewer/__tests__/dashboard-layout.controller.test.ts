@@ -191,7 +191,7 @@ describe("DashboardLayoutController", () => {
       });
     });
 
-    // 第 6 輪審查 BK N7
+    // BK N7
     it("should return 404 when the channel does not exist", async () => {
       (dashboardLayoutService.saveLayout as jest.Mock).mockRejectedValue(
         new NotFoundError("Channel not found", "CHANNEL_NOT_FOUND")

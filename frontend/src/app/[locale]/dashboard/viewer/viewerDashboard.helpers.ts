@@ -1,6 +1,6 @@
 import type { FollowedChannel } from "@/lib/api/viewer";
 
-// 第 6 輪審查 AAV：參數放寬為 Pick，ChannelProfileHeader 的
+// 參數放寬為 Pick，ChannelProfileHeader 的
 // channel（非 FollowedChannel）也能共用同一 fallback；format=png
 // 不可省，ui-avatars 無 format/size 時可能回 image/svg+xml，
 // Next optimizer 預設拒 SVG（後端同款帶 size=150 實測回 png）。
@@ -15,7 +15,7 @@ export function buildAvatarUrl(
 
 export function formatStreamDuration(startedAt: string): string {
   const start = new Date(startedAt);
-  // ADJ/ADS：socket startedAt 經守衛仍可能是壞字串，原印 NaNm；旁邊有
+  // socket startedAt 經守衛仍可能是壞字串，原印 NaNm；旁邊有
   // 「開台時間」標籤，fallback 用 "-" 不用空白。
   if (Number.isNaN(start.getTime())) {
     return "-";
@@ -53,7 +53,7 @@ export function filterAndSortChannels(
   return filtered;
 }
 
-// 第 6 輪審查 ZV：排序 comparator 抽出（原 inline 複雜度 24 超標），
+// 排序 comparator 抽出（原 inline 複雜度 24 超標），
 // 平手次序與原版逐項相同：開台優先、訊息數、開台/最後觀看時間、
 // 追蹤時間、顯示名稱、id。
 function compareFollowedChannels(a: FollowedChannel, b: FollowedChannel): number {
@@ -91,7 +91,7 @@ function compareFollowedThenName(a: FollowedChannel, b: FollowedChannel): number
 }
 
 function timeValue(value: string | null | undefined): number {
-  // ADJ：壞字串原回 NaN，NaN !== 0 使比較器直接回 NaN、跳過後續
+  // 壞字串原回 NaN，NaN !== 0 使比較器直接回 NaN、跳過後續
   // 平手規則並可能打亂正常頻道順序；壞值視同無時間回 0。
   if (!value) return 0;
   const time = new Date(value).getTime();
@@ -108,14 +108,14 @@ export function getCurrentPageChannels(
   return channels.slice(startIndex, endIndex);
 }
 
-// 第 6 輪審查 CQ：與後端 websocket.gateway MAX_CHANNEL_ROOMS_PER_SOCKET 一致。
+// 與後端 websocket.gateway MAX_CHANNEL_ROOMS_PER_SOCKET 一致。
 export const MAX_SOCKET_CHANNEL_ROOMS = 50;
 
 /**
- * 第 6 輪審查 CQ：決定 dashboard 要加入哪些 socket channel 房間。
+ * 決定 dashboard 要加入哪些 socket channel 房間。
  * 只取當頁頻道 + 目前開台頻道（當頁優先），合計不超過 max；
  * 不再對全部追蹤頻道（可達 2000）逐一 join。
- * 第 6 輪審查 CV：若仍未滿 max，再依序以其餘追蹤頻道補滿，
+ * 若仍未滿 max，再依序以其餘追蹤頻道補滿，
  * 讓追蹤 ≤ 50 的使用者維持 CQ 前的全覆蓋（其他頁頻道開台仍會收到 stream.online）。
  */
 export function selectSocketRoomChannelIds(
@@ -132,7 +132,7 @@ export function selectSocketRoomChannelIds(
     if (ids.size >= max) break;
     if (ch.isLive) ids.add(ch.id);
   }
-  // 第 6 輪審查 CV：當頁 + 開台後仍有餘額，依序補入其餘追蹤頻道。
+  // 當頁 + 開台後仍有餘額，依序補入其餘追蹤頻道。
   for (const ch of allChannels) {
     if (ids.size >= max) break;
     ids.add(ch.id);
@@ -176,7 +176,7 @@ export function applyStreamOnlineUpdate(
   };
 }
 
-// 第 6 輪審查 ZV：欄位解析與未變判斷抽出（原函式複雜度 22 超標），
+// 欄位解析與未變判斷抽出（原函式複雜度 22 超標），
 // 取值與短路順序與原版相同。
 function resolveStreamOnlineFields(
   ch: FollowedChannel,
@@ -187,7 +187,7 @@ function resolveStreamOnlineFields(
     gameName?: string;
   }
 ) {
-  // TV：推播沒帶觀眾數且非同場直播時設 null（尚未取得快照），不沿用舊值
+  // 推播沒帶觀眾數且非同場直播時設 null（尚未取得快照），不沿用舊值
   const sameStream =
     ch.isLive &&
     (!data.startedAt ||
@@ -282,6 +282,6 @@ export function applyStatsDelta(ch: FollowedChannel, messageCountDelta: number) 
   return {
     ...ch,
     messageCount: ch.messageCount + messageCountDelta,
-    messageCountAt: Date.now(), // VA：合併輪詢時判斷增量是否晚於請求開始
+    messageCountAt: Date.now(), // 合併輪詢時判斷增量是否晚於請求開始
   };
 }

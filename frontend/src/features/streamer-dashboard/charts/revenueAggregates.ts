@@ -5,7 +5,7 @@ import type {
 } from "@/lib/api/revenue";
 
 /**
- * 收益圖表聚合純函式（第 6 輪審查 WD / TEST-5）。
+ * 收益圖表聚合純函式。
  *
  * 原本內嵌在 SubscriptionStats / BitsStats / RevenueOverview 元件裡，
  * 頁面測試把圖表 mock 掉就完全測不到；抽成純函式單獨測，元件只負責
@@ -22,7 +22,7 @@ export function subscriptionGrowthRate(data: SubscriptionRevenueDataPoint[]): st
     ((latestData.totalSubscribers - firstData.totalSubscribers) / firstData.totalSubscribers) *
     100
   ).toFixed(1);
-  // WD：微幅負成長捨入成 "-0.0" 時畫面會顯示 "+-0.0%"（>= 0 判斷為真
+  // 微幅負成長捨入成 "-0.0" 時畫面會顯示 "+-0.0%"（>= 0 判斷為真
   // 又帶負號），正規化成 "0.0"。
   return rate === "-0.0" ? "0.0" : rate;
 }

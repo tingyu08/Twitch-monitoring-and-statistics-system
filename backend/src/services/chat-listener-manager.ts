@@ -215,7 +215,7 @@ export class ChatListenerManager {
         if (lockAcquired) await distributedCoordinator.releaseChannel(normalizedName);
         return false;
       }
-      // ZN：join 期間健康檢查可能 releaseAllChannels（未連線
+      // join 期間健康檢查可能 releaseAllChannels（未連線
       // 判定，首次驗證中或斷線重連時），join 成功後複查鎖，
       // 重新取不到就離開，避免無鎖監聽且 refreshExistingChannel
       // 看到已加入永不補取；leave 前再確認 isHeld 防誤踢
@@ -251,7 +251,7 @@ export class ChatListenerManager {
     }
   }
 
-  // XA：已在監聽頻道的 rejoin 與資訊更新（原 requestListenInner 分支原樣抽出，
+  // 已在監聽頻道的 rejoin 與資訊更新（原 requestListenInner 分支原樣抽出，
   // 呼叫仍在後段 try 之外，rejoin 拋錯照舊往外傳）
   private async refreshExistingChannel(
     normalizedName: string,
@@ -275,7 +275,7 @@ export class ChatListenerManager {
           return false;
         }
         const rejoined = await twurpleChatService.joinChannel(normalizedName);
-        // ZN：join 後複查鎖（同 requestListenInner），重新取
+        // join 後複查鎖（同 requestListenInner），重新取
         // 不到就離開並刪 map，避免無鎖監聽
         if (
           rejoined &&

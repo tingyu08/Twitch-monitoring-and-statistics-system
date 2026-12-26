@@ -82,7 +82,7 @@ function startChannelStatsSyncWithMemoryGuard(attempt: number = 1): void {
  * 啟動所有定時任務
  */
 /**
- * cron 單實例宣告（AEP #54）：多數 job 只靠程序內 isRunning 旗標
+ * cron 單實例宣告：多數 job 只靠程序內 isRunning 旗標
  * 防重入，沒有跨實例 leader lock。後端只能跑單一實例；要水平擴充前
  * 必須先為 cron 加 leader lock（聊天監聽的分散式鎖不涵蓋 cron）。
  * 宣告多實例（BACKEND_INSTANCE_COUNT > 1）時明確拒絕啟動 cron
@@ -118,11 +118,11 @@ function shouldRefuseCronForMultiInstance(): boolean {
 }
 
 /**
- * WM：cron 表達式預檢。階段 2/3 的 job 在 setTimeout（5/10 分鐘）裡註冊，
+ * cron 表達式預檢。階段 2/3 的 job 在 setTimeout（5/10 分鐘）裡註冊，
  * 非法表達式要到那時才 throw，遠超過部署觀察期；startAllJobs 開頭先驗
  * 使用者實際設的值（未設用各 job 內建預設、已知合法），非法聚合 throw。
  * 清單靜態列出（防退化測試禁止動態 key 讀取），新增 cron env
- * 必須同步加進來。AER（#59）：cron 字串已收進 env-schema 統一
+ * 必須同步加進來。cron 字串已收進 env-schema 統一
  * readEnv 讀法（語法仍由此處預檢，schema 只 import zod 驗不了）；
  * 空/純空白視同未設用各 job 預設（刻意反轉 XX 的空白擋啟動，
  * 與其他欄位一致），預檢與使用端同走 readEnv、語意一致。
@@ -148,10 +148,10 @@ function validateCronExpressions(): void {
   }
 }
 
-/** 回傳是否已排程 cron；多實例宣告拒絕時回 false（AEP #54）。 */
+/** 回傳是否已排程 cron；多實例宣告拒絕時回 false。 */
 export function startAllJobs(): boolean {
   validateCronExpressions();
-  // AEX #63：告警評估在多實例拒絕 cron 之前啟動（預設關，啟用時
+  // 告警評估在多實例拒絕 cron 之前啟動（預設關，啟用時
   // 多實例正是需要告警的時候）；webhook URL 非 https 在此 throw。
   startAlertEvaluation();
   if (shouldRefuseCronForMultiInstance()) {
@@ -185,7 +185,7 @@ export function startAllJobs(): boolean {
       logger.info("Jobs", "開始執行 Token 驗證任務...");
       try {
         const result = await validateTokensJob();
-        // AAO：job 自行吞錯不 throw，success=false（partial/failure）
+        // job 自行吞錯不 throw，success=false（partial/failure）
         // 不可記成完成；stats 照記供判讀。
         if (result.success) {
           logger.info("Jobs", `Token 驗證完成：${result.stats.valid}/${result.stats.total} 個有效`);
@@ -251,7 +251,7 @@ export function startAllJobs(): boolean {
 }
 
 /**
- * AEQ（#58）：auto-join 啟動入口。原由 unified-twitch.service.initialize()
+ * auto-join 啟動入口。原由 unified-twitch.service.initialize()
  * 啟動（services import jobs 的跨層例外）；改由 server.ts 在 initialize
  * 完成後呼叫，時機不變。stop 由 stopAllJobs 一併處理。
  */

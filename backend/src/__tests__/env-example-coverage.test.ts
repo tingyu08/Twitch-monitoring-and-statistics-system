@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 VI（DOC-5）：.env.example 曾缺 REDIS_URL、
+ * .env.example 曾缺 REDIS_URL、
  * ENABLE_DISTRIBUTED_MODE、SESSION_WRITE_AUTHORITY 等實際讀取的變數，
  * 照範例設定的人無從得知怎麼啟用 Redis/BullMQ。本測試靜態掃描程式
  * 實際讀取的環境變數，與範例檔（backend/frontend）及 extension README
@@ -38,7 +38,7 @@ function envVarsReadBy(files: string[]): Set<string> {
     for (const m of src.matchAll(/process\.env\[["']([A-Z_][A-Z0-9_]*)["']\]/g)) vars.add(m[1]);
     // config/env.ts 的 getRequiredEnv("KEY") 與 pool-config 的 env.KEY 參數讀法
     for (const m of src.matchAll(/getRequiredEnv\("([A-Z_][A-Z0-9_]*)"/g)) vars.add(m[1]);
-    // WA（ARC-5）：集中宣告於 config/env-schema.ts 的變數以 readEnv("KEY") 讀取。
+    // 集中宣告於 config/env-schema.ts 的變數以 readEnv("KEY") 讀取。
     // 掃呼叫端而非 schema 宣告，「有宣告、沒人讀」的變數仍會被判過期。
     for (const m of src.matchAll(/\breadEnv\(\s*"([A-Z_][A-Z0-9_]*)"/g)) vars.add(m[1]);
     for (const m of src.matchAll(/\benv\.([A-Z_][A-Z0-9_]{2,})\b/g)) vars.add(m[1]);
@@ -83,7 +83,7 @@ describe("env example coverage (DOC-5)", () => {
   });
 });
 
-// WA/WM/XX/YF（ARC-5）防退化：已集中宣告的變數不得再被直接讀取，
+// WA/WM/XX/YF防退化：已集中宣告的變數不得再被直接讀取，
 // schema 的每個 key 都要有人讀，動態 key 讀取只允許 env.ts 本身。
 // XX 收尾後直讀殘餘全部分類列入下方清單：新增未分類直讀會失敗，
 // 逼新增 env 先決定遷移或刻意保留（理由見 config/env-schema.ts 檔頭）。
@@ -192,7 +192,7 @@ describe("env schema migration guard (WA/WM/XX/YF)", () => {
   });
 
   it("jobs/index cron precheck list matches cron env vars read by jobs", () => {
-    // AER：cron 改走 readEnv，兩邊都掃 readEnv 字面寫法；並斷言
+    // cron 改走 readEnv，兩邊都掃 readEnv 字面寫法；並斷言
     // 數量為 10，避免兩邊同時掃不到的空轉通過。
     const jobsDir = path.join(BACKEND_ROOT, "src", "jobs");
     const readByJobs = new Set<string>();

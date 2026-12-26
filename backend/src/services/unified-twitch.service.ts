@@ -117,7 +117,7 @@ export class UnifiedTwitchService {
       logger.warn("Twitch Service", "Helix API 連線失敗，部分功能可能無法使用");
     }
 
-    // AEQ（#58）：auto-join 排程啟動移至組合根 server.ts（initialize 後
+    // auto-join 排程啟動移至組合根 server.ts（initialize 後
     // 顯式啟動），services 不再 import jobs。
 
     logger.info("Twitch Service", "統一 Twitch 服務初始化完成（Twurple）");

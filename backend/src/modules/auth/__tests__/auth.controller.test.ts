@@ -56,7 +56,7 @@ jest.mock("../../../services/viewer-auth-snapshot.service", () => ({
   getViewerAuthSnapshotById: jest.fn(),
   invalidateViewerAuthSnapshot: jest.fn(),
 }));
-// WF（SEC-2）：refresh 輪換與重用撤銷的 socket 斷線
+// refresh 輪換與重用撤銷的 socket 斷線
 jest.mock("../../../services/refresh-token-family.service", () => ({
   rotateRefreshTokenFamily: jest.fn(),
 }));
@@ -243,7 +243,7 @@ describe("AuthController", () => {
       expect(redirectMock).toHaveBeenCalledWith(expect.stringContaining("/dashboard/viewer"));
     });
 
-    // 第 6 輪審查 DI：redirect 以正規化 origin 為前綴，不產生雙斜線。
+    // redirect 以正規化 origin 為前綴，不產生雙斜線。
     it("should redirect using env.frontendOrigin without double slash", async () => {
       mockReq.query = { state: "state1", code: "valid_code" };
       mockReq.cookies = { twitch_auth_state: "state1" };
@@ -286,7 +286,7 @@ describe("AuthController", () => {
       );
     });
 
-    // 第 6 輪審查 DW O1：未驗證 query 不得偽造 log 行或夾帶 redirect 參數
+    // DW O1：未驗證 query 不得偽造 log 行或夾帶 redirect 參數
     it("whitelists error code, strips control chars from description and encodes redirect", async () => {
       (authLogger.warn as jest.Mock).mockClear();
       mockReq.query = {
@@ -470,8 +470,8 @@ describe("AuthController", () => {
       });
     });
 
-    // 第 6 輪審查 CN：Twitch 回 code 無效/過期/已用不是伺服器錯誤。
-    // 第 6 輪審查 CO：僅限 token 端點 400 + "Invalid authorization code"。
+    // Twitch 回 code 無效/過期/已用不是伺服器錯誤。
+    // 僅限 token 端點 400 + "Invalid authorization code"。
     it("should return 400 INVALID_GRANT and log warn when token endpoint rejects code", async () => {
       mockReq.body = { code: "used_code" };
       mockReq.cookies = {};
@@ -496,7 +496,7 @@ describe("AuthController", () => {
       expect(authLogger.error).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 FA：登入與刪帳競態回 409 ACCOUNT_STATE_CHANGED，log warn
+    // 登入與刪帳競態回 409 ACCOUNT_STATE_CHANGED，log warn
     it("should return 409 when account state changed during login", async () => {
       mockReq.body = { code: "auth_code" };
       mockReq.cookies = {};
@@ -519,7 +519,7 @@ describe("AuthController", () => {
       expect(authLogger.error).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 CO：設定錯誤類 400/401 不能被歸成 code 過期，需 error log + 500。
+    // 設定錯誤類 400/401 不能被歸成 code 過期，需 error log + 500。
     it.each([
       {
         name: "token endpoint 400 redirect_uri mismatch",
@@ -663,7 +663,7 @@ describe("AuthController", () => {
   });
 
   // ============================================================
-  // refresh（WF SEC-2：輪換 + 重用偵測）
+  // refresh（輪換 + 重用偵測）
   // ============================================================
   describe("refresh", () => {
     const validPayload = {

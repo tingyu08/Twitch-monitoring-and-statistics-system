@@ -29,11 +29,11 @@ describe("SubscriptionSyncService", () => {
 
   describe("getSubscriptionTrend", () => {
     beforeEach(() => {
-      // AEQ（#57）：唯一來源 subscription_snapshots，舊表 fallback 已移除
+      // 唯一來源 subscription_snapshots，舊表 fallback 已移除
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
     });
 
-    // 第 6 輪審查 BU：cron 只寫 subscription_snapshots，趨勢要讀它
+    // cron 只寫 subscription_snapshots，趨勢要讀它
     it("reads subscription_snapshots (cron table) with UTC dates and LAG delta", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([

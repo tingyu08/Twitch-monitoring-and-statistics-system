@@ -9,7 +9,7 @@ import { useAuthSession } from "@/features/auth/AuthContext";
 
 import ViewerChannelStatsPage from "../page";
 
-// 第 6 輪審查 CD：換範圍失敗時保留頁面與選擇器、退回上一個成功範圍並顯示行內錯誤；
+// 換範圍失敗時保留頁面與選擇器、退回上一個成功範圍並顯示行內錯誤；
 // 首次載入就失敗才整頁錯誤。
 
 jest.mock("next/image", () => ({
@@ -41,7 +41,7 @@ jest.mock("@/lib/api/viewer", () => ({
   viewerApi: { getChannelDetailAll: jest.fn() },
 }));
 
-// 第 6 輪審查 AAE：拆分前特徵測試。圖表與子區塊改渲染標記並可觸發
+// 拆分前特徵測試。圖表與子區塊改渲染標記並可觸發
 // callback，鎖住頁面傳入的 props 與點日開對話框的分支，拆分後須全綠。
 jest.mock("@/features/viewer-dashboard/components/MessageStatsSummary", () => ({
   MessageStatsSummary: () => <div data-testid="message-stats-summary" />,
@@ -132,7 +132,7 @@ jest.mock("@/features/viewer-dashboard/components/DaySessionsDialog", () => ({
 }));
 jest.mock("@/features/viewer-dashboard/components/WatchTimeTrendChart", () => ({
   WatchTimeTrendChart: ({ data }: { data: unknown }) => {
-    // ACB：記錄 data 參照，驗 chartData useMemo 身分穩定
+    // 記錄 data 參照，驗 chartData useMemo 身分穩定
     const g = globalThis as { __watchTrendData?: unknown[] };
     g.__watchTrendData = [...(g.__watchTrendData ?? []), data];
     return <div data-testid="watch-trend-chart" data-points={JSON.stringify(data)} />;
@@ -141,7 +141,7 @@ jest.mock("@/features/viewer-dashboard/components/WatchTimeTrendChart", () => ({
 
 const mockGetChannelDetailAll = viewerApi.getChannelDetailAll as jest.Mock;
 
-// ACA：真 DayPicker 選日 helper（比照 DateRangePicker.real.test）——選擇器
+// 真 DayPicker 選日 helper（比照 DateRangePicker.real.test）——選擇器
 // 預設顯示今天往前 30 天那個月，取該月 3/10/12 號，一定早於今天。
 const SHOWN_MONTH = startOfMonth(subDays(new Date(), 30));
 const DAY_A = addDays(SHOWN_MONTH, 2);
@@ -212,13 +212,13 @@ describe("ViewerChannelStatsPage range errors", () => {
 
     renderPage();
     expect(await screen.findByText("12")).toBeInTheDocument();
-    // ZZ：唯一 main 含 h1，麵包屑 header 在 main 外
+    // 唯一 main 含 h1，麵包屑 header 在 main 外
     const main = screen.getByRole("main");
     expect(main).toContainElement(screen.getByRole("heading", { level: 1 }));
     expect(main).not.toContainElement(screen.getByRole("button", { name: "nav.viewerDashboard" }));
 
-    // AAE：退回過程不得閃整頁錯誤（拿掉 revertingAfterError 的變異須轉紅）
-    // ACA：退回幀不得卸載選擇器子樹（舊 spinner 早退先卸載、焦點還原
+    // 退回過程不得閃整頁錯誤（拿掉 revertingAfterError 的變異須轉紅）
+    // 退回幀不得卸載選擇器子樹（舊 spinner 早退先卸載、焦點還原
     // pending 遺失）；查 removedNodes 而非當下 DOM，同一節點為主鎖。
     const days7 = screen.getByRole("radio", { name: "days7" });
     const radiogroup = screen.getByRole("radiogroup");
@@ -253,9 +253,9 @@ describe("ViewerChannelStatsPage range errors", () => {
     await waitFor(() =>
       expect(screen.getByRole("radio", { name: "days30" })).toHaveAttribute("aria-checked", "true")
     );
-    // KF：退回後行內錯誤訊息仍在，不被成功 effect 清掉
+    // 退回後行內錯誤訊息仍在，不被成功 effect 清掉
     expect(screen.getByRole("alert")).toHaveTextContent("timeRange.loadFailed");
-    // ACA：預設鈕改 aria-disabled，toBeDisabled 不看它會假綠，改查屬性
+    // 預設鈕改 aria-disabled，toBeDisabled 不看它會假綠，改查屬性
     expect(screen.getByRole("radio", { name: "days90" })).not.toHaveAttribute(
       "aria-disabled",
       "true"
@@ -267,7 +267,7 @@ describe("ViewerChannelStatsPage range errors", () => {
     expect(mockGetChannelDetailAll).toHaveBeenLastCalledWith("ch1", 90, null);
   });
 
-  // ACA：custom 退回 custom——resetKey 只在此路徑有作用（退回 preset 時
+  // custom 退回 custom——resetKey 只在此路徑有作用（退回 preset 時
   // BW active effect 已代清），且 pendingRestore 須跨失敗退回存活還原焦點。
   it("reverts a failed custom range, restores trigger focus and allows reselecting it", async () => {
     const user = userEvent.setup();
@@ -296,7 +296,7 @@ describe("ViewerChannelStatsPage range errors", () => {
     );
 
     // 再選 3-12 失敗：退回 3-10、行內錯誤、焦點回 trigger。
-    // ACI：標籤顯示仍生效的 3-10（appliedRange），非「自訂日期」；
+    // 標籤顯示仍生效的 3-10（appliedRange），非「自訂日期」；
     // 翻譯 mock 名稱失敗前後同為 selected，須 waitFor 驗文字 A-B 非 A-C，
     // 且 alert 仍在（appliedRange 灌回內部 state 會清掉錯誤訊息）。
     await user.click(screen.getByRole("button", { name: "selected" }));
@@ -320,7 +320,7 @@ describe("ViewerChannelStatsPage range errors", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("timeRange.loadFailed");
   });
 
-  // ACI：custom → preset 失敗退回 custom——清內部選取的是 active effect
+  // custom → preset 失敗退回 custom——清內部選取的是 active effect
   // 而非 resetKey，標籤同樣須顯示生效範圍。
   it("shows the applied custom range after a preset range fails and reverts", async () => {
     const user = userEvent.setup();
@@ -348,7 +348,7 @@ describe("ViewerChannelStatsPage range errors", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("timeRange.loadFailed");
   });
 
-  // ACI：authUnknown 背景重試（user=null、loading=true）不得早退卸載
+  // authUnknown 背景重試（user=null、loading=true）不得早退卸載
   // 選擇器；身分確定未登入（authUnknown=false）才擋內容並導頁。
   // 必須先看到內容再 rerender，否則 spinner 可能來自 showSpinner 假綠。
   it("keeps the selector mounted during auth-unknown retry, blocks when logged out", async () => {
@@ -389,7 +389,7 @@ describe("ViewerChannelStatsPage range errors", () => {
     await waitFor(() => expect(mockPush).toHaveBeenCalledWith("/"));
   });
 
-  // ACI：自訂範圍載入中遇 auth 背景重試，選擇器不卸載，載入完成標籤
+  // 自訂範圍載入中遇 auth 背景重試，選擇器不卸載，載入完成標籤
   // 仍是所選日期、焦點還原 trigger（pendingRestore 跨重試存活）。
   it("keeps pending focus restore across auth retry during custom load", async () => {
     const user = userEvent.setup();
@@ -430,7 +430,7 @@ describe("ViewerChannelStatsPage range errors", () => {
     expect(trigger).toHaveTextContent(`${format(DAY_A, "MM/dd")} - ${format(DAY_B, "MM/dd")}`);
   });
 
-  // 第 6 輪審查 KB（JU regression）：背景重抓失敗保留畫面
+  // 背景重抓失敗保留畫面
   it("keeps stats when background refetch fails (JU)", async () => {
     mockGetChannelDetailAll.mockResolvedValue(makeDetail(12));
     const { queryClient } = renderPage();
@@ -442,7 +442,7 @@ describe("ViewerChannelStatsPage range errors", () => {
     expect(screen.getByText("12")).toBeInTheDocument();
     expect(screen.queryByText("channel.backToDashboard")).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "days30" })).toHaveAttribute("aria-checked", "true");
-    // AAE：背景重抓失敗不得觸發退回/行內錯誤（拿掉 result guard 的變異須轉紅）；
+    // 背景重抓失敗不得觸發退回/行內錯誤（拿掉 result guard 的變異須轉紅）；
     // 先等錯誤 effect 有機會跑完再斷言，避免在 effect 前就通過的假綠
     expect(mockGetChannelDetailAll.mock.calls.length).toBeGreaterThan(1);
     await act(async () => {
@@ -457,16 +457,16 @@ describe("ViewerChannelStatsPage range errors", () => {
 
     renderPage();
 
-    // VV（ERR-4）：不再直接顯示英文 message，改在地化（mock t 回鍵名）
+    // 不再直接顯示英文 message，改在地化（mock t 回鍵名）
     expect(await screen.findByText("generic")).toBeInTheDocument();
-    // ACN：整頁錯誤走 alert 槽位播報（role 在 p、main 地標保留）
+    // 整頁錯誤走 alert 槽位播報（role 在 p、main 地標保留）
     expect(screen.getByRole("alert")).toHaveTextContent("generic");
-    // ZZ：首載失敗分支唯一 main 含錯誤文字
+    // 首載失敗分支唯一 main 含錯誤文字
     expect(screen.getByRole("main")).toContainElement(screen.getByText("generic"));
     expect(screen.getByRole("button", { name: "channel.backToDashboard" })).toBeInTheDocument();
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
   });
-  // ACN：首載失敗後輪詢重抓（無資料回 pending、error 清空）保留
+  // 首載失敗後輪詢重抓（無資料回 pending、error 清空）保留
   // 錯誤畫面與同一 DOM 節點，返回鈕不失焦、alert 不重播
   it("keeps the full-page error mounted during polling refetch", async () => {
     mockGetChannelDetailAll.mockRejectedValue(new Error("boom"));
@@ -526,7 +526,7 @@ describe("ViewerChannelStatsPage characterization (AAE)", () => {
     renderPage();
 
     expect(await screen.findByText("12")).toBeInTheDocument();
-    // AAE：值須與對應標籤同卡（兩卡值對調的變異須轉紅）
+    // 值須與對應標籤同卡（兩卡值對調的變異須轉紅）
     const cardOf = (value: string) => screen.getByText(value).parentElement;
     expect(cardOf("12")).toHaveTextContent("stats.totalWatchHours");
     expect(cardOf("3")).toHaveTextContent("stats.watchCount");
@@ -665,7 +665,7 @@ describe("ViewerChannelStatsPage characterization (AAE)", () => {
     await user.click(await screen.findByRole("button", { name: "trend-single" }));
     expect(screen.getByTestId("stream-hourly-dialog")).toHaveAttribute("data-open", "true");
 
-    // ACI：auth 背景重抓不再早退卸載子樹，對話框同一節點全程掛載且開著
+    // auth 背景重抓不再早退卸載子樹，對話框同一節點全程掛載且開著
     const dialogNode = screen.getByTestId("stream-hourly-dialog");
     (useAuthSession as jest.Mock).mockReturnValue({
       user: { viewerId: "v1", role: "viewer" },
@@ -715,7 +715,7 @@ describe("ViewerChannelStatsPage characterization (AAE)", () => {
     expect(mockPush).not.toHaveBeenCalledWith("/");
   });
 
-  // 第 6 輪審查 AAV：後端無頭像回 avatarUrl=""，header 不得渲染空 src，
+  // 後端無頭像回 avatarUrl=""，header 不得渲染空 src，
   // 須走 ui-avatars fallback（與 ViewerChannelCard 同一 buildAvatarUrl）。
   it("falls back to ui-avatars when channel avatarUrl is empty (AAV)", async () => {
     mockGetChannelDetailAll.mockResolvedValue(
@@ -739,7 +739,7 @@ describe("ViewerChannelStatsPage characterization (AAE)", () => {
   });
 });
 
-// ACB：chartData 以 useMemo 穩定身分——watch-time-trend boundary
+// chartData 以 useMemo 穩定身分——watch-time-trend boundary
 // 以 data 身分判斷新資料自動恢復 render 錯誤，每次 render 新陣列
 // 會讓錯誤卡在父層每 render 重試一次。
 describe("ViewerChannelStatsPage chartData identity (ACB)", () => {

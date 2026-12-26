@@ -2,7 +2,7 @@ import React from "react";
 
 import { claimAlertSlot } from "@/lib/alertSlot";
 
-// 第 6 輪審查 ZV：自 viewer/page.tsx 抽出，JSX 與文案不變。
+// 自 viewer/page.tsx 抽出，JSX 與文案不變。
 export function ChannelEmptyState({
   t,
   error,
@@ -26,7 +26,7 @@ export function ChannelEmptyState({
             : t("viewer.noFollowedChannels")}
       </p>
       {error && !searchQuery ? (
-        // ACT：重試中 aria-disabled + 載入文字給回饋，不用
+        // 重試中 aria-disabled + 載入文字給回饋，不用
         // disabled 以免焦點掉到 body；重入由呼叫端擋。
         <button
           type="button"
@@ -52,7 +52,7 @@ export function ChannelEmptyState({
   );
 }
 
-// ACT/ADC：無資料清單錯誤 banner，一般 claim 播報。
+// 無資料清單錯誤 banner，一般 claim 播報。
 // announceKey 供手動重試再失敗重掛重播（見
 // useViewerChannelsError）。有資料背景失敗不走此 banner，
 // 見 ChannelStatusRegion。
@@ -68,12 +68,12 @@ export function ChannelErrorBanner({ error, announceKey }: { error: string; anno
   );
 }
 
-// ADC：常駐 role=status 容器，文字後填才播報可靠（比照 ACN
+// 常駐 role=status 容器，文字後填才播報可靠（比照 ACN
 // RevenueRefreshNotice；不做 sr-only 鏡像，文字只有一份，
 // 見 ACU SettingsMessageBanner）。noticeMessage 為有資料背景
 // 失敗的可見 banner（failureReason 保留，socket 清 error 不
 // 卸載、不每輪重播；announceKey 供手動重試再失敗重掛重播）。
-// waitingMessage 為 paused 提示（ADK：無資料首載 loadWaiting、
+// waitingMessage 為 paused 提示（無資料首載 loadWaiting、
 // 有資料離線 refreshWaiting；與 notice 互斥，notice 存在時
 // stale 抑制不雙播；retained error＋paused 時與 alert banner
 // 並存，說明重試為何卡住）。

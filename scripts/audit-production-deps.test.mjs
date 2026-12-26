@@ -389,7 +389,7 @@ test("validateAuditReport：metadata 筆數與實際 high/critical 不符 throw"
 
 test("npm audit 參數明寫 --offline=false，防 offline 零漏洞假綠", () => {
   assert.ok(NPM_AUDIT_ARGS.includes("--offline=false"));
-  // AEL #38：不帶 --audit-level，門檻由腳本分級自決，moderate 要進報告
+  // 不帶 --audit-level，門檻由腳本分級自決，moderate 要進報告
   assert.ok(!NPM_AUDIT_ARGS.some((arg) => arg.startsWith("--audit-level")));
 });
 

@@ -1,4 +1,4 @@
-// 第 6 輪審查 DB：缺 Twitch client ID 時要留 server log，並以首頁讀得到的 authError 參數導回。
+// 缺 Twitch client ID 時要留 server log，並以首頁讀得到的 authError 參數導回。
 jest.mock("next/server", () => ({
   NextResponse: {
     redirect: jest.fn((url: URL | string) => ({
@@ -54,13 +54,13 @@ describe("GET /api/auth/login", () => {
     const location = new URL(response.location);
     expect(location.origin + location.pathname).toBe("https://id.twitch.tv/oauth2/authorize");
     expect(location.searchParams.get("client_id")).toBe("cid");
-    // YC：成功導向也須帶 no-store（字面量鎖 wire 值）
+    // 成功導向也須帶 no-store（字面量鎖 wire 值）
     expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  // AEL #36：跨站頂層導航觸發的 GET 不可清 auth cookie（登出 CSRF）；
-  // 自本站點擊登入才清（RU）。
+  // 跨站頂層導航觸發的 GET 不可清 auth cookie（登出 CSRF）；
+  // 自本站點擊登入才清。
   it("does not clear auth cookies on cross-site navigation", async () => {
     process.env.TWITCH_CLIENT_ID = "cid";
     const response = (await GET(makeRequest({ "sec-fetch-site": "cross-site" }))) as unknown as {

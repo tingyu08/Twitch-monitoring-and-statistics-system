@@ -15,7 +15,7 @@ interface DailyWatchAggregateRow {
 }
 
 /**
- * 第 6 輪審查 WB（PERF-1）：daily 全歷史加總拆成獨立快取，只掛 viewer tag。
+ * daily 全歷史加總拆成獨立快取，只掛 viewer tag。
  * 原本加總嵌在清單查詢裡，清單快取被 VIEWER_CHANNELS tag 清掉（開關台/
  * 換遊戲/換場）就重跑全歷史 SUM；拆開後直播狀態變動不再觸發加總，
  * 只在 viewer 資料變動（extension 上報、訊息 flush、隱私清除、刪帳皆清
@@ -54,7 +54,7 @@ async function getDailyWatchAggregate(viewerId: string): Promise<DailyWatchAggre
 export async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelSummaryRow[]> {
   const dailyWatch = await getDailyWatchAggregate(viewerId);
   try {
-    // WB：加總結果以 VALUES 餵回原查詢，GREATEST/來源聯集語意不動；
+    // 加總結果以 VALUES 餵回原查詢，GREATEST/來源聯集語意不動；
     // 空陣列用 WHERE false 的型別化空集合
     const dailyWatchCte =
       dailyWatch.length > 0
@@ -122,7 +122,7 @@ export async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelS
       LEFT JOIN follow_rows f ON f."channelId" = mc."channelId"
     `);
   } catch (error) {
-    // rescore-2 #15：只有 schema 未就緒（summary 表/欄位不存在）才回退重建；
+    //只有 schema 未就緒（summary 表/欄位不存在）才回退重建；
     // 連線/逾時/未知錯誤若也當未就緒，會無聲跑更重的來源重建（同樣打 DB
     // 多半再失敗）且只記 debug 掩蓋故障。非未就緒直接往外丟，由
     // getFollowedChannels 外層記 error 並回傳錯誤。

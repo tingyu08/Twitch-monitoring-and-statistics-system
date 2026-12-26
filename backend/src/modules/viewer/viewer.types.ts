@@ -1,5 +1,5 @@
-// viewer.service 拆分（rescore-2 #1）：公開與內部共用型別。
-// AEQ（#58）：摘要型別下移 services/viewer-summary.types，本檔 re-export。
+// viewer.service 拆分：公開與內部共用型別。
+// 摘要型別下移 services/viewer-summary.types，本檔 re-export。
 
 export type {
   ExistingSummaryRow,

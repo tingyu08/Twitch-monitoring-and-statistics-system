@@ -2,7 +2,7 @@
 
 import type { StreamerInfo } from "@/lib/api/auth";
 
-// 第 6 輪審查 AAL：自 streamer/page.tsx 抽出，JSX 與文案不變。
+// 自 streamer/page.tsx 抽出，JSX 與文案不變。
 export function StreamerAccountCard({
   t,
   user,

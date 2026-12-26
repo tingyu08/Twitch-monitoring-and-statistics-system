@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 
 import { StreamerAccountCard } from "../StreamerAccountCard";
 
-// ACR：頻道連結淺 hover purple-500 卡上 3.65、深 purple-400 3.06
+// 頻道連結淺 hover purple-500 卡上 3.65、深 purple-400 3.06
 // 皆不過 AA，改 hover purple-700／深 purple-300、深 hover purple-200。
 describe("StreamerAccountCard", () => {
   it("頻道連結對比 token", () => {

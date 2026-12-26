@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 BU：revenue service 的 20 秒 DB 查詢逾時
+ * revenue service 的 20 秒 DB 查詢逾時
  *
  * 用真的 RevenueService.withQueryTimeout + 真的 cacheManager（記憶體），fake timer
  * 推進 20 秒：逾時必須丟 QUERY_TIMEOUT（讓 controller 回 504）、不寫主快取、
@@ -21,7 +21,7 @@ jest.mock("../../../db/prisma", () => {
   return { prisma: mockPrisma };
 });
 
-// 第 6 輪審查 LL：bits 重算前鎖 streamer 資格
+// bits 重算前鎖 streamer 資格
 jest.mock("../../../utils/viewer-eligibility", () => ({
   lockFollowOwnerEligible: jest.fn().mockResolvedValue(true),
 }));
@@ -85,7 +85,7 @@ describe("RevenueService query timeout (第 6 輪審查 BU)", () => {
     // 下一次請求會真的重查，而不是拿到被快取的 []
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([
       {
-        // Prisma DateTime 實際回 Date（VP TYP-7 型別改 Date 後 mock 同步）
+        // Prisma DateTime 實際回 Date（型別改 Date 後 mock 同步）
         snapshotDate: new Date("2026-12-01T00:00:00.000Z"),
         tier1Count: 1,
         tier2Count: 0,
@@ -147,7 +147,7 @@ describe("RevenueService query timeout (第 6 輪審查 BU)", () => {
     expect(cacheManager.get(cacheKey)).toBeNull();
   });
 
-  // 第 6 輪審查 DM：日聚合重算卡住時也要在 20 秒逾時，不能讓請求無限掛著
+  // 日聚合重算卡住時也要在 20 秒逾時，不能讓請求無限掛著
   describe("bits daily agg refresh hang (第 6 輪審查 DM)", () => {
     beforeEach(() => {
       (

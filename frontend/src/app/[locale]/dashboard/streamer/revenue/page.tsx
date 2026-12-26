@@ -12,18 +12,18 @@ import { exportRevenue, revenueKeys, syncRevenue } from "@/lib/api/revenue";
 import type { HttpClientError } from "@/lib/api/httpClient";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { RevenueExportMenu } from "./RevenueExportMenu";
-// ABQ：直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
+// 直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
 import { StreamerAuthGate } from "../StreamerAuthGate";
 
 // 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk
 // （比照 streamer/page.tsx 的寫法）；分頁未切到時也不必下載。
-// ABQ：fallback 高 h-32（128）對齊三面板 chunk 到達後首次 render 的
+// fallback 高 h-32（128）對齊三面板 chunk 到達後首次 render 的
 // 內部 py-12 spinner（query 掛載後才開始），不用最終高度的大 min-h
 // ——那會變成大佔位→128→最終高跳兩次；面板後無內容、CLS 本就有限，
 // 內部 128→最終高的既有跳動列殘餘。
-// ABX：三面板各包各的局部 error boundary（共用一個會讓錯誤狀態跨
+// 三面板各包各的局部 error boundary（共用一個會讓錯誤狀態跨
 // 分頁殘留），錯誤卡同 fallback 高 h-32（緊湊版面放得下）。
 const SubscriptionStats = withChartBoundary(
   dynamic(
@@ -64,7 +64,7 @@ const REVENUE_TABS = [
   ["bits", "bg-orange-700"],
 ] as const;
 
-// ACQ：內容抽成 RevenueContent 由 StreamerAuthGate 包住，auth 確認
+// 內容抽成 RevenueContent 由 StreamerAuthGate 包住，auth 確認
 // 是 streamer 前面板不掛載不抓、sync/export 鈕不存在（見 gate 註解）。
 function RevenueContent() {
   const t = useTranslations("streamer.revenue");
@@ -74,13 +74,13 @@ function RevenueContent() {
 
   const [activeTab, setActiveTab] = useState<"overview" | "subscriptions" | "bits">("overview");
   const [days, setDays] = useState(30);
-  // ACF：同步完成 epoch，經 resetSignal 觸發面板 boundary 重置
+  // 同步完成 epoch，經 resetSignal 觸發面板 boundary 重置
   // （見 syncMutation onSuccess 三步）。
   const [syncEpoch, setSyncEpoch] = useState(0);
   const queryClient = useQueryClient();
   const apiErrorMessage = useApiErrorMessage();
 
-  // 第 6 輪審查 VQ（ARC-6）：同步/匯出改 useMutation；同步成功失效
+  // 同步/匯出改 useMutation；同步成功失效
   // revenue query 重抓，取代舊 refreshKey 重掛元件。錯誤分流（504/
   // 507/授權失效/403/details）與遷移前一致，改讀 HttpClientError。
   const syncMutation = useMutation({
@@ -88,7 +88,7 @@ function RevenueContent() {
     onSuccess: () => {
       toast.success(t("syncSuccess"));
       void queryClient.invalidateQueries({ queryKey: revenueKeys.all });
-      // ACF：面板 render throw 時 boundary fallback 取代面板、
+      // 面板 render throw 時 boundary fallback 取代面板、
       // useQuery observer 卸載，query 變 inactive，invalidate 只
       // 標 stale 不重抓，days 不變也不重置，錯誤卡卡到 reload
       // （壞快取還在時切分頁重掛也一樣：首次 render 就 throw、
@@ -104,7 +104,7 @@ function RevenueContent() {
       const { status, code, details } = (error ?? {}) as Partial<HttpClientError>;
       const errorString = error instanceof Error ? error.message : undefined;
       console.error("Sync failed:", { status, code, error: errorString, details });
-      // VV（ERR-4）：原比對 "timeout" 但逾時訊息是 "timed out" 永遠不中，
+      // 原比對 "timeout" 但逾時訊息是 "timed out" 永遠不中，
       // 改用 code 判斷（REQUEST_TIMEOUT/QUERY_TIMEOUT）
       if (status === 504 || code === "REQUEST_TIMEOUT" || code === "QUERY_TIMEOUT") {
         toast.error(t("syncTimeout") || "Sync timeout - please try again");
@@ -120,7 +120,7 @@ function RevenueContent() {
       } else if (status === 403) {
         toast.error(t("syncPermissionError") || "Requires Affiliate/Partner status");
       } else {
-        // VV（ERR-4）：不再把後端 details 英文細節串進 toast
+        // 不再把後端 details 英文細節串進 toast
         toast.error(t("syncError"));
       }
     },
@@ -128,7 +128,7 @@ function RevenueContent() {
   const syncing = syncMutation.isPending;
   const handleSync = () => syncMutation.mutate();
 
-  // WD（TEST-5）：days 必須跟 format 一起當 mutation variables。原寫法
+  // days 必須跟 format 一起當 mutation variables。原寫法
   // onSuccess 讀 render 當下的 days state，匯出進行中改天數會讓檔名
   // 變新天數、內容仍是請求當下的天數。
   const exportMutation = useMutation({
@@ -147,7 +147,7 @@ function RevenueContent() {
     },
     onError: (error) => {
       console.error("Export error:", error);
-      // VV（ERR-4）：原直接串英文 error.message，改依 code/status 在地化
+      // 原直接串英文 error.message，改依 code/status 在地化
       toast.error(`${t("exportError")}: ${apiErrorMessage(error)}`);
     },
   });
@@ -157,16 +157,16 @@ function RevenueContent() {
   };
 
   return (
-    // ACD：本頁寫死深底、兩主題不切換；加 dark 使共用元件（ChartLoading/
+    // 本頁寫死深底、兩主題不切換；加 dark 使共用元件（ChartLoading/
     // ChartChunkBoundary 錯誤卡）的 dark: token 在淺色主題也走深色版，
     // 否則淺色 token（gray-600/red-700）疊深底對比不足。
     <main className="dark min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
-      {/* ZZ：補 main 地標（原 div，版面不變） */}
+      {/* 補 main 地標（原 div，版面不變） */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
           <div className="flex items-center gap-4">
-            {/* ZZ：圖示返回連結補可讀名稱（沿用 streamer.backToDashboard） */}
+            {/* 圖示返回連結補可讀名稱（沿用 streamer.backToDashboard） */}
             <Link
               href={`/${locale}/dashboard/streamer`}
               aria-label={tStreamer("backToDashboard")}
@@ -214,7 +214,7 @@ function RevenueContent() {
           </div>
         </div>
 
-        {/* Tab 切換（AAG：aria-pressed 表選取狀態） */}
+        {/* Tab 切換（aria-pressed 表選取狀態） */}
         <div className="flex gap-2 mb-6">
           {REVENUE_TABS.map(([tab, activeClass]) => (
             <button
@@ -247,7 +247,7 @@ function RevenueContent() {
 
 export default function RevenuePage() {
   return (
-    // ACQ：gate 畫面同本頁寫死深底（ACD），淺色主題不先淺後深閃。
+    // gate 畫面同本頁寫死深底，淺色主題不先淺後深閃。
     <StreamerAuthGate className="dark bg-gradient-to-br from-gray-900 via-gray-800 to-gray-900">
       <RevenueContent />
     </StreamerAuthGate>

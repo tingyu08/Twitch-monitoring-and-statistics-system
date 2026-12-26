@@ -1,12 +1,12 @@
 "use client";
 
-// 第 6 輪審查 AAG 新增、AAN 搬至 components/ui 並套用至全部對話框的
+// AAG 新增、AAN 搬至 components/ui 並套用至全部對話框的
 // 共用 dialog panel。語意（role/aria-modal/aria-label）之外補齊鍵盤行為：
 // 開啟時焦點進 panel（或 initialFocusRef）、關閉時焦點回到開啟者
 // （巢狀關閉後外層 Esc 才收得到事件）、Esc 關閉（輸入法組字中與
 // 長按 repeat 不關，避免丟草稿/連關兩層）、Tab 在 panel 內循環
 // （aria-modal 承諾背景不可達，trap 讓承諾成立）。
-// AAS：聚焦元素被 disabled（刪除送出中）或移除（Hourly 重試後 loading
+// 聚焦元素被 disabled（刪除送出中）或移除（Hourly 重試後 loading
 // 分支取代重試鈕）時焦點掉 body，原本 Esc/Tab 進不了 panel。補焦點守衛：
 // 模組層 stack 只有最上層 panel 動作（巢狀 sibling dialog 不互搶/同關），
 // document capture keydown 在焦點不在 panel 內（或停在已 disabled 元素）

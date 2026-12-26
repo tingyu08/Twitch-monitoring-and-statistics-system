@@ -13,7 +13,7 @@ import {
 import type { components } from "./openapi-types";
 
 /**
- * WQ（TEST-7/TYP-2 殘餘）：型別改由 docs/technical/api/openapi.yaml
+ * 型別改由 docs/technical/api/openapi.yaml
  * 以 openapi-typescript 產生（openapi-types.ts，勿手改），本檔只保留
  * 前端名稱別名與 httpClient 呼叫。後端改欄位時先改 yaml、跑
  * `npm run generate:api-types`，使用處會在編譯期爆掉，不再手寫漂移。
@@ -35,7 +35,7 @@ export type VideoResponse = Schemas["VideoResponse"];
 export type StreamerClip = Schemas["StreamerClip"];
 export type ClipResponse = Schemas["ClipResponse"];
 /**
- * 公開頻道 VOD/Clip（WE/TYP-2 與 /me 拆開、WQ 文件化）：後端公開
+ * 公開頻道 VOD/Clip：後端公開
  * 端點讀精簡表，video 無 type/createdAt、clip 無 embedUrl/gameId 且
  * creatorName 固定 null；忽略 page/limit、固定回 6 筆，total 只是
  * 本次回傳筆數。
@@ -60,12 +60,12 @@ export type CreateStreamTemplatePayload = Omit<CreateTemplateRequest, "tags" | "
   Required<Pick<CreateTemplateRequest, "tags">>;
 
 /**
- * ZQ（TYP-4）：統計/設定/模板回應守衛。錨點欄位（data 陣列、title/
+ * 統計/設定/模板回應守衛。錨點欄位（data 陣列、title/
  * tags）形狀錯誤時以前會靜默變成空圖表/空表單，存檔甚至可能清掉
  * tags；守衛擋下走既有錯誤路徑。其餘欄位存在才驗（子集 mock 相容）。
  */
 /**
- * ADS（rescore-2 #80）：四守衛逐筆/欄位加深（原只驗頂層，壞筆進圖表
+ * 四守衛逐筆/欄位加深（原只驗頂層，壞筆進圖表
  * reduce/split 才爆，且 bootstrap 首載未驗直接寫快取）。分級比照 ACY：
  * 圖表/卡片裸讀會 throw 或印 NaN/undefined 者必填；缺席只少標籤者
  * 存在才驗（isEstimated）；UI 未讀不驗。後端四端點全欄必回。
@@ -171,7 +171,7 @@ function isPagedDataResponse(
     optionalNumber(data, "total") &&
     optionalNumber(data, "page") &&
     optionalNumber(data, "limit") &&
-    // ACY：totalPages 必填——VideosPagination 以
+    // totalPages 必填——VideosPagination 以
     // page >= totalPages 決定下一頁 disabled，缺值恆 false、
     // 下一頁永遠可按；後端必回此欄。
     typeof data.totalPages === "number"
@@ -179,7 +179,7 @@ function isPagedDataResponse(
 }
 
 /**
- * ACY：/me videos/clips 逐筆分級（比照 viewer.ts 公開端，兩邊
+ * /me videos/clips 逐筆分級（比照 viewer.ts 公開端，兩邊
  * 合約刻意拆開、欄位讀法不同，各寫小 validator 不共用）。
  * VideoCards/ClipCards 無 boundary 裸用 viewCount.toLocaleString，
  * 缺/null 整頁 throw，故 viewCount 必填 number；url 整張卡連結
@@ -338,18 +338,18 @@ export async function getStreamerClips(page = 1, limit = 20): Promise<ClipRespon
 }
 
 /**
- * 頻道設定 / 模板（第 6 輪審查 VQ / ARC-6：StreamSettingsEditor 改
+ * 頻道設定 / 模板（StreamSettingsEditor 改
  * useQuery/useMutation，抓取集中在這裡）。URL 經 getApiUrl 與遷移前
  * 一致。
  *
- * ABW：設定讀寫逾時 90 秒。後端 streamer-settings 最壞路徑：
+ * 設定讀寫逾時 90 秒。後端 streamer-settings 最壞路徑：
  * Helix 10 秒＋401 後 refresh 重試（TWITCH_OAUTH_TIMEOUT_MS 20 秒
  * ×3 attempts＋退避約 61.2 秒）＋重送 10 秒＝81.2 秒，留約 9 秒
  * 給 DB。原 30 秒會在 OAuth 端點慢但最終成功時假失敗，且前端
  * abort 不取消後端——使用者重試會拿舊 refresh 再刷一次，輪替
  * 模式下單純 400 標 INVALID 回 reauth，把 token 弄壞。後端
  * TWITCH_OAUTH_* 調高時須同步此值。search 與 templates（只碰
- * DB）維持 30 秒，避免 httpClient 預設 15 秒先斷。ACC：search
+ * DB）維持 30 秒，避免 httpClient 預設 15 秒先斷。search
  * 後端取 app token 補 10 秒逾時，最壞取 token 10＋Helix 10＋
  * 401 強制換新 10＋重試 10＝40 秒超 30 秒，但 app token 無
  * 輪替傷害、useGameSearch retry:false 不疊加重試，abort 後

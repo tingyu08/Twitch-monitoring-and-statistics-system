@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 CT：persistSummaryRows 寫入失敗不再被吞掉，
+ * persistSummaryRows 寫入失敗不再被吞掉，
  * follow-sync 摘要刷新要能偵測失敗並把 viewer 放回 pending 重試。
  * 這裡用真的 viewer.service，只 mock prisma 讓寫入失敗。
  */
@@ -21,14 +21,14 @@ jest.mock("../../db/prisma", () => ({
   prisma: {
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn(),
-    // 第 6 輪審查 EV：寫入段包 interactive tx，mock 執行 callback（tx 即 prisma mock）
+    // 寫入段包 interactive tx，mock 執行 callback（tx 即 prisma mock）
     $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
       const { prisma: mockPrisma } = jest.requireMock("../../db/prisma") as { prisma: unknown };
       return fn(mockPrisma);
     }),
 
     viewerChannelSummary: { findMany: jest.fn() },
-    // 第 6 輪審查 KE：persistSummaryRows 鎖後重讀 lifetime totalMessages
+    // persistSummaryRows 鎖後重讀 lifetime totalMessages
     viewerChannelLifetimeStats: { findMany: jest.fn().mockResolvedValue([]) },
   },
 }));

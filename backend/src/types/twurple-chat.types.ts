@@ -16,7 +16,7 @@ export interface TwitchBadgeInfo {
  */
 export interface TwitchEmoteOffsets {
   size: number;
-  // UO：offsets 是該表情在訊息中的出現位置陣列（"start-end" 字串），
+  // offsets 是該表情在訊息中的出現位置陣列（"start-end" 字串），
   // 長度即出現次數，不是 unknown。
   forEach(callback: (offsets: string[], emoteId: string) => void): void;
 }
@@ -82,12 +82,12 @@ export interface TwitchRaidInfo {
  * ChatClient 介面定義
  */
 export interface ChatClientInterface {
-  // ZN：Twurple ChatClient.connect() 實際回傳 void（同步啟動
+  // Twurple ChatClient.connect() 實際回傳 void（同步啟動
   // 連線），原誤寫 Promise<void> 造成 await 後假設已連線
   connect(): void;
   join(channel: string): Promise<void>;
   part(channel: string): void;
-  // XY：Twurple ChatClient.quit() 實際回傳 void（@twurple/chat 型別），
+  // Twurple ChatClient.quit() 實際回傳 void（@twurple/chat 型別），
   // 原誤寫 Promise<void> 造成 floating-promise 假違規
   quit(): void;
   onAction(
@@ -130,12 +130,12 @@ export interface ChatClientInterface {
   ): void;
   onDisconnect(callback: (manually: boolean, reason: Error | undefined) => void): void;
   onConnect(callback: () => void): void;
-  // ZN：IRC 驗證成功事件（ircv3 onRegister），isConnected 的
+  // IRC 驗證成功事件（ircv3 onRegister），isConnected 的
   // 唯一來源；必填，缺方法不可靜默變成永久未連線
   onAuthenticationSuccess(callback: () => void): void;
-  // 第 3 輪審查 M5：Twurple ChatClient 的驗證失敗事件。設為選填：舊的測試
+  // M5：Twurple ChatClient 的驗證失敗事件。設為選填：舊的測試
   // fake client 沒有這個方法，呼叫端以 typeof 檢查。
   onAuthenticationFailure?(callback: (text: string, retryCount: number) => void): void;
-  // 第 6 輪審查 UR：取 token 失敗事件（ircv3 隨後 quit、不自動重連）。選填同上。
+  // 取 token 失敗事件（ircv3 隨後 quit、不自動重連）。選填同上。
   onTokenFetchFailure?(callback: (error: Error) => void): void;
 }

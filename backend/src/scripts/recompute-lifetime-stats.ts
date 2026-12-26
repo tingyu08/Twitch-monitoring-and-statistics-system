@@ -7,7 +7,7 @@
  * 且不要與每日 cron（台北時間凌晨 02:30）同時跑
  * （isRunning 只擋同程序）。
  *
- * YG：全量不受 LIFETIME_UPDATE_MAX_RUNTIME_MS 截斷（該時限只管每日
+ * 全量不受 LIFETIME_UPDATE_MAX_RUNTIME_MS 截斷（該時限只管每日
  * 增量 cron），會跑到全部配對／排名／摘要完成；中斷（Ctrl-C、部署）
  * 後從頭重跑，已改寫的配對在重跑完成前暫時沒有新排名／摘要。
  * 正式容器請用 docker exec -it，否則 Ctrl-C 傳不進容器。

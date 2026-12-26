@@ -1,6 +1,6 @@
 import { shouldSkipApiRateLimit, shouldSkipAuthRateLimit } from "../rate-limit-store";
 
-// 第 1 輪審查 #7：apiLimiter 掛在 "/api" 之下，skip 裡的 req.path 已被剝掉
+// #7：apiLimiter 掛在 "/api" 之下，skip 裡的 req.path 已被剝掉
 // "/api" 前綴。舊寫法 req.path.startsWith("/api/health") 永遠比對不到。
 describe("shouldSkipApiRateLimit", () => {
   it("skips the root and the public health endpoints", () => {
@@ -33,7 +33,7 @@ describe("shouldSkipApiRateLimit", () => {
     expect(shouldSkipApiRateLimit("/auth/refresh")).toBe(true);
   });
 
-  // 第 6 輪審查 CH N1：儀表板輪詢端點有專屬 limiter，只跳過完全相符的路徑
+  // 儀表板輪詢端點有專屬 limiter，只跳過完全相符的路徑
   it("skips the polled /viewer/channels endpoint only", () => {
     expect(shouldSkipApiRateLimit("/viewer/channels")).toBe(true);
     expect(shouldSkipApiRateLimit("/viewer/channels/x")).toBe(false);

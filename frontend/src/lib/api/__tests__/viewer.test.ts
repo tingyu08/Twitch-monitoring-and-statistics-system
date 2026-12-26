@@ -252,7 +252,7 @@ describe("viewer api", () => {
           sessionCount: 1,
           averageWatchMinutesPerDay: 36,
           firstWatchDate: "2025-01-01",
-          // 第 6 輪審查 CB：01-02 沒有觀看（0h），不再當作最後觀看日
+          // 01-02 沒有觀看（0h），不再當作最後觀看日
           lastWatchDate: "2025-01-01",
         },
       });
@@ -629,7 +629,7 @@ describe("viewer api", () => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ channels }),
-        // UV：後端依序 JOIN 可能超過 httpClient 預設 15 秒
+        // 後端依序 JOIN 可能超過 httpClient 預設 15 秒
         timeout: 90_000,
         validate: expect.any(Function),
       });
@@ -656,7 +656,7 @@ describe("viewer api", () => {
       });
     });
 
-    // 第 6 輪審查 CF：失敗要拋錯（元件顯示錯誤+重試），不再回 null 誤顯示無資料
+    // 失敗要拋錯（元件顯示錯誤+重試），不再回 null 誤顯示無資料
     it("throws when fetching channel videos fails", async () => {
       mockHttpClient.mockRejectedValueOnce(new Error("videos failed"));
 
@@ -676,7 +676,7 @@ describe("viewer api", () => {
       });
     });
 
-    // 第 6 輪審查 CF：失敗要拋錯
+    // 失敗要拋錯
     it("throws when fetching channel clips fails", async () => {
       mockHttpClient.mockRejectedValueOnce(new Error("clips failed"));
 
@@ -697,7 +697,7 @@ describe("viewer api", () => {
       );
     });
 
-    // 第 6 輪審查 BO N1：有 sessionId 時優先以 sessionId 查詢，不再送 date
+    // 有 sessionId 時優先以 sessionId 查詢，不再送 date
     it("prefers sessionId over date for stream hourly stats", async () => {
       mockHttpClient.mockResolvedValueOnce([]);
 
@@ -726,7 +726,7 @@ describe("viewer api", () => {
       expect(mockHttpClient).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 CF：失敗要拋錯
+    // 失敗要拋錯
     it("throws when fetching stream hourly stats fails", async () => {
       mockHttpClient.mockRejectedValueOnce(new Error("hourly failed"));
 

@@ -1,5 +1,5 @@
 /**
- * AEJ（rescore-2 #9）：慢查詢歸因標籤。
+ * 慢查詢歸因標籤。
  *
  * raw SQL 在 Prisma $allOperations 只看得到 operation
  * （$queryRaw/$executeRaw），分不出是哪一句。呼叫點用

@@ -27,7 +27,7 @@ describe("QuickActionsPanel", () => {
     render(<QuickActionsPanel />);
 
     expect(screen.getByText("quickActions")).toBeInTheDocument();
-    // ACD：半透明深面板疊淺底白字約 3.3:1；淺色不透明 gray-800、說明 gray-300
+    // 半透明深面板疊淺底白字約 3.3:1；淺色不透明 gray-800、說明 gray-300
     const panel = screen.getByText("quickActions").closest("div");
     expect(panel).toHaveClass("bg-gray-800", "dark:bg-gray-800/50");
     expect(panel).not.toHaveClass("bg-gray-800/50");

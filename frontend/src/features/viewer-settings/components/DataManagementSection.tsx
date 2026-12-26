@@ -12,7 +12,7 @@ interface DataManagementSectionProps {
   onLogout: () => void;
   deletionStatus: DeletionStatus | null;
   deletionStatusError: boolean;
-  /** ADB：刪除/撤銷送出中（對話框關閉到 refresh 完成之間防重開）。 */
+  /** 刪除/撤銷送出中（對話框關閉到 refresh 完成之間防重開）。 */
   deletionActionInFlight?: boolean;
   onRequestDelete: () => void;
 }
@@ -47,7 +47,7 @@ export function DataManagementSection({
             <p className="text-sm theme-text-muted">{t("settings.dataManagement.exportDesc")}</p>
           </div>
           <button
-            // ACP：busy 用 aria-disabled 而非原生 disabled（比照 ACA
+            // busy 用 aria-disabled 而非原生 disabled（比照 ACA
             // TimeRangeSelector）——被聚焦的鈕變 disabled 會掉焦點到
             // body 且無還原，aria-disabled 保留焦點與 tab 位置，按鈕
             // 名稱變「正在準備匯出.../正在下載...」也多一條播報管道；
@@ -58,7 +58,7 @@ export function DataManagementSection({
               if (exportStatus.downloadReady) handleDownload();
               else handleExport();
             }}
-            // ADG：擋 Enter repeat——guard/hook ref 只擋 busy 期間，
+            // 擋 Enter repeat——guard/hook ref 只擋 busy 期間，
             // 長按 Enter 完成後 repeat 會自動觸發下一步（匯出完成
             // 直接下載、下載完成重複下載、失敗/410 清狀態後重送匯出）。
             onKeyDown={(e) => {
@@ -113,7 +113,7 @@ export function DataManagementSection({
             )}
           </div>
           {/* 刪除狀態未載入成功前原生停用（可能已有待處理請求）；
-              ADB：pending/送出中改 aria-disabled+guard——刪除成功後
+              pending/送出中改 aria-disabled+guard——刪除成功後
               焦點由 DialogPanel 還給本鈕，refresh 設 pending 若原生
               disabled 會再掉焦點；送出中（對話框已關、refresh 未完）
               也擋重開對話框重複確認。pending 時 describedby 指向

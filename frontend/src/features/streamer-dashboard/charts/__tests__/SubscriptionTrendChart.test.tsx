@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { SubscriptionTrendChart } from "../SubscriptionTrendChart";
 import zhMessages from "../../../../../messages/zh-TW.json";
 
-// 第 6 輪審查 ABP：圖例切換原為滑鼠專用，補 sr-only 鍵盤入口後的新測試檔。
+// 圖例切換原為滑鼠專用，補 sr-only 鍵盤入口後的新測試檔。
 // 用真 zh-TW 文案＋namespace 感知 mock（全域 mock 不分 namespace，
 // streamer.subTrends 取錯 namespace 也會綠，比照 DateRangePicker.i18n）。
 const mockMessages = zhMessages as Record<string, unknown>;
@@ -147,7 +147,7 @@ describe("SubscriptionTrendChart legend keyboard entry (ABP)", () => {
 });
 
 describe("SubscriptionTrendChart estimate badge (ABU)", () => {
-  // ABU：⚠️ 舊 aria-label="estimate" 寫死英文；旁邊文字已走 i18n 完整
+  // ⚠️ 舊 aria-label="estimate" 寫死英文；旁邊文字已走 i18n 完整
   // 表達，圖示改 aria-hidden 裝飾，避免 SR 重複唸估算。
   it("shows the i18n estimate text with a decorative warning icon", () => {
     render(<SubscriptionTrendChart data={mockData} range="90d" currentDataDays={30} isEstimated />);
@@ -158,7 +158,7 @@ describe("SubscriptionTrendChart estimate badge (ABU)", () => {
     expect(icon).not.toHaveAttribute("role");
     expect(icon).not.toHaveAttribute("aria-label");
     expect(screen.queryByRole("img", { name: "estimate" })).not.toBeInTheDocument();
-    // ACA：淺色 amber-100 疊 amber-900/40 僅約 1.9:1，鎖淺/深 token 兩組，
+    // 淺色 amber-100 疊 amber-900/40 僅約 1.9:1，鎖淺/深 token 兩組，
     // 且不得殘留裸的舊 token（dark: 前綴不算裸 token，toHaveClass 精確比對）
     const badge = screen.getByText("估算值（資料僅 30 天）").parentElement;
     expect(badge).toHaveClass("bg-amber-50", "text-amber-800");

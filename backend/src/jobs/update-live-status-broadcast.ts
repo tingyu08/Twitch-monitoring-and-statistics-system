@@ -32,7 +32,7 @@ export async function invalidateCachesForBatchTransitions(
     return false;
   }
   try {
-    // AEK（rescore-2 #12）：只清全站直播快照，不再清所有觀眾清單；
+    // 只清全站直播快照，不再清所有觀眾清單；
     // 轉換頻道的詳細頁 BFF 快取（channel: tag）有限並行一併清，
     // 任一失敗回 false 保留 dirty 讓整輪尾再試。
     await invalidateLiveChannelsSnapshot();
@@ -55,7 +55,7 @@ export async function invalidateCachesForBatchTransitions(
 }
 
 /**
- * 整輪尾／外層 catch 共用的追蹤列表快取清除（XE）：dirty 才清，
+ * 整輪尾／外層 catch 共用的追蹤列表快取清除：dirty 才清，
  * await 前先清旗標，一個 dirty 至多嘗試一次（尾清後若記錄拋錯進
  * catch 不會再清）；失敗只 warn 不拋，不掩蓋原錯誤。與批次轉換清除
  * 不同，那邊失敗須保留 dirty 讓整輪尾再試，故不共用。
@@ -132,7 +132,7 @@ export function broadcastLiveTransitions(
       if (update.firstCheck) {
         continue;
       }
-      // XM/XP：重啟前場次首掃或觀察間隔過久的下播只更新狀態不
+      // 重啟前場次首掃或觀察間隔過久的下播只更新狀態不
       // 通知，且不呼叫防抖——防抖記錄語意是「已推播」，seed 會讓
       // shared/eventsub 模式下稍後到的 EventSub 真下播被誤擋。
       // 不 broadcast 比照防抖/firstCheck（前端 stream.offline 不看

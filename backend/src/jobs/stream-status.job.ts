@@ -84,7 +84,7 @@ export class StreamStatusJob {
       // 跳過本輪不可靜默回全 0 + degraded:false（看起來像「全部離線」），
       // 標記 degraded 並留 warn log。
       logger.warn("JOB", "記憶體超限，跳過本輪開播狀態檢查（degraded）");
-      // WV（ERR-2）：整輪沒跑記 failure；記 partial 會蓋掉上一輪
+      // 整輪沒跑記 failure；記 partial 會蓋掉上一輪
       // failure 讓整體健康變回 healthy，不記則停在舊 success。
       recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
         succeeded: 0,
@@ -120,7 +120,7 @@ export class StreamStatusJob {
     }, JOB_TIMEOUT_MS);
     // YL 看門狗：只記 failure 讓卡住看得見，不釋放 isRunning（理由見
     // JOB_STUCK_MS 註解）；只是慢時本輪結束的 recordJobRun 會覆寫。
-    // YR：succeeded 固定 0——recordJobRun 只有 failed>0 且
+    // succeeded 固定 0——recordJobRun 只有 failed>0 且
     // succeeded=0 才判 failure，health 也只有 failure 才降整體狀態；
     // 帶已處理數會變 partial，卡住反而看不見。實際進度寫進 log。
     this.stuckHandle = setTimeout(() => {
@@ -153,7 +153,7 @@ export class StreamStatusJob {
         `${skippedNote}${degradedNote}`;
 
       if (timeoutTriggered && runStats.timeoutSkipped > 0) {
-        // YL：checked 是頻道總數不是已處理數；每頻道恰走查詢失敗/
+        // checked 是頻道總數不是已處理數；每頻道恰走查詢失敗/
         // 逾時跳過/進入處理三出口之一，已處理可精確推算。下一輪
         // 從頭重跑、沒有續跑，不可寫「繼續」。
         const processed = result.checked - result.skipped - runStats.timeoutSkipped;
@@ -177,7 +177,7 @@ export class StreamStatusJob {
         );
       }
 
-      // WV（ERR-2）：查詢失敗跳過的頻道算 failed（全部 stale 查詢
+      // 查詢失敗跳過的頻道算 failed（全部 stale 查詢
       // 失敗且無 fresh 成功時整輪 failure，不可假成功）；逐頻道
       // 處理 catch 另計；逾時未處理者 incomplete。
       recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
@@ -260,7 +260,7 @@ export class StreamStatusJob {
     );
 
     if (truncated) {
-      // YR：補抓中途逾時，未抓到的頻道不可進入離線判斷，已抓到的
+      // 補抓中途逾時，未抓到的頻道不可進入離線判斷，已抓到的
       // 也不再處理（YL 逾時語意：逐頻道檢查本來就會全數跳過），
       // 直接結算並省掉 fetchActiveSessions（每 chunk 最多 30 秒，
       // 會越過看門狗、拋錯還把 partial 變 failure）。每頻道恰一

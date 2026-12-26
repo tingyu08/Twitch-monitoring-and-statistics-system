@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { DateRangePicker } from "../DateRangePicker";
 
 // 用假 DayPicker 直接觸發 onSelect，只驗證元件自己的狀態邏輯。
-// 第 6 輪審查 CD：元件改用 onSelect 第二個參數（點擊日期）自己組範圍，
+// 元件改用 onSelect 第二個參數（點擊日期）自己組範圍，
 // 假元件依序點兩個日期。真 DayPicker 的流程見 DateRangePicker.real.test.tsx。
 jest.mock("react-day-picker", () => ({
   DayPicker: ({ onSelect }: { onSelect: (range: undefined, clicked: Date) => void }) => (
@@ -43,7 +43,7 @@ describe("viewer DateRangePicker", () => {
     expect(screen.getByRole("button", { name: "selected" })).toHaveTextContent("01/01 - 01/10");
   });
 
-  // 第 6 輪審查 BH：父層每次 render 傳新 callback 不可重送同一範圍（防迴圈）。
+  // 父層每次 render 傳新 callback 不可重送同一範圍（防迴圈）。
   it("does not re-emit the same range when the parent re-renders with a new callback", async () => {
     const user = userEvent.setup();
     const onRangeSelect = jest.fn();
@@ -58,7 +58,7 @@ describe("viewer DateRangePicker", () => {
     expect(onRangeSelect).toHaveBeenCalledTimes(1);
   });
 
-  // 第 6 輪審查 BW：選自訂範圍 → 切回預設（active=false）→ 再選同一段，
+  // 選自訂範圍 → 切回預設（active=false）→ 再選同一段，
   // 以前被 lastEmittedRef 去重吞掉，且按鈕仍顯示舊範圍。
   it("resets after the parent switches back to a preset so the same range can be re-selected", async () => {
     const user = userEvent.setup();

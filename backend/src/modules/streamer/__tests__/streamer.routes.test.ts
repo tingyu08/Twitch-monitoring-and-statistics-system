@@ -52,11 +52,11 @@ jest.mock("../streamer-stats.controller", () => ({
   getPublicStreamHourlyHandler: jest.fn((_req: Request, res: Response) => res.status(200).json({})),
 }));
 
-// 第 6 輪審查 DA：cache-control middleware 不 mock，下方直接驗證 /me/* 的實際 header。
+// cache-control middleware 不 mock，下方直接驗證 /me/* 的實際 header。
 
 import type { streamerRoutes as StreamerRoutes } from "../streamer.routes";
 
-// 第 6 輪審查 DA：實況主私人統計不可進瀏覽器快取（同一台電腦換帳號會讀到上一位的回應）
+// 實況主私人統計不可進瀏覽器快取（同一台電腦換帳號會讀到上一位的回應）
 describe("streamer.routes /me/* private stats Cache-Control (DA)", () => {
   let app: Express;
 
@@ -70,7 +70,7 @@ describe("streamer.routes /me/* private stats Cache-Control (DA)", () => {
     app.use("/api/streamer", streamerRoutes);
   });
 
-  // PM：PL 補的四支私人端點一併納入 noCache 防回歸
+  // PL 補的四支私人端點一併納入 noCache 防回歸
   it.each([
     "/me/summary?range=30d",
     "/me/time-series?range=30d&granularity=day",
@@ -89,7 +89,7 @@ describe("streamer.routes /me/* private stats Cache-Control (DA)", () => {
   });
 });
 
-// 第 6 輪審查 ZK：誤拼 query 參數不再靜默用預設範圍/頁面，直接 400
+// 誤拼 query 參數不再靜默用預設範圍/頁面，直接 400
 describe("streamer.routes strict query (ZK)", () => {
   let app: Express;
   beforeEach(() => {

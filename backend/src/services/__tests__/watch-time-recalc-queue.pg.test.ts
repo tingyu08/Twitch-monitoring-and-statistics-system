@@ -1,5 +1,5 @@
 /**
- * watch-time 重算待辦持久化（第 6 輪審查 WN，ARC-11 方案 C-3）+
+ * watch-time 重算待辦持久化+
  * C-1 只升同步的真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 prisma，驗證不到：flush 交易內 INSERT 待辦、

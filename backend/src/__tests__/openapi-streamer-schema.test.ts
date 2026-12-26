@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WQ（TEST-7/TYP-2 殘餘）：前端型別改由 openapi.yaml
+ * 前端型別改由 openapi.yaml
  * 產生後，yaml 寫錯就會變成「產生出來的錯誤」。本測試用同一份
  * schema 驗證 streamer videos/clips（/me 與公開）真 handler 回應
  * （mock 只到 prisma，select 挑欄位比照 WE 的 pickSelected：後端
@@ -235,7 +235,7 @@ describe("streamer heatmap 回應符合 openapi schema（ABN/ABY）", () => {
     expect(body.data).toContainEqual({ dayOfWeek: 1, hour: 10, value: 2 });
   });
 
-  // ABY：timeSeries isEstimated 同為恆 false 死欄位一併移除，補合約案
+  // timeSeries isEstimated 同為恆 false 死欄位一併移除，補合約案
   // （此前 time-series 無 200 回應合約測試）。
   it("GET /api/streamer/me/time-series 符合 TimeSeriesResponse（無 isEstimated）", async () => {
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([
@@ -250,7 +250,7 @@ describe("streamer heatmap 回應符合 openapi schema（ABN/ABY）", () => {
     expect(body.data).toContainEqual(expect.objectContaining({ totalHours: 1, sessionCount: 1 }));
   });
 
-  // ACE：summary isEstimated 後端改必填，與 yaml required 對齊，補
+  // summary isEstimated 後端改必填，與 yaml required 對齊，補
   // 合約案（此前 summary 無 200 回應合約測試）。mockReset 清掉
   // heatmap 案的 Once 佇列殘留，-t 單跑也不受順序影響。
   it("GET /api/streamer/me/summary 符合 StreamerSummary（isEstimated 必填）", async () => {

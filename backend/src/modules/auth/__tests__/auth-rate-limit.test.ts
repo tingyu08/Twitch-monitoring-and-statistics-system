@@ -62,7 +62,7 @@ describe("auth rate limit keys (round 5 AI-1)", () => {
   });
 });
 
-// 第 6 輪審查 VH：exchange 限流 key 以 HMAC 驗證過的客戶端 IP 計數，
+// exchange 限流 key 以 HMAC 驗證過的客戶端 IP 計數，
 // 避免 Vercel 共用 egress IP 額度被匿名者耗盡擋正常登入。
 describe("exchange rate limit key (VH)", () => {
   const originalSecret = process.env.EXCHANGE_CLIENT_IP_SECRET;

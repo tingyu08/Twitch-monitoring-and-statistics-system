@@ -72,7 +72,7 @@ function scheduleHeartbeatFlush(immediate = false): void {
     /* istanbul ignore next - callback behavior is covered through higher-level heartbeat tests */
     () => {
       heartbeatFlushTimer = null;
-      // AEJ（#64）：共用 timer 可能由某個請求排程，清掉繼承的
+      // 共用 timer 可能由某個請求排程，清掉繼承的
       // request context，flush 的 log 不掛錯請求。
       void runWithoutRequestContext(() => flushHeartbeatBuffer()).catch((err) => {
         /* istanbul ignore next - timer callback catch is difficult to observe deterministically */
@@ -275,7 +275,7 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
     return written;
   } finally {
     heartbeatInFlightCount = 0;
-    // AER（#60）：flush 結束以 buffer 快照重寫 WAL（written/dropped
+    // flush 結束以 buffer 快照重寫 WAL（written/dropped
     // 移除、requeue 與 flush 期間新入列保留）；同步區塊不與入列交錯。
     rewriteHeartbeatWal([...heartbeatBuffer.values()]);
     if (heartbeatAccepting && heartbeatBuffer.size > 0) {
@@ -440,7 +440,7 @@ export function enqueueHeartbeat(
   };
   heartbeatBuffer.set(heartbeatKey, pending);
 
-  // AER（#60）：回 200 前先 append WAL 落盤，強制終止後可復原；
+  // 回 200 前先 append WAL 落盤，強制終止後可復原；
   // 失敗只 log（保留記憶體 buffer，下次 flush 快照重寫補回）。
   appendHeartbeatWal(pending);
 
@@ -457,7 +457,7 @@ export function enqueueHeartbeat(
 }
 
 /**
- * AER（#60）：啟用 WAL 並把上次強制終止遺留的心跳復原進 buffer。
+ * 啟用 WAL 並把上次強制終止遺留的心跳復原進 buffer。
  * server.ts 必須在 listen 前呼叫（復原晚於第一次 flush 快照重寫
  * 會蓋掉舊資料）；未呼叫時 WAL 停用，行為與舊版相同。
  */

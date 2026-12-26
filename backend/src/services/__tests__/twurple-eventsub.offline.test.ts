@@ -1,4 +1,4 @@
-// 第 6 輪審查 BM：Twurple EventSub 下播路徑也要用 stream_metrics 真平均寫回
+// Twurple EventSub 下播路徑也要用 stream_metrics 真平均寫回
 // avgViewers。EVENTSUB_WRITES_SESSION 在模組載入時決定，需要 authority 不是 "job"，
 // 所以獨立成一個測試檔。
 jest.mock("../../db/prisma", () => ({
@@ -117,11 +117,11 @@ describe("TwurpleEventSubService handleStreamOffline avgViewers (BM N3)", () => 
       endedAt: null,
     });
     db.streamSession.update.mockImplementation((args: unknown) => args);
-    // WL：結束走 stream-session.service 條件寫入；同場信任時刻不查 lastMetric
+    // 結束走 stream-session.service 條件寫入；同場信任時刻不查 lastMetric
     db.streamSession.updateMany.mockResolvedValue({ count: 1 });
     db.streamMetric.findFirst.mockResolvedValue(null);
     db.channel.update.mockImplementation((args: unknown) => args);
-    // 第 6 輪審查 EU：online 改 interactive transaction，mock 須執行 callback
+    // online 改 interactive transaction，mock 須執行 callback
     db.$transaction.mockImplementation((arg: unknown) =>
       typeof arg === "function"
         ? (arg as (tx: unknown) => Promise<unknown>)(db)
@@ -171,11 +171,11 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
       currentStreamStartedAt: new Date(Date.now() - 3600 * 1000),
     });
     db.streamSession.update.mockImplementation((args: unknown) => args);
-    // WL：結束走 stream-session.service 條件寫入；同場信任時刻不查 lastMetric
+    // 結束走 stream-session.service 條件寫入；同場信任時刻不查 lastMetric
     db.streamSession.updateMany.mockResolvedValue({ count: 1 });
     db.streamMetric.findFirst.mockResolvedValue(null);
     db.channel.update.mockImplementation((args: unknown) => args);
-    // 第 6 輪審查 EU：online 改 interactive transaction，mock 須執行 callback
+    // online 改 interactive transaction，mock 須執行 callback
     db.$transaction.mockImplementation((arg: unknown) =>
       typeof arg === "function"
         ? (arg as (tx: unknown) => Promise<unknown>)(db)
@@ -221,7 +221,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
   });
 
-  // 第 6 輪審查 EO：session 模式下停用頻道的 online 事件不可建 session 或寫 isLive
+  // session 模式下停用頻道的 online 事件不可建 session 或寫 isLive
   it("does not create a session for an unmonitored channel (review-r6-EO)", async () => {
     db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
     db.streamSession.findFirst.mockResolvedValue(null);
@@ -235,7 +235,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     expect(webSocketGateway.broadcastStreamStatus).not.toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 EJ：Helix 先偵測到、EventSub 晚到時不可重複推播或污染寬限期記錄
+  // Helix 先偵測到、EventSub 晚到時不可重複推播或污染寬限期記錄
   const broadcasts = (type: string) =>
     (webSocketGateway.broadcastStreamStatus as jest.Mock).mock.calls.filter(
       ([t]: [string]) => t === type
@@ -249,14 +249,14 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     await service.handleStreamOnline("t1", { displayName: "Demo", startedAt: new Date() });
 
     expect(db.$transaction).toHaveBeenCalledTimes(1);
-    // 第 6 輪審查 EK：不跳 toast（notify:false），但開台狀態仍推給前端
+    // 不跳 toast（notify:false），但開台狀態仍推給前端
     expect(broadcasts("stream.online")).toHaveLength(1);
     expect(broadcasts("stream.online")[0][1]).toEqual(
       expect.objectContaining({ channelId: "c1", notify: false })
     );
   });
 
-  // 第 6 輪審查 EK：開台被防抖擋下時前端仍須收到狀態事件，否則最久要等 Helix 輪詢才顯示開台
+  // 開台被防抖擋下時前端仍須收到狀態事件，否則最久要等 Helix 輪詢才顯示開台
   it("still sends a state-only stream.online when the debounce blocks it (review-r6-EK)", async () => {
     expect(shouldEmitStreamOnline("c1")).toBe(true); // 窗口內已通知過（假 offline/online 抖動）
     db.streamSession.findFirst.mockResolvedValue(null);
@@ -293,7 +293,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     expect(getLastEventSubStreamOfflineAt("c1")).toBeUndefined();
   });
 
-  // 第 6 輪審查 EU：online 處理中頻道被 cleanup 停用（條件寫入 count=0）時
+  // online 處理中頻道被 cleanup 停用（條件寫入 count=0）時
   // 不可建 session、不可推播，避免停用頻道留下殭屍 isLive 與 open session
   it("does not create a session when the channel is disabled mid-online (review-r6-EU)", async () => {
     db.streamSession.findFirst.mockResolvedValue(null);
@@ -303,7 +303,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
 
     expect(db.channel.updateMany).toHaveBeenCalledWith({
       where: { id: "c1", isMonitored: true },
-      // TH：開台清上一場殘留 title/game/viewer，避免假 0/舊值
+      // 開台清上一場殘留 title/game/viewer，避免假 0/舊值
       data: {
         isLive: true,
         currentStreamStartedAt: expect.any(Date),
@@ -317,7 +317,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     expect(streamOnlineLastEmittedAt.has("c1")).toBe(false);
   });
 
-  // 第 6 輪審查 EU：停用頻道的 offline 照常關 session，但不推播、不記防抖與
+  // 停用頻道的 offline 照常關 session，但不推播、不記防抖與
   // EventSub 下播時間（寬限窗口會壓掉重新啟用後的首查開台發現）
   it("ends the session silently for an unmonitored channel offline (review-r6-EU)", async () => {
     db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
@@ -336,7 +336,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     expect(streamOfflineLastEmittedAt.has("c1")).toBe(false);
   });
 
-  // 第 6 輪審查 FF/AEK：DB 真的改變狀態就清直播快照（不清清單本體），含防抖/停用靜默路徑
+  // DB 真的改變狀態就清直播快照（不清清單本體），含防抖/停用靜默路徑
   it("invalidates viewer channels cache on online and offline writes (FF)", async () => {
     db.streamSession.findFirst.mockResolvedValue(null);
     db.streamSession.create.mockImplementation((args: unknown) => args);
@@ -411,7 +411,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     expect(broadcasts("stream.offline")).toHaveLength(1);
   });
 
-  // 第 6 輪審查 WL（ARC-3）：孤兒場次（channel 目前場次與 session 不符）
+  // 孤兒場次（channel 目前場次與 session 不符）
   // 套 lastMetric 上限，中斷數天的時長不灌大
   it("caps an orphaned session at the last metric (WL)", async () => {
     const startedAt = new Date(Date.now() - 3 * 24 * 3600 * 1000);
@@ -441,7 +441,7 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     );
   });
 
-  // WL：同場即時 offline 信任事件時刻，metrics 停採也不低估、不查 lastMetric
+  // 同場即時 offline 信任事件時刻，metrics 停採也不低估、不查 lastMetric
   it("trusts the event time for the current stream even if metrics stalled (WL)", async () => {
     db.streamSession.findFirst.mockResolvedValue({
       id: "s1",

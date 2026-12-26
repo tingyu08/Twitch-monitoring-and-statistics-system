@@ -18,7 +18,7 @@ import {
 import { useTranslations } from "next-intl";
 import { PREFERENCE_ITEMS, type UiPreferences } from "../hooks/useUiPreferences";
 
-// ADF：唯一正式呼叫端（streamer/page）固定傳 preferences+onToggle 的
+// 唯一正式呼叫端（streamer/page）固定傳 preferences+onToggle 的
 // compact 版面；非 compact 版面、compact prop、內部 useUiPreferences
 // fallback 與 default export 皆零正式消費者，已刪除（對比不過 AA 的
 // 死碼修了也沒人用）。props 改 required。
@@ -29,7 +29,7 @@ interface DisplayPreferencesProps {
   onToggle: (key: keyof UiPreferences) => void;
 }
 
-// AAU：原 keyMap 在 map 內每項重建且型別 Record<string, string>，
+// 原 keyMap 在 map 內每項重建且型別 Record<string, string>，
 // PREFERENCE_ITEMS 新增 key 漏填翻譯時 t(undefined) 靜默壞掉；提成模組
 // 常數並以 keyof UiPreferences 限定，漏填直接編譯失敗。須放本檔：
 // 多支測試整支 mock useUiPreferences 模組，放那邊常數會是 undefined。
@@ -58,7 +58,7 @@ function Toggle({
   icon: string;
   id: string;
 }) {
-  // ADL：aria-describedby 指可見說明（比照 PrivacyToggleRow ADB）；
+  // aria-describedby 指可見說明（比照 PrivacyToggleRow ADB）；
   // 原 sr-only「Enabled/Disabled {label}」硬編碼英文且與 checkbox
   // 原生 checked 播報重複，刪除而非翻譯，說明改由 describedby 播報。
   return (
@@ -142,7 +142,7 @@ export function DisplayPreferences({ preferences, onToggle }: DisplayPreferences
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isExpanded]);
 
-  // ADL：Esc 關閉並還原焦點至 trigger（比照 DateRangePicker/DialogPanel：
+  // Esc 關閉並還原焦點至 trigger（比照 DateRangePicker/DialogPanel：
   // 組字中/repeat 不關；非 modal 不掛 document listener，焦點在容器外
   // 時 Esc 不關）。容器 tabIndex=-1 讓點面板留白/Safari 點 trigger
   // 未聚焦時焦點落容器，Esc 才收得到。
@@ -155,7 +155,7 @@ export function DisplayPreferences({ preferences, onToggle }: DisplayPreferences
     triggerRef.current?.focus({ preventScroll: true });
   };
 
-  // ADL：焦點 Tab 移出容器就關閉、不還原（比照 DateRangePicker）；
+  // 焦點 Tab 移出容器就關閉、不還原（比照 DateRangePicker）；
   // relatedTarget 為 null（視窗失焦、點 label/留白）不關。
   const handleBlur = (event: FocusEvent<HTMLDivElement>) => {
     if (!isExpanded) return;
@@ -165,12 +165,12 @@ export function DisplayPreferences({ preferences, onToggle }: DisplayPreferences
     }
   };
 
-  // ADL：計數由 PREFERENCE_ITEMS 衍生（原 Object.values 會把
+  // 計數由 PREFERENCE_ITEMS 衍生（原 Object.values 會把
   // localStorage 合併進來的未知舊 key 多算、總數寫死 4 會漂移）。
   const visibleCount = PREFERENCE_ITEMS.filter((item) => preferences[item.key]).length;
   const totalCount = PREFERENCE_ITEMS.length;
 
-  // AAU：版面抽成同檔子元件（行數上限）；ADF 刪非 compact 後僅剩此版面。
+  // 版面抽成同檔子元件（行數上限）；ADF 刪非 compact 後僅剩此版面。
   return (
     <DisplayPreferencesPanel
       translatedItems={translatedItems}
@@ -202,7 +202,7 @@ interface DisplayPreferencesPanelProps {
   onBlur: (event: FocusEvent<HTMLDivElement>) => void;
 }
 
-// AAU：自 DisplayPreferences 抽出（行數上限），JSX 逐字搬移；
+// 自 DisplayPreferences 抽出（行數上限），JSX 逐字搬移；
 // t 在子元件各自取，不經 props 傳遞。ADF：原 Compact 版面，
 // 非 compact 刪除後改名 Panel。
 function DisplayPreferencesPanel({

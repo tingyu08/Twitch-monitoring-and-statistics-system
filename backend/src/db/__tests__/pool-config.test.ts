@@ -24,7 +24,7 @@ describe("resolvePoolConfig", () => {
     });
   });
 
-  // YU：lock/idle-in-transaction timeout 傳遞、0 = 不送參數、
+  // lock/idle-in-transaction timeout 傳遞、0 = 不送參數、
   // 太小（秒當毫秒）或超 PG int4 上限退預設、keepAlive 固定開
   it("resolves YU statement-layer timeouts", () => {
     expect(POOL_DEFAULTS.lock_timeout).toBe(20000);
@@ -50,7 +50,7 @@ describe("resolvePoolConfig", () => {
     }
   });
 
-  // ADP（rescore-2 #10）：statement_timeout 主池 60s、job 池 9 分鐘
+  // statement_timeout 主池 60s、job 池 9 分鐘
   // 與池大小 6；0 = 不送參數；太小（秒當毫秒）退預設；statement
   // 須大於 lock_timeout，否則抬到 lock + 10s。
   it("resolves ADP statement_timeout and job pool", () => {

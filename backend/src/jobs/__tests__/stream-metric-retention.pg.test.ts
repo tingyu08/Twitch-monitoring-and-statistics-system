@@ -19,7 +19,7 @@ const describePg = TEST_POSTGRES_URL ? describe : describe.skip;
 defaults.parseInputDatesAsUTC = true;
 
 const CUTOFF = new Date("2026-09-30T00:00:00Z");
-// 第 6 輪審查 BT：SQL 加了下界；既有案例用足夠早的下界，行為等同舊版
+// SQL 加了下界；既有案例用足夠早的下界，行為等同舊版
 const FROM = new Date("2026-01-01T00:00:00Z");
 
 interface MetricRow {
@@ -110,7 +110,7 @@ describePg("buildStreamMetricDownsampleSql（PostgreSQL）", () => {
     expect(rows[0]).toMatchObject({
       timestamp: "2026-09-20T10:00:00",
       viewerCount: 35,
-      // AEQ #57：chatCount 不再複製/加總，合併列走欄位預設 0
+      // chatCount 不再複製/加總，合併列走欄位預設 0
       chatCount: 0,
     });
   });

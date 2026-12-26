@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WF（SEC-2）：refresh 輪換/寬限/重用分級單元測試。
+ * refresh 輪換/寬限/重用分級單元測試。
  * 真 PostgreSQL 行為（並發、SQL 語意）見 refresh-token-family.pg.test.ts。
  */
 jest.mock("../../db/prisma", () => ({

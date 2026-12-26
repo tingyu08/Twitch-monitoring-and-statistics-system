@@ -17,7 +17,7 @@ jest.mock("../../../db/prisma", () => {
   return { prisma: mockPrisma };
 });
 
-// 第 6 輪審查 FB：資格檢查直接 mock 回傳值
+// 資格檢查直接 mock 回傳值
 jest.mock("../../../utils/viewer-eligibility", () => ({
   lockFollowOwnerEligible: jest.fn(),
 }));
@@ -179,7 +179,7 @@ describe("TemplateService", () => {
     });
   });
 
-  // 第 6 輪審查 FB：不存在/已被並行刪除回 null，不丟 P2025
+  // 不存在/已被並行刪除回 null，不丟 P2025
   it("update returns null when template is missing", async () => {
     (prisma.streamerSettingTemplate.update as jest.Mock).mockRejectedValue(p2025());
 
@@ -262,7 +262,7 @@ describe("TemplateService", () => {
     });
   });
 
-  // 第 6 輪審查 FB：並行刪除第二個請求回 false，不丟 P2025
+  // 並行刪除第二個請求回 false，不丟 P2025
   it("delete returns false when template does not exist", async () => {
     (prisma.streamerSettingTemplate.delete as jest.Mock).mockRejectedValue(p2025());
 
@@ -297,7 +297,7 @@ describe("TemplateService", () => {
     ).rejects.toThrow("db failed");
   });
 
-  // 第 6 輪審查 CG N2：language 要真的寫進 DB 並回傳。
+  // language 要真的寫進 DB 並回傳。
   it("persists and returns language on create and update", async () => {
     const row = {
       id: "tpl-lang",
@@ -334,7 +334,7 @@ describe("TemplateService", () => {
     expect(updated?.language).toBe("other");
   });
 
-  // 第 6 輪審查 DL N1：每位實況主模板數量上限。
+  // 每位實況主模板數量上限。
   it("rejects create with TEMPLATE_LIMIT_REACHED once the limit is reached", async () => {
     (prisma.streamerSettingTemplate.count as jest.Mock).mockResolvedValue(
       MAX_TEMPLATES_PER_STREAMER
@@ -372,7 +372,7 @@ describe("TemplateService", () => {
     expect(prisma.streamerSettingTemplate.create).toHaveBeenCalledTimes(1);
   });
 
-  // 第 6 輪審查 FB：create 在 advisory lock 後才 count（並行上限串行化；
+  // create 在 advisory lock 後才 count（並行上限串行化；
   // 真實並行行為 Jest 測不到，只能驗證 lock 呼叫順序）
   it("takes advisory lock before counting on create", async () => {
     (prisma.streamerSettingTemplate.create as jest.Mock).mockResolvedValue({
@@ -398,7 +398,7 @@ describe("TemplateService", () => {
     );
   });
 
-  // 第 6 輪審查 FB：刪帳後 create 被資格檢查擋下，不寫入匿名列
+  // 刪帳後 create 被資格檢查擋下，不寫入匿名列
   it("rejects create when streamer no longer eligible", async () => {
     (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
 

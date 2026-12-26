@@ -1,4 +1,4 @@
-// 第 6 輪審查 YC：locale callback 導向 canonical callback，query 須原樣保留，
+// locale callback 導向 canonical callback，query 須原樣保留，
 // 且回應帶 no-store（字面量斷言鎖 wire 值，不 import 共用常數）。
 jest.mock("next/server", () => ({
   NextResponse: {

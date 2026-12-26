@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 ZP（DOC-4）：500 handler 專屬形狀真回應驗證。
+ * 500 handler 專屬形狀真回應驗證。
  *
  * 全域層 Error 形狀已由 openapi-internal-error-scan.test.ts 全掃
  * 86 操作；本檔逐一觸發 handler 層形狀：admin 12 操作 success
@@ -253,7 +253,7 @@ describe("admin 12 操作 handler 500 envelope 符合 AdminInternalError（ZP）
     expectResponseMatchesSchema(doc, "get", "/api/health/detailed", 500, res.body);
   });
 
-  // ZW：distributed 查詢失敗回已文件化的 InternalError 形狀
+  // distributed 查詢失敗回已文件化的 InternalError 形狀
   // （不再以空陣列假裝沒有實例/鎖）；成功形狀一併驗 schema
   it("health/distributed 查詢失敗回 InternalError 形狀且符合 schema（ZW）", async () => {
     const { distributedCoordinator } = loadModule<

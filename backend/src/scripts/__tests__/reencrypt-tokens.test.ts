@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WF（SEC-6）：重加密腳本核心邏輯測試（in-memory client）。
+ * 重加密腳本核心邏輯測試（in-memory client）。
  */
 import { decryptToken, encryptToken, isEncryptedWithCurrentKey } from "../../utils/crypto.utils";
 import {

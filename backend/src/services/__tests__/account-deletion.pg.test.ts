@@ -1,5 +1,5 @@
 /**
- * 帳號刪除 raw SQL 的真 PostgreSQL 整合測試（第 6 輪審查 ADV，rescore-2 #39）。
+ * 帳號刪除 raw SQL 的真 PostgreSQL 整合測試。
  *
  * viewer-summary-privacy.pg.test.ts 已涵蓋大部分匿名化斷言；本檔補
  * 它抓不到的：token 三種歸屬列（OR 改 AND）、無 streamer 分支、

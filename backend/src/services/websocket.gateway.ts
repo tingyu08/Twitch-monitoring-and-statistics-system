@@ -26,7 +26,7 @@ import type {
   StreamRaidPayload,
 } from "../types/socket-events";
 
-// ADS（rescore-2 #79）：gateway 套用 socket-events 契約型別。
+// gateway 套用 socket-events 契約型別。
 // 發送端（job/EventSub）帶的 startedAt 是 Date | null，wire 契約是
 // string | null；正規化集中在 gateway 出口，發送端不必各自轉換，
 // Invalid Date 轉 null 不 throw（toISOString 會 throw 並被整批 catch
@@ -68,7 +68,7 @@ const MAX_CHANNEL_ROOMS_PER_SOCKET = 50;
 const MAX_SOCKETS_PER_VIEWER = 10;
 const MAX_HANDSHAKES_PER_VIEWER_PER_MINUTE = 30;
 
-// 第 6 輪審查 VR（SEC-7）：上面的上限都在 token 驗證後才生效，匿名
+// 上面的上限都在 token 驗證後才生效，匿名
 // 底層連線（engine.io handshake）沒有 IP 上限，可大量開連線耗資源。
 // allowRequest 只在新 handshake（無 sid）觸發，以 IP 限流；額度刻意
 // 寬鬆（同 NAT 多人多分頁 + 部署後重連風暴都不該被擋），只擋灌爆。
@@ -167,7 +167,7 @@ export class WebSocketGateway {
     "Socket handshake auth failed"
   );
   private readonly handshakeStore = createRateLimitStore("rl:ws:handshake:");
-  // VR（SEC-7）：匿名 handshake 的 IP 限流，沿用既有限流 store
+  // 匿名 handshake 的 IP 限流，沿用既有限流 store
   // （Redis 就緒時跨實例計數，故障退回記憶體）。
   private readonly handshakeIpStore = createRateLimitStore("rl:ws:handshake-ip:");
   private readonly warnRevalidationFailed = createThrottledWarn(
@@ -184,7 +184,7 @@ export class WebSocketGateway {
   private registerAuthMiddleware(): void {
     if (!this.io) return;
     this.handshakeStore.init({ windowMs: 60_000 } as never);
-    // XJ：io.use callback 型別為 void，async 直接傳入是 misused-promise；
+    // io.use callback 型別為 void，async 直接傳入是 misused-promise；
     // 抽 authenticateSocket void 呼叫，內部 try/catch 全接、錯誤走 next。
     this.io.use((socket, next) => {
       void this.authenticateSocket(socket, next);
@@ -228,7 +228,7 @@ export class WebSocketGateway {
     }
   }
 
-  // VR（SEC-7）：engine.io allowRequest，token 驗證前的匿名連線先過
+  // engine.io allowRequest，token 驗證前的匿名連線先過
   // IP 限流。store 故障時放行（fail open）：限流是縱深防禦，不可讓
   // Redis/計數故障擋下正常連線，後面還有 token 與 viewer 上限把關。
   private allowHandshakeRequest = (
@@ -263,7 +263,7 @@ export class WebSocketGateway {
         pingTimeout: 60000,
         pingInterval: 25000,
         maxHttpBufferSize: MAX_HTTP_BUFFER_SIZE,
-        // VR（SEC-7）：半開連線逾時縮短 + 匿名 handshake IP 限流
+        // 半開連線逾時縮短 + 匿名 handshake IP 限流
         connectTimeout: SOCKET_CONNECT_TIMEOUT_MS,
         allowRequest: this.allowHandshakeRequest,
       }
@@ -335,7 +335,7 @@ export class WebSocketGateway {
     // 不再接受 client 傳來的 viewerId。
     const viewerId = socket.data.viewerId;
     if (viewerId) {
-      // XJ：socket.io join/leave 回 Promise（redis adapter 同步加房間、
+      // socket.io join/leave 回 Promise（redis adapter 同步加房間、
       // Promise 僅供 ack），失敗無處可回報，void 標明不等待。
       void socket.join(`viewer:${viewerId}`);
       // handshake 可能合併到登出前開始的 snapshot fill，
@@ -343,7 +343,7 @@ export class WebSocketGateway {
       // tokenVersion 再驗一次；登出若在 revalidate 後才發生，socket 已在
       // room 內，會被 disconnectViewerSockets 抓到。DB 出錯 fail closed。
       const tokenVersion = socket.data.tokenVersion;
-      // AAA：複查加 SHORT 逾時——舊版查詢卡住時 socket 一直留在
+      // 複查加 SHORT 逾時——舊版查詢卡住時 socket 一直留在
       // viewer 房間，註解說 fail closed 實際 fail open；逾時 throw
       // 走既有 catch 斷線。不用 LONG：前端連線穩定 15 秒重置退避，
       // 30 秒才踢會造成反覆快速重連。
@@ -368,7 +368,7 @@ export class WebSocketGateway {
     let roomLimitRejected = 0;
 
     // P1 Memory: Join channel-specific rooms for targeted broadcasting
-    // ADS：契約宣告 string，但 client 輸入不可信，維持 unknown + parseChannelId。
+    // 契約宣告 string，但 client 輸入不可信，維持 unknown + parseChannelId。
     socket.on("join-channel", (payload: unknown) => {
       const channelId = parseChannelId(payload);
       if (!channelId) {
@@ -477,7 +477,7 @@ export class WebSocketGateway {
   private enqueueChannelUpdate(channelData: ChannelUpdatePayload): void {
     const key = channelData.channelId || channelData.twitchChannelId;
     if (!key) {
-      // ADS：舊版無 ID 時走 generic emit 全域廣播給所有連線；
+      // 舊版無 ID 時走 generic emit 全域廣播給所有連線；
       // channel.update 是頻道狀態，沒有房間就沒有合法收件人，直接丟棄。
       logger.debug("WebSocket", "channel.update 無 channelId/twitchChannelId，丟棄不廣播");
       return;
@@ -554,7 +554,7 @@ export class WebSocketGateway {
     this.io.to(`channel:${data.channelId}`).emit("stream.raid", data);
   }
 
-  // ADS（rescore-2 #79）：generic emit(event: string, data: unknown) 已刪除。
+  // generic emit(event: string, data: unknown) 已刪除。
   // 它繞過契約、且允許把 viewer 專屬事件（如 stats-update）全域廣播；
   // 所有事件改走上方具名方法，型別由 socket-events 契約鎖定。
 

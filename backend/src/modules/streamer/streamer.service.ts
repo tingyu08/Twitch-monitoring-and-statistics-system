@@ -1,5 +1,5 @@
 /**
- * streamer 服務 facade（ADZ，rescore-2 #1 拆分）：實作已依職責拆到同目錄
+ * streamer 服務 facade：實作已依職責拆到同目錄
  * 模組，本檔 re-export 公開 API 與型別，呼叫端零修改；內部模組不得
  * import 本檔（避免循環），streamer-stats.service 等呼叫端繼續 import
  * 本檔（測試 mock 的也是本檔，改走子模組會繞過 mock）。

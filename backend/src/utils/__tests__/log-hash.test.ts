@@ -2,7 +2,7 @@ import { createHash } from "crypto";
 
 import { hashLogId, redactCacheKeyForLog } from "../log-hash";
 
-// 第 6 輪審查 DP：使用者識別碼要以短 hash 進 log，不留明文。
+// 使用者識別碼要以短 hash 進 log，不留明文。
 describe("hashLogId", () => {
   it("returns a short stable hash that does not contain the raw id", () => {
     const hashed = hashLogId("123456789");
@@ -28,7 +28,7 @@ describe("hashLogId", () => {
   });
 });
 
-// 第 6 輪審查 DW G1：cache key/tag 進 log 只留前綴類別，id 片段 hash
+// DW G1：cache key/tag 進 log 只留前綴類別，id 片段 hash
 describe("redactCacheKeyForLog", () => {
   it("keeps only the category prefix and hashes viewer/channel id segments", () => {
     const redacted = redactCacheKeyForLog("viewer:v-123456:channel:c-987654:stats:7d");

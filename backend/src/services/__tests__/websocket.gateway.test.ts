@@ -70,7 +70,7 @@ describe("WebSocketGateway", () => {
     const gateway = new WebSocketGateway();
     (gateway as any).io = { to };
 
-    // ADS（#79）：startedAt 以 Date 傳入、出口正規化為 ISO 字串
+    // startedAt 以 Date 傳入、出口正規化為 ISO 字串
     gateway.broadcastStreamStatus("stream.online", {
       channelId: "ch-1",
       channelName: "demo",
@@ -139,7 +139,7 @@ describe("WebSocketGateway", () => {
     const gateway = new WebSocketGateway();
     (gateway as any).io = { to };
 
-    // 第 6 輪審查 CX：即使呼叫端夾帶 message 也不得被廣播
+    // 即使呼叫端夾帶 message 也不得被廣播
     gateway.broadcastChatHeat({
       channelId: "ch-1",
       channelName: "demo",
@@ -205,7 +205,7 @@ describe("WebSocketGateway", () => {
 
     expect(to).toHaveBeenCalledWith("viewer:v-1");
     expect(emit).toHaveBeenCalledWith("stats-update", { channelId: "ch-2", messageCountDelta: 3 });
-    // ADS（#79）：generic emit 已刪除，不得再有全域廣播入口
+    // generic emit 已刪除，不得再有全域廣播入口
     expect((gateway as unknown as { emit?: unknown }).emit).toBeUndefined();
   });
 
@@ -530,7 +530,7 @@ describe("WebSocketGateway", () => {
     const gateway = new WebSocketGateway();
 
     (gateway as any).handleConnection(socket);
-    // AAA：複查包 withTimeout 後多一層 Promise.race microtask
+    // 複查包 withTimeout 後多一層 Promise.race microtask
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -539,7 +539,7 @@ describe("WebSocketGateway", () => {
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 
-  // AAA：複查卡死 SHORT 逾時後斷線（舊版 socket 留在 viewer
+  // 複查卡死 SHORT 逾時後斷線（舊版 socket 留在 viewer
   // 房間 fail open）
   it("disconnects socket when DB tokenVersion revalidation hangs past SHORT", async () => {
     jest.useFakeTimers();
@@ -568,7 +568,7 @@ describe("WebSocketGateway", () => {
     }
   });
 
-  // 第 6 輪審查 CG N1：channelId 只收 1..64 字元英數與 -_，不合格忽略且 log 不帶原始值。
+  // channelId 只收 1..64 字元英數與 -_，不合格忽略且 log 不帶原始值。
   it("ignores invalid join/leave-channel payloads without logging the raw value", () => {
     const handlers: Record<string, (...args: unknown[]) => void> = {};
     const socket = {
@@ -628,7 +628,7 @@ describe("WebSocketGateway", () => {
     expect(socket.leave).toHaveBeenCalledWith(`channel:${uuid}`);
   });
 
-  // 第 6 輪審查 CQ：超過房間上限的 join 每條 socket 只 WARN 一次，斷線時 debug 帶出總數。
+  // 超過房間上限的 join 每條 socket 只 WARN 一次，斷線時 debug 帶出總數。
   it("warns only once per socket when join-channel exceeds the room limit", () => {
     const handlers: Record<string, (...args: unknown[]) => void> = {};
     const rooms = new Set<string>();
@@ -687,7 +687,7 @@ describe("WebSocketGateway", () => {
     server.close();
   });
 
-  // 第 6 輪審查 VH：handshake 同時連線與次數上限，檢查在查 DB 之前
+  // handshake 同時連線與次數上限，檢查在查 DB 之前
   describe("handshake limits (VH)", () => {
     function setupGateway(rooms = new Map<string, Set<string>>()) {
       const gateway = new WebSocketGateway();
@@ -701,7 +701,7 @@ describe("WebSocketGateway", () => {
       (gateway as any).registerAuthMiddleware();
       const run = async () => {
         const socket = { handshake: { auth: { token: "t" } }, data: {} as Record<string, unknown> };
-        // XJ：io.use 現在是 void wrapper（authenticateSocket 內部 async），
+        // io.use 現在是 void wrapper（authenticateSocket 內部 async），
         // 等 next 被呼叫才算完成，不能再 await middleware 本身。
         const error = await new Promise<Error | undefined>((resolve) => {
           middleware!(socket, (err?: Error) => resolve(err));

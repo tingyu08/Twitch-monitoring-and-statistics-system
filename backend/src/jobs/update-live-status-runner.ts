@@ -54,7 +54,7 @@ let slowPollIndex = 0;
  */
 export function startUpdateLiveStatusJob(): ScheduledTask {
   return cron.schedule(UPDATE_LIVE_STATUS_CRON, async () => {
-    // AEM（rescore-2 #5）：最後一份 inline 抖動改共用 awaitCronJitter
+    // 最後一份 inline 抖動改共用 awaitCronJitter
     await awaitCronJitter(CRON_JITTER_MAX_MS);
     await updateLiveStatusFn();
   });
@@ -71,7 +71,7 @@ async function processLiveStatusBatch(
 ): Promise<void> {
   const twitchIds = batch.map((c) => c.twitchChannelId);
   try {
-    // XP：觀察時間戳取請求前時刻，請求期間凍結不可把舊資料標成新觀察
+    // 觀察時間戳取請求前時刻，請求期間凍結不可把舊資料標成新觀察
     const fetchedAtMs = Date.now();
     const streams = await twurpleHelixService.getStreamsByUserIdsStrict(twitchIds);
     const streamMap = new Map(streams.map((stream) => [stream.userId, stream]));
@@ -168,15 +168,15 @@ export async function updateLiveStatusFn() {
   const startTime = Date.now();
   logger.debug("Jobs", "🔄 開始執行直播狀態更新任務...");
 
-  // 熔斷略過在 try 外：不記成功也不記失敗（XG：重啟抑制看 startedAt，不受略過影響）
+  // 熔斷略過在 try 外：不記成功也不記失敗（重啟抑制看 startedAt，不受略過影響）
   if (shouldSkipForCircuitBreaker(JOB_CIRCUIT_BREAKER_NAME)) {
     logger.warn("Jobs", "直播狀態更新任務暫停中（circuit breaker），跳過本輪");
     isRunning = false;
     return;
   }
 
-  // WV（ERR-2）：state/processedCount 提到 try 外，外層 catch 也能記錄。
-  // WZ：state 直接以零值初始化（原 null 只在下方賦值前拋錯時出現，
+  // state/processedCount 提到 try 外，外層 catch 也能記錄。
+  // state 直接以零值初始化（原 null 只在下方賦值前拋錯時出現，
   // 此時 processedCount 必為 0，catch 計算結果與零值 state 相同），
   // catch 不再需要 null 分支。
   const state: LiveStatusRunState = {
@@ -195,7 +195,7 @@ export async function updateLiveStatusFn() {
     lastError: undefined,
   };
   let processedCount = 0;
-  // YR：看門狗 log 用的目前階段；failedCount 公式共用三處
+  // 看門狗 log 用的目前階段；failedCount 公式共用三處
   // （看門狗/正常結尾/catch），closure 讀當下值。
   let stage = "初始化";
   const computeFailedCount = () =>
@@ -227,7 +227,7 @@ export async function updateLiveStatusFn() {
     // 才檢查 isConnectionReady，等於 DB 明明通了還跳過本輪；且失敗時
     // 自己重試一次預熱——job 每分鐘跑一次，恢復最多約 1 分鐘，不用等
     // keep-alive 的 5 分鐘。預熱成功也會順便啟動 keep-alive。
-    // YR/YZ：warmupConnection 內 ping 與 checkSessionTimeZone 都
+    // warmupConnection 內 ping 與 checkSessionTimeZone 都
     // 已有逾時（YZ 在 prisma.ts 源頭包 5 秒），外層 withTimeout
     // 保留作防禦（共用 warmupPromise、未來 warmup 內部新增 await
     // 未加逾時時整輪不跟著卡）。
@@ -241,7 +241,7 @@ export async function updateLiveStatusFn() {
       ))
     ) {
       logger.warn("Jobs", "資料庫連線尚未就緒且預熱失敗，跳過本輪直播狀態更新");
-      // WV（ERR-2）：整輪沒跑記 failure，不可停在舊 success。
+      // 整輪沒跑記 failure，不可停在舊 success。
       recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
         succeeded: 0,
         failed: 1,
@@ -255,7 +255,7 @@ export async function updateLiveStatusFn() {
 
     if (scannedCount === 0) {
       logger.warn("Jobs", "⚠️ 找不到受監控的頻道（isMonitored=true），請檢查頻道是否正確同步");
-      // WV（ERR-2）：空清單記 0/0 success（比照 channel-stats-sync），
+      // 空清單記 0/0 success（比照 channel-stats-sync），
       // 否則新部署永遠 partial、也清不掉上一輪 failure。
       recordJobRun(JOB_CIRCUIT_BREAKER_NAME, { succeeded: 0, failed: 0 });
       return;
@@ -327,19 +327,19 @@ export async function updateLiveStatusFn() {
 
     // 以前只在「live 頻道 metadata 變動（含 viewerCount）」時每批清一次，
     // 下播反而不清。改為開播/下播/標題/遊戲變動才清，整輪只清一次。
-    // AEK：清的是全站直播快照 tag，清單本體快取不受影響。
+    // 清的是全站直播快照 tag，清單本體快取不受影響。
     stage = "清追蹤列表快取";
     await invalidateFollowedChannelsListIfDirty(state);
 
     if (processedCount === 0) {
-      // WV（ERR-2）：慢速輪詢未命中不記錄，否則每分鐘 0/0 success
+      // 慢速輪詢未命中不記錄，否則每分鐘 0/0 success
       // 會掩蓋上一輪 failure（比照不記 circuit success）。
       logger.debug("Jobs", "本輪慢速輪詢未命中任何頻道，略過更新");
       return;
     }
 
     logRunSummary(state, processedCount, startTime);
-    // WV（ERR-2）：succeeded 以 processed 扣掉寫入失敗/整批跳過/
+    // succeeded 以 processed 扣掉寫入失敗/整批跳過/
     // 記憶體 break 未寫入者；記憶體跳過算 skipped 降 partial。
     const failedCount = computeFailedCount();
     recordJobRun(JOB_CIRCUIT_BREAKER_NAME, {
@@ -359,12 +359,12 @@ export async function updateLiveStatusFn() {
       error,
     });
     recordJobFailure(JOB_CIRCUIT_BREAKER_NAME, error);
-    // XE：第 1 頁僅遊戲變動設 dirty、第 2 頁查詢失敗時整輪尾清除被
+    // 第 1 頁僅遊戲變動設 dirty、第 2 頁查詢失敗時整輪尾清除被
     // 跳過，列表舊到 TTL；失敗路徑在記錄後仍清（先記錄讓 health/
     // 熔斷狀態即時正確，清除失敗只 warn 不掩蓋原錯誤）。
     await invalidateFollowedChannelsListIfDirty(state);
   } finally {
-    // YR：清看門狗（所有 return 路徑都經 finally）；確保解鎖
+    // 清看門狗（所有 return 路徑都經 finally）；確保解鎖
     clearTimeout(stuckHandle);
     isRunning = false;
   }

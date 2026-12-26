@@ -10,7 +10,7 @@ import type { Request, Response, NextFunction } from "express";
  * 適用於：game-stats, viewer-trends 等變化較慢的資料
  */
 /**
- * 第 6 輪審查 IK：錯誤回應不可帶 public 快取標頭，否則瀏覽器/CDN
+ * 錯誤回應不可帶 public 快取標頭，否則瀏覽器/CDN
  * 會把 404/500 存下來，前端重試數分鐘內無效。包一層 res.json，
  * statusCode >= 400 時改設 no-store。
  */
@@ -34,7 +34,7 @@ export function staticDataCache(_req: Request, res: Response, next: NextFunction
 /**
  * 為動態資料設置短時間快取（10 秒）
  * 適用於：公開的即時統計（例如 stream-hourly）。
- * 注意：public 允許共享快取保存，絕不可用在需要登入的個人資料端點（第 4 輪審查 W）。
+ * 注意：public 允許共享快取保存，絕不可用在需要登入的個人資料端點。
  */
 export function dynamicCache(_req: Request, res: Response, next: NextFunction) {
   res.setHeader("Cache-Control", "public, max-age=10, must-revalidate");

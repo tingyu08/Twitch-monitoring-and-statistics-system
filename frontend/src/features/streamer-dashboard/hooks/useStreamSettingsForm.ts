@@ -39,7 +39,7 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
   const [tagInput, setTagInput] = useState("");
   const [gameQuery, setGameQuery] = useState("");
 
-  // 第 6 輪審查 VQ（ARC-6）：設定改 useQuery。staleTime 0 +
+  // 設定改 useQuery。staleTime 0 +
   // enabled=isOpen：每次打開都重抓（遷移前行為），retry:false 失敗
   // 直接顯示錯誤不自動重試。
   const settingsQuery = useQuery({
@@ -54,7 +54,7 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
 
   const settings = settingsQuery.data ?? null;
   const loading = settingsQuery.isPending || settingsQuery.isFetching;
-  // VV（ERR-4）：授權失效顯示重新登入提示，其餘改依 code/status
+  // 授權失效顯示重新登入提示，其餘改依 code/status
   // 在地化（原顯示「Error <status>: <statusText>」或英文 err.message）。
   const apiErrorMessage = useApiErrorMessage();
   const error = settingsQuery.isError
@@ -131,7 +131,7 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
   // 頻道現值覆蓋，卻已跳「已套用」提示，儲存送出的是原設定）。
   const applyTemplate = (template: Template): boolean => {
     if (loading) return false;
-    // WE/TYP-2：舊模板 title 可為 null，語意是「未指定標題」，
+    // 舊模板 title 可為 null，語意是「未指定標題」，
     // 保留目前標題不覆寫（設成 "" 會觸發空白標題停用儲存，
     // 設成 null 會讓下面 title.trim() 丟錯）。
     if (template.title) {
@@ -178,7 +178,7 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
         toast.error(t("reauthRequired"));
         return;
       }
-      // AET（#71）：Twitch 上游失敗/限流顯示專屬文案，其餘維持 saveError。
+      // Twitch 上游失敗/限流顯示專屬文案，其餘維持 saveError。
       const code = (mutationError as { code?: unknown } | null)?.code;
       if (code === "TWITCH_UPSTREAM_UNAVAILABLE" || code === "TWITCH_RATE_LIMITED") {
         toast.error(apiErrorMessage(mutationError));

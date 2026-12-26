@@ -1,7 +1,7 @@
 import { createThrottledWarn, type ThrottledWarn } from "./throttled-warn";
 
 /**
- * 第 6 輪審查 ABA（AAV 殘餘）：前端 next/image 白名單
+ * 前端 next/image 白名單
  * （frontend/image-hosts.js）只鎖已知樣本，Twitch 日後換圖片 host 時
  * 縮圖/頭像會被 optimizer 擋下靜默壞圖。後端在圖片 URL 攝入點
  * （helix 使用者映射、登入 profile_image_url、videos/clips 同步、

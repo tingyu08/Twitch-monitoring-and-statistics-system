@@ -1,5 +1,5 @@
 /**
- * Revenue Export Service（WG / ARC-1）
+ * Revenue Export Service
  * CSV 匯出的資料查詢，自 revenue.controller 移出。查詢原樣保留
  * （cheer_events 原始表即時聚合＋訂閱快照分批、無快取、全部讀完
  * 才回傳），不改走 getBitsStats/getSubscriptionStats：那會引入
@@ -29,7 +29,7 @@ export interface RevenueCsvExportData {
   subsByDate: Map<string, RevenueCsvSubscriptionRow[]>;
 }
 
-// ZM：同 streamer 同起始日 in-flight 去重（比照 syncInFlight）。
+// 同 streamer 同起始日 in-flight 去重（比照 syncInFlight）。
 // controller 外層 25 秒逾時不取消底層查詢；無去重時穩定超過
 // 25 秒的匯出每次重試都從零開始、永遠 504，且被放棄的查詢
 // 疊加佔連線池（匯出限流 10 次/15 分、池 max 10）。併入同一
@@ -126,7 +126,7 @@ async function loadRevenueCsvExportData(
 }
 
 /**
- * CSV 版面（AEP #55：自 revenue.controller 移入）。訂閱與 bits 的日期
+ * CSV 版面（自 revenue.controller 移入）。訂閱與 bits 的日期
  * 合併後按日期排序（以前只有 bits 的日期被接在檔案最後，沒有排序）；
  * 回傳含 BOM 的完整字串，controller 一次 write，bytes 逐字不變。
  */
@@ -155,7 +155,7 @@ export function buildRevenueCsv(data: RevenueCsvExportData): string {
 }
 
 /**
- * PDF 版面（AEP #55：自 revenue.controller 移入，逐字搬移不改版面）。
+ * PDF 版面（自 revenue.controller 移入，逐字搬移不改版面）。
  * controller 只負責 headers、建 doc、pipe 與錯誤清理。
  */
 export function renderRevenuePdf(

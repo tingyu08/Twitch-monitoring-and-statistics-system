@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
-// RK：v2 預設匯出不認 v1 props，legacy 才相容 isDraggable 等
+// v2 預設匯出不認 v1 props，legacy 才相容 isDraggable 等
 import GridLayout from "react-grid-layout/legacy";
 import debounce from "lodash.debounce";
 import { LifetimeStatsResponse } from "@/lib/api/lifetime-stats";
@@ -27,7 +27,7 @@ import { AvgSessionCard } from "./cards/AvgSessionCard";
 import "react-grid-layout/css/styles.css";
 import "react-resizable/css/styles.css";
 
-// ABN：與後端存/讀的九欄佈局同形，直接別名 openapi 產生型別。
+// 與後端存/讀的九欄佈局同形，直接別名 openapi 產生型別。
 // RGL per-item 的 static/isDraggable/isResizable 從未寫入（normalize
 // 剝除、後端存讀剝除），拖曳/縮放由 grid-level props 控制，不再宣告。
 type DashboardGridItem = DashboardLayoutItem;
@@ -81,7 +81,7 @@ function isSameLayout(prevLayout: DashboardGridItem[], nextLayout: DashboardGrid
 }
 
 /**
- * 第 6 輪審查 VA：手機（<768px）改單欄堆疊。桌機 12 欄版面在 360px
+ * 手機（<768px）改單欄堆疊。桌機 12 欄版面在 360px
  * 寬容器下 w:3 卡片只剩約 64px，內容無法閱讀。依桌機 y、x 順序排，
  * 高度沿用，拿掉 minW/maxW 避免單欄被撐爆。
  */
@@ -155,7 +155,7 @@ const GridLayoutAny = GridLayout as unknown as React.ComponentType<{
   children: React.ReactNode;
 }>;
 
-// AAY：由 FootprintDashboard 抽出（行為不變）。以 id 找容器元素，
+// 由 FootprintDashboard 抽出（行為不變）。以 id 找容器元素，
 // id 由主元件 JSX 的 dashboard-container 提供，兩處須同步。
 function useDashboardViewport(): ViewportState {
   const [viewport, setViewport] = useState<ViewportState>({
@@ -208,7 +208,7 @@ function useDashboardViewport(): ViewportState {
   return viewport;
 }
 
-// AAY：由 FootprintDashboard 抽出（JSX 逐字搬移，視覺不變）。
+// 由 FootprintDashboard 抽出（JSX 逐字搬移，視覺不變）。
 function FootprintHeader({ channelLabel, onReset }: { channelLabel: string; onReset: () => void }) {
   const t = useTranslations();
   return (
@@ -247,12 +247,12 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
     () =>
       debounce(async (newLayout: DashboardGridItem[]) => {
         try {
-          // ABJ：欄位已由 handleLayoutChange 的 normalizeLayoutItems 正規化
+          // 欄位已由 handleLayoutChange 的 normalizeLayoutItems 正規化
           // （只留九欄位），不再重複 map 清理
           await saveDashboardLayout(channelId, newLayout);
         } catch (err) {
           console.error("Failed to save layout", err);
-          // VK（ERR-6）：只有 console 使用者看不到，補 toast；
+          // 只有 console 使用者看不到，補 toast；
           // 固定 id 讓 sonner 合併連續失敗，不洗版
           toast.error(t("footprint.saveLayoutError"), { id: "footprint-save-error" });
         }
@@ -263,7 +263,7 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
   // Cancel debounce on unmount
   useEffect(() => {
     return () => {
-      // RK：卸載時 flush 待送存檔，不遺失拖曳調整
+      // 卸載時 flush 待送存檔，不遺失拖曳調整
       void saveLayout.flush();
     };
   }, [saveLayout]);
@@ -273,7 +273,7 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
 
   const handleLayoutChange = useCallback(
     (newLayout: unknown) => {
-      // VA：手機單欄是衍生版面，不可寫回 state 或存檔覆蓋桌機佈局
+      // 手機單欄是衍生版面，不可寫回 state 或存檔覆蓋桌機佈局
       if (isMobile || !Array.isArray(newLayout)) {
         return;
       }
@@ -297,14 +297,14 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
   const handleReset = async () => {
     if (confirm(t("footprint.confirmReset"))) {
       try {
-        // RJ/RK：先等已送出/待送存檔完成再 DELETE，避免舊版面存回
+        // 先等已送出/待送存檔完成再 DELETE，避免舊版面存回
         await saveLayout.flush();
         saveLayout.cancel();
         await resetDashboardLayout(channelId);
         setLayout(DEFAULT_LAYOUT);
       } catch (err) {
         console.error("Failed to reset layout", err);
-        // VK（ERR-6）：重置失敗補 toast，不要讓使用者以為已重置
+        // 重置失敗補 toast，不要讓使用者以為已重置
         toast.error(t("footprint.resetLayoutError"));
       }
     }

@@ -1,6 +1,6 @@
 /**
  * Tests for ChannelStatsSyncJob
- * Covers: isRunning guard, empty channels, syncChannelStats（AEQ #57：daily 彙總已停寫）
+ * Covers: isRunning guard, empty channels, syncChannelStats（daily 彙總已停寫）
  */
 
 import { ChannelStatsSyncJob } from "../channel-stats-sync.job";
@@ -198,7 +198,7 @@ describe("ChannelStatsSyncJob", () => {
 
       const result = await job.execute();
 
-      // VU（ERR-2）：查無帳號不算 synced（以前假成功）也不算 failed，另列 notFound
+      // 查無帳號不算 synced（以前假成功）也不算 failed，另列 notFound
       expect(result.synced).toBe(0);
       expect(result.failed).toBe(0);
       expect(result.notFound).toBe(1);
@@ -282,7 +282,7 @@ describe("ChannelStatsSyncJob", () => {
       expect(result.synced).toBe(1);
     });
 
-    // 第 6 輪審查 VC：只改 login 時也要清清單/頻道快取，否則舊帳號名殘留至 TTL
+    // 只改 login 時也要清清單/頻道快取，否則舊帳號名殘留至 TTL
     it("invalidates viewer-channels and channel cache tags after rename", async () => {
       (prisma.channel.findMany as jest.Mock).mockResolvedValue([
         makeChannel({ id: "ch1", channelName: "old-name", twitchChannelId: "twitch-1" }),
@@ -313,7 +313,7 @@ describe("ChannelStatsSyncJob", () => {
       expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 CK：改名後釋放舊名稱的聊天監聽名額
+    // 改名後釋放舊名稱的聊天監聽名額
     it("stops listening on the old channel name after rename", async () => {
       (prisma.channel.findMany as jest.Mock).mockResolvedValue([
         makeChannel({ id: "ch1", channelName: "old-name", twitchChannelId: "twitch-1" }),

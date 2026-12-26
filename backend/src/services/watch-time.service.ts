@@ -143,7 +143,7 @@ interface MessageSegment {
 }
 
 /**
- * WH（PERF-8）：把 DB 端分好的段（相鄰間隔 >10 分鐘切段）餵進逐則累加器。
+ * 把 DB 端分好的段（相鄰間隔 >10 分鐘切段）餵進逐則累加器。
  * 首則走 accumulateWatchTime（切段、10-15 分鐘重疊修正、session/day clamp
  * 全沿用），再把 lastMessage/lastSession 換成末則——段內訊息在逐則版只改
  * 這兩個欄位且只取決於末則，故與逐則累加等價。不可把末則也餵進
@@ -192,7 +192,7 @@ function finalizeAccumulator(
 }
 
 /**
- * XH（QUA-6 豁免拆分）：以下三個 helper 由 updateViewerWatchTime 的
+ * 以下三個 helper 由 updateViewerWatchTime 的
  * tx 箭頭函式逐字搬出（SQL、參數順序、await 順序不變），鎖與資格、
  * 待辦 DELETE、提早 return 仍留在原處。呼叫順序由測試 XH 順序護欄鎖住。
  */
@@ -253,7 +253,7 @@ async function loadMessageSegments(params: {
   dayEnd: Date;
 }): Promise<MessageSegment[]> {
   const { tx, viewerId, channelId, dayStart, dayEnd } = params;
-  // WH（PERF-8）：分段在 DB 端用 window function 算（gaps-and-islands），
+  // 分段在 DB 端用 window function 算（gaps-and-islands），
   // 只回每段首末則與則數。以前 findMany 拉當天全部留言 timestamp 回 JS
   // 逐則累加，沒裝 extension 的活躍觀眾每 60 秒重讀整天留言（一天累計
   // O(n^2) 筆傳輸與物件配置）；段間隔 >10 分鐘，一天最多 144 段。
@@ -345,7 +345,7 @@ async function upsertDailyAndSyncTotals(params: {
   // 提早 return，不必再查 source）：
   // - 下修（SX）：無清除標記且新秒數較低時，以 daily 總和精確
   //   覆寫，lifetime/summary 跟著降。
-  // - 其餘（WN，ARC-11 方案 C-1）：無條件只升不降同步。以前上修
+  // - 其餘：無條件只升不降同步。以前上修
   //   不同步，足跡/徽章（只讀 lifetime）要等每日 job、與列表
   //   （三者 GREATEST）差約一天。只升不降不牴觸 UL 決策 §5-2
   //   （歷史總數下降只走 C-2 受控全量重算）；無條件而非只在上修
@@ -403,7 +403,7 @@ async function upsertDailyAndSyncTotals(params: {
  *   - `false` (預設): 跳過重算
  *   - `true`: 從訊息重新計算並覆蓋當日資料
  * @returns 成功（含合法略過：不允許覆寫 / 當天無訊息 / viewer 不符資格）
- *   回 true；非暫時性 DB 錯誤回 false，暫時性錯誤往上拋（VB，呼叫端
+ *   回 true；非暫時性 DB 錯誤回 false，暫時性錯誤往上拋（呼叫端
  *   不消耗次數上限）。以前錯誤在這裡被吞掉回 void，呼叫端的 failed 計數永遠是 0。
  */
 export async function updateViewerWatchTime(
@@ -447,7 +447,7 @@ export async function updateViewerWatchTime(
           )
         FOR SHARE
       `);
-        // WN（ARC-11，方案 C-3）：重算待辦在同 tx 刪除。位置關鍵：
+        // 重算待辦在同 tx 刪除。位置關鍵：
         // 必須在 FOR SHARE 之後（刪帳 tx 先 UPDATE viewers 再刪待辦，
         // 放前面會互等死鎖），且在所有提早 return 之前（不合資格、
         // extension 日、無訊息都不會再重算，留著會被補撈無限重排）。

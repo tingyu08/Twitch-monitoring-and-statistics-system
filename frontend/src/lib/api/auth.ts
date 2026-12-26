@@ -2,7 +2,7 @@ import { httpClient } from "./httpClient";
 import type { components } from "./openapi-types";
 
 /**
- * WU（TEST-7/TYP-2 殘餘）：型別改由 openapi.yaml 產生（見 streamer.ts
+ * 型別改由 openapi.yaml 產生（見 streamer.ts
  * 慣例）。/api/auth/me 是單一形狀 AuthMeResponse：登入 JWT 一律 role
  * streamer 且同時帶 streamerId/viewerId，原 StreamerInfo/ViewerInfo
  * oneOf 不成立。twitchUserId/displayName 為 JWTPayload 必填；
@@ -17,8 +17,8 @@ export type StreamerInfo = UserInfo & { role: "streamer" };
 export type ViewerInfo = UserInfo & { viewerId: string };
 
 /**
- * WJ（TYP-4）：/api/auth/me 回應的手寫型別守衛（frontend 無 zod）。
- * 只驗 UI 依賴的欄位、允許額外欄位。WU：合約上 twitchUserId/
+ * /api/auth/me 回應的手寫型別守衛（frontend 無 zod）。
+ * 只驗 UI 依賴的欄位、允許額外欄位。合約上 twitchUserId/
  * displayName 必填，但守衛刻意放寬、不隨產生型別收緊——守衛失敗
  * 會被 AuthContext 當登出，舊快取/e2e mock 缺欄不該把合法 session
  * 判成形狀不符；故欄位存在才驗型別，必填只有 role 與
@@ -58,7 +58,7 @@ export function extractUser(data: unknown): UserInfo | null {
   return null;
 }
 
-// 第 6 輪審查 AV：登出狀態必須在 BMAD_LOGOUT 送出前同步生效，不能等 React
+// 登出狀態必須在 BMAD_LOGOUT 送出前同步生效，不能等 React
 // commit 後才靠 userIdRef 擋。epoch 擋登出前開始的非同步工作，loggedOut
 // 擋登出後、commit 前才開始的工作；getMe 成功且期間沒有再登出時才解除。
 let authEpoch = 0;
@@ -98,11 +98,11 @@ export async function getMe(): Promise<UserInfo> {
     } catch {
       // 如果登出失敗，保持標誌，繼續視為未登入
     }
-    // AET（#70）：帶 code 供流程判斷，文案只呈現。
+    // 帶 code 供流程判斷，文案只呈現。
     throw Object.assign(new Error("Logging out"), { code: "LOGGING_OUT" as const });
   }
 
-  // 使用 httpClient 以獲得超時保護；WJ（TYP-4）形狀守衛在 httpClient
+  // 使用 httpClient 以獲得超時保護；WJ形狀守衛在 httpClient
   // 內執行，HTML/壞 JSON 由 httpClient 合成 502（暫時性、不登出）。
   const response = await httpClient<UserInfo | { user: UserInfo }>("/api/auth/me", {
     silentStatuses: [401],
@@ -125,7 +125,7 @@ export async function getMe(): Promise<UserInfo> {
   return user;
 }
 
-// TG：登出補撤銷未完成時不可直接進登入流程，否則 login route 清掉
+// 登出補撤銷未完成時不可直接進登入流程，否則 login route 清掉
 // refresh cookie 後舊 session 永遠撤銷不了。成功才清旗標放行。
 export async function prepareLoginRedirect(): Promise<boolean> {
   if (typeof window === "undefined" || localStorage.getItem("logout_pending") !== "true") {
@@ -140,7 +140,7 @@ export async function prepareLoginRedirect(): Promise<boolean> {
   }
 }
 
-// XD：登入入口統一走這裡。/api/auth/login 是 API route（清 cookie、設
+// 登入入口統一走這裡。/api/auth/login 是 API route（清 cookie、設
 // state 後導向 Twitch OAuth），不是 Next 頁面，必須全頁導向；回傳 false
 // 表示補撤銷未完成、未導向，呼叫端要給使用者提示不可無反應。
 export async function startLoginRedirect(
@@ -158,12 +158,12 @@ export async function startLoginRedirect(
 }
 
 export async function logout(): Promise<Schemas["MessageResponse"]> {
-  // 第 6 輪審查 AV：先同步失效所有登出前擷取的 epoch，並阻止登出後才開始的
+  // 先同步失效所有登出前擷取的 epoch，並阻止登出後才開始的
   // extension sync；即使 postMessage 或後端登出失敗，也不能再送舊 token。
   authEpoch += 1;
   loggedOut = true;
 
-  // 第 2 輪審查 M2：先通知 extension 清掉 token 與待上傳 session，再打後端。
+  // M2：先通知 extension 清掉 token 與待上傳 session，再打後端。
   // 放在 fetch 之前，後端失敗或超時也不影響。getMe() 的 logout_pending 重試
   // 路徑也會再送一次，無害（使用者本來就是登出狀態）。
   try {

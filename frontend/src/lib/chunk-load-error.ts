@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 ABX/ACB：chunk 載入失敗的辨識。webpack 丟
+ * chunk 載入失敗的辨識。webpack 丟
  * ChunkLoadError（name），Turbopack/瀏覽器原生 dynamic import
  * 失敗訊息格式各異，一併比對。獨立成檔：SectionErrorBoundary 與
  * ChartChunkBoundary 的測試以明列 export 的 factory mock

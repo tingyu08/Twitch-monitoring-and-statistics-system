@@ -18,7 +18,7 @@ import { AccountType, TokenStatus } from "../../types/db-values";
 import type { SubscriptionCounts } from "./revenue.types";
 import type { RevenueTwurpleClients } from "./revenue-twurple-clients";
 
-// AEE（rescore-2 #1）：自 revenue.service 拆出，行為與原版完全相同。
+// 自 revenue.service 拆出，行為與原版完全相同。
 // 訂閱快照同步（in-flight 去重、整體逾時）與 Twurple 訂閱抓取/計數/
 // 錯誤分類（與同目錄 subscription-sync.service.ts 的趨勢讀取不同）。
 // 對 _syncInner / fetchSubscriptions 的呼叫經 callbacks 回 facade
@@ -57,7 +57,7 @@ export class RevenueSubscriptionSync {
       this.syncInFlight.set(streamerId, inner);
     }
     try {
-      // VW：統一 withTimeout；AET（#70）：以專屬錯誤碼比對，
+      // 統一 withTimeout；以專屬錯誤碼比對，
       // 不可只 instanceof TimeoutError——內層分頁逾時同型別，
       // 誤判會提前釋放 in-flight 鎖。
       await withTimeout(

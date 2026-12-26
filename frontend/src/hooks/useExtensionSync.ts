@@ -44,7 +44,7 @@ async function fetchAndPostExtensionToken({
     // Fetch dedicated extension JWT from backend
     const response = await httpClient<ExtensionTokenResponse>("/api/extension/auth-token", {
       method: "POST",
-      // ZQ（TYP-4）：token 必須是非空字串才送進 extension，
+      // token 必須是非空字串才送進 extension，
       // 以前只看 truthy，形狀錯誤的非字串也會被 postMessage 過去。
       validate: (data): data is ExtensionTokenResponse =>
         isRecord(data) &&
@@ -139,7 +139,7 @@ export function useExtensionSync(userId: string | null) {
     }
   }, [userId]);
 
-  // VS：eslint-config-next 16.5 react-hooks/immutability 禁止在
+  // eslint-config-next 16.5 react-hooks/immutability 禁止在
   // useCallback 內遞迴引用尚未宣告完成的自己，改走 ref（layout effect 同步）。
   const syncToExtensionRef = useRef<(() => Promise<void>) | null>(null);
 
@@ -165,7 +165,7 @@ export function useExtensionSync(userId: string | null) {
     lastSyncUserIdRef.current = userIdRef.current;
     try {
       const { ok, retryAfterMs } = await fetchAndPostExtensionToken({ userIdRef, mountedRef });
-      // ABE：fetch 期間換帳號時，新帳號的 effect 同步已被 in-flight 擋下，
+      // fetch 期間換帳號時，新帳號的 effect 同步已被 in-flight 擋下，
       // 舊 fetch 又因守衛不送舊 token 回 ok:true。lastSyncUserIdRef 只在
       // 同步開始時寫入，in-flight 期間就是這次 fetch 替誰抓的快照；
       // 與當下 userId 不同就代表換了人，finally 後立即補抓新帳號，

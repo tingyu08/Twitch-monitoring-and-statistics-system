@@ -1,7 +1,7 @@
 /**
  * EventSub Routes
  *
- * 第 6 輪審查 UE（code review 缺點：EventSub 新舊並存）：舊版手寫
+ * 舊版手寫
  * POST /eventsub/callback（eventsub.service/middleware）已刪除——現行訂閱全由
  * Twurple EventSubMiddleware 建立、打 /api/eventsub/event/:id，舊 handler 在
  * production 不是 fallback（online/offline 被略過、channel.update 還繞過
@@ -22,10 +22,10 @@ const router = Router();
  * GET /eventsub/status
  * 檢查 EventSub 服務狀態
  *
- * 第 3 輪審查 L2：以前匿名就能看 EventSub 狀態與 EVENTSUB_CALLBACK_URL。
+ * L2：以前匿名就能看 EventSub 狀態與 EVENTSUB_CALLBACK_URL。
  * 與 /api/health/detailed 相同模式：必須登入且為管理員。
  */
-// QE：管理資料不進瀏覽器快取
+// 管理資料不進瀏覽器快取
 router.get(
   "/status",
   requireAuth(["streamer"]),

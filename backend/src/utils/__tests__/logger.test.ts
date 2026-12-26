@@ -99,7 +99,7 @@ describe("Logger", () => {
     process.env.LOG_LEVEL_OVERRIDES = originalOverrides;
   });
 
-  // 第 6 輪審查 DK：Twurple 錯誤 message/stack 內含 token 端點 query string
+  // Twurple 錯誤 message/stack 內含 token 端點 query string
   describe("secret redaction (DK)", () => {
     const fakeUrl =
       "https://id.twitch.tv/oauth2/token?grant_type=refresh_token&client_id=fake-id" +
@@ -140,7 +140,7 @@ describe("Logger", () => {
     });
   });
 
-  // 第 6 輪審查 ED：保留 cause / code / AggregateError.errors 以利排查網路失敗
+  // 保留 cause / code / AggregateError.errors 以利排查網路失敗
   describe("error cause/code normalization (ED)", () => {
     function makeConnRefused(port: number): Error {
       const err = new Error(`connect ECONNREFUSED 127.0.0.1:${port}`) as Error & {

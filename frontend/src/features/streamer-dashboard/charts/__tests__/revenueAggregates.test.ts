@@ -5,7 +5,7 @@ import type {
   SubscriptionRevenueDataPoint,
 } from "@/lib/api/revenue";
 
-// 第 6 輪審查 WD（TEST-5）：圖表聚合邏輯原內嵌元件、頁面測試 mock 圖表
+// 圖表聚合邏輯原內嵌元件、頁面測試 mock 圖表
 // 就測不到；抽純函式後在此單獨驗證邊界。
 
 function subPoint(totalSubscribers: number): SubscriptionRevenueDataPoint {

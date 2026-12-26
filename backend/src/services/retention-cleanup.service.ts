@@ -1,5 +1,5 @@
 /**
- * AEX（rescore-2 #31/#27）：保留清理工程準備（預設全不啟用）。
+ * 保留清理工程準備（預設全不啟用）。
  *
  * - #31 CHEER_IDENTITY_RETENTION_DAYS 有設才跑：過期 cheer 明細把
  *   贊助者身分（twitchUserId/userName）清 null 並標匿名，bits 與列

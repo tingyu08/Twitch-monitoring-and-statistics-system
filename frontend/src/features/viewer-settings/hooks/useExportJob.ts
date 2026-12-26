@@ -14,7 +14,7 @@ const EXPORT_POLL_INTERVAL_MS = 2000;
 const EXPORT_POLL_MAX_ATTEMPTS = 30;
 const EXPORT_POLL_MAX_CONSECUTIVE_FAILURES = 5;
 const EXPORT_POLL_MAX_DELAY_MS = 60_000;
-// ABV（ABR 殘餘）：viewer zip 下載逾時分級。zip 已由後端產生好、
+// viewer zip 下載逾時分級。zip 已由後端產生好、
 // 下載是純傳輸，內容含聚合統計與逐則互動事件/觀看段落（AEF #30
 // 補齊後量級更大，無大小上限、
 // 逐年累積；極端量級壓縮後數 MB），慢速網路下 fetchWithRefresh
@@ -108,7 +108,7 @@ async function pollExportJob(
     if (job.status === "failed") {
       return "failed";
     }
-    // ACP：expired 是後端明示終態（檔案已失效、主要來自清除訊息把
+    // expired 是後端明示終態（檔案已失效、主要來自清除訊息把
     // processing job 標 expired），動作是重新匯出而非稍後再試，比照
     // 下載 404/410 用 exportUnavailable。只認 job.status 欄位；HTTP
     // 404 維持重試（ABZ 定案，勿把 404 接到 unavailable）。
@@ -132,11 +132,11 @@ export function useExportJob(setMessage: SetSettingsMessage) {
 
   // 元件卸載時中止匯出輪詢迴圈（effect 主體重設，相容 StrictMode 重掛）。
   const unmountedRef = useRef(false);
-  // ABM：清訊息改身分比對（settingsMessage.ts），ABI 的 timer 保存/
+  // 清訊息改身分比對（settingsMessage.ts），ABI 的 timer 保存/
   // 取消點全拆——舊 timer 到期只清自己那則，不再需要取消。
   // 下載防重入：ref 同步擋同 tick 連點/舊 closure，state 停用按鈕。
   const downloadingRef = useRef(false);
-  // ABR：匯出建立防重入（hook 層防禦）。按鈕 disabled 靠 isExporting
+  // 匯出建立防重入（hook 層防禦）。按鈕 disabled 靠 isExporting
   // state，真人連點多半已被擋；同 tick 程式化呼叫/舊 closure 仍可
   // 重入，兩次各 POST（後端 advisory lock 回同 job、不重複建）但
   // 各自輪詢+送訊息競態。與 downloadingRef 互不干擾：下載 pending
@@ -162,7 +162,7 @@ export function useExportJob(setMessage: SetSettingsMessage) {
     try {
       await runExport();
     } finally {
-      // ABR：runExport 尾端 setExportStatus(isExporting:false) 到 return
+      // runExport 尾端 setExportStatus(isExporting:false) 到 return
       // 之間無 await，ref 在按鈕重新可按前放開；勿在該段插入 await。
       exportingRef.current = false;
     }
@@ -186,7 +186,7 @@ export function useExportJob(setMessage: SetSettingsMessage) {
         // 輪詢狀態直到 downloadReady 或失敗/逾時。
         setExportStatus({ isExporting: true, jobId: data.jobId, downloadReady: false });
         // processing 訊息沒有自己的清除排程；舊訊息的 timer 身分
-        // 不符不會清掉它（ABM），重試 POST 期間舊失敗訊息照常到期清除。
+        // 不符不會清掉它，重試 POST 期間舊失敗訊息照常到期清除。
         setMessage({ type: "success", text: t("settings.dataManagement.exportProcessing") });
         const outcome = await pollExportJob(data.jobId, () => unmountedRef.current);
         if (outcome === "aborted") return;
@@ -202,7 +202,7 @@ export function useExportJob(setMessage: SetSettingsMessage) {
       // 建立 job（POST）失敗：尚無 jobId 可保留
       if (unmountedRef.current) return;
       setExportStatus({ isExporting: false });
-      // ABR：401 是 refresh 也救不回的登入失效（httpClient 已試過
+      // 401 是 refresh 也救不回的登入失效（httpClient 已試過
       // refresh），「稍後再試」誤導，比照下載 401 用登入失效文案。
       const status = (error as { status?: unknown } | null)?.status;
       tailMessage = {
@@ -228,7 +228,7 @@ export function useExportJob(setMessage: SetSettingsMessage) {
     const generation = exportGenerationRef.current;
     // 404/410：檔案已失效（後端遺失先標 expired 回 404、之後回 410，
     // 兩者使用者要做的都是重新匯出）合併一則；其餘失敗可重試下載。
-    // ABR：401（refresh unauthorized 回原 401、或重打仍 401）是登入
+    // 401（refresh unauthorized 回原 401、或重打仍 401）是登入
     // 失效，「稍後再試」誤導，改登入失效文案且保留 job（另一分頁
     // 同帳號重新登入後可直接重試；同分頁重登入後重新匯出，後端回
     // 既有 completed job 無損失）。403 併入 exportUnavailable+清
@@ -236,14 +236,14 @@ export function useExportJob(setMessage: SetSettingsMessage) {
     // job 非本人（他分頁換帳號的短窗），動作同為重新匯出、不另開 key。
     let failureKey = "settings.dataManagement.exportDownloadFailed";
     let clearStatusOnFailure = false;
-    // ACP：下載開始送 success 訊息播報（比照 exportProcessing，無
+    // 下載開始送 success 訊息播報（比照 exportProcessing，無
     // 清除排程、下載有 180 秒上限不會永駐），同時清掉舊失敗訊息；
     // 成功改送 exportDownloadCompleted、失敗由既有 error 訊息取代，
     // 不雙播。原 setMessage(null) 只清不播，SR 使用者按了下載後
     // 按鈕變 disabled（焦點掉回 body）且文字變化不播，長下載全程無聲。
     setMessage({ type: "success", text: t("settings.dataManagement.downloading") });
     try {
-      // ABV：signal 在 try 內建立（同步拋錯也走 catch/finally，
+      // signal 在 try 內建立（同步拋錯也走 catch/finally，
       // downloadingRef 不會卡住）；自帶 signal 不用預設 60 秒。
       const res = await fetchWithRefresh(`/api/viewer/privacy/export/${jobId}/download`, {
         credentials: "include",
@@ -267,7 +267,7 @@ export function useExportJob(setMessage: SetSettingsMessage) {
       a.click();
       document.body.removeChild(a);
       window.URL.revokeObjectURL(url);
-      // ACP：成功播報（a.click 只交給瀏覽器，文案指向下載項目）；
+      // 成功播報（a.click 只交給瀏覽器，文案指向下載項目）；
       // 守衛只包訊息不包 click——卸載/新匯出取代後檔案照存，只不
       // 覆寫訊息（比照失敗路徑的 generation+unmounted 守衛）。
       if (!unmountedRef.current && generation === exportGenerationRef.current) {

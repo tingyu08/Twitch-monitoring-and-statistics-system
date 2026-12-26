@@ -5,7 +5,7 @@ jest.mock("../logger", () => ({
 import { logger } from "../logger";
 import { createThrottledBullMQErrorHandler } from "../bullmq-error-logger";
 
-// 第 6 輪審查 CF：BullMQ error 事件節流（同類錯誤每分鐘一次）
+// BullMQ error 事件節流（同類錯誤每分鐘一次）
 describe("createThrottledBullMQErrorHandler", () => {
   const errorMock = logger.error as jest.Mock;
 

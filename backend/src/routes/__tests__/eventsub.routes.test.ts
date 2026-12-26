@@ -25,7 +25,7 @@ describe("EventSub Routes", () => {
   });
 
   // ============================================================
-  // GET /eventsub/status — 第 3 輪審查 L2：必須登入且為管理員
+  // GET /eventsub/status — 2：必須登入且為管理員
   // ============================================================
   describe("GET /eventsub/status — auth", () => {
     const authApp = express();
@@ -91,7 +91,7 @@ describe("EventSub Routes", () => {
     });
   });
 
-  // UE：舊版手寫 callback 已刪除，殘留訂閱打來應回 404（Twurple 走 /api/eventsub）
+  // 舊版手寫 callback 已刪除，殘留訂閱打來應回 404（Twurple 走 /api/eventsub）
   it("POST /eventsub/callback returns 404 (legacy handler removed)", async () => {
     const app = express();
     app.use(express.json());

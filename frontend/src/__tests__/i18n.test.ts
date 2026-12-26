@@ -9,18 +9,18 @@ function collectKeys(value: unknown, prefix = ""): string[] {
 }
 
 describe("i18n messages", () => {
-  // VA：en 缺 viewer.loadFailed/retry 時英文介面會顯示翻譯鍵名，兩份鍵集合須一致
+  // en 缺 viewer.loadFailed/retry 時英文介面會顯示翻譯鍵名，兩份鍵集合須一致
   it("keeps zh-TW and en message keys in sync (VA)", () => {
     expect(collectKeys(enMessages).sort()).toEqual(collectKeys(zhMessages).sort());
   });
 
-  // ZH：accountStateChanged 兩語系都須有非空文案（鍵集合一致擋不住兩邊同時漏加）
+  // accountStateChanged 兩語系都須有非空文案（鍵集合一致擋不住兩邊同時漏加）
   it("defines accountStateChanged auth error copy in both locales (ZH)", () => {
     expect(zhMessages.home.authErrors.accountStateChanged).toBeTruthy();
     expect(enMessages.home.authErrors.accountStateChanged).toBeTruthy();
   });
 
-  // ADC/ADK：viewer 背景失敗/首載等待/有資料離線文案兩語系
+  // viewer 背景失敗/首載等待/有資料離線文案兩語系
   // 非空且 refreshFailed 帶 {reason}
   it("defines viewer refreshFailed/loadWaiting/refreshWaiting copy in both locales (ADC/ADK)", () => {
     for (const messages of [zhMessages, enMessages]) {
@@ -30,7 +30,7 @@ describe("i18n messages", () => {
     }
   });
 
-  // ADF：DisplayPreferences 非 compact 版面刪除，customize/count 兩鍵
+  // DisplayPreferences 非 compact 版面刪除，customize/count 兩鍵
   // 隨刪；保留的 layout 鍵兩邊同時誤刪時鍵集合與 tsc 都抓不到，逐鍵鎖
   it("defines streamer layout copy in both locales (ADF)", () => {
     for (const messages of [zhMessages, enMessages]) {
@@ -50,7 +50,7 @@ describe("i18n messages", () => {
     }
   });
 
-  // ABH：ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到
+  // ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到
   it("defines videos tab and noThumbnail copy in both locales (ABH)", () => {
     for (const messages of [zhMessages, enMessages]) {
       expect(messages.streamer.pages.videos.vods).toBeTruthy();
@@ -119,7 +119,7 @@ describe("i18n config", () => {
     );
   });
 
-  // AEF（rescore-2 #30）：匯出說明不得宣稱「完整/complete」副本，
+  // 匯出說明不得宣稱「完整/complete」副本，
   // 實作有明記排除項（憑證、他人個資等），文案須與實作相符。
   it("does not claim a complete data archive in export copy (AEF)", () => {
     expect(zhMessages.settings.dataManagement.exportDesc).not.toContain("完整");

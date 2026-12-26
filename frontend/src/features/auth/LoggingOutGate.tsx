@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { useAuthSession } from "./AuthContext";
 
 /**
- * 第 6 輪審查 ADD：登出等待 apiLogout（最長約 6 秒 timeout race）期間，
+ * 登出等待 apiLogout（最長約 6 秒 timeout race）期間，
  * 各頁原呈現不一致：viewer/settings/consent 空白並先 push("/") 露出
  * 首頁登入鈕（點登入補撤銷與原 logout 的 replace("/") 競態）、streamer
  * 顯示載入失敗紅字、authUnknown 殘留時顯示重試中文案。收斂到 layout

@@ -1,7 +1,7 @@
 import tseslint from "@typescript-eslint/eslint-plugin";
 import tsparser from "@typescript-eslint/parser";
 
-// 第 6 輪審查 DP/DT/DU/ES：info/warn/error log 不得帶使用者識別碼明文
+// DP/DT/DU/ES：info/warn/error log 不得帶使用者識別碼明文
 // （GDPR：刪帳清不到 log）。只記事件、降為 debug，或用 utils/log-hash 的
 // hashLogId() 包起來；displayName/userName/username、broadcasterId/
 // streamerId 與 *DisplayName 字尾一併禁止（redactCacheKeyForLog 內部已
@@ -21,7 +21,7 @@ const logPiiSelectors = [
       "請移除、改用 logger.debug，或以 hashLogId() 包裝。",
   },
   {
-    // 第 6 輪審查 DU：字串索引存取 row["viewerId"] 不是 Identifier，上面那條擋不到。
+    // 字串索引存取 row["viewerId"] 不是 Identifier，上面那條擋不到。
     // 注意 batch[index] 這種「變數名不在名單內」的索引存取 lint 無法判斷，靠 review。
     selector:
       "CallExpression[callee.property.name=/^(info|warn|error)$/] " +
@@ -36,7 +36,7 @@ const logPiiSelectors = [
   },
 ];
 
-// 第 6 輪審查 ZT：modules 不得 import jobs 的 pattern。ZY 的預設禁止
+// modules 不得 import jobs 的 pattern。ZY 的預設禁止
 // 區塊（另禁 db/prisma）因訊息涵蓋 routes/middlewares 而另寫一條，
 // 兩處 group 必須一致，否則 flat config 同名取代會悄悄關掉 jobs 防線。
 const modulesJobsImportPattern = {
@@ -44,7 +44,7 @@ const modulesJobsImportPattern = {
   message: "ARC-2：modules 不得 import jobs，請把共用邏輯下移到 services/utils。",
 };
 
-// 第 6 輪審查 WX（ERR-3）：JSON 錯誤回應必須帶 code（{ error, code,
+// JSON 錯誤回應必須帶 code（{ error, code,
 // details? }，見 utils/error-response.ts）。純 { error } 請改 sendError，
 // 限流 message 請用 rateLimitBody；需額外欄位的形狀（admin success
 // envelope、health 探針）手寫時也要補 code。
@@ -96,7 +96,7 @@ export default [
     },
     rules: {
       ...tseslint.configs.recommended.rules,
-      // 第 6 輪審查 VJ（TYP-3）：正式碼不准 any（測試檔在下方豁免）
+      // 正式碼不准 any（測試檔在下方豁免）
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "warn",
@@ -106,12 +106,12 @@ export default [
         },
       ],
       "@typescript-eslint/no-non-null-assertion": "warn",
-      // 第 6 輪審查 VJ（QUA-6）：複雜度與函式長度門檻。既有超標檔案列在
+      // 複雜度與函式長度門檻。既有超標檔案列在
       // 下方豁免清單（修好就從清單移除）；新檔案/新函式必須合規，
-      // 且 lint 以 --max-warnings=0 鎖住（WT 起），新 warning 直接紅燈。
+      // 且 lint 以 --max-warnings=0 鎖住，新 warning 直接紅燈。
       complexity: ["warn", 20],
       "max-lines-per-function": ["warn", { max: 150, skipBlankLines: true, skipComments: true }],
-      // AEM（rescore-2 #1 收尾）：檔案行數門檻 1000。與函式門檻相反
+      // 檔案行數門檻 1000。與函式門檻相反
       // 不 skip 空行/註解——門檻對應實體行數（量測時非測試最大 978 行
       // account-deletion.service.ts），註解也占維護成本，不讓靠註解
       // 灌水繞過。測試檔豁免（下方另開區塊；seed/test-helpers/scripts
@@ -132,19 +132,19 @@ export default [
     },
   },
   {
-    // AEM（rescore-2 #1）：測試檔豁免 max-lines（多支 >1000 行，拆測
+    // 測試檔豁免 max-lines（多支 >1000 行，拆測
     // 試檔收益低）；只含 __tests__，seed 不在此列、仍受 1000 行門檻。
     files: ["**/__tests__/**/*.ts"],
     rules: {
       "max-lines": "off",
     },
   },
-  // 第 6 輪審查 VJ（QUA-6）豁免清單已清空（2026-12-25 XR 拆分最後一檔
+  // VJ豁免清單已清空（2026-12-25 XR 拆分最後一檔
   // revenue.service.ts 後全數合規，豁免區塊整段移除）：complexity>20、
-  // 函式>150 行或檔案>1000 行（AEM）一律受門檻約束，不得新增豁免；
+  // 函式>150 行或檔案>1000 行一律受門檻約束，不得新增豁免；
   // 緊急情況可用 disable 註解（指定規則並寫理由；max-lines 報錯在
   // 第 1001 行，須區塊 disable、檔頭 disable-next-line 無效）。
-  // 第 6 輪審查 VQ（ARC-2）：鎖依賴方向。下層（utils/config/db/types/
+  // 鎖依賴方向。下層（utils/config/db/types/
   // constants）不准 import 上層；services 不准 import modules/jobs；
   // modules 不准 import jobs；jobs 不准 import modules。modules→services、
   // jobs→services 為允許方向。AEQ（#58）已清完既有 5 處跨層例外
@@ -201,7 +201,7 @@ export default [
     },
   },
   {
-    // 第 6 輪審查 ZT/ZY：HTTP 層只做 HTTP、不得直查 DB。ZT 先鎖
+    // HTTP 層只做 HTTP、不得直查 DB。ZT 先鎖
     // controller，ZY 擴為預設禁止：modules/routes/middlewares 內除
     // *.service.ts / *.repository.ts 與測試外，一律禁 import db/prisma
     // （新檔案型別如 *.helpers.ts 自動受管，不必逐一列名）。db/prisma
@@ -251,7 +251,7 @@ export default [
     },
   },
   {
-    // 第 6 輪審查 XJ：type-aware lint。parser/plugin 已由上方 base block
+    // type-aware lint。parser/plugin 已由上方 base block
     // 直接註冊（backend 有 @typescript-eslint devDeps，不另加相依），
     // 這裡只補 parserOptions 與規則。tsconfig.json 排除測試檔，
     // projectService 涵蓋不到測試/scripts/seed；tsconfig.test.json 是

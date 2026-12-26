@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WY：CI 不准有任何 skipped/todo test（防假綠）。
+ * CI 不准有任何 skipped/todo test（防假綠）。
  *
  * pg/redis 整合測試靠 TEST_POSTGRES_URL / TEST_REDIS_URL 啟用，變數名在
  * ci.yml 打錯或 env 被刪，整批整合測試會靜默 skip 而 CI 全綠。與其在每個

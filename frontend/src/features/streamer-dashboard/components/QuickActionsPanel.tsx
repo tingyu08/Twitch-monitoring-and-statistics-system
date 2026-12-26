@@ -15,7 +15,7 @@ export function QuickActionsPanel({ onManageSettings }: QuickActionsPanelProps) 
   const locale = (params?.locale as string) || "zh-TW";
 
   return (
-    // ACD：半透明深面板疊淺底變中灰（白字約 3.3:1、說明約 1.3:1）；
+    // 半透明深面板疊淺底變中灰（白字約 3.3:1、說明約 1.3:1）；
     // 淺色改不透明 gray-800、說明 gray-300，深色原樣
     <div className="bg-gray-800 dark:bg-gray-800/50 backdrop-blur-sm rounded-xl p-6 border border-gray-700/50">
       <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">

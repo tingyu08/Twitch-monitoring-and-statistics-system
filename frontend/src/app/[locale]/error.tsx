@@ -16,7 +16,7 @@ interface ErrorProps {
  * Error Boundary for [locale] routes
  * Catches and displays errors in a user-friendly way
  */
-// ACB：主按鈕一律整頁 reload、不呼叫 Next 的 reset。chunk 載入
+// 主按鈕一律整頁 reload、不呼叫 Next 的 reset。chunk 載入
 // 失敗時 React.lazy 的 rejected 狀態快取在模組層，reset 只再
 // throw 同一個快取 error、畫面不動；一般 render 錯誤時子樹已
 // 卸載、頁面 state 本來就沒了，reset 只多保住 query 快取——
@@ -31,7 +31,7 @@ export default function Error({ error }: ErrorProps) {
     if (process.env.NODE_ENV === "development") {
       console.error("[Error Boundary]", error);
     }
-    // 第 6 輪審查 VV（ERR-1）：production 回報到第一方後端端點寫入
+    // production 回報到第一方後端端點寫入
     // logger（函式內含 prod-only、去重與上限），不再是 TODO。
     reportClientError(error, "locale");
   }, [error]);
@@ -65,7 +65,7 @@ export default function Error({ error }: ErrorProps) {
           </div>
         )}
 
-        {/* 第 6 輪審查 DW O4：digest 不含敏感資訊、可對應 server log，production 也要顯示
+        {/* DW O4：digest 不含敏感資訊、可對應 server log，production 也要顯示
             讓使用者回報；message 仍只在 development 顯示。 */}
         {error.digest && (
           <p className="text-xs theme-text-muted mb-6 break-all">Error ID: {error.digest}</p>

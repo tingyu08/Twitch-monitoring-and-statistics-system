@@ -2,7 +2,7 @@ import React from "react";
 import Image from "next/image";
 import type { ViewerInfo } from "@/lib/api/auth";
 
-// 第 6 輪審查 ZV：自 viewer/page.tsx 抽出，JSX 與文案不變。
+// 自 viewer/page.tsx 抽出，JSX 與文案不變。
 export function ViewerUserHeader({
   t,
   viewerUser,

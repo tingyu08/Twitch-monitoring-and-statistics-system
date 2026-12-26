@@ -1,8 +1,8 @@
 /**
  * useWebSocket 重連行為
- * 第 6 輪審查 DB：內建 reconnection 關閉，除了 "io client disconnect" 外的斷線原因
+ * 內建 reconnection 關閉，除了 "io client disconnect" 外的斷線原因
  * （含 "ping timeout"）都要排程重連；分頁回到前景或網路恢復時未連線要重置退避並立即重連。
- * 第 6 輪審查 YW：connect_error 依失敗的 transport 推導下次順序（websocket 失敗
+ * connect_error 依失敗的 transport 推導下次順序（websocket 失敗
  * 換 polling-first、polling 失敗換回），namespace auth 拒絕（active=false）不換邊。
  */
 import { act, renderHook } from "@testing-library/react";
@@ -19,7 +19,7 @@ type Handler = (...args: unknown[]) => void;
 
 interface FakeSocket {
   connected: boolean;
-  // YW：socket.io-client 的 active——engine 層失敗 true、namespace 拒絕 false
+  // socket.io-client 的 active——engine 層失敗 true、namespace 拒絕 false
   active: boolean;
   id: string;
   handlers: Record<string, Handler>;
@@ -56,7 +56,7 @@ function makeFakeSocket(): FakeSocket {
     socket.handlers[event] = handler;
     return socket;
   });
-  // AAT：比照真 client——removeAllListeners 後事件不再觸發 handler，
+  // 比照真 client——removeAllListeners 後事件不再觸發 handler，
   // 連線中 disconnect() 同步發 "io client disconnect"
   socket.removeAllListeners.mockImplementation(() => {
     socket.handlers = {};
@@ -197,7 +197,7 @@ describe("useWebSocket reconnection", () => {
     });
     expect(fakeSocket.connect).not.toHaveBeenCalled();
   });
-  // 第 6 輪審查 DH：DB 故障時伺服器 connect 後立刻踢線，退避不可在 connect 當下歸零
+  // DB 故障時伺服器 connect 後立刻踢線，退避不可在 connect 當下歸零
   it("keeps backing off when the server kicks the socket right after connect", () => {
     const onReconnecting = jest.fn();
     renderHook(() => useWebSocket({ onReconnecting }));
@@ -259,7 +259,7 @@ describe("useWebSocket reconnection", () => {
     expect(onReconnecting).toHaveBeenCalledWith(1, 1000);
   });
 
-  // 第 6 輪審查 YW：transport 順序依失敗的 transport 推導，不用
+  // transport 順序依失敗的 transport 推導，不用
   // tryAllTransports（hang 退不了、退 polling 後整段停在 polling）
   it("starts websocket-first with built-in reconnection off and auth as a function", () => {
     renderHook(() => useWebSocket());

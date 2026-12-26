@@ -1,4 +1,4 @@
-# SEC-4（第 6 輪審查 ADE）：workflow 內 image digest 的月查自動化。
+# workflow 內 image digest 的月查自動化。
 # Dependabot 不更新 workflow image，人工月查又沒有可靠觸發點（action
 # 只有三個，Dependabot 不一定每月開 PR），改由本 workflow 每月比對
 # 全部 workflow 釘住的 digest 與 registry 現行 digest（AEB 起 playwright
@@ -48,7 +48,7 @@ jobs:
             esac
             echo "$name_tag pinned=$pinned current=${current:-<empty>}"
             if ! printf '%s' "$current" | grep -qE '^sha256:[0-9a-f]{64}$'; then
-              echo "::error::$name_tag 查不到合法的現行 digest（查法見 ci.yml 檔頭）"
+              echo "::error::$name_tag 查不到合法的現行 digest（查法即上方 curl：Docker Hub 取頂層 digest、MCR 讀 Docker-Content-Digest）"
               fail=1
             elif [ "$current" != "$pinned" ]; then
               echo "::error::$name_tag digest 已漂移，將各 workflow 內該 image 改為 $name_tag@$current"

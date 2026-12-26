@@ -1,6 +1,6 @@
 import React from "react";
 
-// 第 6 輪審查 ZV：自 viewer/page.tsx 抽出，JSX 與文案不變。
+// 自 viewer/page.tsx 抽出，JSX 與文案不變。
 export function ChannelSearchHeader({
   t,
   filteredCount,
@@ -10,7 +10,7 @@ export function ChannelSearchHeader({
   onSearchChange,
 }: {
   t: (key: string, values?: Record<string, string | number | Date>) => string;
-  // ADC：無資料（首載等待/失敗）傳 null 隱藏計數，0 個頻道誤導
+  // 無資料（首載等待/失敗）傳 null 隱藏計數，0 個頻道誤導
   filteredCount: number | null;
   totalPages: number;
   effectivePage: number;

@@ -1,4 +1,4 @@
-// ADZ（rescore-2 #1）：開台總覽與時間序列，自 streamer.service.ts 拆出。
+// 開台總覽與時間序列，自 streamer.service.ts 拆出。
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import { cacheManager } from "../../utils/cache-manager";
@@ -155,7 +155,7 @@ export async function getStreamerTimeSeries(
     async () => {
       const now = new Date();
       const days = resolveRangeDays(range);
-      // ADQ：與 summary/heatmap/game stats 共用 rangeCutoffDate 定義
+      // 與 summary/heatmap/game stats 共用 rangeCutoffDate 定義
       //（含今天 N 個 UTC 日曆日），同頁加總才對得上。
       const cutoffDate = rangeCutoffDate(now, days);
       // 週粒度 SQL 下界用 cutoff 所在週的週一：否則第一個 bucket 只統計

@@ -1,4 +1,4 @@
-// AEQ（rescore-2 #58）：摘要型別自 modules/viewer 下移 services，
+// 摘要型別自 modules/viewer 下移 services，
 // jobs 與 modules 共用同一來源（viewer.types re-export 維持公開 API）。
 
 export interface FollowedChannelResult {

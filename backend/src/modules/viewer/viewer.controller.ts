@@ -20,7 +20,7 @@ import { BffTimeoutError, ChannelStatsUnavailableError } from "../../utils/error
 // BFF 慢查詢門檻：低於此不記慢查詢 log，避免正常延遲洗版（可用 env 調整）
 const BFF_SLOW_QUERY_THRESHOLD_MS = readEnv("BFF_SLOW_QUERY_THRESHOLD_MS");
 
-// 第 6 輪審查 WZ：channel-detail 查詢參數解析自 getChannelDetailAll
+// channel-detail 查詢參數解析自 getChannelDetailAll
 // 抽出（純搬移）。自訂範圍下 days 仍解析回傳但不驗證（原行為：
 // days=abc 加合法日期可通過，service 收到 NaN 的 days）；錯誤訊息
 // 與檢查順序不變。不呼叫 Date.now()、不碰 res。
@@ -176,7 +176,7 @@ export class ViewerController {
     try {
       // 獲取用戶追蹤的頻道 (真實資料)
       const channels = await getFollowedChannels(req.user.viewerId);
-      // AEK：截斷標示（恰好達上限也會設，屬可接受誤報；JSON 合約不變）
+      // 截斷標示（恰好達上限也會設，屬可接受誤報；JSON 合約不變）
       if (channels.length >= MAX_FOLLOWED_CHANNELS_RETURNED) {
         res.setHeader("X-Truncated", "true");
       }
@@ -291,7 +291,7 @@ export class ViewerController {
             // 主統計失敗回 503，不可用 200+null 覆寫前端好資料
             throw new ChannelStatsUnavailableError();
           }
-          // AES（rescore-2 #66）：明確標示部分失敗區塊，前端顯示提示
+          // 明確標示部分失敗區塊，前端顯示提示
           // 而非區塊直接消失。null 本身亦只代表子查詢失敗（成功必回
           // 物件/陣列，[] 為無資料）；partialFailures 為 optional，
           // 舊快取缺欄位不違反合約。

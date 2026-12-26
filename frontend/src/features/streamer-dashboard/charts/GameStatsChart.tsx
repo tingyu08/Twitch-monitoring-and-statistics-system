@@ -24,7 +24,7 @@ export function GameStatsChart({
   const [internalData, setInternalData] = useState<GameStats[]>([]);
   const [internalLoading, setInternalLoading] = useState(true);
   const [error, setError] = useState(false);
-  // 第 6 輪審查 II：重試只重跑這個 fetch，不整頁 reload
+  // 重試只重跑這個 fetch，不整頁 reload
   const [retryKey, setRetryKey] = useState(0);
 
   useEffect(() => {
@@ -57,7 +57,7 @@ export function GameStatsChart({
   const displayData = externalData || internalData;
 
   if (isLoading) return <ChartLoading />;
-  // VK（ERR-6）：錯誤不可顯示成「暫無遊戲統計」（那是空資料文案）
+  // 錯誤不可顯示成「暫無遊戲統計」（那是空資料文案）
   if (error && !externalData)
     return (
       <ChartError error={t("gameStatsLoadFailed")} onRetry={() => setRetryKey((k) => k + 1)} />

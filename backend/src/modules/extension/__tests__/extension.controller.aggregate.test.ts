@@ -1,5 +1,5 @@
 /**
- * WC（QUA-1 拆 flushEntries）：純函式階段 aggregateCountableHeartbeats /
+ * 純函式階段 aggregateCountableHeartbeats /
  * buildLifetimeIncrements 的單元測試。DB 階段由既有 flush/stage-e/pg 測試護航。
  */
 

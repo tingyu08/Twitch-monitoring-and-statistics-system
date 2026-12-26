@@ -29,7 +29,7 @@ jest.mock("../../../services/data-export.service", () => ({
     createExportJob: jest.fn(),
     getExportJob: jest.fn(),
     processExportJob: jest.fn(),
-    // ZX：exportJob 狀態轉移移入 dataExportService，prisma 參數鎖在該 service 測試
+    // exportJob 狀態轉移移入 dataExportService，prisma 參數鎖在該 service 測試
     markExportJobEnqueueFailed: jest.fn(),
     markExportJobFileMissing: jest.fn(),
   },
@@ -66,7 +66,7 @@ jest.mock("../../../db/prisma", () => {
       deleteMany: jest.fn(),
       count: jest.fn(),
     },
-    // 第 6 輪審查 FH：清除訊息同 tx 連衍生統計一起清
+    // 清除訊息同 tx 連衍生統計一起清
     viewerChannelLifetimeStats: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -79,7 +79,7 @@ jest.mock("../../../db/prisma", () => {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     $queryRaw: jest.fn().mockResolvedValue([{ id: "viewer-1" }]),
-    // 第 6 輪審查 FK：tx 外分批預刪訊息 + 每配對碰最新 daily 列
+    // tx 外分批預刪訊息 + 每配對碰最新 daily 列
     $executeRaw: jest.fn().mockResolvedValue(0),
   };
   prisma.$transaction = jest.fn(async (cb: any) => cb(prisma));
@@ -99,7 +99,7 @@ jest.mock("../../../services/viewer-message.repository", () => ({
   viewerMessageRepository: { invalidateViewerLookupCache: jest.fn() },
 }));
 
-// 第 6 輪審查 FG：清除訊息後清 viewer tag 快取
+// 清除訊息後清 viewer tag 快取
 jest.mock("../../../utils/cache-manager", () => ({
   cacheManager: { invalidateTag: jest.fn().mockResolvedValue(1) },
 }));
@@ -399,11 +399,11 @@ describe("ViewerPrivacyController – full coverage", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
-      // 第 6 輪審查 BL：同意後立刻失效 10 分鐘的訊息 lookup sentinel
+      // 同意後立刻失效 10 分鐘的訊息 lookup sentinel
       expect(viewerMessageRepository.invalidateViewerLookupCache).toHaveBeenCalledWith(
         "test-twitch-id"
       );
-      // 第 6 輪審查 HJ（HA regression）：同意後也要失效 auth snapshot
+      // 同意後也要失效 auth snapshot
       expect(invalidateViewerAuthSnapshot).toHaveBeenCalledWith(
         expect.anything(),
         "test-twitch-id"
@@ -442,7 +442,7 @@ describe("ViewerPrivacyController – full coverage", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.jobId).toBe("job-1");
-      // ZX：入列成功不得標 failed；add 參數（jobId + 優先級 5）鎖定
+      // 入列成功不得標 failed；add 參數（jobId + 優先級 5）鎖定
       expect(dataExportQueue.add).toHaveBeenCalledWith({ exportJobId: "job-1" }, 5);
       expect(dataExportService.markExportJobEnqueueFailed).not.toHaveBeenCalled();
     });
@@ -458,7 +458,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       const res = await request(app).post("/api/viewer/privacy/export");
       expect(res.status).toBe(200);
       expect(res.body.jobId).toBe("job-2");
-      // ZX：queued=false 不入列、不標 failed
+      // queued=false 不入列、不標 failed
       expect(dataExportQueue.add).not.toHaveBeenCalled();
       expect(dataExportService.markExportJobEnqueueFailed).not.toHaveBeenCalled();
     });
@@ -500,7 +500,7 @@ describe("ViewerPrivacyController – full coverage", () => {
         code: "SERVICE_UNAVAILABLE",
       });
       expect(dataExportQueue.add).toHaveBeenCalledWith({ exportJobId: "job-3" }, 5);
-      // ZX/AAB：controller 精確傳 jobId+reason（佇列滿）；prisma 全文鎖在 service 測試
+      // controller 精確傳 jobId+reason（佇列滿）；prisma 全文鎖在 service 測試
       expect(dataExportService.markExportJobEnqueueFailed).toHaveBeenCalledTimes(1);
       expect(dataExportService.markExportJobEnqueueFailed).toHaveBeenCalledWith({
         jobId: "job-3",
@@ -508,7 +508,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       });
     });
 
-    // ZX/AAB：add throw（連線錯誤）與佇列滿同樣標 failed 回 503，但 reason 分開
+    // add throw（連線錯誤）與佇列滿同樣標 failed 回 503，但 reason 分開
     it("returns 503 and marks failed when queue add throws", async () => {
       (dataExportService.createExportJob as jest.Mock).mockResolvedValue({
         success: true,
@@ -528,7 +528,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       });
     });
 
-    // ZX/AAB：標 failed 本身失敗（service throw，如 DB 錯誤；列已刪改 count=0
+    // 標 failed 本身失敗（service throw，如 DB 錯誤；列已刪改 count=0
     // resolve 回 503）回 500 不是 503，mark 不可被包進 add 的 catch 吞掉；
     // 只看 500 是假綠（mock 漏方法 TypeError 也 500），故驗 logger 收到同一 error 與 body
     it("returns 500 when marking the export job failed throws", async () => {
@@ -677,8 +677,8 @@ describe("ViewerPrivacyController – full coverage", () => {
 
       const res = await request(app).get("/api/viewer/privacy/export/job-nodisk/download");
       expect(res.status).toBe(404);
-      // PU：updateMany 帶擁有者條件，刪帳並行刪列不丟 P2025
-      // ZX：controller 精確傳 {jobId, viewerId}；prisma data 全文鎖在 data-export.service 測試
+      // updateMany 帶擁有者條件，刪帳並行刪列不丟 P2025
+      // controller 精確傳 {jobId, viewerId}；prisma data 全文鎖在 data-export.service 測試
       expect(dataExportService.markExportJobFileMissing).toHaveBeenCalledTimes(1);
       expect(dataExportService.markExportJobFileMissing).toHaveBeenCalledWith({
         jobId: "job-nodisk",
@@ -690,7 +690,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       });
     });
 
-    // ZX：標 expired count=0（列已被刪帳並行刪掉，service 正常 resolve）仍回 404
+    // 標 expired count=0（列已被刪帳並行刪掉，service 正常 resolve）仍回 404
     it("returns 404 when marking the missing file updates zero rows", async () => {
       (dataExportService.getExportJob as jest.Mock).mockResolvedValue({
         id: "job-gone",
@@ -707,7 +707,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.body.code).toBe("NOT_FOUND");
     });
 
-    // ZX：標 expired throw 回 500（驗 logger 同一 error 防假綠）
+    // 標 expired throw 回 500（驗 logger 同一 error 防假綠）
     it("returns 500 when marking the missing file throws", async () => {
       (dataExportService.getExportJob as jest.Mock).mockResolvedValue({
         id: "job-markerr",
@@ -868,7 +868,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.pauseCollection).toBe(true);
-      // 第 1 輪審查 #8：暫停寫 collectionPaused，不再借用 isAnonymized
+      // #8：暫停寫 collectionPaused，不再借用 isAnonymized
       expect(mockPrisma.viewer.update).toHaveBeenCalledWith({
         where: { id: "viewer-1" },
         data: { collectionPaused: true },
@@ -950,9 +950,9 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.status).toBe(200);
       expect(res.body.deletedCount.messages).toBe(42);
       expect(res.body.deletedCount.aggregations).toBe(10);
-      // 第 6 輪審查 FG
+      // FG
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith(`viewer:${MOCK_VIEWER.id}`);
-      // 第 6 輪審查 FH：衍生統計同 tx 歸零、純聊天列刪除
+      // 衍生統計同 tx 歸零、純聊天列刪除
       expect(mockPrisma.$transaction).toHaveBeenCalled();
       expect(mockPrisma.viewerChannelLifetimeStats.updateMany).toHaveBeenCalledWith({
         where: { viewerId: MOCK_VIEWER.id },
@@ -968,7 +968,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(mockPrisma.viewerChannelDailyStat.deleteMany).toHaveBeenCalledWith({
         where: { viewerId: MOCK_VIEWER.id, watchSeconds: 0 },
       });
-      // 第 6 輪審查 FK：daily 只更新有訊息計數的列，另碰最新列推動重算
+      // daily 只更新有訊息計數的列，另碰最新列推動重算
       expect(mockPrisma.viewerChannelDailyStat.updateMany).toHaveBeenCalledWith({
         where: {
           viewerId: MOCK_VIEWER.id,
@@ -977,7 +977,7 @@ describe("ViewerPrivacyController – full coverage", () => {
         data: { messageCount: 0, emoteCount: 0 },
       });
       expect(mockPrisma.$executeRaw).toHaveBeenCalled();
-      // 第 6 輪審查 OD：清除必須寫 OA marker（全頻道 channelId=null），
+      // 清除必須寫 OA marker（全頻道 channelId=null），
       // 否則緩衝舊訊息寫回的防護整半邊沒有測試
       const markerInsert = (mockPrisma.$executeRaw as jest.Mock).mock.calls
         .map((args: unknown[]) => JSON.stringify(args))
@@ -990,7 +990,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       });
     });
 
-    // 第 6 輪審查 FG：清快取失敗不影響刪除結果
+    // 清快取失敗不影響刪除結果
     it("still returns 200 when cache invalidation fails", async () => {
       (mockPrisma.viewerChannelMessage.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
       (mockPrisma.viewerChannelMessageDailyAgg.deleteMany as jest.Mock).mockResolvedValue({
@@ -1007,7 +1007,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       );
     });
 
-    // 第 6 輪審查 DN：清除後的 log 只記數量，不得帶 viewer 識別資訊
+    // 清除後的 log 只記數量，不得帶 viewer 識別資訊
     it("logs only counts without viewer identifiers", async () => {
       (logger.info as jest.Mock).mockClear();
       (mockPrisma.viewerChannelMessage.deleteMany as jest.Mock).mockResolvedValue({ count: 42 });
@@ -1070,7 +1070,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       // The important thing is we reached the download path (not 400/401/404)
       expect(res.status).not.toBe(400);
       expect(res.status).not.toBe(401);
-      // ZX：檔案存在不得標 expired
+      // 檔案存在不得標 expired
       expect(dataExportService.markExportJobFileMissing).not.toHaveBeenCalled();
     });
   });
@@ -1088,13 +1088,13 @@ describe("ViewerPrivacyController – full coverage", () => {
       const res = await request(app).delete("/api/viewer/privacy/messages/channel-123");
       expect(res.status).toBe(200);
       expect(res.body.deletedCount.messages).toBe(5);
-      // 第 6 輪審查 FG
+      // FG
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith(`viewer:${MOCK_VIEWER.id}`);
-      // 第 6 輪審查 FH：單頻道清除只動該頻道配對
+      // 單頻道清除只動該頻道配對
       expect(mockPrisma.viewerChannelLifetimeStats.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({ where: { viewerId: MOCK_VIEWER.id, channelId: "channel-123" } })
       );
-      // 第 6 輪審查 OD：單頻道清除的 OA marker 必須帶該 channelId
+      // 單頻道清除的 OA marker 必須帶該 channelId
       const channelMarkerInsert = (mockPrisma.$executeRaw as jest.Mock).mock.calls
         .map((args: unknown[]) => JSON.stringify(args))
         .find((sql: string) => sql.includes("INSERT INTO viewer_message_clear_markers"));
@@ -1102,7 +1102,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(channelMarkerInsert).toContain("channel-123");
     });
 
-    // 第 6 輪審查 DN：清除後的 log 只記數量，不得帶 viewer/channel 識別資訊
+    // 清除後的 log 只記數量，不得帶 viewer/channel 識別資訊
     it("logs only counts without viewer or channel identifiers", async () => {
       (logger.info as jest.Mock).mockClear();
       (mockPrisma.viewerChannelMessage.deleteMany as jest.Mock).mockResolvedValue({ count: 5 });
@@ -1139,7 +1139,7 @@ describe("ViewerPrivacyController – full coverage", () => {
   // getDataSummary  GET /privacy/data-summary
   // ============================================================
   describe("GET /api/viewer/privacy/data-summary", () => {
-    // ZX：五支查詢 mockReset，避免 Once/rejected 殘留漏到下一例（clearAllMocks 不清實作）
+    // 五支查詢 mockReset，避免 Once/rejected 殘留漏到下一例（clearAllMocks 不清實作）
     beforeEach(() => {
       (mockPrisma.viewerChannelMessage.count as jest.Mock).mockReset();
       (mockPrisma.viewerChannelMessageDailyAgg.count as jest.Mock).mockReset();
@@ -1154,7 +1154,7 @@ describe("ViewerPrivacyController – full coverage", () => {
         { channelId: "c1" },
         { channelId: "c2" },
       ]);
-      // ZX：oldest/newest 用不同時間且依 orderBy 回值，asc/desc 寫反會紅
+      // oldest/newest 用不同時間且依 orderBy 回值，asc/desc 寫反會紅
       const oldest = new Date("2025-01-02T03:04:05.000Z");
       const newest = new Date("2026-06-07T08:09:10.000Z");
       (mockPrisma.viewerChannelMessage.findFirst as jest.Mock).mockImplementation(
@@ -1171,7 +1171,7 @@ describe("ViewerPrivacyController – full coverage", () => {
         channelCount: 2,
         dateRange: { oldest: oldest.toISOString(), newest: newest.toISOString() },
       });
-      // ZX：五支查詢參數精確鎖定（經真 service；service 測試另鎖短路與 throw）
+      // 五支查詢參數精確鎖定（經真 service；service 測試另鎖短路與 throw）
       expect(mockPrisma.viewerChannelMessage.count).toHaveBeenCalledWith({
         where: { viewerId: MOCK_VIEWER.id },
       });
@@ -1202,7 +1202,7 @@ describe("ViewerPrivacyController – full coverage", () => {
 
       const res = await request(app).get("/api/viewer/privacy/data-summary");
       expect(res.status).toBe(200);
-      // ZX：空資料 dateRange 兩欄仍存在且為 null（|| null 不可漏，OpenAPI required）
+      // 空資料 dateRange 兩欄仍存在且為 null（|| null 不可漏，OpenAPI required）
       expect(res.body).toEqual({
         totalMessages: 0,
         totalAggregations: 0,
@@ -1227,7 +1227,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(logger.error).toHaveBeenCalledWith("ViewerPrivacy", "獲取資料統計失敗:", dbError);
     });
 
-    // ZX：五支循序查詢短路——第 n 支失敗，後面的不得發出（Promise.all 化會紅；
+    // 五支循序查詢短路——第 n 支失敗，後面的不得發出（Promise.all 化會紅；
     // invocationCallOrder 證明不了循序）。findFirst 兩支以 Once 區分 asc/desc。
     it.each([1, 2, 3, 4])("stops issuing later queries when query %i fails", async (failAt) => {
       const dbError = new Error(`fail-${failAt}`);

@@ -1,5 +1,5 @@
 /**
- * ADN：EventSub service 拆分後，測試仍以單一 `service` 物件讀寫 private
+ * EventSub service 拆分後，測試仍以單一 `service` 物件讀寫 private
  * 欄位/呼叫 private 方法。本 helper 以 Proxy 把屬性路由到實際擁有它的
  * 元件（facade / ctx / handlers / subscriptions / reconciler / lifecycle）：
  * - 讀取：依序找擁有該屬性的元件，函式綁定該元件回傳；都沒有回 undefined

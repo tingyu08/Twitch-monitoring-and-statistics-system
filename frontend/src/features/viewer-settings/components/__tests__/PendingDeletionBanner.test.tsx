@@ -35,7 +35,7 @@ function Harness({
 }
 
 /**
- * ADB：撤銷鈕送出中 aria-disabled+guard 保焦點；橫幅卸載（撤銷成功或
+ * 撤銷鈕送出中 aria-disabled+guard 保焦點；橫幅卸載（撤銷成功或
  * refresh 後已無 pending）且焦點在橫幅內時移往 h1，焦點已移走不搶。
  */
 describe("PendingDeletionBanner (ADB)", () => {

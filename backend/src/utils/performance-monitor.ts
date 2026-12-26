@@ -7,7 +7,7 @@
  * - 提供效能統計端點
  * - 環境感知的日誌輸出
  *
- * AEJ（rescore-2 #9/#64）：
+ *
  * - 環形視窗大小可由 PERF_METRICS_HISTORY_SIZE 設定（預設 1000，
  *   夾 10..10000），不再寫死 prod 100 筆。
  * - getStats 只加欄位不改形狀：視窗層錯誤率（errorRate 只算
@@ -36,9 +36,9 @@ interface PerformanceMetric {
   duration: number;
   statusCode: number;
   timestamp: Date;
-  // AEJ #64：與 log 關聯用；舊呼叫端手造 metric 時可缺。
+  // 與 log 關聯用；舊呼叫端手造 metric 時可缺。
   requestId?: string;
-  // AEJ：客戶端在回應完成前中斷（close 先於 finish）。
+  // 客戶端在回應完成前中斷（close 先於 finish）。
   aborted?: boolean;
 }
 
@@ -51,7 +51,7 @@ interface PathStats {
   errorRate: number;
 }
 
-// AEJ：自啟動/reset 起的累計彙總，不隨環形視窗淘汰。
+// 自啟動/reset 起的累計彙總，不隨環形視窗淘汰。
 interface CumulativeStats {
   since: string;
   totalRequests: number;
@@ -73,7 +73,7 @@ interface PerformanceStats {
   p50: number;
   p95: number;
   p99: number;
-  // AEJ #64：視窗內錯誤彙總。errorRate 只算 5xx。
+  // 視窗內錯誤彙總。errorRate 只算 5xx。
   errorRequests: number;
   clientErrorRequests: number;
   abortedRequests: number;
@@ -105,7 +105,7 @@ interface MemorySnapshot {
 // 預設配置（依環境調整）
 export const API_SLOW_THRESHOLD_MS = process.env.NODE_ENV === "production" ? 2000 : 1000;
 
-// AEJ：env 值取整數並夾範圍；10.5 這類小數會讓環形游標寫壞陣列。
+// env 值取整數並夾範圍；10.5 這類小數會讓環形游標寫壞陣列。
 function resolveHistorySize(): number {
   const raw = Math.floor(readEnv("PERF_METRICS_HISTORY_SIZE"));
   if (!Number.isFinite(raw) || raw <= 0) {
@@ -162,7 +162,7 @@ class PerformanceMonitor {
       }
       const startTime = process.hrtime.bigint();
       const startDate = new Date();
-      // AEJ：在入口捕捉 requestId，不要在 finish 時讀 ALS
+      // 在入口捕捉 requestId，不要在 finish 時讀 ALS
       // （屆時 context 可能已切換）。
       const requestId = (req as Request & { requestId?: string }).requestId ?? getRequestId();
       const normalizedPath = normalizeRoutePath(req.originalUrl || req.path);
@@ -186,7 +186,7 @@ class PerformanceMonitor {
       };
 
       res.on("finish", () => record(false));
-      // AEJ：客戶端中斷時 finish 不會觸發，close 補記 aborted，
+      // 客戶端中斷時 finish 不會觸發，close 補記 aborted，
       // 否則慢又被中斷的請求完全看不到。
       res.on("close", () => record(!res.writableEnded));
 
@@ -387,7 +387,7 @@ class PerformanceMonitor {
   }
 
   /**
-   * 取得慢速請求列表（AEJ：環形緩衝繞圈後陣列不是時間序，
+   * 取得慢速請求列表（環形緩衝繞圈後陣列不是時間序，
    * 依 timestamp 排序，消費端 slice(-50) 才真的是最近 50 筆）
    */
   getSlowRequests(): PerformanceMetric[] {
@@ -435,7 +435,7 @@ class PerformanceMonitor {
 // 導出單例
 export const performanceMonitor = new PerformanceMonitor();
 
-// AEJ（#9）：定期一行彙總 log，指標不只留記憶體。只在有新請求
+// 定期一行彙總 log，指標不只留記憶體。只在有新請求
 // 時輸出；timer unref 不擋關機；重複呼叫只啟動一次。
 let summaryTimer: NodeJS.Timeout | null = null;
 let lastSummaryTotal = 0;
@@ -464,7 +464,7 @@ export function startPerformanceSummaryLogging(
   summaryTimer.unref?.();
 }
 
-// 第 6 輪審查 ER：export 給 app.ts 全域錯誤處理器，log 只記正規化後的路徑。
+// export 給 app.ts 全域錯誤處理器，log 只記正規化後的路徑。
 export function normalizeRoutePath(path: string): string {
   const pathWithoutQuery = path.split("?")[0];
 

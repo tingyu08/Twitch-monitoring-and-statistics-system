@@ -10,7 +10,7 @@ const __dirname = path.dirname(__filename);
 
 const withNextIntl = createNextIntlPlugin("./src/i18n.ts");
 
-// AER（#61）：後端位址統一解析（backend-url.js，與 src/lib/backend-url
+// 後端位址統一解析（backend-url.js，與 src/lib/backend-url
 // 同一份）。公開順序供 CSP/socket，server 順序多 BACKEND_URL 優先。
 const publicBackendUrl = backendUrlModule.resolveBackendUrl(
   [
@@ -53,12 +53,12 @@ const nextConfig = {
     // Point Turbopack at the shared parent so it can resolve hoisted packages.
     root: path.join(__dirname, ".."),
   },
-  // 第 6 輪審查 CI：防點擊劫持（X-Frame-Options + frame-ancestors）。
-  // 第 6 輪審查 UB：完整靜態 CSP（見 csp.js 盤點註解）；後端 origin 走
+  // 防點擊劫持（X-Frame-Options + frame-ancestors）。
+  // 完整靜態 CSP（見 csp.js 盤點註解）；後端 origin 走
   // AER 統一公開順序（與 socket 一致，改 env 需重新 build 才生效）。
-  // 第 6 輪審查 VR（SEC-8）：nosniff / Referrer-Policy / Permissions-Policy
+  // nosniff / Referrer-Policy / Permissions-Policy
   // 一併由 csp.js 的 buildSecurityHeaders 產生，測試驗同一份清單。
-  // 第 6 輪審查 WR（SEC-1）：nonce 版 CSP 以 Report-Only 由 src/proxy.ts
+  // nonce 版 CSP 以 Report-Only 由 src/proxy.ts
   // 每請求送出，此處強制版保留不變（切換條件見 csp.js 檔頭）。
   async headers() {
     return [
@@ -73,7 +73,7 @@ const nextConfig = {
     ];
   },
   async rewrites() {
-    // AER（#61）：統一解析 serverBackendUrl（見檔頭），production
+    // 統一解析 serverBackendUrl（見檔頭），production
     // 缺設定已在載入期 console.warn，此處回空 rewrites。
     const backendUrl = serverBackendUrl;
     if (!backendUrl) {
@@ -91,7 +91,7 @@ const nextConfig = {
       },
     ];
   },
-  // 第 6 輪審查 AAV：白名單本體在 image-hosts.js（盤點與測試見該檔），
+  // 白名單本體在 image-hosts.js（盤點與測試見該檔），
   // 此處只接線，勿內嵌清單或另加 domains（測試鎖住此形狀）。
   images: {
     remotePatterns: imageHosts.remotePatterns,

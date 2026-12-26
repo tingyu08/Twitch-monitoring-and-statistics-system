@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- resetModules 後同步重載模組需要 require */
 /**
- * CleanupExtensionHeartbeatDedupJob 單元測試（第 6 輪審查 VZ / rescore TEST-4）。
+ * CleanupExtensionHeartbeatDedupJob 單元測試。
  *
  * SQL 本身的刪除語意由 .pg.test.ts 在真 PostgreSQL 驗；這支驗 run() 的
  * 分批迴圈、cutoff 計算、錯誤吞掉與 isRunning 重置、防重入、cron 註冊。
@@ -103,7 +103,7 @@ describe("CleanupExtensionHeartbeatDedupJob（VZ / TEST-4）", () => {
       expect.stringContaining("刪除 5 筆（保留 14 天）")
     );
     expect(mockLogger.error).not.toHaveBeenCalled();
-    // WV：刪除筆數記 succeeded
+    // 刪除筆數記 succeeded
     const { getJobStatusSnapshot } = require("../../utils/job-status");
     const entry = getJobStatusSnapshot().find(
       (j: { jobName: string }) => j.jobName === "cleanup-extension-heartbeat-dedup"
@@ -156,7 +156,7 @@ describe("CleanupExtensionHeartbeatDedupJob（VZ / TEST-4）", () => {
 
     await expect(job.run()).resolves.toBeUndefined();
     expect(mockLogger.error).toHaveBeenCalledWith("Jobs", "Heartbeat dedup cleanup 失敗", failure);
-    // WV：第一批就拋錯記 failure
+    // 第一批就拋錯記 failure
     const { getJobStatusSnapshot } = require("../../utils/job-status");
     const entry = getJobStatusSnapshot().find(
       (j: { jobName: string }) => j.jobName === "cleanup-extension-heartbeat-dedup"
@@ -206,7 +206,7 @@ describe("CleanupExtensionHeartbeatDedupJob（VZ / TEST-4）", () => {
 
     expect(mockCronSchedule).toHaveBeenCalledTimes(1);
     expect(mockCronSchedule.mock.calls[0][0]).toBe("20 5 * * *");
-    // ADP（rescore-2 #13）：台北時間 05:20，程序 TZ=UTC 須明示
+    // 台北時間 05:20，程序 TZ=UTC 須明示
     expect(mockCronSchedule.mock.calls[0][2]).toEqual({ timezone: "Asia/Taipei" });
     expect(task).toBe(mockCronSchedule.mock.results[0].value);
 

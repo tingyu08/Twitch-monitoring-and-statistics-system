@@ -21,7 +21,7 @@ import { ClipCards } from "./ClipCards";
 import { VideoCards } from "./VideoCards";
 import { VideosPagination } from "./VideosPagination";
 
-// ACQ：內容抽成 VideosContent 由 StreamerAuthGate 包住，auth 確認
+// 內容抽成 VideosContent 由 StreamerAuthGate 包住，auth 確認
 // 是 streamer 前不掛載不抓（資料存 useState，ACL invalidate 清不到
 // 舊身分清單，見 gate 註解）。
 function VideosContent() {
@@ -40,7 +40,7 @@ function VideosContent() {
 
   const [videosTotalPages, setVideosTotalPages] = useState(1);
 
-  // ACQ：初值 true。掛載後 effect 必定開始抓，false 會讓首幀先閃
+  // 初值 true。掛載後 effect 必定開始抓，false 會讓首幀先閃
   // 「沒有影片」再變載入中（與 footprint 無資料閃爍同類）。
   const [loadingVideos, setLoadingVideos] = useState(true);
 
@@ -54,15 +54,15 @@ function VideosContent() {
 
   const [loadingClips, setLoadingClips] = useState(true);
 
-  // VB：載入失敗與「沒有內容」分開顯示，失敗保留原清單並提供重試
-  // ACT：error 改失敗計數（0=無錯誤），banner 文字 span 以計數
+  // 載入失敗與「沒有內容」分開顯示，失敗保留原清單並提供重試
+  // error 改失敗計數（0=無錯誤），banner 文字 span 以計數
   // 為 key，重試再失敗重掛重播（見下方 banner）。
   const [videosError, setVideosError] = useState(0);
   const [clipsError, setClipsError] = useState(0);
   const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
-    // 第 6 輪審查 EM：請求失敗（含後端首頁同步 Twitch 失敗）不再留下 unhandled rejection，
+    // 請求失敗（含後端首頁同步 Twitch 失敗）不再留下 unhandled rejection，
     // log 只在 dev 輸出。VB：失敗不再冒充空狀態，改顯示錯誤與重試、保留原清單。
 
     const handleError = (error: unknown) => {
@@ -71,7 +71,7 @@ function VideosContent() {
       }
     };
 
-    // 第 6 輪審查 GW：快速翻頁時舊回應不得覆蓋新頁
+    // 快速翻頁時舊回應不得覆蓋新頁
 
     let cancelled = false;
 
@@ -133,7 +133,7 @@ function VideosContent() {
   }, [activeTab, videosPage, clipsPage, retryNonce]);
 
   const handleTabChange = (tab: "videos" | "clips") => {
-    // ACT：切 tab 必重抓，先清目標 tab 舊錯誤，否則 banner 在
+    // 切 tab 必重抓，先清目標 tab 舊錯誤，否則 banner 在
     // 重抓未完成時就播舊錯誤（成功誤播、失敗連播兩次）。同
     // tab 不清：第 1 頁時不重抓，清了變假空狀態。
     if (tab !== activeTab) (tab === "videos" ? setVideosError : setClipsError)(0);
@@ -145,7 +145,7 @@ function VideosContent() {
 
   return (
     <main className="container px-4 py-8 mx-auto max-w-7xl animate-in fade-in zoom-in-95 duration-500">
-      {/* ZZ：補 main 地標（原 div，版面不變） */}
+      {/* 補 main 地標（原 div，版面不變） */}
       <div className="mb-6">
         <Link
           href="/dashboard/streamer"
@@ -164,7 +164,7 @@ function VideosContent() {
         <p className="theme-text-secondary text-lg">{t("videosLibraryDesc")}</p>
       </div>
 
-      {/* Tabs（AAG：aria-pressed 表選取狀態） */}
+      {/* Tabs（aria-pressed 表選取狀態） */}
       <div className="flex bg-gray-100 dark:bg-white/5 rounded-xl p-1 mb-8 w-fit">
         {(
           [
@@ -189,7 +189,7 @@ function VideosContent() {
 
       {(activeTab === "videos" ? videosError : clipsError) > 0 && (
         <div className="mb-6 flex items-center gap-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-          {/* ACT：一般 claim 播報；key+ref 放內層文字 span，
+          {/* 一般 claim 播報；key+ref 放內層文字 span，
               失敗計數遞增時只重掛文字重播，不重掛外層 div
               毀掉使用者剛按的重試鈕焦點。 */}
           <span key={activeTab === "videos" ? videosError : clipsError} ref={claimAlertSlot}>
@@ -205,7 +205,7 @@ function VideosContent() {
         </div>
       )}
 
-      {/* Content（AAQ：卡片抽 VideoCards/ClipCards，grid 容器留此） */}
+      {/* Content（卡片抽 VideoCards/ClipCards，grid 容器留此） */}
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         {activeTab === "videos" ? (

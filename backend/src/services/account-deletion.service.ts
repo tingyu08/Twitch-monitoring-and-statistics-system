@@ -573,7 +573,7 @@ export class AccountDeletionService {
           avatarUrl: null,
         },
       });
-      // AEQ #57 phase 1：email 已 @ignore 且既有值已由舊 migration 清除；
+      // phase 1：email 已 @ignore 且既有值已由舊 migration 清除；
       // 刪帳仍以 raw SQL scrub，確保任何殘留值不因停讀寫而留存。
       // phase 2 刪欄同批移除此句。
       await tx.$executeRaw(Prisma.sql`
@@ -624,7 +624,7 @@ export class AccountDeletionService {
       WHERE vcs."channelId" = c.id
         AND vcs."channelId" IN (${Prisma.join(streamerChannels.map((c) => c.id))})
     `);
-        // AEQ #57 phase 1：channel_daily_stats 已 @@ignore/停寫；刪帳仍須
+        // phase 1：channel_daily_stats 已 @@ignore/停寫；刪帳仍須
         // raw SQL 清 legacy 訂閱數，phase 2 刪表同批移除此句。
         await tx.$executeRaw(Prisma.sql`
           UPDATE channel_daily_stats
@@ -656,7 +656,7 @@ export class AccountDeletionService {
     // 觀眾側——在別人頻道的 cheer 以原 twitchUserId 匿名化，
     // bits 保留給實況主收益統計（daily agg 總額不變），身分清除；
     // isAnonymous=true 使 getTopSupporters 不再顯示此人
-    // AEQ #57 phase 1：message 已 @ignore 且既有值已清除；刪帳仍 raw
+    // phase 1：message 已 @ignore 且既有值已清除；刪帳仍 raw
     // scrub 殘留留言，phase 2 刪欄同批移除此句。必須在 updateMany
     // 把 twitchUserId 清成 null 之前，否則 WHERE 找不到原列。
     await tx.$executeRaw(Prisma.sql`
@@ -740,7 +740,7 @@ export class AccountDeletionService {
     // FK cascade 不會觸發；標記留著等於保留「在哪些頻道清過訊息」關聯。
     await tx.viewerMessageClearMarker.deleteMany({ where: { viewerId: ctx.viewerId } });
 
-    // WN（ARC-11，方案 C-3）：watch-time 重算待辦同理要刪，否則
+    // watch-time 重算待辦同理要刪，否則
     // 補撈會反覆排已刪帳者的重算（資格檢查會擋下並刪列，但待辦
     // 本身留著等於保留頻道關聯）。用 raw SQL 免新 model 的 client
     // 依賴；本 tx 第一條仍是 UPDATE viewers，不影響鎖序 invariant。

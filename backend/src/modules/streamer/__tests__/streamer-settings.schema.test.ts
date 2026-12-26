@@ -55,7 +55,7 @@ describe("streamer-settings.schema", () => {
     expect(invalid.success).toBe(false);
   });
 
-  // 第 6 輪審查 BK N5：tags 只允許 Unicode 字母與數字（trim 後）。
+  // tags 只允許 Unicode 字母與數字（trim 後）。
   describe("tags", () => {
     const schemas = [
       ["updateSettings", (tags: string[]) => updateSettingsSchema.body.safeParse({ tags })],
@@ -82,7 +82,7 @@ describe("streamer-settings.schema", () => {
       expect(parse(["emoji\u{1F600}"]).success).toBe(false);
     });
 
-    // 第 6 輪審查 EF：印地/泰文含組合記號（\p{M}）要能通過；NFC 正規化後比 code point 數。
+    // 印地/泰文含組合記號（\p{M}）要能通過；NFC 正規化後比 code point 數。
     it.each(schemas)("%s accepts combining marks and NFC-normalizes", (_name, parse) => {
       const hindi = "हिंदी";
       const thai = "นักเล่น";
@@ -105,7 +105,7 @@ describe("streamer-settings.schema", () => {
     });
   });
 
-  // 第 6 輪審查 CG N2：Twitch 合法語言碼（含小寫地區碼、asl、other）要能通過。
+  // Twitch 合法語言碼（含小寫地區碼、asl、other）要能通過。
   it.each(["zh", "zh-hk", "zh-TW", "en", "asl", "other"])("accepts language %s", (language) => {
     expect(updateSettingsSchema.body.safeParse({ language }).success).toBe(true);
     expect(
@@ -118,7 +118,7 @@ describe("streamer-settings.schema", () => {
     expect(updateSettingsSchema.body.safeParse({ language }).success).toBe(false);
   });
 
-  // 第 6 輪審查 CG N3：gameId "" 代表清除分類，updateSettings 要放行。
+  // gameId "" 代表清除分類，updateSettings 要放行。
   it("allows clearing the game category with an empty gameId", () => {
     const parsed = updateSettingsSchema.body.parse({ gameId: "" });
     expect(parsed).toEqual({ gameId: "" });
@@ -126,7 +126,7 @@ describe("streamer-settings.schema", () => {
   });
 });
 
-// 第 6 輪審查 ZK：body strict + query strict 空物件，拼錯/放錯位置直接拒絕
+// body strict + query strict 空物件，拼錯/放錯位置直接拒絕
 describe("strict body/query (ZK)", () => {
   it("rejects misspelled settings/template fields instead of stripping them", () => {
     expect(updateSettingsSchema.body.safeParse({ title: "T", gameid: "123" }).success).toBe(false);

@@ -1,8 +1,8 @@
 /**
- * 第 6 輪審查 AAV：next/image 白名單（image-hosts.js）與實際圖片來源對照。
+ * next/image 白名單（image-hosts.js）與實際圖片來源對照。
  * 用 Next 自己的 hasRemoteMatch 驗（手寫 matcher 等於拿自己的理解驗自己；
  * Next 升版搬路徑時此測試直接紅，不會假綠）。
- * ABF：使用處偵測強化為處數層級（每檔每處 src 欄位逐一對照清單），
+ * 使用處偵測強化為處數層級（每檔每處 src 欄位逐一對照清單），
  * 見下方 scanNextImage。
  */
 import { readdirSync, readFileSync } from "node:fs";
@@ -166,7 +166,7 @@ describe("image-hosts remotePatterns (AAV)", () => {
 });
 
 /**
- * ABF：next/image 使用處清單，逐檔逐處登記 src 表達式（移除全部空白後比對，
+ * next/image 使用處清單，逐檔逐處登記 src 表達式（移除全部空白後比對，
  * 陣列為 sorted multiset：同檔兩處互換不紅，新增/刪除/換欄位必紅）。
  * 新增一處或換來源欄位時，先盤點新來源 host 是否已在 image-hosts.js 白名單
  * （漏加是靜默壞圖），再更新本清單。不可登記 src / props.src 這類 wrapper

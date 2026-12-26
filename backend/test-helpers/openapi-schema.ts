@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 
 /**
- * 第 6 輪審查 WD（TEST-7）：用 docs/technical/api/openapi.yaml 的同一份
+ * 用 docs/technical/api/openapi.yaml 的同一份
  * schema 驗證後端實際回應，後端改欄位名/刪欄位/改型別時測試要紅。
  *
  * backend 沒有 yaml/ajv 直接依賴（package.json 由協調者管、本批不動），
@@ -282,7 +282,7 @@ export function parseYaml(src: string): YamlValue {
 export interface OpenApiDoc {
   paths: Record<string, Record<string, YamlValue>>;
   schemas: Record<string, YamlValue>;
-  /** 第 6 輪審查 YJ：components/responses 共用錯誤回應。 */
+  /** components/responses 共用錯誤回應。 */
   responses: Record<string, YamlValue>;
 }
 
@@ -293,7 +293,7 @@ export function loadOpenApi(): OpenApiDoc {
   const file = path.resolve(__dirname, "../../docs/technical/api/openapi.yaml");
   const doc = parseYaml(fs.readFileSync(file, "utf8")) as Record<string, YamlValue>;
   const components = doc.components as Record<string, YamlValue>;
-  // YJ：共用 responses 是錯誤回應的唯一合法形狀（特殊 inline 除外），
+  // 共用 responses 是錯誤回應的唯一合法形狀（特殊 inline 除外），
   // 缺席代表文件被改壞，直接 throw 不給 {} 假綠。
   if (!components.responses || typeof components.responses !== "object") {
     throw new Error("openapi.yaml 缺少 components/responses（YJ 共用錯誤回應）");
@@ -307,7 +307,7 @@ export function loadOpenApi(): OpenApiDoc {
 }
 
 /**
- * YJ：解析 response 層 $ref（只允許 #/components/responses/<name>）。
+ * 解析 response 層 $ref（只允許 #/components/responses/<name>）。
  * OpenAPI 3.0 的 $ref sibling 會被工具忽略，寫了等於假文件化，一律
  * throw；元件本身再 $ref（鏈式）也 throw，形狀必須攤平在元件內。
  * 用 `in` 判斷而非 typeof：未加引號的 `$ref: #/...` 會被 YAML 註解
@@ -415,7 +415,7 @@ function checkType(expected: string, value: unknown): boolean {
 /**
  * 驗證回應形狀。嚴格模式：有 properties 的 object 出現未文件化欄位即
  * 失敗（抓改名的新名）；刪欄位/改名後的舊名由 required 抓。受測 schema
- * 應逐層補 required，兩者一起才完整（WD 共識：required 為主、嚴格為輔）。
+ * 應逐層補 required，兩者一起才完整（共識：required 為主、嚴格為輔）。
  * 回傳錯誤清單，空陣列 = 通過。
  */
 export function validateAgainstSchema(
@@ -436,7 +436,7 @@ export function validateAgainstSchema(
     return validateAgainstSchema(doc, target as Record<string, YamlValue>, value, at);
   }
 
-  // WQ：nullable 必須先於 allOf/oneOf 判斷，否則 nullable+allOf
+  // nullable 必須先於 allOf/oneOf 判斷，否則 nullable+allOf
   // （ChannelDetailResponse 等）遇 null 會被子 schema 誤報。
   if (value === null || value === undefined) {
     return validateNullValue(schema, value, at);
@@ -466,7 +466,7 @@ export function validateAgainstSchema(
     if (properties) {
       errors.push(...validateObjectProperties(doc, schema, properties, value, at));
     } else if (schema.additionalProperties !== undefined && schema.additionalProperties !== true) {
-      // WQ：只有 additionalProperties、沒有 properties 的物件先前完全
+      // 只有 additionalProperties、沒有 properties 的物件先前完全
       // 不驗（ConsentSettings 的 consentVersion 漂移因此驗不出來）。
       errors.push(...validateObjectProperties(doc, schema, {}, value, at));
     }

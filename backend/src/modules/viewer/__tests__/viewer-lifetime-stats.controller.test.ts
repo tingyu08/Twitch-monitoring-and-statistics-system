@@ -88,7 +88,7 @@ describe("ViewerLifetimeStatsController", () => {
       expect(mockedViewerLifetimeStatsService.getStats).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 DY：路徑 :viewerId 與登入者不符回 403，與 message-stats 一致
+    // 路徑 :viewerId 與登入者不符回 403，與 message-stats 一致
     it("returns 403 when path viewerId does not match authenticated viewer", async () => {
       const req = makeReq({
         params: { viewerId: "viewer-2", channelId: "channel-1" },
@@ -179,7 +179,7 @@ describe("ViewerLifetimeStatsController", () => {
     });
 
     it("returns default empty structure when service result is null", async () => {
-      // TZ：service 無統計時帶回頻道名，空結構不可回空字串
+      // service 無統計時帶回頻道名，空結構不可回空字串
       mockedViewerLifetimeStatsService.getStats.mockResolvedValue({
         channelId: "channel-1",
         channelName: "demo",
@@ -262,7 +262,7 @@ describe("ViewerLifetimeStatsController", () => {
       });
     });
 
-    // 第 6 輪審查 BS：不存在的 channelId 回 404，不記 error log
+    // 不存在的 channelId 回 404，不記 error log
     it("returns 404 when channel does not exist", async () => {
       mockedViewerLifetimeStatsService.getStats.mockRejectedValue(
         new LifetimeStatsChannelNotFoundError("missing")

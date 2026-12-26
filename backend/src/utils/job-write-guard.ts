@@ -4,7 +4,7 @@ import { readEnv } from "../config/env-schema";
 // 預設不加間隔：同 key 串行已保證不並發寫同一資源，固定等待只會讓
 // 開關台等即時寫入排隊。大量刪除（bulkDelete）例外，保留節流避免
 // 連續大批 DELETE 壓垮 DB；兩者都可用環境變數調整（設 0 關閉）。
-// WA（ARC-5）：間隔為寬鬆欄位，非法值退預設並於啟動時警告
+// 間隔為寬鬆欄位，非法值退預設並於啟動時警告
 // （env-schema），行為與原 parseGapMs 一致。
 const WRITE_GAP_MS = readEnv("JOB_WRITE_GAP_MS");
 const BULK_DELETE_WRITE_GAP_MS = readEnv("JOB_BULK_DELETE_WRITE_GAP_MS");

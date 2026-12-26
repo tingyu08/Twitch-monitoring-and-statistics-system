@@ -15,7 +15,7 @@ interface RetryOptions {
   shouldRetry?: (error: unknown) => boolean;
   // 熱路徑呼叫端自己節流 log 時關閉內建 warn
   silent?: boolean;
-  // VW：每次確定要重試、sleep 前呼叫（attempt 為剛失敗的嘗試序號，從 1 起），
+  // 每次確定要重試、sleep 前呼叫（attempt 為剛失敗的嘗試序號，從 1 起），
   // 讓呼叫端保留自己的逐次 warn，不必手刻重試迴圈。最後一次失敗不呼叫。
   onRetry?: (error: unknown, attempt: number, delayMs: number) => void;
 }
@@ -27,7 +27,7 @@ const DEFAULT_OPTIONS: Required<RetryOptions> = {
   backoffMultiplier: 2,
   jitterMs: 300,
   // 以 error.code 分類，不比對訊息子字串（文案改版不影響重試判定）
-  // ADP：57014 雖列 transient（可重排），立即重試會把剛被
+  // 57014 雖列 transient（可重排），立即重試會把剛被
   // statement_timeout 砍掉的長語句馬上再跑、再占一輪逾時，排除。
   shouldRetry: (error) => isTransientDbError(error) && !isStatementTimeoutError(error),
   silent: false,

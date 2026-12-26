@@ -215,7 +215,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(count).toBe(2);
   });
 
-  // 第 6 輪審查 BL：tag 索引改為有 TTL 的 ZSET，寫入時清掉過期成員
+  // tag 索引改為有 TTL 的 ZSET，寫入時清掉過期成員
   it("redisTagAddKeys adds to a TTL-bounded zset via one Lua script", async () => {
     const client = rc.getRedisClient() as any;
     await expect(rc.redisTagAddKeys("tag1", ["key1"], 180)).resolves.toBeUndefined();
@@ -246,7 +246,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(client.eval.mock.calls[1][4]).toBe(1000);
   });
 
-  // 第 6 輪審查 OH：pipeline 單指令失敗（results[i][0]）必須回 null，
+  // pipeline 單指令失敗（results[i][0]）必須回 null，
   // 不能當 version 0 放行
   it("redisGetTagVersions returns null when a pipeline command fails (OH)", async () => {
     const client = rc.getRedisClient() as any;
@@ -269,7 +269,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     await expect(rc.redisGetTagVersions(["viewer:v1", "viewer:v2"])).resolves.toEqual([3, 0]);
   });
 
-  // 第 6 輪審查 PF：tag 失效進行中（計數 >0）時 version 回 null fail-closed
+  // tag 失效進行中（計數 >0）時 version 回 null fail-closed
   it("redisGetTagVersions returns null while invalidation in progress (PF)", async () => {
     const client = rc.getRedisClient() as any;
     client.pipeline = jest.fn(() => ({
@@ -283,7 +283,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     await expect(rc.redisGetTagVersions(["viewer:v1"])).resolves.toBeNull();
   });
 
-  // 第 6 輪審查 OI：redisSetJsonForFill 本體測試（OE 行為：寫回失敗
+  // redisSetJsonForFill 本體測試（OE 行為：寫回失敗
   // 不切世代）。eval 回 1=true、0=false；eval 拒絕回 false 且世代不變。
   it("redisSetJsonForFill passes version-checked Lua args and maps result (OI)", async () => {
     const client = rc.getRedisClient() as any;
@@ -292,7 +292,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
       rc.redisSetJsonForFill("fill-key", { v: 1 }, 60, ["viewer:v1"], [3])
     ).resolves.toBe("written");
     const call = client.eval.mock.calls.at(-1);
-    expect(call[1]).toBe(5); // PF：1 + 4n keys（含失效進行中計數）
+    expect(call[1]).toBe(5); // 1 + 4n keys（含失效進行中計數）
     expect(call[2]).toContain("fill-key");
     expect(call.slice(3, 7)).toEqual([
       "bmad:cache-tagz:g7:viewer:v1",
@@ -334,7 +334,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(client.del).toHaveBeenCalledWith("bmad:cache-tagz:g7:tag1", "bmad:cache-tag:tag1");
   });
 
-  // 第 6 輪審查 HJ：HG 的 members 路徑只 ZREM/SREM 快照成員，不 DEL 整組
+  // HG 的 members 路徑只 ZREM/SREM 快照成員，不 DEL 整組
   it("redisTagDelete with members removes only those members (HG)", async () => {
     const client = rc.getRedisClient() as any;
     await expect(rc.redisTagDelete("tag1", ["k1", "k2"])).resolves.toBeUndefined();
@@ -363,7 +363,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     const client = rc.getRedisClient() as any;
     client.set.mockResolvedValueOnce("OK");
     const result = await rc.redisAcquireLock("lock-key", "tok", 5000);
-    // PZ：回傳實際 lockKey，解鎖用同一字串
+    // 回傳實際 lockKey，解鎖用同一字串
     expect(result.state).toBe("acquired");
     expect(result.lockKey).toContain("lock:g");
     expect(result.lockKey).toContain("lock-key");
@@ -397,7 +397,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(count).toBe(1);
   });
 
-  // 第 6 輪審查 GI/GF/GG：ready 時 INCR 採用世代、close 後 bump、raw key 不帶世代
+  // GI/GF/GG：ready 時 INCR 採用世代、close 後 bump、raw key 不帶世代
   it("adopts generation on ready, bumps on close, raw keys bypass generation", async () => {
     const client = rc.getRedisClient() as any;
     const handlers = Object.fromEntries(
@@ -408,7 +408,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     handlers.ready();
     await Promise.resolve();
     await Promise.resolve();
-    // NC：乾淨 ready 只 GET 採用，不 INCR（避免全叢集清快取）
+    // 乾淨 ready 只 GET 採用，不 INCR（避免全叢集清快取）
     expect(client.incr).not.toHaveBeenCalledWith("bmad:cache-gen");
     await rc.redisSetJson("k", { v: 1 }, 30);
     expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g7:k", expect.any(String), "EX", 30);
@@ -425,13 +425,13 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     expect(client.get).toHaveBeenLastCalledWith("bmad:cache:raw:state");
   });
 
-  // 第 6 輪審查 GS/GL：INCR 值不比本機世代大時 incrby 補推
+  // INCR 值不比本機世代大時 incrby 補推
   it("incrby pushes generation above local when redis value lags", async () => {
     const client = rc.getRedisClient() as any;
     const handlers = Object.fromEntries(
       client.on.mock.calls.map(([event, fn]: [string, () => void]) => [event, fn])
     );
-    handlers.close(); // NC：髒世代才走 INCR 路徑
+    handlers.close(); // 髒世代才走 INCR 路徑
     client.incr.mockResolvedValueOnce(0);
     handlers.ready();
     await Promise.resolve();
@@ -549,7 +549,7 @@ describe("redis-client – error handling paths", () => {
     expect(result).toBeNull();
   });
 
-  // 第 6 輪審查 DW G1：失敗 WARN 不得寫出 cache key / tag 裡的 viewerId、channelId
+  // DW G1：失敗 WARN 不得寫出 cache key / tag 裡的 viewerId、channelId
   it("does not log raw viewer/channel ids from keys or tags on failure", async () => {
     const { logger } = jest.requireMock("../logger");
     const warn = logger.warn as jest.Mock;
@@ -657,7 +657,7 @@ describe("redis-client – circuit breaker open/half-open transitions", () => {
     expect(stats.openedCount).toBeGreaterThan(0);
   });
 
-  // 第 6 輪審查 JG（JB/JE regression）：half-open probe 飛行中失效被跳過要 bump 世代
+  // half-open probe 飛行中失效被跳過要 bump 世代
   it("invalidation skipped during half-open probe bumps generation (JB)", async () => {
     await rc.redisGetJsonRaw("k1");
     await rc.redisGetJsonRaw("k2"); // circuit opens
@@ -678,7 +678,7 @@ describe("redis-client – circuit breaker open/half-open transitions", () => {
     expect(mockInstance.incr).toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 KA（JX regression）：tag 寫入失敗 bump 世代
+  // tag 寫入失敗 bump 世代
   it("tag add failure bumps cache generation (JX)", async () => {
     mockInstance.eval = jest.fn().mockRejectedValue(new Error("eval down"));
     mockInstance.incr.mockClear();
@@ -761,7 +761,7 @@ describe("redis-client – reconnect (M4)", () => {
     expect(rc.getRedisClient()).toBe(mockRedisInstance);
   });
 
-  // 第 6 輪審查 DW O3：client error 以節流 warn 記錄，production 看得到斷線原因又不洗版
+  // DW O3：client error 以節流 warn 記錄，production 看得到斷線原因又不洗版
   it("logs client errors as throttled warn", async () => {
     const { logger } = jest.requireMock("../logger");
     const warn = logger.warn as jest.Mock;
@@ -824,7 +824,7 @@ describe("redis-client – initially-down Redis heals via reconnect (M4)", () =>
   });
 });
 
-// 第 6 輪審查 HJ（GZ/HB/HG regression）：世代 adopt 失敗時不開放
+// 世代 adopt 失敗時不開放
 // Redis 讀寫（不落在 g0），adopt 成功後才恢復
 describe("redis-client – generation adopt gate", () => {
   it("blocks reads until adopt succeeds, then recovers", async () => {
@@ -858,7 +858,7 @@ describe("redis-client – generation adopt gate", () => {
   });
 });
 
-// ZE：Redis 卡 LOADING 時 connect() 永不返回，initRedis 30 秒
+// Redis 卡 LOADING 時 connect() 永不返回，initRedis 30 秒
 // 總時限降級續行；晚到 ready 恢復且世代只 INCR 一次。
 describe("redis-client – init total timeout (ZE)", () => {
   let rc: typeof import("../redis-client");

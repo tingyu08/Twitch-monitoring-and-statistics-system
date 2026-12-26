@@ -61,9 +61,12 @@ Formatting and Style (Repo-wide)
 - Prefer ESLint rules in each package; do not disable rules unless required.
 - Keep line length under 100 when possible; wrap long JSX props or arrays.
 - Avoid non-ASCII in new files unless the file already contains it.
+- Comments state current behavior and why (must X, otherwise Y). Review ticket
+  numbers and stage codes belong in commit messages/PRs, never in comments;
+  `scripts/check-comment-tickets.mjs` (format job) enforces this.
 
 TypeScript Guidelines
-- Backend TS is `strict` (full strict since review round 6 VT). Avoid `any`.
+- Backend TS is `strict` (full strict). Avoid `any`.
 - Frontend TS is `strict`. Avoid `any` and keep types explicit for public APIs.
 - Use `type` imports when importing types (e.g. `import type { Foo }`).
 - Prefer `unknown` over `any` for untyped external inputs.

@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 WY：正式映像 smoke test（ci.yml docker-build job）。
+ * 正式映像 smoke test（ci.yml docker-build job）。
  *
  * backend job 裝了 devDependencies，執行期套件誤放 devDependencies 在那裡
  * 一定全綠，只有 Dockerfile prune 後的映像會炸；VPS 換版前也只載入

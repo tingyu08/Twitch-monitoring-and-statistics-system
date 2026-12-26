@@ -1,5 +1,5 @@
 /**
- * AEO（rescore-2 #50）：popup 向 background 取狀態的輪詢接線抽出
+ * popup 向 background 取狀態的輪詢接線抽出
  * App.tsx，讓它在 node 環境（無 jsdom）也能用 chrome stub + fake
  * timers 測：立即送 GET_STATUS、每 5 秒再送、清理後不再送。
  * React 掛載/卸載真的呼叫 subscribe/清理仍未驗（無 DOM 測試環境）。

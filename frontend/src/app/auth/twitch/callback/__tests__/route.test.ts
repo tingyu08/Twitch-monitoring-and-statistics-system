@@ -1,4 +1,4 @@
-// 第 6 輪審查 CN：後端以 400 INVALID_GRANT 表示 code 無效，導回首頁提示重新登入。
+// 後端以 400 INVALID_GRANT 表示 code 無效，導回首頁提示重新登入。
 jest.mock("next/server", () => ({
   NextResponse: {
     redirect: jest.fn((url: URL) => ({
@@ -60,11 +60,11 @@ describe("GET /auth/twitch/callback exchange errors", () => {
     };
 
     expect(response.location).toBe("https://app.example/?authError=invalid_grant");
-    // YC：錯誤導向也須帶 no-store（字面量鎖 wire 值）
+    // 錯誤導向也須帶 no-store（字面量鎖 wire 值）
     expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
   });
 
-  // YC：交換成功（帶 token cookie 的回應）同樣須帶 no-store
+  // 交換成功（帶 token cookie 的回應）同樣須帶 no-store
   it("redirects to dashboard with no-store when token exchange succeeds", async () => {
     mockFetchResponse(200, { accessToken: "at", refreshToken: "rt" });
 
@@ -77,7 +77,7 @@ describe("GET /auth/twitch/callback exchange errors", () => {
     expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
   });
 
-  // ZH：409 ACCOUNT_STATE_CHANGED（登入途中帳號狀態改變）專屬提示，不落通用文案
+  // 409 ACCOUNT_STATE_CHANGED（登入途中帳號狀態改變）專屬提示，不落通用文案
   it("redirects with authError=account_state_changed when backend reports 409 ACCOUNT_STATE_CHANGED", async () => {
     mockFetchResponse(409, { code: "ACCOUNT_STATE_CHANGED", message: "changed" });
 
@@ -92,7 +92,7 @@ describe("GET /auth/twitch/callback exchange errors", () => {
     expect(console.error).not.toHaveBeenCalled();
   });
 
-  // ZH：status 與 code 須雙重吻合才分流，錯配維持 exchange_failed
+  // status 與 code 須雙重吻合才分流，錯配維持 exchange_failed
   it.each([
     ["409 without ACCOUNT_STATE_CHANGED code", 409, { message: "conflict" }],
     ["400 with ACCOUNT_STATE_CHANGED code", 400, { code: "ACCOUNT_STATE_CHANGED" }],
@@ -105,7 +105,7 @@ describe("GET /auth/twitch/callback exchange errors", () => {
     expect(response.location).toBe("https://app.example/?authError=exchange_failed");
   });
 
-  // ZH：400/409 body 非 JSON（json() reject）由 catch 落 exchange_failed，不變 server_error
+  // 400/409 body 非 JSON（json() reject）由 catch 落 exchange_failed，不變 server_error
   it.each([400, 409])("keeps exchange_failed when %d body is not JSON", async (status) => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: false,
@@ -134,8 +134,8 @@ describe("GET /auth/twitch/callback exchange errors", () => {
     expect(response.location).toBe("https://app.example/?authError=exchange_failed");
   });
 
-  // 第 6 輪審查 DB：交換 token 加逾時，逾時導回 exchange_failed
-  // 第 6 輪審查 DC/YQ：預設逾時 75 秒，涵蓋後端慢路徑大半（token 約 20 秒 +
+  // 交換 token 加逾時，逾時導回 exchange_failed
+  // 預設逾時 75 秒，涵蓋後端慢路徑大半（token 約 20 秒 +
   // userinfo 20 秒 x 最多 3 次加退避約 61 秒，合計約 81 秒再加 DB，可超過預設）
   it("redirects with exchange_failed when the token exchange times out", async () => {
     const timeoutSpy = jest.spyOn(AbortSignal, "timeout");
@@ -156,7 +156,7 @@ describe("GET /auth/twitch/callback exchange errors", () => {
     expect(console.error).toHaveBeenCalledWith("[Auth Callback] Token exchange timed out");
   });
 
-  // 第 6 輪審查 VH：設定共用密鑰時帶客戶端 IP 與 HMAC 簽章給後端限流
+  // 設定共用密鑰時帶客戶端 IP 與 HMAC 簽章給後端限流
   it("sends signed client IP headers when EXCHANGE_CLIENT_IP_SECRET is set", async () => {
     const originalSecret = process.env.EXCHANGE_CLIENT_IP_SECRET;
     process.env.EXCHANGE_CLIENT_IP_SECRET = "test-secret";
@@ -177,7 +177,7 @@ describe("GET /auth/twitch/callback exchange errors", () => {
     }
   });
 
-  // 第 6 輪審查 DC：逾時可用 AUTH_EXCHANGE_TIMEOUT_MS 設定，無效值退回 75 秒預設
+  // 逾時可用 AUTH_EXCHANGE_TIMEOUT_MS 設定，無效值退回 75 秒預設
   describe("exchange timeout configuration", () => {
     const originalTimeout = process.env.AUTH_EXCHANGE_TIMEOUT_MS;
 
@@ -206,7 +206,7 @@ describe("GET /auth/twitch/callback exchange errors", () => {
   });
 });
 
-// 第 6 輪審查 EA：Twitch 回傳的 error / error_description 未驗證，不得偽造 log 行或夾帶 redirect 參數
+// Twitch 回傳的 error / error_description 未驗證，不得偽造 log 行或夾帶 redirect 參數
 describe("GET /auth/twitch/callback Twitch error query", () => {
   function makeErrorRequest(params: Record<string, string>) {
     const url = new URL("https://app.example/auth/twitch/callback");
@@ -262,7 +262,7 @@ describe("GET /auth/twitch/callback Twitch error query", () => {
   });
 });
 
-// 第 6 輪審查 ABG：拆分前特徵測試，鎖前置檢查順序、成功 cookie 全文、交換請求全文
+// 拆分前特徵測試，鎖前置檢查順序、成功 cookie 全文、交換請求全文
 describe("GET /auth/twitch/callback characterization (ABG)", () => {
   const env = process.env as Record<string, string | undefined>;
   const originalNodeEnv = env.NODE_ENV;
@@ -442,7 +442,7 @@ describe("GET /auth/twitch/callback characterization (ABG)", () => {
 
     expect(response.location).toBe("https://app.example/?authError=server_error");
     expect(response.headers.get("Cache-Control")).toBe("private, no-store, max-age=0");
-    // ABL：log 改標失敗階段，不再誤標建 redirect URL 失敗
+    // log 改標失敗階段，不再誤標建 redirect URL 失敗
     expect(console.error).toHaveBeenCalledWith(
       "[Auth Callback] Unexpected error during token exchange",
       { stage: "exchange_request" },
@@ -488,7 +488,7 @@ describe("GET /auth/twitch/callback characterization (ABG)", () => {
     expect(response.location).toBe("https://app.example/?authError=exchange_failed");
   });
 
-  // ABG：失敗分支建 redirect 時 throw，仍須落入 catch 的 server_error，
+  // 失敗分支建 redirect 時 throw，仍須落入 catch 的 server_error，
   // 拆 helper 後靠 await 保住這條路徑
   it("falls back to server_error when building the failure redirect throws", async () => {
     (NextResponse.redirect as jest.Mock).mockImplementationOnce(() => {
@@ -503,7 +503,7 @@ describe("GET /auth/twitch/callback characterization (ABG)", () => {
   });
 });
 
-// 第 6 輪審查 ABL：ABG 殘餘五項（缺 token、失敗不清 state、log 誤標、env 未驗證）
+// 殘餘五項（缺 token、失敗不清 state、log 誤標、env 未驗證）
 describe("GET /auth/twitch/callback ABL residuals", () => {
   const originalTimeout = process.env.AUTH_EXCHANGE_TIMEOUT_MS;
 
@@ -659,7 +659,7 @@ describe("GET /auth/twitch/callback ABL residuals", () => {
   });
 });
 
-// 第 6 輪審查 ABL：state 相符才清 cookie，mismatch 不清（避免弄死另一分頁登入）
+// state 相符才清 cookie，mismatch 不清（避免弄死另一分頁登入）
 describe("GET /auth/twitch/callback ABL state clearing scope", () => {
   beforeEach(() => {
     jest.clearAllMocks();

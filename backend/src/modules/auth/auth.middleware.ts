@@ -36,7 +36,7 @@ async function requireAuthHandler(
 
     // 驗證 tokenVersion（只對 Viewer 進行驗證）
     if (decoded.viewerId && decoded.tokenVersion !== undefined) {
-      // 第 6 輪審查 AW：numeric key 直接查 DB tokenVersion、只存本機 60 秒，
+      // numeric key 直接查 DB tokenVersion、只存本機 60 秒，
       // 不再巢狀讀 600 秒 snapshot；登出 delete 會讓登出前 fill 失效，登出後
       // 的新請求不會合併到舊 fill。
       const currentVersion = await getViewerTokenVersion(decoded.viewerId);
@@ -64,9 +64,9 @@ async function requireAuthHandler(
 
     next();
   } catch (error) {
-    // 第 6 輪審查 BX：JWT 驗證失敗走上面 decoded === null 的 401；會進到這裡
-    // 的是 DB/快取等基礎設施例外。舊版吞成 401 且無 log，前端 useWebSocket
-    // 收到 socket-token 401 就永久停止重連。改記 log 並回 503（可重試）。
+    // JWT 驗證失敗走上面 decoded === null 的 401；會進到這裡的只會是
+    // DB/快取等基礎設施例外。必須記 log 並回 503（可重試），不可回 401：
+    // 前端 useWebSocket 收到 socket-token 401 會永久停止重連。
     logger.error("AuthMiddleware", "requireAuth failed with unexpected error", error);
     return sendError(res, 503, "SERVICE_UNAVAILABLE", "Authentication service unavailable");
   }
@@ -104,7 +104,7 @@ export function requireAuth(
 export const authMiddleware = requireAuth;
 
 /**
- * 登出專用解析器（第 2 輪審查 M1）。只能用在 POST /api/auth/logout，不取代 requireAuth。
+ * 登出專用解析器。只能用在 POST /api/auth/logout，不取代 requireAuth。
  *
  * 背景：access cookie 只有 1 小時效期，過期後 requireAuth 一律 401，tokenVersion
  * 永遠遞增不了、7 天 extension token 繼續有效。所以先試 access token，版本不符
@@ -113,7 +113,7 @@ export const authMiddleware = requireAuth;
  * 保留 refresh cookie 供 logout_pending 重試（主登出路徑在 refresh cookie
  * 有效期內都會成功）。
  *
- * 安全要點（第 2 輪辯論共識）：
+ * 安全要點：
  * - tokenVersion 由 checkLogoutTokenVersion（logout-token-version.service）
  *   直查 DB，不走 getViewerTokenVersion 的 60 秒本機快取；理由見該檔。
  * - 沒帶 tokenVersion 的 access token 視為不符（落到 refresh），不要照
@@ -163,7 +163,7 @@ export async function resolveLogoutUser(
 
     return sendError(res, 401, "UNAUTHORIZED", "Unauthorized");
   } catch (error) {
-    // 第 6 輪審查 BX：補 log，不再無聲回 500
+    // 補 log，不再無聲回 500
     logger.error("AuthMiddleware", "resolveLogoutUser failed", error);
     return sendError(res, 500, "INTERNAL_ERROR", "Failed to resolve logout user");
   }

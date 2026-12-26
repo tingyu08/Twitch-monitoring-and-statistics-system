@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- resetModules 後同步重載模組需要 require */
 /**
- * server.ts 啟動編排測試（第 6 輪審查 VZ / rescore TEST-4）。
+ * server.ts 啟動編排測試。
  *
  * server.ts 載入即 listen 並在 callback 裡分階段排程背景服務，過去完全
  * 沒測試：漏呼叫 startAllJobs、prod/dev 延遲寫反、EventSub gating 壞掉
@@ -23,8 +23,7 @@ const mockChatStart = jest.fn();
 const mockChatShutdown = jest.fn();
 const mockGatewayInitialize = jest.fn();
 const mockGatewayShutdown = jest.fn();
-const mockStartAllJobs = jest.fn(() => true); // AEP #54：回傳是否已排程
-const mockStartAllJobs = jest.fn();
+const mockStartAllJobs = jest.fn(() => true); // 回傳是否已排程
 const mockStartAutoJoin = jest.fn();
 const mockStopAllJobs = jest.fn();
 const mockStartWorkers = jest.fn();
@@ -99,7 +98,7 @@ jest.mock("../utils/memory-monitor", () => ({
 jest.mock("../services/viewer-message.repository", () => ({
   viewerMessageRepository: {
     drainForShutdown: (...args: unknown[]) => mockDrainMessages(...args),
-    // WN（ARC-11，方案 C-3）：啟動補撈 watch-time 重算待辦
+    // 啟動補撈 watch-time 重算待辦
     resumePersistedWatchTimeTargets: (...args: unknown[]) => mockResumeWatchTimeTargets(...args),
   },
 }));
@@ -274,7 +273,7 @@ describe("server 啟動編排（VZ / TEST-4）", () => {
     expect(mockChatStart.mock.invocationCallOrder[0]).toBeLessThan(
       mockUnifiedInitialize.mock.invocationCallOrder[0]
     );
-    // AEQ（#58）：auto-join 在 unified initialize 後由 server 顯式啟動
+    // auto-join 在 unified initialize 後由 server 顯式啟動
     // （前一測試殘留 timer 可能多觸發一次，只驗本輪有啟動且順序在後）
     expect(mockStartAutoJoin).toHaveBeenCalled();
     expect(mockUnifiedInitialize.mock.invocationCallOrder.at(-1)).toBeLessThan(
@@ -289,7 +288,7 @@ describe("server 啟動編排（VZ / TEST-4）", () => {
     await flushUntil(() => mockInitRedis.mock.calls.length > 0, "initRedis");
     await flushTicks();
 
-    // AEQ（#58）：production 改由 server 顯式 start(15000)，不再 import 自動啟動
+    // production 改由 server 顯式 start(15000)，不再 import 自動啟動
     expect(mockMemoryStart).toHaveBeenCalledWith(15000);
     expect(mockStartAllJobs).not.toHaveBeenCalled();
     expect(mockChatStart).not.toHaveBeenCalled();
@@ -503,7 +502,7 @@ describe("server 啟動編排（VZ / TEST-4）", () => {
       Record<string, (...args: unknown[]) => unknown>,
       { deadlineMs: number },
     ];
-    // AET（#74）：排水期限 8s < 強制退出 9.5s
+    // 排水期限 8s < 強制退出 9.5s
     expect(opts).toEqual({ deadlineMs: 8000 });
     expect(deps.httpServer).toBe(loaded.httpServer);
 
@@ -527,7 +526,7 @@ describe("server 啟動編排（VZ / TEST-4）", () => {
     await disconnecting;
   });
 
-  // ZE：啟動看門狗只標記 degraded 不中斷，晚到成功清除。
+  // 啟動看門狗只標記 degraded 不中斷，晚到成功清除。
   it("backgroundInit 卡住 2 分鐘標 degraded，晚到完成清除且排程照常", async () => {
     let resolveRedis!: () => void;
     mockInitRedis.mockImplementationOnce(

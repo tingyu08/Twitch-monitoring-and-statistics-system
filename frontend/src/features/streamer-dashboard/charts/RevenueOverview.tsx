@@ -17,7 +17,7 @@ import { RevenueErrorState, RevenueRefreshNotice } from "./RevenueErrorState";
 
 const COLORS = ["#8B5CF6", "#F97316"]; // Purple for subs, Orange for bits
 
-// 第 6 輪審查 AAW：訂閱/Bits 來源卡抽同檔子元件（JSX 逐字搬移、
+// 訂閱/Bits 來源卡抽同檔子元件（JSX 逐字搬移、
 // 自呼 useTranslations 同 namespace），主函式降至 150 行基準以下。
 function SubscriptionRevenueCard({
   subscriptions,
@@ -105,7 +105,7 @@ function BitsRevenueCard({
 
 export function RevenueOverview() {
   const t = useTranslations("streamer.revenue");
-  // 第 6 輪審查 VQ（ARC-6）：改 useQuery，錯誤文案/不重試保持遷移前行為。
+  // 改 useQuery，錯誤文案/不重試保持遷移前行為。
   const overviewQuery = useQuery({
     queryKey: revenueKeys.overview,
     queryFn: ({ signal }) => getRevenueOverview(signal),
@@ -114,8 +114,8 @@ export function RevenueOverview() {
   const data = overviewQuery.data ?? null;
   const loading = overviewQuery.isPending;
   const apiErrorMessage = useApiErrorMessage();
-  // VV（ERR-4）：原硬寫英文，改依 code/status 在地化
-  // ACN：有資料時背景重抓失敗續顯舊資料（對齊 summary UQ），錯誤
+  // 原硬寫英文，改依 code/status 在地化
+  // 有資料時背景重抓失敗續顯舊資料（對齊 summary UQ），錯誤
   // 卡只在無資料時；續顯時以 status 提示帶原因，重抓期間清空
   // 文字（連續失敗才會再播）。更新失敗優先於 data.stale 徽章
   // （徽章原本就在畫面上，只留它等於藏掉新失敗），共用同一
@@ -138,7 +138,7 @@ export function RevenueOverview() {
     );
   }
 
-  // ACJ：錯誤走 RevenueErrorState 播報；!data 無 error 是 noData
+  // 錯誤走 RevenueErrorState 播報；!data 無 error 是 noData
   // 空狀態、不播報，兩分支拆開（原共用同一 div）。
   if (error) {
     return (

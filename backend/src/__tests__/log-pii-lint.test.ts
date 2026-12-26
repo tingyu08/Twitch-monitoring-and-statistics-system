@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 DP：eslint.config.mjs 的 no-restricted-syntax 規則禁止 info/warn/error
+ * eslint.config.mjs 的 no-restricted-syntax 規則禁止 info/warn/error
  * log 帶 viewerId / userId / twitchUserId 明文（GDPR：production log 刪帳清不到）。
  * CI 的 `npm run lint` 靠這條規則擋回歸；這裡確認 selector 真的會觸發、也不誤擋合法寫法。
  */
@@ -13,14 +13,14 @@ describe("log PII lint rule (DP)", () => {
     ["object shorthand", 'logger.warn("A", "x", { viewerId });'],
     ["member twitchUserId", 'logger.error("A", `x ${user.twitchUserId}`, err);'],
     ["category logger", "authLogger.info(`x ${userId}`);"],
-    // 第 6 輪審查 DT：顯示名稱也不得進 info/warn/error log
+    // 顯示名稱也不得進 info/warn/error log
     ["member displayName", 'logger.warn("A", `x ${streamer.displayName}`);'],
     ["userName", 'logger.error("A", `x ${userName}`, err);'],
     ["username shorthand", 'logger.info("A", "x", { username });'],
-    // 第 6 輪審查 DU：索引存取
+    // 索引存取
     ["indexed viewerIds[i]", 'logger.warn("A", `x ${viewerIds[i]}`, err);'],
     ["string-indexed row['viewerId']", 'logger.warn("A", `x ${row["viewerId"]}`, err);'],
-    // 第 6 輪審查 ES：*DisplayName 字尾（Twurple event 欄位）
+    // *DisplayName 字尾（Twurple event 欄位）
     ["member broadcasterDisplayName", 'logger.info("A", `x ${event.broadcasterDisplayName}`);'],
     ["userDisplayName shorthand", 'logger.warn("A", "x", { userDisplayName });'],
     ["string-indexed DisplayName", 'logger.info("A", `x ${row["broadcasterDisplayName"]}`);'],
@@ -40,10 +40,10 @@ describe("log PII lint rule (DP)", () => {
     ["debug level", 'logger.debug("A", `x ${viewerId}`);'],
     ["debug displayName", 'logger.debug("A", `x ${streamer.displayName}`);'],
     ["event only", 'logger.info("A", "done");'],
-    // 第 6 輪審查 DU：啟動快取預熱的寫法
+    // 啟動快取預熱的寫法
     ["hashed indexed batch[index]", 'logger.warn("A", `x ${hashLogId(batch[index])}`);'],
     ["hashed string-indexed", 'logger.warn("A", `x ${hashLogId(row["viewerId"])}`);'],
-    // 第 6 輪審查 ES
+    // ES
     ["hashed broadcasterId", 'logger.info("A", `x ${hashLogId(event.broadcasterId)}`);'],
     ["debug broadcasterDisplayName", 'logger.debug("A", `x ${event.broadcasterDisplayName}`);'],
   ])("allows %s", (_name, call) => {

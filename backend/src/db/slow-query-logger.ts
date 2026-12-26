@@ -24,7 +24,7 @@ type SlowQueryAggregate = {
   lastDuration: number;
 };
 
-/** AEJ（#9）：一次慢查詢的歸因資訊。 */
+/** 一次慢查詢的歸因資訊。 */
 export interface SlowQueryInfo {
   model: string | undefined;
   operation: string;
@@ -61,7 +61,7 @@ function getQueryKey(model: string | undefined, operation: string): string {
 }
 
 /**
- * AEJ（#9）：從 raw SQL 的 args 萃取靜態 SQL 指紋，讓慢查詢 log
+ * 從 raw SQL 的 args 萃取靜態 SQL 指紋，讓慢查詢 log
  * 能歸因到哪一句。只取靜態字串片段（Prisma.Sql 的 strings／
  * tagged template 的 strings），參數值永遠不進指紋；引號字面值
  * 換成 ?。Prisma.join 產生的 IN 清單與多列 VALUES 長度每次不同，
@@ -105,7 +105,7 @@ export function extractSqlFingerprint(args: unknown): { hash: string; text: stri
 }
 
 /**
- * AEJ：完整 key = 基底（Model.operation）+ raw SQL hash + label。
+ * 完整 key = 基底（Model.operation）+ raw SQL hash + label。
  * label 不取代指紋：同一 label 內多句 SQL 靠 hash 分開。
  */
 export function buildSlowQueryKey(info: {
@@ -125,7 +125,7 @@ export function buildSlowQueryKey(info: {
 }
 
 /**
- * AEJ：IGNORE 同時比對基底 key、hash key 與完整 key，既有
+ * IGNORE 同時比對基底 key、hash key 與完整 key，既有
  * `Raw.$queryRaw`／`User.findMany` 設定不會因加了 hash/label
  * 靜默失效。
  */
@@ -347,7 +347,7 @@ export function setupSlowQueryLogger(prisma: PrismaClient, thresholdMs = 1000): 
 
   const extended = prismaWithExtension.$extends({
     name: "slow-query-logger",
-    // 第 6 輪審查 DB：改用頂層 $allOperations。$allModels 不涵蓋 model 為 $none 的
+    // 改用頂層 $allOperations。$allModels 不涵蓋 model 為 $none 的
     // raw 查詢（$queryRaw / $executeRaw 等），導致慢查詢 log 與 DB 指標看不到 raw SQL。
     query: {
       async $allOperations({
@@ -362,9 +362,9 @@ export function setupSlowQueryLogger(prisma: PrismaClient, thresholdMs = 1000): 
         query: (args: unknown) => Promise<unknown>;
       }) {
         const before = Date.now();
-        // AEJ：在查詢開始前捕捉 label（呼叫端 context 內）。
+        // 在查詢開始前捕捉 label（呼叫端 context 內）。
         const label = getQueryLabel();
-        // 第 6 輪審查 DB：計時放 finally，失敗（含逾時）的查詢同樣計入指標與慢查詢 log
+        // 計時放 finally，失敗（含逾時）的查詢同樣計入指標與慢查詢 log
         try {
           return await query(args);
         } finally {
@@ -373,7 +373,7 @@ export function setupSlowQueryLogger(prisma: PrismaClient, thresholdMs = 1000): 
           recordQueryDuration(duration);
 
           if (duration >= thresholdMs) {
-            // AEJ：指紋只在慢查詢時才算，不拖慢正常查詢。
+            // 指紋只在慢查詢時才算，不拖慢正常查詢。
             // model 為 undefined 才是 raw SQL；一般 model 查詢
             // args 是查詢物件、沒有靜態 SQL 可萃取。
             const fingerprint = model === undefined ? extractSqlFingerprint(args) : undefined;

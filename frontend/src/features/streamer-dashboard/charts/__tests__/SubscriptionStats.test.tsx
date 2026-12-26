@@ -24,7 +24,7 @@ jest.mock("@/lib/api/getApiUrl", () => ({
   getApiUrl: (path: string) => path,
 }));
 
-// AAW：翻譯 mock 用真 zh-TW 文案代入（比照 BitsStats.test）。
+// 翻譯 mock 用真 zh-TW 文案代入（比照 BitsStats.test）。
 const mockMessages = zhMessages as Record<string, unknown>;
 
 jest.mock("next-intl", () => ({
@@ -63,7 +63,7 @@ jest.mock("recharts", () => ({
   YAxis: () => null,
   CartesianGrid: () => null,
   Tooltip: () => null,
-  // ADA：Legend mock 真呼叫 formatter，鎖圖例文字色覆寫
+  // Legend mock 真呼叫 formatter，鎖圖例文字色覆寫
   Legend: ({ formatter }: { formatter?: (value: string) => React.ReactNode }) => (
     <div data-testid="legend">{formatter?.("Tier 1")}</div>
   ),
@@ -76,7 +76,7 @@ describe("SubscriptionStats", () => {
     mockHttpClient.mockReset();
   });
 
-  // ACJ：面板自身 API 錯誤原無 role 不播報，改走 alert 槽位；
+  // 面板自身 API 錯誤原無 role 不播報，改走 alert 槽位；
   // 恢復後 role 不殘留。
   it("API 錯誤走 alert 槽位播報、恢復後消失", async () => {
     mockHttpClient.mockRejectedValue(Object.assign(new Error("Failed"), { status: 500 }));
@@ -91,7 +91,7 @@ describe("SubscriptionStats", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
-  // ADA：圖例預設用序列色當文字色（Tier 3 約 2.33 不過 AA），
+  // 圖例預設用序列色當文字色（Tier 3 約 2.33 不過 AA），
   // formatter 須覆寫為淺色（比照 RevenueOverview）
   it("Legend formatter 覆寫圖例文字色", async () => {
     mockHttpClient.mockResolvedValue([

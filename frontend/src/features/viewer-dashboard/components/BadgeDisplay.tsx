@@ -105,7 +105,7 @@ interface BadgeTooltipProps {
   tooltipPosition: "top" | "bottom";
 }
 
-// 第 6 輪審查 ABB：tooltip 抽同檔子元件（complexity 21 超基準 20），
+// tooltip 抽同檔子元件（complexity 21 超基準 20），
 // JSX 逐字搬移；badgeName/badgeDesc 仍由主元件算，t() 呼叫時機不變。
 function BadgeTooltip({
   badge,

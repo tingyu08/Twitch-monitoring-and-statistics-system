@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * 第 6 輪審查 WR（SEC-1）：proxy 產生每請求 nonce 並送 Report-Only CSP；
+ * proxy 產生每請求 nonce 並送 Report-Only CSP；
  * next-intl middleware mock 掉，只驗 nonce 注入與 /auth/error 繞行。
  */
 import { NextRequest, NextResponse } from "next/server";

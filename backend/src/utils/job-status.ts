@@ -1,5 +1,5 @@
 /**
- * 共用 job 執行狀態（第 6 輪審查 VU / rescore ERR-2）。
+ * 共用 job 執行狀態。
  *
  * 背景 job 以前把失敗算成功：單項失敗只寫 log、結尾照樣
  * recordJobSuccess，Twitch 全掛時 /api/health/detailed 快照仍顯示正常。
@@ -43,7 +43,7 @@ export interface JobStatusEntry {
   lastSkipped: number | null;
   lastNotFound: number | null;
   consecutiveUnsuccessfulRuns: number;
-  /** AEX #63：連續 failed>0 輪次（partial 截斷/跳過不計，告警用）。 */
+  /** 連續 failed>0 輪次（partial 截斷/跳過不計，告警用）。 */
   consecutiveFailedRuns: number;
   lastError: { name: string; code?: string; statusCode?: number } | null;
 }
@@ -62,12 +62,12 @@ export const JOB_STATUS_EXPECTED_NAMES = [
   "cleanup-extension-heartbeat-dedup",
   "data-retention",
   "stream-status",
-  // ZF：summary-refresh 自製佇列（非 cron），flush 卡住無其他可見性
+  // summary-refresh 自製佇列（非 cron），flush 卡住無其他可見性
   "summary-refresh",
-  // ZL：維護狀態持久化獨立記帳，persist 失敗/卡住不污染 flush 結果
+  // 維護狀態持久化獨立記帳，persist 失敗/卡住不污染 flush 結果
   "summary-refresh-persist",
   "sync-subscriptions",
-  // AES（#68）：訂閱同步 worker 實際成敗（producer 只代表入列）
+  // 訂閱同步 worker 實際成敗（producer 只代表入列）
   "sync-subscriptions-worker",
   "sync-user-follows",
   "sync-videos",
@@ -106,7 +106,7 @@ function resolveLastError(
   error: unknown,
   prevLastError: JobStatusEntry["lastError"]
 ): JobStatusEntry["lastError"] {
-  // WV 殘餘：成功輪次清除舊 lastError，避免 health 顯示過期錯誤；
+  // 殘餘：成功輪次清除舊 lastError，避免 health 顯示過期錯誤；
   // partial/failure 且未帶 error 時保留上次錯誤供診斷。
   // YY 例外：JOB_STUCK 是看門狗對「疑似卡住」的暫時判定，慢輪
   // 結束後若是 partial 且沒帶 error，舊判定已不成立，不可殘留。
@@ -126,7 +126,7 @@ export function recordJobRun(jobName: JobStatusName, counts: JobRunCounts): JobR
   if (counts.failed > 0 && counts.succeeded === 0) {
     outcome = "failure";
   } else if (counts.failed > 0 || skipped > 0 || counts.incomplete) {
-    // 部分失敗/跳過/未跑完：不可顯示為完整成功（ERR-2）。
+    // 部分失敗/跳過/未跑完：不可顯示為完整成功。
     // notFound 是帳號不存在、處理途中被停用或 token 已判定失效的
     // 正常情況，不降級，否則一個被 ban 的頻道會讓 health 永遠黃燈。
     outcome = "partial";
@@ -184,7 +184,7 @@ export function resetJobStatusForTests(): void {
 }
 
 /**
- * YY：每小時 cron job 共用看門狗門檻。合法慢輪上限估算：
+ * 每小時 cron job 共用看門狗門檻。合法慢輪上限估算：
  * aggregate 90 天 × 重試 2 次 × (maxWait 6s + tx timeout 15s) ≈ 63 分；
  * channel-stats Twitch 全掛時每批約 15.5s，約 3,900 台才破 90 分；
  * sync-user-follows 逐使用者有 Helix 逾時、並發 5。90 分 = 1.5 個
@@ -193,7 +193,7 @@ export function resetJobStatusForTests(): void {
 export const HOURLY_JOB_STUCK_MS = 90 * 60 * 1000;
 
 /**
- * YY：每日 job 共用看門狗門檻（cleanup / data-retention /
+ * 每日 job 共用看門狗門檻（cleanup / data-retention /
  * validate-tokens）。分批刪除每批至少約 0.3s，要刪上億列才破
  * 6 小時；token 逐一 10s 逾時也要約 6,400 個才破。誤報成本是
  * 暫時 degraded，漏報是 health 永遠顯示上次 success。
@@ -201,7 +201,7 @@ export const HOURLY_JOB_STUCK_MS = 90 * 60 * 1000;
 export const DAILY_JOB_STUCK_MS = 6 * 60 * 60 * 1000;
 
 /**
- * YY：卡住看門狗（YL/YR 定案的共用版；stream-status /
+ * 卡住看門狗（YL/YR 定案的共用版；stream-status /
  * update-live-status 帶額外計數、維持各自實作）。
  *
  * 背景：health 只看 lastOutcome、無 staleness 檢查，任一 await

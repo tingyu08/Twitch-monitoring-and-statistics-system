@@ -1,5 +1,5 @@
 /**
- * AER（rescore-2 #62）：extension ↔ backend 心跳協定型別契約。
+ * extension ↔ backend 心跳協定型別契約。
  *
  * 本檔在 backend/src/types/heartbeat-contract.ts 與
  * extension/src/heartbeat-contract.ts 各有一份，內容必須逐字相同

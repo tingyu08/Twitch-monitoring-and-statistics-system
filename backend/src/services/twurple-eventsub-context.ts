@@ -84,7 +84,7 @@ export function hasCheerAuthorization(channel: MonitoredChannelRow): boolean {
   return (channel.streamer?.twitchTokens.length ?? 0) > 0;
 }
 
-// YH：遠端列是否屬本服務且為該頻道（callback 前綴相符、後綴末段
+// 遠端列是否屬本服務且為該頻道（callback 前綴相符、後綴末段
 // 為頻道 id、condition 有值時相符）。退訂逐列比對用，不用 Map 索引，
 // 同後綴重複列也要全刪。
 export function isOwnSubscriptionRow(
@@ -104,10 +104,10 @@ export async function withDbRetry<T>(operation: () => Promise<T>): Promise<T> {
   return retryDatabaseOperation(operation, EVENTSUB_DB_RETRY_OPTIONS);
 }
 
-// YZ：啟動 subscribeToMonitoredChannels 與 runReconcile 共用的
+// 啟動 subscribeToMonitoredChannels 與 runReconcile 共用的
 // 監控頻道查詢原本無逾時——語句執行中卡死時啟動永遠到不了
 // isInitialized／reconcile timer，reconcile 的 reconcilePromise
-// 也永不清除、之後每輪全被防重入擋下。AEM（ADP 後）：DB 封頂
+// 也永不清除、之後每輪全被防重入擋下。AEM：DB 封頂
 // 依呼叫路徑而異——啟動/EventSub 路徑走主池 statement_timeout
 // 預設 60 秒，sync-user-follows 在 runWithBackgroundDb 內觸發
 // reconcile 的路徑走 job 池預設 9 分鐘（ALS context 一路傳下
@@ -175,19 +175,19 @@ export class EventSubContext {
   // 大量撤銷只排一次 reconcile（單一計時器合併），且
   // reconcile 不重入；執行中又被要求則結束後再補跑一次。
   revokeReconcileTimer: NodeJS.Timeout | null = null;
-  // YH：退訂未完成的頻道（遠端列刪除非 404 失敗或列表查詢失敗）。
+  // 退訂未完成的頻道（遠端列刪除非 404 失敗或列表查詢失敗）。
   // unsubscribeFromChannel 已 stop 本地物件並移出 subscribedChannels，
   // 不記下來 reconcile 退訂迴圈看不到、遠端列佔 quota 永不重試；
   // 下輪 reconcile 對仍未監控者重跑退訂，恢復監控或退訂成功即移除。
   pendingUnsubscribeChannels = new Set<string>();
-  // YM：撤銷通知到達時間（key 為 Twurple subscription id，topic.channelId）。
+  // 撤銷通知到達時間（key 為 Twurple subscription id，topic.channelId）。
   // 遠端列表抓取期間收到撤銷時，列表快照的 enabled 列已是舊狀態，
   // adopt 須跳過，否則 resume 假存活、補訂延後一輪以上。
   revokedRemoteAt = new Map<string, number>();
-  // YM：刪除進行中的遠端訂閱 id（Helix id）。刪除逾時後可能仍在背景
+  // 刪除進行中的遠端訂閱 id（Helix id）。刪除逾時後可能仍在背景
   // 完成，該列不可 adopt，否則晚到的刪除生效後變假存活。
   inFlightDeleteIds = new Set<string>();
-  // YM：本輪 reconcile 遠端呼叫逾時次數，達 3 次熔斷（後續遠端呼叫
+  // 本輪 reconcile 遠端呼叫逾時次數，達 3 次熔斷（後續遠端呼叫
   // 直接拋錯走既有失敗路徑），避免大量壞列逐筆各等 30 秒拖住整輪。
   remoteTimeoutsThisReconcile = 0;
   // 本服務 callback 前綴，reconcile 比對遠端訂閱歸屬用
@@ -203,7 +203,7 @@ export class EventSubContext {
     return true;
   }
 
-  // XF：pending topic 一律就地加進既有 Set（reconcile 快照持有原 Set
+  // pending topic 一律就地加進既有 Set（reconcile 快照持有原 Set
   // 參照，換新 Set 會漏讀 await 期間新增的 topic）。單數參數避免
   // string 誤傳被當 Iterable 逐字元加入。
   addPendingTopic(twitchChannelId: string, topic: string): void {
@@ -212,7 +212,7 @@ export class EventSubContext {
     this.pendingTopicResubscribe.set(twitchChannelId, topics);
   }
 
-  // XF：已有排程就不再排，同一波撤銷/建立失敗合併成一次 reconcile。
+  // 已有排程就不再排，同一波撤銷/建立失敗合併成一次 reconcile。
   scheduleRevokeReconcile(): void {
     if (this.revokeReconcileTimer) return;
     this.revokeReconcileTimer = setTimeout(() => {
@@ -222,7 +222,7 @@ export class EventSubContext {
     this.revokeReconcileTimer.unref?.();
   }
 
-  // XF：清 Twurple _twitchSubscriptions 舊快取（不清的話重訂會 resume
+  // 清 Twurple _twitchSubscriptions 舊快取（不清的話重訂會 resume
   // 死訂閱不打 API）。以 method 呼叫保住 middleware 的 this；
   // 例外不吞，兩處呼叫端語意不同（job 刪除路徑拋錯跳過 log、
   // 遺失補訂路徑自行 try/catch 後仍排 pending）。
@@ -233,7 +233,7 @@ export class EventSubContext {
     middleware?._dropTwitchSubscription?.(remoteId);
   }
 
-  // YM：遠端呼叫 30 秒逾時（比照 YA 列表查詢）。逾時不代表操作
+  // 遠端呼叫 30 秒逾時（比照 YA 列表查詢）。逾時不代表操作
   // 失敗（刪除可能仍在背景完成），呼叫端既有失敗語意照走，下輪
   // 遠端列已消失或 404 自然收斂。本輪逾時達 3 次熔斷，後續呼叫
   // 直接拋錯不打 API，避免大量壞列逐筆各等 30 秒拖住 reconcile
@@ -280,7 +280,7 @@ export class EventSubContext {
     }
   }
 
-  // YM：刪除遠端訂閱（30 秒逾時+熔斷）。進行中 id 記錄供 adopt
+  // 刪除遠端訂閱（30 秒逾時+熔斷）。進行中 id 記錄供 adopt
   // 跳過；逾時後底層完成才移除記錄。
   async deleteRemoteSubscription(apiClient: ApiClientWithEventSub, id: string): Promise<void> {
     return this.callRemoteWithTimeout(() => {
@@ -294,7 +294,7 @@ export class EventSubContext {
     }, "deleteSubscription");
   }
 
-  // XF：分頁抓遠端訂閱，30 秒逾時。失敗回 null（呼叫端跳過本輪比對，
+  // 分頁抓遠端訂閱，30 秒逾時。失敗回 null（呼叫端跳過本輪比對，
   // 不可當全部遺失）。
   async fetchRemoteSubscriptions(
     apiClient: ApiClientWithEventSub

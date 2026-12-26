@@ -1,5 +1,5 @@
 /**
- * AEK（rescore-2 #20b）：狀態寫入整批一句 UPDATE，毒丸列二分隔離
+ * 狀態寫入整批一句 UPDATE，毒丸列二分隔離
  */
 jest.mock("../../db/prisma", () => ({
   prisma: {

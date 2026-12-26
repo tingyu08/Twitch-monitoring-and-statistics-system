@@ -34,7 +34,7 @@ export function useStreamTemplates({ isOpen, draft, applyTemplate }: UseStreamTe
   const [showManageTemplatesDialog, setShowManageTemplatesDialog] = useState(false);
   const [newTemplateName, setNewTemplateName] = useState("");
 
-  // 第 6 輪審查 VQ（ARC-6）：模板改 useQuery。staleTime 0 +
+  // 模板改 useQuery。staleTime 0 +
   // enabled=isOpen：每次打開都重抓（遷移前行為），retry:false 失敗
   // 直接顯示錯誤不自動重試。
   const templatesQuery = useQuery({
@@ -54,7 +54,7 @@ export function useStreamTemplates({ isOpen, draft, applyTemplate }: UseStreamTe
 
   // 模板載入失敗要讓使用者知道並可在模板管理裡重試，不能靜默顯示
   // 「尚無儲存的模板」；每次失敗（errorUpdatedAt 變化）toast 一次。
-  // ACN：管理對話框開著且錯誤區實際可見（無快取模板）時不 toast，
+  // 管理對話框開著且錯誤區實際可見（無快取模板）時不 toast，
   // 由對話框內 role="alert" 播報，避免同文案 toast（aria-live
   // polite、且在 aria-modal 面板外）與 alert 雙播；有快取模板時
   // 錯誤區不渲染、仍須 toast。isOpen 條件防編輯器已關（儲存成功

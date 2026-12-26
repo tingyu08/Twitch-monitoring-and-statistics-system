@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- resetModules 後同步重載模組需要 require */
 /**
- * jobs/index 排程註冊測試（第 6 輪審查 VZ / rescore TEST-4）。
+ * jobs/index 排程註冊測試。
  *
  * 過去 startAllJobs 三階段註冊與 stopAllJobs 完全沒測試：漏註冊一個 job、
  * 階段延遲寫錯、關機停不掉都不會被發現。這支 mock 掉全部 job 模組與
@@ -203,7 +203,7 @@ describe("jobs/index 排程註冊（VZ / TEST-4）", () => {
     // validate-tokens 由 index 直接 cron.schedule。其餘 11 個都必須經 index 註冊。
     expect(files).toEqual([
       "aggregate-daily-messages.job.ts",
-      // AEX #63：setInterval 告警評估，由 index 在拒絕 cron 前啟動、stopAllJobs 停
+      // setInterval 告警評估，由 index 在拒絕 cron 前啟動、stopAllJobs 停
       "alert-evaluation.job.ts",
       "auto-join-live-channels.job.ts",
       "channel-stats-sync.job.ts",
@@ -296,7 +296,7 @@ describe("jobs/index 排程註冊（VZ / TEST-4）", () => {
     await callback();
     expect(m.logger.info).toHaveBeenCalledWith("Jobs", expect.stringContaining("3/5"));
 
-    // AAO：success=false（partial/failure）記 warn，不可記成完成
+    // success=false（partial/failure）記 warn，不可記成完成
     m.validateTokensJob.mockResolvedValue({ success: false, stats: { valid: 0, total: 5 } });
     await callback();
     expect(m.logger.warn).toHaveBeenCalledWith("Jobs", expect.stringContaining("未完整完成"));

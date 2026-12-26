@@ -33,7 +33,7 @@ export async function getSubscriptionTrend(
   if (range === "7d") days = 7;
   if (range === "90d") days = 90;
 
-  // 第 6 輪審查 GJ：N 天含今天共 N 個日曆日，與 time-series 口徑一致
+  // N 天含今天共 N 個日曆日，與 time-series 口徑一致
   const cutoffDate = new Date(now);
   cutoffDate.setUTCHours(0, 0, 0, 0);
   cutoffDate.setUTCDate(cutoffDate.getUTCDate() - (days - 1));
@@ -56,7 +56,7 @@ export async function getSubscriptionTrend(
     };
   }
 
-  // 第 6 輪審查 BU：cron（jobs/sync-subscriptions.job.ts -> revenueService）只寫
+  // cron（jobs/sync-subscriptions.job.ts -> revenueService）只寫
   // subscription_snapshots，從不寫 channel_daily_stats.subsTotal，以前趨勢圖讀後者
   // 所以永遠是空的。改讀 subscription_snapshots：totalSubscribers -> subsTotal，
   // subsDelta 用 LAG 取前一筆快照，只有前一筆剛好是前一天才算（沿用「相較前一日」
@@ -91,7 +91,7 @@ export async function getSubscriptionTrend(
     subsDelta: row.subsDelta == null ? null : Number(row.subsDelta),
   }));
 
-  // AEQ（#57）：channel_daily_stats 舊訂閱列 fallback 已移除（該表停寫、
+  // channel_daily_stats 舊訂閱列 fallback 已移除（該表停寫、
   // @@ignore，刪表待下一批）；歷史 subsTotal 處置（遷移或捨棄）須先依
   // migrations README 盤點筆數/日期再由使用者決定，不直接遷入 snapshots
   //（tier 全 0 的列會污染收益總覽/趨勢/CSV）。匯出仍以 raw SQL 保留舊列。

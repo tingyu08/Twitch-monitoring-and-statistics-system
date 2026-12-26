@@ -73,7 +73,7 @@ describe("Viewer Routes", () => {
     });
   });
 
-  // 第 6 輪審查 CH N1：/channels 有專屬 limiter（每分鐘 20 次），超額回 429 並帶
+  // /channels 有專屬 limiter（每分鐘 20 次），超額回 429 並帶
   // Retry-After，讓前端暫停輪詢退避。
   describe("GET /channels dedicated rate limit", () => {
     it("returns 429 with Retry-After once the per-minute budget is used up", async () => {
@@ -90,7 +90,7 @@ describe("Viewer Routes", () => {
       }
       const limited = await call();
       expect(limited.status).toBe(429);
-      // WX：限流 body 統一帶 RATE_LIMITED code
+      // 限流 body 統一帶 RATE_LIMITED code
       expect(limited.body.code).toBe("RATE_LIMITED");
       expect(Number(limited.headers["retry-after"])).toBeGreaterThan(0);
       expect(Number(limited.headers["retry-after"])).toBeLessThanOrEqual(60);
@@ -98,7 +98,7 @@ describe("Viewer Routes", () => {
     });
   });
 
-  // 第 6 輪審查 DR N1：:channelId 格式不合格一律 400，不進 controller / service / 快取。
+  // :channelId 格式不合格一律 400，不進 controller / service / 快取。
   describe(":channelId param validation", () => {
     const badId = encodeURIComponent("bad id!");
     const longId = "a".repeat(65);
@@ -147,7 +147,7 @@ describe("Viewer Routes", () => {
       expect(res.body).toEqual(payload);
     });
 
-    // 第 6 輪審查 VF：清全部訊息不接受任何參數，誤用一律 400 不進 controller
+    // 清全部訊息不接受任何參數，誤用一律 400 不進 controller
     it.each([
       [
         "query channelId",

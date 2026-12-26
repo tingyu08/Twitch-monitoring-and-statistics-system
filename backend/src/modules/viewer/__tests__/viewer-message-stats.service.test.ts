@@ -61,7 +61,7 @@ function makeAgg(
 describe("getViewerMessageStats", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // UO：預設查不到場次，平均每場退回活躍日數（既有斷言口徑）
+    // 預設查不到場次，平均每場退回活躍日數（既有斷言口徑）
     prisma.streamSession.findMany.mockResolvedValue([]);
   });
 
@@ -87,7 +87,7 @@ describe("getViewerMessageStats", () => {
       expect(result.dailyBreakdown).toHaveLength(2);
     });
 
-    // UO：平均每場分母是場次數，不是活躍日數
+    // 平均每場分母是場次數，不是活躍日數
     it("同日兩場時平均每場應除以場次數（UO）", async () => {
       prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([
         makeAgg(new Date("2026-01-10"), { totalMessages: 80 }),
@@ -224,11 +224,11 @@ describe("getViewerMessageStats", () => {
       const diffDays = Math.round(
         (endDate.getTime() - startDate.getTime()) / (24 * 60 * 60 * 1000)
       );
-      // OM：start ceil/end floor 到 UTC 午夜，實際涵蓋 30 列、跨度 29 天
+      // start ceil/end floor 到 UTC 午夜，實際涵蓋 30 列、跨度 29 天
       expect(diffDays).toBe(29);
     });
 
-    // 第 6 輪審查 OM：帶時分的起訖正規化到 UTC 午夜，key 與查詢一致
+    // 帶時分的起訖正規化到 UTC 午夜，key 與查詢一致
     it("帶時分的日期應正規化（start ceil、end floor）且 key 一致", async () => {
       prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([]);
       const { cacheManager } = jest.requireMock("../../../utils/cache-manager") as {
@@ -284,7 +284,7 @@ describe("getViewerMessageStats", () => {
       ).resolves.not.toThrow();
     });
 
-    // 第 6 輪審查 EX：超出範圍年份 fallback，不拋 RangeError
+    // 超出範圍年份 fallback，不拋 RangeError
     it("傳入超出範圍年份時應 fallback 不拋出例外", async () => {
       prisma.viewerChannelMessageDailyAgg.findMany.mockResolvedValue([]);
 
@@ -323,7 +323,7 @@ describe("getViewerMessageStats", () => {
   });
 });
 
-// ZX：自 controller 移入的存在檢查，查詢逐字鎖定
+// 自 controller 移入的存在檢查，查詢逐字鎖定
 describe("channelExists", () => {
   beforeEach(() => {
     jest.clearAllMocks();

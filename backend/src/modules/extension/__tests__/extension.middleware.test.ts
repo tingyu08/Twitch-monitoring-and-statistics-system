@@ -183,7 +183,7 @@ describe("extension.middleware", () => {
       code: "INTERNAL_ERROR",
     });
     expect(next).not.toHaveBeenCalled();
-    // 第 6 輪審查 BX：catch 必須留 log
+    // catch 必須留 log
     expect(logger.error).toHaveBeenCalledWith(
       "ExtensionAuth",
       "extensionAuthMiddleware failed",

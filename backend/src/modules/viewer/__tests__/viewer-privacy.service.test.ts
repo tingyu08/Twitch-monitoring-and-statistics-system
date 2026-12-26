@@ -1,5 +1,5 @@
 /**
- * viewer-privacy.service 交易測試（WG / ARC-1）
+ * viewer-privacy.service 交易測試
  * 重點：runConsentTx 撞 P2002 時重跑整個 tx 一次、其他錯誤不重跑。
  */
 

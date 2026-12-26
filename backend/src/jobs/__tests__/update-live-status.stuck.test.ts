@@ -1,5 +1,5 @@
 /**
- * YR：update-live-status 卡住防護測試（唯讀 withTimeout + 看門狗）。
+ * update-live-status 卡住防護測試（唯讀 withTimeout + 看門狗）。
  *
  * isRunning 是模組層變數：卡住的測試若沒釋放會污染同檔其他測試，
  * 每支都在 finally 釋放 pending promise，afterEach 還原真實計時器。

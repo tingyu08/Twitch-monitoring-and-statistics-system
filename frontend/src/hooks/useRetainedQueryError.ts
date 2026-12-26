@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-// ACN/ACT：首載失敗後輪詢重抓，無資料時 react-query 回到
+// 首載失敗後輪詢重抓，無資料時 react-query 回到
 // pending 且 error 清空（fetchState：data===undefined 才清），
 // 畫面會錯誤→spinner→錯誤反覆翻頁，整頁 alert 每輪重播。記住
 // 同一 scope 的整頁錯誤，重抓期間保留錯誤畫面與文字，取得

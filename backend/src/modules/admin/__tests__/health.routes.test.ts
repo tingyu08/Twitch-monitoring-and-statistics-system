@@ -30,7 +30,7 @@ jest.mock("../../../db/prisma", () => ({
   },
 }));
 
-// QA：migration 守衛另有單元測試，health 測試預設無 pending
+// migration 守衛另有單元測試，health 測試預設無 pending
 jest.mock("../../../utils/migration-guard", () => ({
   getPendingMigrations: jest.fn().mockResolvedValue([]),
 }));
@@ -41,7 +41,7 @@ jest.mock("../../../utils/cache-manager", () => ({
   },
 }));
 
-// 第 2 輪審查 L1：/detailed、/listeners、/distributed 已加 auth；既有功能測試
+// L1：/detailed、/listeners、/distributed 已加 auth；既有功能測試
 // 把兩個 middleware mock 成直接放行，接線（401/403/200）另見 health.routes.auth.test.ts。
 jest.mock("../../auth/auth.middleware", () => ({
   requireAuth: () => (_req: Request, _res: Response, next: NextFunction) => next(),
@@ -128,9 +128,9 @@ describe("health.routes", () => {
       expect(res.body.cached).toBe(false);
     });
 
-    // 第 6 輪審查 BQ：背景服務初始化失敗反映在 degraded，但仍回 200
+    // 背景服務初始化失敗反映在 degraded，但仍回 200
     //（deploy.sh 只看 r.ok），且不洩漏元件名稱或錯誤細節。
-    // QA/QB：有未套用 migration 時 health 回 503，部署回滾不假成功
+    // 有未套用 migration 時 health 回 503，部署回滾不假成功
     it("returns 503 when migrations are pending (QA)", async () => {
       const guard = jest.requireMock("../../../utils/migration-guard") as {
         getPendingMigrations: jest.Mock;
@@ -163,7 +163,7 @@ describe("health.routes", () => {
       expect(res.body.degraded).toBe(false);
     });
 
-    // 第 6 輪審查 CN：production 下聊天監聽停用（如未設 TWITCH_CHAT_BOT_STREAMER_ID）
+    // production 下聊天監聽停用（如未設 TWITCH_CHAT_BOT_STREAMER_ID）
     // 或斷線要即時反映 degraded；開發環境未設 bot 不誤報。
     describe("chat listener availability (CN)", () => {
       const originalNodeEnv = process.env.NODE_ENV;
@@ -253,7 +253,7 @@ describe("health.routes", () => {
       jest.useRealTimers();
 
       expect(res.status as jest.Mock).toHaveBeenCalledWith(503);
-      // 第 2 輪審查 L1：不回傳 error.message，固定回 Database connection failed。
+      // L1：不回傳 error.message，固定回 Database connection failed。
       expect(res.json as jest.Mock).toHaveBeenCalledWith(
         expect.objectContaining({
           status: "unhealthy",
@@ -263,7 +263,7 @@ describe("health.routes", () => {
       );
     });
 
-    // PR：DB 先完成時逾時計時器須被清掉（PQ 防回歸）
+    // DB 先完成時逾時計時器須被清掉（PQ 防回歸）
     it("clears DB check timeout timer when check succeeds first", async () => {
       jest.useFakeTimers();
       const origNow = Date.now;
@@ -288,7 +288,7 @@ describe("health.routes", () => {
       jest.useRealTimers();
     });
 
-    // 第 6 輪審查 JO（JJ regression）：失敗快取 5 秒內不打 DB
+    // 失敗快取 5 秒內不打 DB
     it("caches failure for 5s without hitting DB again (JJ)", async () => {
       (prisma.$queryRaw as jest.Mock).mockRejectedValue(new Error("DB down"));
       const first = await request(app).get("/api/health/");
@@ -301,8 +301,8 @@ describe("health.routes", () => {
       expect(prisma.$queryRaw).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 JO（JJ regression）：併發請求 single-flight
-    // ZA：原走 HTTP + 固定等 50ms 再 resolve，負載下請求未進 handler 時
+    // 併發請求 single-flight
+    // 原走 HTTP + 固定等 50ms 再 resolve，負載下請求未進 handler 時
     // resolveQuery 還是空函式、查詢永不完成而逾時 503（全套整合驗證實測），
     // 且晚到請求命中成功快取也會空過。改同步直呼 handler 三次（比照上方
     // timer 測試取 stack handler），resolve 前先斷言只打一次 DB。
@@ -341,7 +341,7 @@ describe("health.routes", () => {
     });
   });
 
-  // AAC：抽 health.service 前先鎖快取戳記語意（既有測試每次重置狀態、
+  // 抽 health.service 前先鎖快取戳記語意（既有測試每次重置狀態、
   // 從未斷言成功快取 cached:true，戳記寫錯/快取無限長/finally 不清
   // inFlight 都抓不到）。成功戳記=檢查開始時刻、失敗戳記=失敗當下時刻，
   // 兩者不可互換：DB 卡 4 秒才失敗時用開始時刻會讓失敗快取一寫入就過期。
@@ -468,7 +468,7 @@ describe("health.routes", () => {
     });
 
     it("lists failed startup components for admins (BQ)", async () => {
-      // 第 6 輪審查 DJ N1："tokenManagement" 元件已移除，改用 eventsub
+      // "tokenManagement" 元件已移除，改用 eventsub
       markStartupFailure("eventsub");
       const res = await request(app).get("/api/health/detailed");
       expect(res.status).toBe(200);
@@ -486,7 +486,7 @@ describe("health.routes", () => {
       expect(res.body.status).toBe("unhealthy");
     });
 
-    // ZW：detailed 重用 runDbCheck，未套用 migration 與公開
+    // detailed 重用 runDbCheck，未套用 migration 與公開
     // /api/health（503）說法一致，不再顯示 database healthy
     it("returns database unhealthy when migrations are pending (ZW)", async () => {
       const guard = jest.requireMock("../../../utils/migration-guard") as {
@@ -500,7 +500,7 @@ describe("health.routes", () => {
       expect(JSON.stringify(res.body)).not.toContain("20261221204600");
     });
 
-    // ZW：DB 查詢永不返回時 detailed 5 秒逾時回 unhealthy，不再卡死
+    // DB 查詢永不返回時 detailed 5 秒逾時回 unhealthy，不再卡死
     it("returns database unhealthy when db check hangs (ZW)", async () => {
       jest.useFakeTimers();
       try {
@@ -513,7 +513,7 @@ describe("health.routes", () => {
           }
         ).stack.find((l) => l.route?.path === "/detailed");
         // stack 最後一個才是 handler（前面是 requireAuth/requireAdmin/noCache）
-        // AAB：不用 .at(-1)（tsconfig.test 的 lib 不含 ES2022），比照 ZA
+        // 不用 .at(-1)（tsconfig.test 的 lib 不含 ES2022），比照 ZA
         const stack = layer?.route?.stack;
         const handler = stack?.[stack.length - 1]?.handle as
           ((req: Request, res: Response) => Promise<void>) | undefined;
@@ -554,7 +554,7 @@ describe("health.routes", () => {
     });
 
     it("returns memory warning high and disconnected chat branch", async () => {
-      // WI（ARC-7）：門檻改走 resolveHeapThresholdsMB，測試以 env 指定
+      // 門檻改走 resolveHeapThresholdsMB，測試以 env 指定
       process.env.MEMORY_WARNING_MB = "300";
       process.env.MEMORY_CRITICAL_MB = "400";
       const memorySpy = jest.spyOn(process, "memoryUsage").mockReturnValue({
@@ -701,7 +701,7 @@ describe("health.routes", () => {
       expect(res.body.channelLocks[0].channelId).toBe("chan1");
     });
 
-    // ZW：查詢失敗/逾時回 500 明確呈現，不以空陣列假裝沒有
+    // 查詢失敗/逾時回 500 明確呈現，不以空陣列假裝沒有
     // 實例/鎖；不洩漏 DB 主機訊息；循序查詢第一支失敗不送第二支
     it("returns 500 without leaking details when instance query fails (ZW)", async () => {
       const { distributedCoordinator } = jest.requireMock(

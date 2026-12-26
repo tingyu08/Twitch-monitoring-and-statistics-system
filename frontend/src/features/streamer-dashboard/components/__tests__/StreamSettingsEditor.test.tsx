@@ -1,7 +1,7 @@
 import { act, fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-// 第 6 輪審查 VQ（ARC-6）：元件改 useQuery/useMutation，render 需
+// 元件改 useQuery/useMutation，render 需
 // QueryClientProvider（每次 render 新 client，避免快取跨測試外洩；
 // rerender 沿用同一 client，驗證關閉再打開的重抓行為）。
 function render(ui: React.ReactElement) {
@@ -19,7 +19,7 @@ import { StreamSettingsEditor } from "../StreamSettingsEditor";
 const mockToastSuccess = jest.fn();
 const mockToastError = jest.fn();
 const mockGetApiUrl = jest.fn((path: string) => `http://api.test${path}`);
-// 第 6 輪審查 AAZ：可切換 namespace 感知 mock。預設只回 key（既有
+// 可切換 namespace 感知 mock。預設只回 key（既有
 // 斷言不動）；開啟後回 `${namespace}.${key}`，子元件 namespace 寫錯
 // 或與 common 對調時逐元素斷言會抓到。
 let mockNamespacedTranslations = false;
@@ -169,7 +169,7 @@ describe("StreamSettingsEditor", () => {
   });
 
   it("covers fallback state initialization and unknown load errors", async () => {
-    // ZQ（TYP-4）：settings/templates 查詢並行，mock 依 URL 回正確
+    // settings/templates 查詢並行，mock 依 URL 回正確
     // 形狀；舊寫法靠順序把 [] 餵給 settings、形狀錯誤仍渲染空表單，
     // 守衛上線後該路徑改走 loadError（空表單存檔可能清掉 tags）。
     let firstCall = true;
@@ -233,7 +233,7 @@ describe("StreamSettingsEditor", () => {
     await waitFor(() => {
       expect(mockToastSuccess).toHaveBeenCalledWith("templateCreateSuccess");
     });
-    // 第 6 輪審查 BK N4：建立模板時要一併送出 gameName。
+    // 建立模板時要一併送出 gameName。
     const templatePost = (global.fetch as jest.Mock).mock.calls.find(
       ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
         String(input).endsWith("/api/streamer/templates") && init?.method === "POST"
@@ -315,7 +315,7 @@ describe("StreamSettingsEditor", () => {
     });
   });
 
-  // 第 6 輪審查 BK N4：舊模板只有 gameId（gameName 為 null）時仍要套用分類。
+  // 舊模板只有 gameId（gameName 為 null）時仍要套用分類。
   it("applies a template game when only gameId is stored", async () => {
     const user = userEvent.setup();
     (global.fetch as jest.Mock).mockImplementation(
@@ -487,7 +487,7 @@ describe("StreamSettingsEditor", () => {
     expect(container.querySelectorAll(".animate-spin").length).toBeGreaterThan(0);
 
     resolveSearch?.(createJsonResponse([{ id: "game-4", name: "Pending Search", boxArtUrl: "" }]));
-    // SJ：SF 未選分類停用存範本，先選分類再存
+    // SF 未選分類停用存範本，先選分類再存
     await user.click(await screen.findByRole("button", { name: /Pending Search/i }));
 
     await user.click(screen.getByRole("button", { name: "saveAsTemplate" }));
@@ -538,7 +538,7 @@ describe("StreamSettingsEditor", () => {
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
-    // VK（ERR-6）：模板載入失敗要 toast，不可靜默吞掉
+    // 模板載入失敗要 toast，不可靜默吞掉
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledWith("templateLoadError");
     });
@@ -549,7 +549,7 @@ describe("StreamSettingsEditor", () => {
     });
   });
 
-  // ACN：管理對話框開著且錯誤區可見時不 toast，由對話框內 alert
+  // 管理對話框開著且錯誤區可見時不 toast，由對話框內 alert
   // 唯一播報（原同文案 toast polite + alert assertive 雙播）
   it("suppresses the templates toast while the manage dialog error is visible", async () => {
     const user = userEvent.setup();
@@ -588,7 +588,7 @@ describe("StreamSettingsEditor", () => {
     expect(mockToastError).not.toHaveBeenCalledWith("templateLoadError");
   });
 
-  // ACN：設定載入錯誤原無 role 也無 toast，走 alert 槽位播報
+  // 設定載入錯誤原無 role 也無 toast，走 alert 槽位播報
   it("announces the settings load error via the alert slot", async () => {
     (global.fetch as jest.Mock).mockImplementation(
       (input: RequestInfo | URL, init?: RequestInit) => {
@@ -651,7 +651,7 @@ describe("StreamSettingsEditor", () => {
     });
     expect(screen.getAllByText("alpha")).toHaveLength(1);
 
-    // 第 6 輪審查 EF：含組合記號的印地文 tag 可加入，分解形輸入以 NFC 儲存；
+    // 含組合記號的印地文 tag 可加入，分解形輸入以 NFC 儲存；
     // 長度以 NFC 後 code point 計，超過 25 或含符號則擋下。
     const addTag = (value: string) => {
       fireEvent.change(tagInput, { target: { value } });
@@ -841,7 +841,7 @@ describe("StreamSettingsEditor", () => {
     });
   });
 
-  // 第 6 輪審查 DL N1：模板達上限顯示專屬訊息，名稱輸入限制 80 字。
+  // 模板達上限顯示專屬訊息，名稱輸入限制 80 字。
   it("shows template limit message and caps template name length", async () => {
     const user = userEvent.setup();
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
@@ -930,7 +930,7 @@ describe("StreamSettingsEditor", () => {
     });
   });
 
-  // 第 6 輪審查 CG N3：原本有分類、清空後儲存要送 gameId ""，讓後端移除 Twitch 分類。
+  // 原本有分類、清空後儲存要送 gameId ""，讓後端移除 Twitch 分類。
   it('sends gameId "" when an existing category is cleared', async () => {
     const user = userEvent.setup();
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
@@ -944,7 +944,7 @@ describe("StreamSettingsEditor", () => {
       ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
         String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
     );
-    // 第 6 輪審查 CP N1：標題未變更就不送 title。
+    // 標題未變更就不送 title。
     expect(JSON.parse(String(settingsPost?.[1]?.body))).toEqual({
       gameId: "",
       tags: ["alpha"],
@@ -986,7 +986,7 @@ describe("StreamSettingsEditor", () => {
     expect(JSON.parse(String(settingsPost?.[1]?.body))).not.toHaveProperty("gameId");
   });
 
-  // 第 6 輪審查 AAG：dialog 語意、Esc/焦點行為與控制項標籤
+  // dialog 語意、Esc/焦點行為與控制項標籤
   it("exposes dialog semantics and labelled controls (AAG)", async () => {
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
@@ -1059,7 +1059,7 @@ describe("StreamSettingsEditor", () => {
     expect(screen.getByTitle("manageTemplates")).toHaveFocus();
   });
 
-  // 第 6 輪審查 AAZ：Header/TemplateLoader/Footer 拆分前特徵測試
+  // Header/TemplateLoader/Footer 拆分前特徵測試
   it("uses the settingsEditor/common namespaces for header, loader, and footer (AAZ)", async () => {
     const user = userEvent.setup();
     mockNamespacedTranslations = true;
@@ -1395,7 +1395,7 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     __resetSessionRefreshForTesting();
   });
 
-  // 第 6 輪審查 CP N1
+  // CP N1
   it("disables save and save-as-template with a reason when the title is cleared", async () => {
     const user = userEvent.setup();
     mockApi({});
@@ -1439,7 +1439,7 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     expect(screen.getByRole("button", { name: "save" })).toBeEnabled();
     // 建模板 title 必填，仍停用
     expect(screen.getByRole("button", { name: "saveAsTemplate" })).toBeDisabled();
-    // AAZ：title 屬性只掛在 saveAsTemplate（isTitleBlank），save 的
+    // title 屬性只掛在 saveAsTemplate（isTitleBlank），save 的
     // title 屬性看 isSaveBlockedByTitle，此情境為 false 不掛；
     // 兩旗標對調時這組斷言會紅（標題清空情境兩者皆 true 測不出）。
     expect(screen.getByRole("button", { name: "saveAsTemplate" })).toHaveAttribute(
@@ -1455,7 +1455,7 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     expect(body.tags).toEqual(["alpha", "beta"]);
   });
 
-  // 第 6 輪審查 CP N2
+  // CP N2
   it("shows a re-login hint when loading settings needs Twitch re-auth", async () => {
     mockApi({ settingsResponse: reauthResponse });
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
@@ -1489,7 +1489,7 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
 
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("saveError"));
   });
-  // MM：設定載入失敗時儲存停用，不可送出空 tags 清空 Twitch 標籤
+  // 設定載入失敗時儲存停用，不可送出空 tags 清空 Twitch 標籤
   it("disables save when settings fail to load (MM)", async () => {
     (global.fetch as jest.Mock).mockImplementationOnce(async () => ({
       ok: false,
@@ -1501,7 +1501,7 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     expect(await screen.findByText("loadError (serverError)")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "save" })[0]).toBeDisabled();
   });
-  // 第 6 輪審查 LY：遊戲搜尋上游失敗（502）顯示搜尋失敗，不偽裝查無結果
+  // 遊戲搜尋上游失敗（502）顯示搜尋失敗，不偽裝查無結果
   it("shows game search failure when search API returns 502 (LP/LY)", async () => {
     const user = userEvent.setup();
     const baseFetch = global.fetch as jest.Mock;
@@ -1519,7 +1519,7 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     await user.clear(gameInput);
     await user.type(gameInput, "elden");
 
-    // ACT：搜尋失敗硬編 role="alert" 播報（modal 內不納槽位）
+    // 搜尋失敗硬編 role="alert" 播報（modal 內不納槽位）
     expect(await screen.findByText("gameSearchFailed")).toHaveAttribute("role", "alert");
   });
 });

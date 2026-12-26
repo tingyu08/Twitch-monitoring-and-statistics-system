@@ -9,19 +9,19 @@ import {
   type UpstreamErrorCode,
 } from "@/lib/server/error-response";
 
-// 第 6 輪審查 DB：上游 fetch 沒有逾時，後端卡住時整頁圖表一直轉圈；逾時回 504
+// 上游 fetch 沒有逾時，後端卡住時整頁圖表一直轉圈；逾時回 504
 const UPSTREAM_TIMEOUT_MS = 10_000;
 
 type UpstreamError = Error & {
   status?: number;
   retryAfter?: string | null;
   code?: UpstreamErrorCode;
-  // AEJ（#64）：上游回應的 X-Request-Id，失敗 log 與後端 log 關聯用
+  // 上游回應的 X-Request-Id，失敗 log 與後端 log 關聯用
   requestId?: string | null;
 };
 
-// XI（ERR-3）：上游 code 只在原樣透傳 status（401/403/429）時轉送，
-// 且須經 parseUpstreamErrorCode 驗證 SCREAMING_SNAKE 形狀（XW）；
+// 上游 code 只在原樣透傳 status（401/403/429）時轉送，
+// 且須經 parseUpstreamErrorCode 驗證 SCREAMING_SNAKE 形狀；
 // 映射成 500 的上游錯誤一律 INTERNAL_ERROR，不讓 status 與 code
 // 自相矛盾，也不轉送上游 error 原文。
 const PASSTHROUGH_STATUSES = [401, 429, 403];
@@ -30,12 +30,12 @@ function isTimeoutError(error: unknown): boolean {
   return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
 }
 
-// ABL：四支上游名稱，log 標明是哪支失敗（順序與 allSettled 呼叫一致）
+// 四支上游名稱，log 標明是哪支失敗（順序與 allSettled 呼叫一致）
 const UPSTREAM_NAMES = ["summary", "time-series", "heatmap", "subscription-trend"] as const;
 
 type AdditionalFailure = { upstream: (typeof UPSTREAM_NAMES)[number]; reason: unknown };
 
-// ABL：log 用的失敗摘要；只記 status/message，不記 cookie/body（BX）
+// log 用的失敗摘要；只記 status/message，不記 cookie/body
 function describeFailure(reason: unknown): {
   status: number | "timeout" | null;
   message: string;
@@ -50,8 +50,8 @@ function describeFailure(reason: unknown): {
   };
 }
 
-// 第 6 輪審查 ABG：catch 錯誤映射抽出，GET complexity 25 降回基準內，行為逐字不變
-// ABL：多上游同時失敗時，未被選中的失敗併入同一筆 log 的 additionalFailures，
+// catch 錯誤映射抽出，GET complexity 25 降回基準內，行為逐字不變
+// 多上游同時失敗時，未被選中的失敗併入同一筆 log 的 additionalFailures，
 // 不再無痕；單失敗（或非上游 throw）log 形狀不變。
 function upstreamErrorResponse(
   error: unknown,
@@ -108,7 +108,7 @@ export async function GET(request: Request) {
     const granularity = searchParams.get("granularity") || "day";
     const subsRange = searchParams.get("subsRange") || range;
 
-    // 第 6 輪審查 EY：參數原樣插進上游 URL，searchParams.get 會先解碼，
+    // 參數原樣插進上游 URL，searchParams.get 會先解碼，
     // ?range=30d%26granularity%3Dweek 可注入額外上游參數；非法值也會被
     // 上游 400 後在此映射成 500。比照後端白名單先擋下回 400，不打上游。
     const validRanges = ["7d", "30d", "90d"];
@@ -121,7 +121,7 @@ export async function GET(request: Request) {
     }
 
     const cookie = request.headers.get("cookie") || "";
-    // AEJ（#64）：瀏覽器帶的 X-Request-Id 轉送上游，後端 log 與
+    // 瀏覽器帶的 X-Request-Id 轉送上游，後端 log 與
     // 前端錯誤回報可用同一 id 串起來（後端會驗證格式）。
     const incomingRequestId = request.headers.get("x-request-id");
     const headers: Record<string, string> = { cookie };
@@ -132,13 +132,13 @@ export async function GET(request: Request) {
     const fetchJson = async (path: string) => {
       const response = await fetch(`${backendOrigin}${path}`, {
         headers,
-        // 第 6 輪審查 BZ：請求帶使用者 cookie，不可寫入 Next Data Cache（跨使用者共用）。
+        // 請求帶使用者 cookie，不可寫入 Next Data Cache（跨使用者共用）。
         cache: "no-store",
         signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
       });
 
       if (!response.ok) {
-        // 第 4 輪審查 AE + 第 5 輪 AI-2：保留上游 status（401 讓前端
+        // AE + 第 5 輪 AI-2：保留上游 status（401 讓前端
         // fetchWithRefresh 觸發 session refresh；429/403 不要偽裝成 500）；
         // 不要把後端錯誤原文轉送給瀏覽器。
         const error = new Error(`Request failed: ${response.status}`) as UpstreamError;
@@ -181,7 +181,7 @@ export async function GET(request: Request) {
             failures.find((failure) => (failure.reason as UpstreamError | null)?.status === status)
           )
           .find(Boolean) ?? failures[0];
-      // ABL：直接回傳而非 throw，未選中失敗以 entry 比對排除選中者
+      // 直接回傳而非 throw，未選中失敗以 entry 比對排除選中者
       //（reason 共用同一 Error 實例時用 reason 比對會誤濾其他失敗），
       // 一併進 log；回應選擇與 body 不變。
       return upstreamErrorResponse(
@@ -203,7 +203,7 @@ export async function GET(request: Request) {
       },
       {
         headers: {
-          // 第 6 輪審查 DA：私人統計不可進瀏覽器快取（URL 相同、不看 cookie，
+          // 私人統計不可進瀏覽器快取（URL 相同、不看 cookie，
           // 同一台電腦換帳號會讀到上一位實況主的資料），比照 viewer 端第 4 輪 W。
           "Cache-Control": NO_STORE_CACHE_CONTROL,
         },

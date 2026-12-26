@@ -137,7 +137,7 @@ describe("processRetryQueue - batch splice boundary conditions", () => {
     const queue = buildQueue({ concurrency: 1, maxQueueSize: 20 });
     const retryQueue: Array<{ executeAt: number; job: any }> = (queue as any).retryQueue;
 
-    // AEO（rescore-2 #49）：不設 processor，tick() 不 dequeue，才能直接
+    // 不設 processor，tick() 不 dequeue，才能直接
     // 檢查重新入列的 priority。舊版只斷言原 job 物件沒變，拿掉實作的
     // `- 1` 也會綠。先放 priority 5 與 3 的一般 job，重試 job 以
     // 5-1=4 入列後順序必須恰為 [5, 4, 3]。
@@ -217,7 +217,7 @@ describe("MemoryQueue basic operations", () => {
   });
 
   it("should process jobs with processor", async () => {
-    // AEO（rescore-2 #49）：先 add 三筆再設 processor，佇列順序才真的
+    // 先 add 三筆再設 processor，佇列順序才真的
     // 被驗到（先 process 時 add 會同步開跑，LIFO 變異也綠）；斷言精確
     // 內容與順序，不再是 processed.length > 0 + 固定等待。
     jest.useFakeTimers();
@@ -241,7 +241,7 @@ describe("MemoryQueue basic operations", () => {
   });
 
   it("should retry failed jobs up to maxRetries", async () => {
-    // AEO（rescore-2 #49）：精確次數已由下方 retry context 測試覆蓋，
+    // 精確次數已由下方 retry context 測試覆蓋，
     // 這裡改驗指數退避邊界。maxRetries=3、retryDelayMs=10：重試間隔
     // 依序 +10/+20/+40ms（線性退避第三次是 +30ms，邊界不同會紅；
     // maxRetries=2 時指數與線性同為 10/20，驗不出來）。不再固定
@@ -289,9 +289,9 @@ describe("MemoryQueue basic operations", () => {
     }
   });
 
-  // 第 6 輪審查 BQ：processor 收到 retries/maxRetries，呼叫端據此判斷最後一次嘗試。
+  // processor 收到 retries/maxRetries，呼叫端據此判斷最後一次嘗試。
   it("passes the retry count to the processor on each attempt", async () => {
-    // VK（TEST-3）：fake timers 取代真實輪詢等待，重試次數精確比對
+    // fake timers 取代真實輪詢等待，重試次數精確比對
     jest.useFakeTimers();
     try {
       const queue = new MemoryQueue<string>({
@@ -322,7 +322,7 @@ describe("MemoryQueue basic operations", () => {
   });
 
   it("should respect concurrency limit", async () => {
-    // VK（TEST-3）：fake timers 取代真實等 200ms；6 個 job、每批 2 個、
+    // fake timers 取代真實等 200ms；6 個 job、每批 2 個、
     // 每個 30ms，虛擬時間 90ms 後應全部完成且同時執行數恰為上限 2
     jest.useFakeTimers();
     try {
@@ -407,7 +407,7 @@ describe("MemoryQueue retry scheduling", () => {
 
     queue.add("retry-job");
 
-    // AEO（rescore-2 #49）：驗 "after delay" 的邊界——99ms 時還沒重試、
+    // 驗 "after delay" 的邊界——99ms 時還沒重試、
     // 100ms 恰重試一次且不再多跑（舊版只斷言 attempts >= 1，
     // 立即重試或永不重試都會綠）。
     await jest.advanceTimersByTimeAsync(0);
@@ -483,7 +483,7 @@ describe("MemoryQueue processJob edge cases", () => {
   });
 });
 
-// 第 6 輪審查 LQ：不可重試錯誤不排重試，一般錯誤照常重試
+// 不可重試錯誤不排重試，一般錯誤照常重試
 describe("MemoryQueue non-retryable errors (LQ)", () => {
   it("does not retry NonRetryableError but retries plain errors", async () => {
     const { NonRetryableError } = await import("../non-retryable-error");

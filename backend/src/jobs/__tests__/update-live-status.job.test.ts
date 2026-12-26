@@ -6,7 +6,7 @@
  * Under `npm test` (--experimental-vm-modules) that import goes through the ESM
  * loader and jest.mock() cannot intercept it, so the twitch-helix mock below is
  * registered with both jest.mock() and jest.unstable_mockModule()
- * (第 6 輪審查 BL 的 channels_list 失效測試依賴這點).
+ * (的 channels_list 失效測試依賴這點).
  */
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
@@ -29,7 +29,7 @@ jest.mock("../../db/prisma", () => ({
     $queryRaw: jest.fn(),
   },
   isConnectionReady: jest.fn().mockReturnValue(true),
-  // 第 3 輪審查 M8：守衛失敗時自己重試預熱，mock 也要有它。
+  // M8：守衛失敗時自己重試預熱，mock 也要有它。
   warmupConnection: jest.fn().mockResolvedValue(false),
 }));
 
@@ -94,7 +94,7 @@ jest.mock("../../constants", () => ({
   },
 }));
 
-// 第 6 輪審查 BL：job 內以 `await import()` 動態載入。npm test 帶
+// job 內以 `await import()` 動態載入。npm test 帶
 // --experimental-vm-modules，動態 import 走 ESM loader，jest.mock 攔不到，
 // 要用 unstable_mockModule；直接跑 jest（無 vm-modules）時則走 CJS require，
 // 由 jest.mock 攔截。兩者都註冊，兩種跑法都能測完整一輪的快取失效行為。
@@ -242,7 +242,7 @@ describe("updateLiveStatusFn", () => {
         expect.stringContaining("找不到受監控的頻道")
       );
       expect(prisma.channel.findMany).not.toHaveBeenCalled();
-      // WV：scanned=0 記 0/0 success
+      // scanned=0 記 0/0 success
       expect(jobEntry("update-live-status")?.lastOutcome).toBe("success");
     });
 
@@ -283,7 +283,7 @@ describe("updateLiveStatusFn", () => {
         "Jobs",
         expect.stringContaining("尚未就緒且預熱失敗")
       );
-      // WV：DB 未就緒整輪沒跑記 failure
+      // DB 未就緒整輪沒跑記 failure
       expect(jobEntry("update-live-status")?.lastOutcome).toBe("failure");
       expect(jobEntry("update-live-status")?.lastError?.code).toBe("DB_NOT_READY");
     });
@@ -386,7 +386,7 @@ describe("buildChangedChannelUpdateQuery", () => {
   });
 
   it("only updates monitored channels (review-r6-EO)", () => {
-    // 第 6 輪審查 EO：Helix 查詢期間被停用的頻道不可被寫回 isLive=true
+    // Helix 查詢期間被停用的頻道不可被寫回 isLive=true
     const values = [
       ["t1", true, 100, "Title", "Game", new Date("2026-03-11T00:00:00.000Z"), new Date()],
     ] as any[];
@@ -487,7 +487,7 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
 
     await updateLiveStatusFn();
 
-    // JC/AEK：直播快照 tag 一次 + 轉換頻道的 channel: tag，不清 viewer:channels
+    // 直播快照 tag 一次 + 轉換頻道的 channel: tag，不清 viewer:channels
     const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0]);
     expect(tags.filter((t) => t === "channels:live-snapshot")).toHaveLength(1);
     expect(tags).not.toContain("viewer:channels");
@@ -513,10 +513,10 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
     expect(tags).not.toContain("viewer:channels");
   });
 
-  // 第 6 輪審查 FF：開關台轉換要在推播前清快取，不是整輪結束才清
+  // 開關台轉換要在推播前清快取，不是整輪結束才清
   it("invalidates before broadcasting a live transition (FF)", async () => {
     resetStreamTransitionTracker();
-    // XM：先暖身一輪看到 ff1 在線，否則首掃下播被重啟抑制、不推播
+    // 先暖身一輪看到 ff1 在線，否則首掃下播被重啟抑制、不推播
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([channelRow("ff1")]);
     mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([stream("ff1")]);
     await updateLiveStatusFn();
@@ -542,7 +542,7 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
     await updateLiveStatusFn();
 
     expect(logger.warn).toHaveBeenCalledWith("Jobs", "失效追蹤頻道列表快取失敗", expect.any(Error));
-    // 第 6 輪審查 XB：批次失效失敗保留 dirty，整輪尾再清一次直播快照
+    // 批次失效失敗保留 dirty，整輪尾再清一次直播快照
     const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0]);
     expect(tags.filter((t) => t === "channels:live-snapshot")).toHaveLength(2);
     expect(logger.error).not.toHaveBeenCalledWith(
@@ -597,7 +597,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     );
   }
 
-  // 第 6 輪審查 FF：streams 改依請求 id 回傳，不用 Once 佇列——慢速輪詢
+  // streams 改依請求 id 回傳，不用 Once 佇列——慢速輪詢
   // 沒掃到時 Once 值會殘留、與下一輪錯位，測試結果取決於先前執行次數。
   let pendingStreams: { userId: string }[] = [];
   async function runOnce(rows: unknown[], streams: { userId: string }[]) {
@@ -608,7 +608,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
 
   beforeEach(async () => {
     (cacheManager.invalidateTag as jest.Mock).mockResolvedValue(0);
-    // 第 6 輪審查 FF：先前 describe 可能留下未消費的 groupBy Once 佇列，
+    // 先前 describe 可能留下未消費的 groupBy Once 佇列，
     // 會改變 adaptiveSlowPollGroups 讓慢速輪詢掃不到；先 reset 再設值
     (prisma.channel.groupBy as jest.Mock).mockReset();
     (prisma.channel.findMany as jest.Mock).mockReset();
@@ -618,12 +618,12 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
       pendingStreams.filter((s) => ids.includes(s.userId))
     );
     (prisma.channel.groupBy as jest.Mock).mockResolvedValue([{ isLive: true, _count: { id: 1 } }]);
-    // XG：重啟抑制看 startedAt、無首輪旗標，不需暖身輪次
+    // 重啟抑制看 startedAt、無首輪旗標，不需暖身輪次
     broadcast().mockClear();
   });
 
   it("does not push stream.offline when the DB write fails, and pushes once it succeeds", async () => {
-    // XM：先暖身看到在線，否則擋下推播的是重啟抑制而非寫入失敗
+    // 先暖身看到在線，否則擋下推播的是重啟抑制而非寫入失敗
     await runOnce([channelRow("off1", true)], [stream("off1")]);
     (prisma.$executeRaw as jest.Mock).mockRejectedValueOnce(new Error("write failed"));
     await runOnce([channelRow("off1", true)], []);
@@ -652,7 +652,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
   });
 
   it("does not push when the update is skipped due to memory limit", async () => {
-    // XM：先暖身看到在線，避免重啟抑制假綠（本案例要驗記憶體跳過）
+    // 先暖身看到在線，避免重啟抑制假綠（本案例要驗記憶體跳過）
     await runOnce([channelRow("mem1", true)], [stream("mem1")]);
     (prisma.$executeRaw as jest.Mock).mockClear();
     broadcast().mockClear();
@@ -660,16 +660,16 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     await runOnce([channelRow("mem1", true)], []);
     expect(prisma.$executeRaw).not.toHaveBeenCalled();
     expect(emittedFor("stream.offline", "mem1")).toHaveLength(0);
-    // WV：記憶體 break 跳過者算 skipped、不可算成功，整輪 partial
+    // 記憶體 break 跳過者算 skipped、不可算成功，整輪 partial
     expect(jobEntry("update-live-status")?.lastOutcome).toBe("partial");
     expect(jobEntry("update-live-status")?.lastSkipped).toBe(1);
     expect(jobEntry("update-live-status")?.lastSucceeded).toBe(0);
   });
 
   it("still pushes when the unchanged-channel check-time updateMany fails", async () => {
-    // 第 6 輪審查 CZ：狀態批次寫成功後，未變化頻道檢查時間 updateMany 丟錯不可吞掉推播
+    // 狀態批次寫成功後，未變化頻道檢查時間 updateMany 丟錯不可吞掉推播
     const staleCheck = new Date(Date.now() - 60 * 60 * 1000);
-    // XM：迴圈前一輪暖身全部 id 看到在線（慢速組輪替多一輪不影響跑滿一圈），
+    // 迴圈前一輪暖身全部 id 看到在線（慢速組輪替多一輪不影響跑滿一圈），
     // 否則 ckoff 首掃下播被重啟抑制；寫入失敗 mock 須在暖身後才設
     await runOnce(
       [
@@ -710,7 +710,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
   });
 
   it("checks never-checked channels this round and does not toast on first discovery (review-r6-EC)", async () => {
-    // 第 6 輪審查 EC：lastLiveCheckAt IS NULL 的頻道不受慢速輪詢分組限制，本輪必查；
+    // lastLiveCheckAt IS NULL 的頻道不受慢速輪詢分組限制，本輪必查；
     // 首次發現在播只寫 DB、推 channel.update，不推 stream.online。
     const ids = ["fc0", "fc1", "fc2", "fc3", "fc4", "fc5", "fc6"];
     const rows = ids.map((id) => ({ ...channelRow(id, false), lastLiveCheckAt: null }));
@@ -722,7 +722,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
 
     expect(mockGetStreamsByUserIdsStrict).toHaveBeenLastCalledWith(ids.map((id) => `tw-${id}`));
     expect(prisma.$executeRaw).toHaveBeenCalled();
-    // 第 6 輪審查 XB：分類階段的 channel.update 推播在 DB 寫入
+    // 分類階段的 channel.update 推播在 DB 寫入
     // ($executeRaw) 之前（WP 拆分語意，寫入失敗也照推 channel.update）
     const channelUpdateOrders = broadcast()
       .mock.calls.map((c, i) =>
@@ -745,7 +745,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
     await runOnce(rows, []);
 
     expect(mockGetStreamsByUserIdsStrict).toHaveBeenLastCalledWith(ids.map((id) => `tw-${id}`));
-    // 第 6 輪審查 EU：where 含 isMonitored，停用頻道不可被寫回檢查時間
+    // where 含 isMonitored，停用頻道不可被寫回檢查時間
     expect(prisma.channel.updateMany).toHaveBeenCalledWith({
       where: { id: { in: ids }, isMonitored: true },
       data: { lastLiveCheckAt: expect.any(Date) },
@@ -753,7 +753,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
   });
 
   it("does not toast stream.offline on the first check after re-enabling (review-r6-EO)", async () => {
-    // 第 6 輪審查 EO：停用期間殘留 isLive=true 的頻道重新啟用（lastLiveCheckAt=null）後，
+    // 停用期間殘留 isLive=true 的頻道重新啟用（lastLiveCheckAt=null）後，
     // 首查發現離線只寫 DB 校正，不推下播 toast。
     const rows = [{ ...channelRow("reen1", true), lastLiveCheckAt: null }];
     await runOnce(rows, []);
@@ -774,7 +774,7 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
   });
 
   it("debounces repeated stream.offline for the same channel", async () => {
-    // XM：先暖身看到在線，否則第一次下播被重啟抑制、驗不到防抖
+    // 先暖身看到在線，否則第一次下播被重啟抑制、驗不到防抖
     await runOnce([channelRow("off2", true)], [stream("off2")]);
     await runOnce([channelRow("off2", true)], []);
     await runOnce([channelRow("off2", true)], []);
@@ -782,8 +782,8 @@ describe("updateLiveStatusFn stream status push only after DB write (review-r6-C
   });
 
   it("does not swallow a real offline after a successful online write (review-r6-DD)", async () => {
-    // 第 6 輪審查 DD：關台 → 開台（寫入成功）→ 再關台，即使在 offline 窗口內也要推第二次
-    // XM：先暖身看到在線，否則第一次關台被重啟抑制
+    // 關台 → 開台（寫入成功）→ 再關台，即使在 offline 窗口內也要推第二次
+    // 先暖身看到在線，否則第一次關台被重啟抑制
     await runOnce([channelRow("flip1", true)], [stream("flip1")]);
     await runOnce([channelRow("flip1", true)], []);
     expect(emittedFor("stream.offline", "flip1")).toHaveLength(1);
@@ -872,7 +872,7 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
     );
   }
 
-  // 第 6 輪審查 EK：防抖擋下的 stream.online 仍會推送（notify:false 只同步狀態），
+  // 防抖擋下的 stream.online 仍會推送（notify:false 只同步狀態），
   // toast 次數以 notify !== false 計算。
   function notifiedFor(event: string, channelId: string) {
     return emittedFor(event, channelId).filter(
@@ -893,7 +893,7 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
 
   beforeEach(async () => {
     (cacheManager.invalidateTag as jest.Mock).mockResolvedValue(0);
-    // 第 6 輪審查 FF：先前 describe 可能留下未消費的 groupBy Once 佇列，
+    // 先前 describe 可能留下未消費的 groupBy Once 佇列，
     // 會改變 adaptiveSlowPollGroups 讓慢速輪詢掃不到；先 reset 再設值
     (prisma.channel.groupBy as jest.Mock).mockReset();
     (prisma.channel.findMany as jest.Mock).mockReset();
@@ -901,7 +901,7 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
     mockGetStreamsByUserIdsStrict.mockReset();
     mockGetStreamsByUserIdsStrict.mockImplementation(async () => []);
     (prisma.channel.groupBy as jest.Mock).mockResolvedValue([{ isLive: true, _count: { id: 1 } }]);
-    // XG：重啟抑制看 startedAt、無首輪旗標，不需暖身輪次
+    // 重啟抑制看 startedAt、無首輪旗標，不需暖身輪次
     resetStreamTransitionTracker();
     broadcast().mockClear();
     (prisma.$executeRaw as jest.Mock).mockClear();
@@ -931,7 +931,7 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
 
   it("still applies a real restart that began after the EventSub offline", async () => {
     recordEventSubStreamOffline("ei3", Date.now() - 60 * 1000);
-    // XG：startedAt 須晚於模組載入時間，否則被重啟抑制擋下而非驗證本案例
+    // startedAt 須晚於模組載入時間，否則被重啟抑制擋下而非驗證本案例
     const newStart = new Date(Math.max(Date.now() - 10 * 1000, MODULE_LOADED_AT_MS + 1000));
     await runFullSlowRound(
       [row("ei3", false, null)],
@@ -944,7 +944,7 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
 
   it("shares the online debounce with EventSub so Helix does not toast again", async () => {
     recordEventSubStreamOnline("ei4");
-    // XG：startedAt 須晚於模組載入時間，否則擋下它的是重啟抑制而非共用防抖
+    // startedAt 須晚於模組載入時間，否則擋下它的是重啟抑制而非共用防抖
     const postLoadStart = new Date(Math.max(Date.now() - 10 * 1000, MODULE_LOADED_AT_MS + 1000));
     await runFullSlowRound(
       [row("ei4", false, null)],
@@ -953,14 +953,14 @@ describe("updateLiveStatusFn vs EventSub races (review-r6-EI)", () => {
 
     expect(prisma.$executeRaw).toHaveBeenCalled();
     expect(notifiedFor("stream.online", "ei4")).toHaveLength(0);
-    // 第 6 輪審查 EK：防抖只擋 toast，開台狀態仍以 notify:false 推給前端
+    // 防抖只擋 toast，開台狀態仍以 notify:false 推給前端
     const stateOnly = emittedFor("stream.online", "ei4");
     expect(stateOnly.length).toBeGreaterThan(0);
     expect(stateOnly[0][1]).toEqual(expect.objectContaining({ notify: false }));
   });
 
   it("shares the offline debounce with EventSub so Helix does not push offline twice", async () => {
-    // XM：先暖身看到在線，否則擋下推播的是重啟抑制而非共用防抖（假綠）；
+    // 先暖身看到在線，否則擋下推播的是重啟抑制而非共用防抖（假綠）；
     // EventSub 下播記錄須在暖身後才寫
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([row("ei5", true, oldStart)]);
     mockGetStreamsByUserIdsStrict.mockResolvedValueOnce([
@@ -1220,7 +1220,7 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
     expect(jobEntry("update-live-status")?.lastError?.code).toBe("PAGE2_DOWN");
     expect(recordJobFailure).toHaveBeenCalledWith("update-live-status", pageError);
     expect(recordJobSuccess).not.toHaveBeenCalled();
-    // XE：本輪無變動、dirty 為 false，外層 catch 不可無條件清快取
+    // 本輪無變動、dirty 為 false，外層 catch 不可無條件清快取
     expect(cacheManager.invalidateTag).not.toHaveBeenCalled();
   });
 
@@ -1385,7 +1385,7 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
     expect(gameThenNone.viewerInvalidations).toBe(1);
   });
 
-  // XE：第 1 頁變動後第 2 頁查詢失敗進外層 catch，dirty 清除不可被跳過
+  // 第 1 頁變動後第 2 頁查詢失敗進外層 catch，dirty 清除不可被跳過
   describe("page-2 failure still invalidates dirty list cache (XE)", () => {
     async function runPage2Failure(
       prefix: string,

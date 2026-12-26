@@ -100,7 +100,7 @@ describe("ViewerLifetimeStatsService", () => {
     expect(result).toEqual(expect.objectContaining({ channelName: "Demo Channel" }));
   });
 
-  // TZ：無統計時回空結構（帶真實頻道名）而非 null，前端據 lifetimeStats:null 顯示空狀態
+  // 無統計時回空結構（帶真實頻道名）而非 null，前端據 lifetimeStats:null 顯示空狀態
   it("returns empty structure with channel name when no data even after aggregation", async () => {
     (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue(null);
     (lifetimeStatsAggregator.aggregateStatsWithChannel as jest.Mock).mockResolvedValue(null);
@@ -120,7 +120,7 @@ describe("ViewerLifetimeStatsService", () => {
     });
   });
 
-  // 第 6 輪審查 BS：不存在的 channel 直接丟 not-found，不進入彙總（不寫 DB）
+  // 不存在的 channel 直接丟 not-found，不進入彙總（不寫 DB）
   it("throws LifetimeStatsChannelNotFoundError without aggregating when channel is missing", async () => {
     (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue(null);
     (prisma.channel.findUnique as jest.Mock).mockResolvedValue(null);
@@ -140,7 +140,7 @@ describe("ViewerLifetimeStatsService", () => {
     expect(prisma.channel.findUnique).not.toHaveBeenCalled();
   });
 
-  // 第 6 輪審查 CY：增量 INSERT 產生的半初始化列（trackingDays=0 / mostActiveMonth NULL）
+  // 增量 INSERT 產生的半初始化列（trackingDays=0 / mostActiveMonth NULL）
   // 要就地彙總後回傳，不能把 0 值直接給足跡頁
   it.each([
     ["trackingDays is 0", { trackingDays: 0 }],

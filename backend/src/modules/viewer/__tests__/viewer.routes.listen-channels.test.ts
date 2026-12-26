@@ -253,7 +253,7 @@ describe("viewer.routes /listen-channels", () => {
     });
   });
 
-  // ZY：以下五案鎖 eligible 查詢搬入 listen-channels.service 前的行為
+  // 以下五案鎖 eligible 查詢搬入 listen-channels.service 前的行為
   it("normalizes both requested and DB channel names, dedupes and keeps request order (ZY)", async () => {
     const { app, requestListen, userFollowFindMany } = setupApp();
 

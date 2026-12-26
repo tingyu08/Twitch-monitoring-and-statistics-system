@@ -1,5 +1,5 @@
 /**
- * 第 6 輪審查 UZ：刷新寫回 count=0 時撤銷前濾同值，避免誤撤重新登入列
+ * 刷新寫回 count=0 時撤銷前濾同值，避免誤撤重新登入列
  * 沿用的 refresh token。
  */
 jest.mock("../../db/prisma", () => ({
@@ -91,7 +91,7 @@ describe("revokeRefreshedTokensAfterRowDeleted (UZ)", () => {
     expect(revokedTokens()).toEqual(["new-access"]);
   });
 
-  // 第 6 輪審查 XB：現存列解密失敗（無法確認與候選不同值）只撤 access。
+  // 現存列解密失敗（無法確認與候選不同值）只撤 access。
   // 壞欄位放在第二列的 refresh 且其餘值都與候選不同：逐 token 跳過、
   // 逐列跳過、只看第一列三種改法都會多撤 refresh 而被這筆抓到。
   it("revokes only the access token when an existing row fails to decrypt", async () => {

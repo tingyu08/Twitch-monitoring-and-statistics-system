@@ -4,7 +4,7 @@ import { ChannelPagination } from "../ChannelPagination";
 
 const t = (key: string) => key;
 
-// ABO：目前頁碼鈕以 aria-current="page" 標示（導覽語意），不只靠紫底顏色；
+// 目前頁碼鈕以 aria-current="page" 標示（導覽語意），不只靠紫底顏色；
 // 非目前頁完全沒有該屬性，換頁後標記跟著移動。
 describe("ChannelPagination", () => {
   it("marks only the current page with aria-current and moves it on rerender (ABO)", () => {

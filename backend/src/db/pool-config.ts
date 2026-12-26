@@ -1,5 +1,5 @@
 /**
- * Prisma adapter-pg 連線池設定（第 6 輪審查 KR、YU）。
+ * Prisma adapter-pg 連線池設定。
  *
  * Prisma 7 driver adapter 直接把設定交給 pg.Pool，不認得舊引擎的
  * `connection_limit` / `pool_timeout` 連線字串參數；未設
@@ -10,10 +10,10 @@
  * 判斷是否啟用逾時，NaN/0 會悄悄關掉逾時（回到無限排隊），負數會讓
  * setTimeout 約 1ms 觸發（每個請求立刻逾時）。非正整數一律回退預設。
  *
- * YU（YL 殘餘）：guard 內 DB 寫入永不返回時 isRunning 卡住需人工
+ * guard 內 DB 寫入永不返回時 isRunning 卡住需人工
  * 重啟。卡住的主因是等鎖（持鎖者是孤兒 session／人工交易／DDL），
  * 不是語句執行本身，故設 lock_timeout + idle_in_transaction_session_
- * timeout。ADP（rescore-2 #10）再補 statement_timeout 與批次 job
+ * timeout。ADP再補 statement_timeout 與批次 job
  * 獨立池（routed-pool / db-context）：
  * - lock_timeout 20s：大於互動交易 timeout 上限 15s（等待正常交易
  *   不誤殺；Prisma 交易逾時只排 ROLLBACK、不取消執行中語句，持鎖
@@ -24,7 +24,7 @@
  *   合法互動交易先被 Prisma 逾時、輪不到它；只清 app 自己連線的
  *   孤兒閒置交易（client 消失／ROLLBACK 沒送達），清不掉人工 psql
  *   的閒置交易（那要靠 role 預設，見下）。
- * - statement_timeout（ADP，取代 YU「量測前不設」）：值由 app 自己
+ * - statement_timeout（取代 YU「量測前不設」）：值由 app 自己
  *   的期限推得，不等量測。主池 60s：互動查詢 app 期限上限約 30s
  *   （withTimeout 5–30s、交易 15s、revenue 25s），超過 60s 的結果
  *   幾乎沒人在等，卻還占連線；例外是 streamer 彙總查詢無 app 逾時，
@@ -61,16 +61,16 @@ export interface PoolConfig {
 
 export const POOL_DEFAULTS: PoolConfig = {
   max: 10,
-  // RV：池逾時須短於交易 maxWait（6s），避免放棄交易後 BEGIN 污染連線
+  // 池逾時須短於交易 maxWait（6s），避免放棄交易後 BEGIN 污染連線
   connectionTimeoutMillis: 4000,
   // pg-pool 原本預設 10000；拉長到 30 秒減少閒置連線反覆重建
   idleTimeoutMillis: 30000,
-  // YU：見檔頭。0 = 不送參數沿用 role/DB 預設
+  // 見檔頭。0 = 不送參數沿用 role/DB 預設
   lock_timeout: 20000,
   idle_in_transaction_session_timeout: 60000,
-  // ADP：主池（互動/API/即時 job）60s，見檔頭
+  // 主池（互動/API/即時 job）60s，見檔頭
   statement_timeout: 60000,
-  // ADP：pg_stat_activity 分辨誰占連線
+  // pg_stat_activity 分辨誰占連線
   application_name: "twitch-api",
   keepAlive: true,
   keepAliveInitialDelayMillis: 10000,
@@ -78,12 +78,12 @@ export const POOL_DEFAULTS: PoolConfig = {
 
 export function resolvePoolConfig(env: NodeJS.ProcessEnv = process.env): PoolConfig {
   return {
-    // WM：正整數驗證與寬鬆退預設在 env-schema，source 沿用注入的 env。
+    // 正整數驗證與寬鬆退預設在 env-schema，source 沿用注入的 env。
     max: readEnv("DB_POOL_MAX", env),
-    // SA：夾在 maxWait(6s) 以下，env 設大也不能關掉 RV 防護
+    // 夾在 maxWait(6s) 以下，env 設大也不能關掉 RV 防護
     connectionTimeoutMillis: Math.min(readEnv("DB_POOL_TIMEOUT_MS", env), 5000),
     idleTimeoutMillis: POOL_DEFAULTS.idleTimeoutMillis,
-    // YU：上下限與寬鬆退預設在 env-schema（0 合法＝不送參數）
+    // 上下限與寬鬆退預設在 env-schema（0 合法＝不送參數）
     lock_timeout: readEnv("DB_LOCK_TIMEOUT_MS", env),
     idle_in_transaction_session_timeout: readEnv("DB_IDLE_IN_TRANSACTION_TIMEOUT_MS", env),
     statement_timeout: clampStatementTimeout(
@@ -97,7 +97,7 @@ export function resolvePoolConfig(env: NodeJS.ProcessEnv = process.env): PoolCon
 }
 
 /**
- * ADP：批次 job 池。與主池共用 connection/lock/idle 設定，差別只在
+ * 批次 job 池。與主池共用 connection/lock/idle 設定，差別只在
  * 池大小（DB_JOB_POOL_MAX，預設 6 > lifetime 並行度 5）與
  * statement_timeout（DB_JOB_STATEMENT_TIMEOUT_MS，預設 9 分鐘）。
  * 即時 job（live-status、stream-status、auto-join、token 驗證、
@@ -123,7 +123,7 @@ export function resolveJobPoolConfig(env: NodeJS.ProcessEnv = process.env): Pool
 }
 
 /**
- * ADP：statement_timeout 必須大於 lock_timeout，否則等鎖先變 57014、
+ * statement_timeout 必須大於 lock_timeout，否則等鎖先變 57014、
  * 失去 55P03 的重試分類。任一為 0（不送參數）不夾；自訂 lock 大於
  * statement 時把 statement 抬到 lock + 10s（不退預設，保留部署者
  * 意圖的相對關係）。

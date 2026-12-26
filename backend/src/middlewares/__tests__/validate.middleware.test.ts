@@ -131,7 +131,7 @@ describe("validateRequest", () => {
       code: "INTERNAL_ERROR",
     });
     expect(next).not.toHaveBeenCalled();
-    // 第 6 輪審查 BQ：非 ZodError 不再靜默，記錄原始錯誤。
+    // 非 ZodError 不再靜默，記錄原始錯誤。
     expect(logger.error).toHaveBeenCalledWith(
       "Validation",
       expect.any(String),
@@ -140,7 +140,7 @@ describe("validateRequest", () => {
   });
 });
 
-// 第 6 輪審查 BQ：Express 5 的 req.query 只有 getter，直接賦值必定 500。
+// Express 5 的 req.query 只有 getter，直接賦值必定 500。
 // 用真的 express app + supertest 驗證 query schema 可用、且轉換後的值
 // 會出現在 req.query 給後續 handler。
 describe("validateRequest with a real Express 5 app", () => {
@@ -186,7 +186,7 @@ describe("validateRequest with a real Express 5 app", () => {
   });
 });
 
-// 第 6 輪審查 VF：非 JSON body 不會被 express.json 解析，以前會被當空
+// 非 JSON body 不會被 express.json 解析，以前會被當空
 // body 放行 strict 空物件 schema（opt-all 誤用繞過）。有 body 內容但
 // Content-Type 非 JSON 回 415；無 body 或 JSON 空物件照常通過。
 describe("validateRequest non-JSON body (VF)", () => {
@@ -229,7 +229,7 @@ describe("validateRequest non-JSON body (VF)", () => {
     expect(res.status).toBe(400);
   });
 
-  // 第 6 輪審查 ZC：express.json 預設不解析 +json，舊版 validate 放行
+  // express.json 預設不解析 +json，舊版 validate 放行
   // endsWith("+json") 讓 body 被當空物件、strict schema 誤放行。有 body
   // 卻未被解析一律 415，不分 top-level 與 subtype 寫法。
   it.each([
@@ -285,7 +285,7 @@ describe("validateRequest non-JSON body (VF)", () => {
   });
 });
 
-// 第 6 輪審查 ZG：strict 空 query 對 Express 預設 query parser 各種
+// strict 空 query 對 Express 預設 query parser 各種
 // 寫法的實際行為（?enabled 無等號、?a[b]=1 字面鍵、重複參數陣列、
 // 只有 ? 為空物件放行），用真 express 鎖定，不靠推測。
 describe("validateRequest strict empty query parsing (ZG)", () => {

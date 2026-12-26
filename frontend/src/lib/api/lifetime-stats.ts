@@ -9,7 +9,7 @@ import {
 import type { components } from "./openapi-types";
 
 /**
- * WU（TEST-7/TYP-2 殘餘）：型別改由 openapi.yaml 產生（見 streamer.ts
+ * 型別改由 openapi.yaml 產生（見 streamer.ts
  * 慣例）；巢狀五組與 radarScores 後端正常/空結構路徑全欄必回，
  * channelDisplayName 僅空結構路徑回、維持選填。
  */
@@ -19,7 +19,7 @@ export type Badge = Schemas["LifetimeBadge"];
 export type LifetimeStatsResponse = Schemas["LifetimeStatsResponse"];
 
 /**
- * ADS（rescore-2 #80）：守衛加深（原只驗 lifetimeStats 是物件，
+ * 守衛加深（原只驗 lifetimeStats 是物件，
  * 巢狀欄位壞掉在 FootprintDashboard render 才爆）。分級比照 ACY：
  * 卡片裸讀會印 NaN/undefined 者必填；缺席只印空白或 "-" 者存在才驗
  * （loyalty 三欄、avgSessionMinutes、firstWatchedAt/mostActiveMonth

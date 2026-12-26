@@ -1,5 +1,5 @@
 /**
- * ADS（rescore-2 #79）：Socket.IO 事件型別契約（wire 形狀）。
+ * Socket.IO 事件型別契約（wire 形狀）。
  *
  * 本檔在 backend/src/types/socket-events.ts 與
  * frontend/src/lib/socket-events.ts 各有一份，內容必須逐字相同

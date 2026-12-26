@@ -1,12 +1,12 @@
 import type { ReactElement } from "react";
 import { render, screen } from "@testing-library/react";
 
-// 第 6 輪審查 ABQ：mock next/dynamic 為「chunk 永遠不到」，一直渲染
+// mock next/dynamic 為「chunk 永遠不到」，一直渲染
 // options.loading，鎖 dynamic 圖表 fallback 的高度 class（拿掉 loading
 // 時 mock 回 null、斷言即紅；全站每處都要有 loading 另由 eslint
 // no-restricted-syntax 守門）。jsdom 只能鎖 class，高度算式見各
 // dynamic 定義處註解。
-// ABX：mockChunkFails=true 時模擬 chunk 載入失敗（render throw），
+// mockChunkFails=true 時模擬 chunk 載入失敗（render throw），
 // 驗局部 error boundary 接住、不冒泡整頁。
 let mockChunkFails = false;
 jest.mock("next/dynamic", () => (_loader: unknown, options?: { loading?: () => unknown }) => {
@@ -99,7 +99,7 @@ describe("ABQ dynamic chart fallback（streamer page）", () => {
     expect(container.querySelector(".min-h-\\[352px\\]")).not.toBeNull();
   });
 
-  // ABX：GameStats chunk 失敗只顯示同高錯誤卡，頁面其餘部分保留
+  // GameStats chunk 失敗只顯示同高錯誤卡，頁面其餘部分保留
   it("chunk 失敗時 GameStats 錯誤卡高 300、外層 min-h 仍在", () => {
     mockChunkFails = true;
     const { container } = render(<StreamerDashboard />);

@@ -1,4 +1,4 @@
-// 第 6 輪審查 BX：上游失敗要留 server log，但不能記 cookie/body。
+// 上游失敗要留 server log，但不能記 cookie/body。
 jest.mock("next/server", () => {
   class MockNextResponse {
     body: unknown;
@@ -92,7 +92,7 @@ describe("POST /api/auth/refresh proxy logging", () => {
     const response = (await POST(request)) as unknown as { status: number; body: unknown };
 
     expect(response.status).toBe(401);
-    // XI：與後端同端點同訊息的 code 一致
+    // 與後端同端點同訊息的 code 一致
     expect(response.body).toEqual({
       error: "Missing refresh token",
       code: "AUTH_REFRESH_TOKEN_MISSING",
@@ -100,7 +100,7 @@ describe("POST /api/auth/refresh proxy logging", () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  // YC：轉送上游回應須帶 no-store（字面量鎖 wire 值）
+  // 轉送上游回應須帶 no-store（字面量鎖 wire 值）
   it("forwards upstream response with no-store Cache-Control", async () => {
     global.fetch = jest.fn().mockResolvedValue({
       status: 200,

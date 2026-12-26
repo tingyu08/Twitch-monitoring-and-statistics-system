@@ -52,7 +52,7 @@ export function InteractionBreakdownChart({ data, height = 350 }: InteractionBre
   ].filter((d) => d.value > 0);
 
   if (chartData.length === 0) {
-    // ABX：空狀態同有資料卡片高 466，理由見 MessageTrendChart
+    // 空狀態同有資料卡片高 466，理由見 MessageTrendChart
     return (
       <div className="flex h-[466px] w-full items-center justify-center rounded-xl border border-border bg-card text-card-foreground shadow p-4">
         <p className="text-muted-foreground">{t("stats.noInteractionData")}</p>
@@ -85,7 +85,7 @@ export function InteractionBreakdownChart({ data, height = 350 }: InteractionBre
             {t("stats.clickToView")}
           </p>
         </div>
-        {/* AAS：扇區/Legend 點擊無鍵盤入口，補 sr-only 按鈕列（最多 5 類），
+        {/* 扇區/Legend 點擊無鍵盤入口，補 sr-only 按鈕列（最多 5 類），
             focus-within 時顯示；名稱只用類型名，說明以 describedby 指向既有文案 */}
         <div
           role="group"

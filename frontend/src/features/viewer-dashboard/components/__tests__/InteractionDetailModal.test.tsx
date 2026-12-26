@@ -35,7 +35,7 @@ function Harness() {
   );
 }
 
-// 第 6 輪審查 AAN：遷移 DialogPanel 後的 dialog 語意與鍵盤行為
+// 遷移 DialogPanel 後的 dialog 語意與鍵盤行為
 describe("InteractionDetailModal (AAN)", () => {
   it("exposes dialog semantics named by the interaction type", async () => {
     const user = userEvent.setup();
@@ -45,7 +45,7 @@ describe("InteractionDetailModal (AAN)", () => {
 
     const dialog = screen.getByRole("dialog", { name: "stats.interactionModal.chatName" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
-    // ACH：bg-card 原無定義（透明）且深色僅白 10%，改不透明底；
+    // bg-card 原無定義（透明）且深色僅白 10%，改不透明底；
     // 關閉鈕 bg-primary 同為無定義，改 purple-600/白字
     expect(dialog).toHaveClass("bg-white", "dark:bg-[#1a1b26]");
     expect(dialog.className).not.toContain("bg-card");

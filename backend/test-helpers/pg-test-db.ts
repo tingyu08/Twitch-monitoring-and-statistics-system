@@ -1,5 +1,5 @@
 /**
- * 真 PostgreSQL 整合測試共用 helper（第 6 輪審查 UI）。
+ * 真 PostgreSQL 整合測試共用 helper。
  *
  * 用法（每個 .pg.test.ts）：
  *   jest.mock("../../db/prisma", () =>
@@ -68,7 +68,7 @@ export function mockPrismaModule(prefix: string): { prisma: PrismaClient } {
 
 export interface PgTestDb {
   schema: string;
-  /** init 後收集的 NOTICE/WARNING 訊息（AAD：斷言 guarded add 的 WARNING 帶約束名） */
+  /** init 後收集的 NOTICE/WARNING 訊息（斷言 guarded add 的 WARNING 帶約束名） */
   notices: string[];
   init: () => Promise<void>;
   teardown: (prisma: PrismaClient) => Promise<void>;
@@ -102,7 +102,7 @@ export function createPgTestDb(prefix: string): PgTestDb {
         await client.query(sql);
       }
     } catch (error) {
-      // 第 6 輪審查 ZU：含 BEGIN/COMMIT 的 migration 中途失敗會把
+      // 含 BEGIN/COMMIT 的 migration 中途失敗會把
       // 連線留在已中止的交易，teardown 的 DROP SCHEMA 會撞 25P02
       // 且 client.end() 不執行。先 ROLLBACK 再拋原錯誤。
       await client.query("ROLLBACK").catch(() => undefined);

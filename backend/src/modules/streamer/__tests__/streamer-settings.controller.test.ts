@@ -100,7 +100,7 @@ describe("StreamerSettingsController", () => {
       expect(res.json).toHaveBeenCalledWith(settings);
     });
 
-    // 第 6 輪審查 CP N2：Twitch 授權失效回 403 + TWITCH_REAUTH_REQUIRED。
+    // Twitch 授權失效回 403 + TWITCH_REAUTH_REQUIRED。
     it("returns 403 TWITCH_REAUTH_REQUIRED when Twitch token is invalid", async () => {
       (streamerSettingsService.getChannelInfo as jest.Mock).mockRejectedValue(
         new TwitchReauthRequiredError()
@@ -162,7 +162,7 @@ describe("StreamerSettingsController", () => {
       expect(res.json).toHaveBeenCalledWith({ success: true });
     });
 
-    // 第 6 輪審查 BK N5：原本「回 false 就 400」的分支不可達已移除；Twitch
+    // 原本「回 false 就 400」的分支不可達已移除；Twitch
     // 拒絕內容時 service 丟 BadRequestError，controller 回 400。
     it("returns 400 with code when Twitch rejects the update", async () => {
       (streamerSettingsService.updateChannelInfo as jest.Mock).mockRejectedValue(
@@ -181,7 +181,7 @@ describe("StreamerSettingsController", () => {
       expect(logger.error).not.toHaveBeenCalled();
     });
 
-    // 第 6 輪審查 CP N2
+    // CP N2
     it("returns 403 TWITCH_REAUTH_REQUIRED when Twitch token is invalid", async () => {
       (streamerSettingsService.updateChannelInfo as jest.Mock).mockRejectedValue(
         new TwitchReauthRequiredError()
@@ -353,7 +353,7 @@ describe("StreamerSettingsController", () => {
       });
     });
 
-    // 第 6 輪審查 DL N1：模板達上限回 400 + 穩定 code。
+    // 模板達上限回 400 + 穩定 code。
     it("returns 400 with TEMPLATE_LIMIT_REACHED when limit is reached", async () => {
       (streamerSettingsService.createTemplate as jest.Mock).mockRejectedValue(
         new BadRequestError("Template limit reached (max 50)", "TEMPLATE_LIMIT_REACHED")
@@ -531,7 +531,7 @@ describe("StreamerSettingsController", () => {
     });
   });
 
-  // AET（#71）：Twitch 上游失敗映射 502/429，不再 500
+  // Twitch 上游失敗映射 502/429，不再 500
   describe("Twitch upstream mapping (AET #71)", () => {
     it("getSettings 上游 5xx 回 502 TWITCH_UPSTREAM_UNAVAILABLE", async () => {
       (streamerSettingsService.getChannelInfo as jest.Mock).mockRejectedValue(

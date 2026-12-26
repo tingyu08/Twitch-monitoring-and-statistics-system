@@ -1,4 +1,4 @@
-# 第 6 輪審查 YX：多階段建置。舊單階段在 build 後 npm prune，prune 只在
+# 多階段建置。舊單階段在 build 後 npm prune，prune 只在
 # 後續層加刪除標記，devDependencies 的層仍留在映像內（註解誤稱縮小映像）。
 # 改為 build stage 完成安裝/建置/prune，runtime stage 只複製 prune 後的
 # /src 內容，dev 層不進正式映像。runtime 檔案系統與舊映像 prune 後相同
@@ -7,7 +7,7 @@
 # 以 CI docker-build 的 smoke 與離線 prisma 檢查為驗證點）。
 # 注意：VPS 自建映像，build stage 層會留在 BuildKit 快取，映像變小不代表
 # VPS 磁碟立刻釋放（deploy_entry 只做 docker image prune，不清 build cache）。
-# SEC-4（第 6 輪審查 ACS）：base image 釘 tag+digest，CI 與 VPS 建置的
+# base image 釘 tag+digest，CI 與 VPS 建置的
 # 是同一份映像，不再各自 --pull 浮動的 node:22 可能拿到不同 digest。
 # tag 與 digest 必須一起改：兩者並存時只有 digest 生效，只改 tag 不會
 # 換版也不報錯（docker-build job 會比對映像內 node 版本與 tag 防假升級）。
@@ -23,7 +23,7 @@ LABEL "framework"="express"
 
 WORKDIR /src
 
-# 第 2 輪審查 L3：固定 Node 時區為 UTC。CMD 直接跑 node，繞過了
+# L3：固定 Node 時區為 UTC。CMD 直接跑 node，繞過了
 # package.json start 指令裡的 cross-env TZ=UTC，這裡不設就會吃容器預設時區。
 # 注意：VPS docker-compose.yml 的 environment 會覆蓋這個 ENV，
 # 部署前請確認那邊沒有把 TZ 設成別的值。
@@ -33,7 +33,7 @@ RUN apt-get update -y && apt-get install -y openssl && rm -rf /var/lib/apt/lists
 
 FROM base AS build
 
-# 第 6 輪審查 BB：正式映像必須依 root lockfile 安裝。backend 沒有自己的
+# 正式映像必須依 root lockfile 安裝。backend 沒有自己的
 # package-lock.json，舊寫法只複製 backend/package*.json 後 npm install，
 # 會在每次 build 重新解析 semver 範圍，正式環境版本不可重現。
 # npm workspaces 的 lockfile 同時描述三個 workspace，缺少任一
@@ -72,7 +72,7 @@ COPY --from=build /src/frontend ./frontend
 COPY --from=build /src/extension ./extension
 COPY --from=build /src/backend ./backend
 
-# 第 6 輪審查 BF：deploy 健康檢查寫死 8080，程式預設 PORT=4000；
+# deploy 健康檢查寫死 8080，程式預設 PORT=4000；
 # 映像內固定 8080，VPS compose 仍可覆蓋。
 ENV PORT=8080
 # 正式映像固定 production，避免 compose 未設時 secure cookie/trust
@@ -80,7 +80,7 @@ ENV PORT=8080
 ENV NODE_ENV=production
 EXPOSE 8080
 
-# AEY（rescore-2 #23 工程準備）：非 root 執行開關，預設 root 行為不變。
+# 非 root 執行開關，預設 root 行為不變。
 # 切換前須完成 deploy/vps/README.md 的 volume 權限前置步驟（查掛載、
 # chown 1000、-u 1000 試寫），再於 VPS compose build.args 設
 # RUNTIME_USER=node（deploy_entry 不傳 --build-arg；USER 固化在映像

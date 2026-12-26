@@ -156,7 +156,7 @@ describe("AuthContext / AuthProvider", () => {
     expect(screen.getByTestId("error").textContent).toContain("network error");
   });
 
-  // 第 6 輪審查 HI：5xx 退避重試後成功；401 與 Logging out 不重試
+  // 5xx 退避重試後成功；401 與 Logging out 不重試
   it("getMe 5xx 時退避重試，成功後設定 user", async () => {
     jest.useFakeTimers();
     try {
@@ -184,7 +184,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // XD：5xx 重試耗盡後排背景重抓（15 秒），成功後 user 恢復；
+  // 5xx 重試耗盡後排背景重抓（15 秒），成功後 user 恢復；
   // fetchUser 改 useCallback + ref 遞迴後此路徑要有測試守住。
   it("getMe 持續 5xx 重試耗盡後，背景重抓成功設定 user", async () => {
     jest.useFakeTimers();
@@ -231,7 +231,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // ACW：背景重抓計時器單鏈化——排程後卸載，推進計時器不再打 getMe
+  // 背景重抓計時器單鏈化——排程後卸載，推進計時器不再打 getMe
   it("卸載後取消已排程的背景重抓", async () => {
     jest.useFakeTimers();
     try {
@@ -256,7 +256,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // ACW：getMeWithRetry 進行中卸載，catch 不得再排背景重抓
+  // getMeWithRetry 進行中卸載，catch 不得再排背景重抓
   it("重試進行中卸載後不再排背景重抓", async () => {
     jest.useFakeTimers();
     try {
@@ -280,7 +280,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // VV（ERR-4）：逾時改帶 code 的 RequestTimeoutError 後仍是暫時錯誤，
+  // 逾時改帶 code 的 RequestTimeoutError 後仍是暫時錯誤，
   // 重試而非當登出（改成 HttpClientError 408 會被踢回首頁）
   it("getMe 逾時時退避重試，成功後設定 user", async () => {
     jest.useFakeTimers();
@@ -319,7 +319,7 @@ describe("AuthContext / AuthProvider", () => {
     expect(mockGetMe).toHaveBeenCalledTimes(1);
   });
 
-  // AET（#70）：只有 message 文案、無 code 的逾時錯誤不重試
+  // 只有 message 文案、無 code 的逾時錯誤不重試
   it("getMe 只有訊息文案的逾時錯誤時不重試", async () => {
     mockGetMe.mockRejectedValueOnce(new Error("Request timed out after 15000ms"));
     render(
@@ -723,7 +723,7 @@ describe("AuthContext / AuthProvider", () => {
     expect(shouldInitializeAuth(false, true)).toBe(false);
   });
 
-  // 第 6 輪審查 UN：其他分頁登出寫 logout_pending，本分頁收到 storage
+  // 其他分頁登出寫 logout_pending，本分頁收到 storage
   // 事件要清掉 user（整頁跳首頁 jsdom 不支援導航，只驗 user 清除）
   it("其他分頁登出（storage 事件）時清除本分頁 user (UN)", async () => {
     mockGetMe.mockResolvedValueOnce({
@@ -821,7 +821,7 @@ describe("AuthContext / AuthProvider", () => {
     expect(resolveViewerId({ role: "guest" } as any)).toBeNull();
   });
 
-  // 第 6 輪審查 AAM：拆 AuthContext 前補特徵測試，鎖住 429/epoch/
+  // 拆 AuthContext 前補特徵測試，鎖住 429/epoch/
   // 跨分頁重驗的邊界，拆後一字不改仍須綠。
   const makeViewer = (twitchUserId = "t1", displayName = "Tab User") => ({
     viewerId: `v-${twitchUserId}`,
@@ -936,7 +936,7 @@ describe("AuthContext / AuthProvider", () => {
     expect(mockGetMe).toHaveBeenCalledTimes(4);
 
     // 背景重抓開始前 epoch 已被 logout 失效；重抓再遇暫時錯誤耗盡後
-    // 必須清 authUnknown（SF）且不再排下一輪背景重抓
+    // 必須清 authUnknown且不再排下一輪背景重抓
     mockIsAuthEpochCurrent.mockReturnValue(false);
     for (let i = 0; i < 4; i++) {
       mockGetMe.mockRejectedValueOnce(new HttpClientError("server error", 503));
@@ -1254,7 +1254,7 @@ describe("AuthContext / AuthProvider", () => {
     expect(sessionStorage.getItem("foo")).toBeNull();
   });
 
-  // ACL：loading 只代表初載。背景重試 pending 期間不得翻 true
+  // loading 只代表初載。背景重試 pending 期間不得翻 true
   //（否則首頁等整頁載入中卸載內容），error 也不在重試開始先清。
   it("背景重試 pending 期間 loading 維持 false、error 不先清 (ACL)", async () => {
     jest.useFakeTimers();
@@ -1297,7 +1297,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // ACL：authUnknown 延遲解析時，期間無 auth gate 的 query 可能已用
+  // authUnknown 延遲解析時，期間無 auth gate 的 query 可能已用
   // 舊 cookie 抓進前一位使用者的資料；inactive 移除、active invalidate。
   it("authUnknown 延遲解析移除 inactive 快取並 invalidate (ACL)", async () => {
     jest.useFakeTimers();
@@ -1353,7 +1353,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // ACL：authUnknown 期間畫面可能續顯舊內容，別分頁登出也要離開
+  // authUnknown 期間畫面可能續顯舊內容，別分頁登出也要離開
   //（jsdom 不能驗導頁，以 leaveAsLoggedOut 清 error 為觀察點；
   // 一般 401 未登入不動作由 AAM 測試鎖住）。
   it("authUnknown 期間 storage 登出事件清 error 離開 (ACL)", async () => {
@@ -1388,7 +1388,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // ACZ：epoch 失效不只 catch 路徑（SF）要清 authUnknown，成功路徑
+  // epoch 失效不只 catch 路徑要清 authUnknown，成功路徑
   // 同理。背景重抓進行中 epoch 被 logout 失效（如限流時首頁登入鈕
   // 仍可見、prepareLoginRedirect 補撤銷失敗未導頁）時，成功結果被
   // 丟棄且計時器已於 fetch 開頭清除、成功路徑又不排程，authUnknown
@@ -1430,7 +1430,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // ACZ：epoch 失效的 catch 路徑（SF）只清 authUnknown，429 設的
+  // epoch 失效的 catch 路徑只清 authUnknown，429 設的
   // authRateLimited 殘留；兩旗標成對出現（首頁以 authUnknown &&
   // !authRateLimited 決定藏登入鈕），失效時一併清避免矛盾組合。
   it("epoch 在 catch 時已失效一併清 authRateLimited (ACZ)", async () => {
@@ -1468,7 +1468,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // ACZ：429 起始（authUnknown+authRateLimited 同真）背景重抓成功
+  // 429 起始（authUnknown+authRateLimited 同真）背景重抓成功
   // 但 epoch 已失效，三旗標一併清、不寫入 user、不排程。
   it("429 後 epoch 在成功時已失效三旗標全清 (ACZ)", async () => {
     jest.useFakeTimers();
@@ -1504,7 +1504,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // ADD：logout() 原只清 user/error，authUnknown/authRateLimited 殘留
+  // logout() 原只清 user/error，authUnknown/authRateLimited 殘留
   // 到整頁跳轉為止（apiLogout 最長等 6 秒 timeout race），期間各頁
   // 顯示「重試中」文案、背景重抓計時器也可能在登出途中觸發再打
   // getMe（logout_pending 補登出）。登出開始即清兩旗標+停計時器，
@@ -1553,7 +1553,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // ADD：登出按鈕在多數頁面隨 user 清空即卸載，重複點擊多半打不到
+  // 登出按鈕在多數頁面隨 user 清空即卸載，重複點擊多半打不到
   // （React 在下一個點擊事件前 commit）；守衛屬防禦性，擋 consent/
   // settings/DashboardHeader 等入口在 commit 前重入 logout() 重複
   // 送 logout POST 與整頁跳轉。放 AuthContext 單一入口，進行中
@@ -1602,7 +1602,7 @@ describe("AuthContext / AuthProvider", () => {
     }
   });
 
-  // ADH：bfcache 還原（pageshow persisted）整頁重載。凍結期間別分頁
+  // bfcache 還原（pageshow persisted）整頁重載。凍結期間別分頁
   // 登出/換帳號的 storage 事件未達、authUnknown 時 revalidate 直接
   // 返回、登出進行中離開再返回 gate 續擋且 logout() 續跑 replace
   // 競態，局部復位都收不乾淨；無條件 reload 由新文件 getMe 判定
@@ -1630,7 +1630,7 @@ describe("AuthContext / AuthProvider", () => {
     expect(mockReloadPage).toHaveBeenCalledTimes(1);
   });
 
-  // ADH：loggingOut 中（user 已清、authUnknown 已清）persisted 還原
+  // loggingOut 中（user 已清、authUnknown 已清）persisted 還原
   // 也要 reload，防日後改成條件式判斷漏掉登出進行中離開再返回。
   it("loggingOut 中 pageshow persisted 仍整頁重載 (ADH)", async () => {
     jest.useFakeTimers();

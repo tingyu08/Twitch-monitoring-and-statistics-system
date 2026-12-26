@@ -11,7 +11,7 @@ import {
 } from "../../utils/errors";
 import { getSingleStringValue } from "../../utils/request-values";
 
-// 第 6 輪審查 CP N2：Twitch 授權失效統一回 403 + TWITCH_REAUTH_REQUIRED，
+// Twitch 授權失效統一回 403 + TWITCH_REAUTH_REQUIRED，
 // 與 app session 401 及一般 403 區分，前端據此提示重新登入。
 function respondTwitchReauthRequired(res: Response) {
   return sendError(
@@ -22,7 +22,7 @@ function respondTwitchReauthRequired(res: Response) {
   );
 }
 
-// AET（#71）：Twitch 上游失敗依狀態回 429（TWITCH_RATE_LIMITED，
+// Twitch 上游失敗依狀態回 429（TWITCH_RATE_LIMITED，
 // 帶 Retry-After）或 502（TWITCH_UPSTREAM_UNAVAILABLE），不再 500。
 function respondTwitchUpstreamError(res: Response, error: TwitchUpstreamError) {
   logger.warn(
@@ -75,7 +75,7 @@ export class StreamerSettingsController {
       if (!streamerId) {
         return sendError(res, 403, "FORBIDDEN", "Not a streamer or not authenticated");
       }
-      // 第 6 輪審查 BK N5：service 失敗一律丟錯、成功才回 true，原本
+      // service 失敗一律丟錯、成功才回 true，原本
       // `success === false` 的 400 分支不可達，移除；Twitch 拒絕內容時改由
       // BadRequestError 走下方 catch 回 400。
       await streamerSettingsService.updateChannelInfo(streamerId, req.body);
@@ -109,7 +109,7 @@ export class StreamerSettingsController {
       const games = await streamerSettingsService.searchGames(query);
       return res.json(games);
     } catch (error) {
-      // 第 6 輪審查 LP：上游失敗回 502，前端據此顯示搜尋失敗而非查無結果
+      // 上游失敗回 502，前端據此顯示搜尋失敗而非查無結果
       logger.error("StreamerSettings", "Search games error:", error);
       return sendError(res, 502, "GAME_SEARCH_UNAVAILABLE", "Game search unavailable");
     }
@@ -140,7 +140,7 @@ export class StreamerSettingsController {
       const template = await streamerSettingsService.createTemplate(streamerId, req.body);
       return res.status(201).json(template);
     } catch (error) {
-      // 第 6 輪審查 DL N1：模板數量達上限回 400 + 穩定 code（TEMPLATE_LIMIT_REACHED）。
+      // 模板數量達上限回 400 + 穩定 code（TEMPLATE_LIMIT_REACHED）。
       if (error instanceof BadRequestError) {
         logger.warn("StreamerSettings", "Create template rejected:", error.message);
         return sendError(res, 400, error.code, error.message);

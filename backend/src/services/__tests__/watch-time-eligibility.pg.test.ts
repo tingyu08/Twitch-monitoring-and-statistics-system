@@ -1,6 +1,5 @@
 /**
- * watch-time 重算資格條件 raw SQL 的真 PostgreSQL 整合測試（第 6 輪審查
- * AEA，rescore-2 #39）。
+ * watch-time 重算資格條件 raw SQL 的真 PostgreSQL 整合測試。
  *
  * lifetime-watchtime.pg.test.ts 已覆蓋合格 viewer 的推算/下修/上修；
  * 本檔補 updateViewerWatchTime 開頭的資格 FOR SHARE 查詢四個排除條件
@@ -8,7 +7,7 @@
  * collectDailyWatchTime=false）與同 tx 的 watch_time_recalc_queue
  * 刪除：不合格者不寫 daily/lifetime/summary，但待辦仍須刪除（否則
  * 補撈無限重排），且只刪本 viewer/channel/date 的待辦。
- * 觀看時數規則（#52）待使用者決策，本批只測現行行為。
+ * 觀看時數規則待使用者決策，本批只測現行行為。
  * TEST_POSTGRES_URL 未設時整檔 skip（CI 已設 postgres:17）；本機 PGlite
  * 須 --runInBand，CI 為準。
  */

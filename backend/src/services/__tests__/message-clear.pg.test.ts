@@ -1,5 +1,5 @@
 /**
- * 清除訊息 raw SQL 的真 PostgreSQL 整合測試（第 6 輪審查 ADV，rescore-2 #39）。
+ * 清除訊息 raw SQL 的真 PostgreSQL 整合測試。
  *
  * viewer-summary-privacy.pg.test.ts 已在真 PG 跑過兩種清除的基本路徑；
  * 本檔補它沒斷言的：預刪分批 DELETE 頻道條件、marker 7 天清理方向、

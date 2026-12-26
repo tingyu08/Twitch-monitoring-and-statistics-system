@@ -22,7 +22,7 @@ const INSTANCE_ID = readEnv("INSTANCE_ID") ?? `instance-${randomUUID().slice(0, 
 const HEARTBEAT_INTERVAL_MS = 30 * 1000; // 30 秒
 const LOCK_TIMEOUT_MS = 60 * 1000; // 60 秒無心跳視為死亡
 const MAX_CHANNELS_PER_INSTANCE = 80;
-// ZN：心跳重搶迴圈總預算，逾時剩餘頻道留下一輪心跳，
+// 心跳重搶迴圈總預算，逾時剩餘頻道留下一輪心跳，
 // 避免多頻道逐台等待擋住其他鎖續約
 const REACQUIRE_BUDGET_MS = 10 * 1000;
 
@@ -222,7 +222,7 @@ export class DistributedListenerCoordinator {
   /**
    * 獲取所有實例資訊
    *
-   * ZW：5 秒逾時且失敗 throw——舊版無逾時又 catch 回 []，
+   * 5 秒逾時且失敗 throw——舊版無逾時又 catch 回 []，
    * 管理頁把「查詢失敗/卡死」顯示成「沒有任何實例」。
    * 唯一呼叫端 /api/health/distributed 以 500 明確呈現失敗；
    * 本方法不 log，避免與 handler 重複記錄同一錯誤。
@@ -252,7 +252,7 @@ export class DistributedListenerCoordinator {
   }
 
   /**
-   * 獲取頻道鎖定資訊（ZW：逾時/失敗語意同 getAllInstances；
+   * 獲取頻道鎖定資訊（逾時/失敗語意同 getAllInstances；
    * 列數上限為每實例 MAX_CHANNELS_PER_INSTANCE 把鎖）
    */
   public async getChannelLocks(): Promise<ChannelLock[]> {
@@ -285,9 +285,9 @@ export class DistributedListenerCoordinator {
   private async ensureTablesExist(): Promise<void> {
     // Prisma 會自動創建表，這裡只是確認連接正常
     try {
-      // ZE：唯讀查詢包 30 秒逾時——語句執行中卡死時 start 永不
+      // 唯讀查詢包 30 秒逾時——語句執行中卡死時 start 永不
       // 返回、CLM 退避重試永不觸發、unified initialize 全擋住；
-      // 逾時 throw 走 CLM 既有重試。AEM（ADP 後）：主池
+      // 逾時 throw 走 CLM 既有重試。AEM：主池
       // statement_timeout 預設 60 秒封頂，30 秒 app 逾時先釋放
       // start；env 設 0 且 role 無預設或網路停滯時無 DB 封頂。
       // 等鎖由 lock_timeout 20 秒先切，30 秒只抓執行/網路停滯。
@@ -308,7 +308,7 @@ export class DistributedListenerCoordinator {
    */
   private async registerInstance(): Promise<void> {
     try {
-      // ZE：冪等 upsert 包 30 秒逾時——卡住不返回時 start 擋在
+      // 冪等 upsert 包 30 秒逾時——卡住不返回時 start 擋在
       // 心跳啟動前；逾時走既有 catch 只 log、照常 startHeartbeat，
       // 心跳 upsert 自行重新註冊。被放棄寫入晚到無害。
       await withTimeout(
@@ -338,7 +338,7 @@ export class DistributedListenerCoordinator {
    */
   private async unregisterInstance(): Promise<void> {
     try {
-      // ZN：5 秒逾時＋lastHeartbeat 條件——被放棄的刪除晚到時
+      // 5 秒逾時＋lastHeartbeat 條件——被放棄的刪除晚到時
       // 不可刪掉同 instanceId 重新 start 後心跳更新過的註冊列
       await withTimeout(
         prisma.listenerInstance.deleteMany({
@@ -364,7 +364,7 @@ export class DistributedListenerCoordinator {
     const now = new Date();
     const timeout = new Date(now.getTime() - LOCK_TIMEOUT_MS);
     try {
-      // ZE/ZN：取鎖包逾時（tryAcquire 30 秒、心跳重搶 5 秒）——
+      // 取鎖包逾時（tryAcquire 30 秒、心跳重搶 5 秒）——
       // 卡住擋 initializing／心跳；逾時回 "timeout" 供心跳跳過
       // 本輪其餘段，5 分鐘健康檢查補加入。被放棄 INSERT 帶舊
       // 心跳，晚到搶不走別人較新的鎖；自有分支以 GREATEST
@@ -416,7 +416,7 @@ export class DistributedListenerCoordinator {
    */
   private async releaseLock(channelId: string): Promise<void> {
     try {
-      // ZN：5 秒逾時——呼叫端（releaseChannel 序列化 op 等）
+      // 5 秒逾時——呼叫端（releaseChannel 序列化 op 等）
       // 不可被卡死的 DELETE 無限擋住；lastHeartbeat 條件防
       // 被放棄的 DELETE 晚到刪掉同實例重新取得的新鎖
       //（新鎖心跳通常新於釋放開始時刻）。逾時鎖 60 秒自然過期。
@@ -451,7 +451,7 @@ export class DistributedListenerCoordinator {
     this.acquiredChannels.clear();
     this.acquireGenerations.clear();
     try {
-      // ZN：5 秒逾時＋lastHeartbeat 條件（理由同 releaseLock）——
+      // 5 秒逾時＋lastHeartbeat 條件（理由同 releaseLock）——
       // stop／健康檢查放鎖不可被卡死 DELETE 擋住，晚到刪除
       // 不可刪掉放鎖後重新取得的新鎖
       await withTimeout(
@@ -485,8 +485,8 @@ export class DistributedListenerCoordinator {
     tick();
   }
 
-  // 第 6 輪審查 WZ：鎖續約/遺失處理自 performHeartbeat 抽出。
-  // ZN：回 "stopping" 表示遺失判定時已 stopping，呼叫端提前
+  // 鎖續約/遺失處理自 performHeartbeat 抽出。
+  // 回 "stopping" 表示遺失判定時已 stopping，呼叫端提前
   // return 跳過其餘段（不可事後改判 this.stopping，重搶期間才變
   // stopping 的最後一個頻道原行為是放鎖後其餘段照跑）；
   // 回 "timeout" 表示重搶逾時，呼叫端跳過本輪其餘段，避免
@@ -497,7 +497,7 @@ export class DistributedListenerCoordinator {
       Array.from(this.acquiredChannels).map((ch) => [ch, this.acquireGenerations.get(ch) ?? 0])
     );
     if (snapshot.size > 0) {
-      // ZN：5 秒逾時＋lastHeartbeat lte now——被放棄的續約晚到
+      // 5 秒逾時＋lastHeartbeat lte now——被放棄的續約晚到
       // 不可把較新的心跳（重搶／重新取鎖寫入）改舊；未被計入
       // count 的較新列由下方 findMany 確認仍持有。
       const renewed = await withTimeout(
@@ -527,7 +527,7 @@ export class DistributedListenerCoordinator {
           if (ownedSet.has(ch)) continue;
           if ((this.acquireGenerations.get(ch) ?? 0) !== gen) continue;
           if (this.stopping) return "stopping";
-          // ZN：重搶總預算，剩餘頻道留下一輪心跳再判
+          // 重搶總預算，剩餘頻道留下一輪心跳再判
           if (Date.now() - reacquireStartedAt > REACQUIRE_BUDGET_MS) break;
           // 先重搶一次（鎖被清掉但沒人接手時可搶回）
           const reacquired = await this.acquireLock(ch, API_TIMEOUT_MS.SHORT);
@@ -564,7 +564,7 @@ export class DistributedListenerCoordinator {
   /**
    * 執行心跳
    */
-  // ZN：每段 DB 操作 5 秒逾時，DB 卡死時心跳不再永久卡住
+  // 每段 DB 操作 5 秒逾時，DB 卡死時心跳不再永久卡住
   // heartbeatInFlight（原 tick 全跳過、stop 等不到、鎖過期被
   // 接管後本實例仍在 IRC 雙監聽且永遠走不到遺失判定）。
   // 不做時間式 fencing（與 Claude 辯論否決）：全域 DB 中斷時
@@ -641,7 +641,7 @@ export class DistributedListenerCoordinator {
     const timeout = new Date(Date.now() - LOCK_TIMEOUT_MS);
 
     try {
-      // ZN：5 秒逾時，被放棄的刪除晚到只刪更舊者，無害
+      // 5 秒逾時，被放棄的刪除晚到只刪更舊者，無害
       const expired = await withTimeout(
         prisma.channelListenerLock.deleteMany({
           where: { lastHeartbeat: { lt: timeout } },

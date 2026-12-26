@@ -15,13 +15,13 @@ export interface CustomDateRange {
 
 export interface TimeRangeSelectorProps {
   currentRange: TimeRange;
-  // ACI：目前生效的自訂範圍，透傳 DateRangePicker appliedRange 顯示標籤
+  // 目前生效的自訂範圍，透傳 DateRangePicker appliedRange 顯示標籤
   // （失敗退回清內部選取後標籤仍顯示生效日期，非「自訂日期」）。
   customRange?: CustomDateRange | null;
   onRangeChange: (range: TimeRange) => void;
   onCustomRangeChange: (range: CustomDateRange) => void;
   disabled?: boolean;
-  // ACA：載入失敗退回時遞增，傳給 DateRangePicker 清舊選取（取代 key 重掛，
+  // 載入失敗退回時遞增，傳給 DateRangePicker 清舊選取（取代 key 重掛，
   // 重掛會遺失 ABU 的 pendingRestore 焦點還原）。
   resetKey?: number;
 }
@@ -53,7 +53,7 @@ export function TimeRangeSelector({
     { value: "all", label: t("all") },
   ];
 
-  // ACI：WAI-ARIA radio pattern——roving tabindex（已選顆為唯一 Tab 停點，
+  // WAI-ARIA radio pattern——roving tabindex（已選顆為唯一 Tab 停點，
   // custom 無已選時第一顆）＋方向鍵移動並選取（selection follows focus）。
   // 起算點是有焦點那顆而非已選顆：失敗退回後焦點≠已選，從已選起算會卡死
   // 到不了更右的選項。修飾鍵不攔截（Alt+← 瀏覽器上一頁）；disabled 鎖定
@@ -115,7 +115,7 @@ export function TimeRangeSelector({
               aria-checked={currentRange === option.value}
               tabIndex={index === tabStopIndex ? 0 : -1}
               onKeyDown={(event) => handleRadioKeyDown(event, index)}
-              // ACA：loading 用 aria-disabled 而非原生 disabled——被聚焦的鈕
+              // loading 用 aria-disabled 而非原生 disabled——被聚焦的鈕
               // 變原生 disabled 會掉焦點到 body 且無還原；aria-disabled 保留
               // 焦點與 tab 位置，onClick guard 擋觸發（鍵盤 Enter/Space 同走 click）。
               aria-disabled={disabled || undefined}
@@ -138,7 +138,7 @@ export function TimeRangeSelector({
         </div>
 
         <div className="flex items-center">
-          {/* 第 6 輪審查 BW：切回預設範圍時讓選擇器重設 */}
+          {/* 切回預設範圍時讓選擇器重設 */}
           <DateRangePicker
             onRangeSelect={onCustomRangeChange}
             disabled={disabled}
@@ -164,6 +164,6 @@ export function getRangeDays(range: TimeRange): number {
 }
 
 export function getCustomRangeDays(range: CustomDateRange): number {
-  // SP：日曆天數，跨 DST 不多算
+  // 日曆天數，跨 DST 不多算
   return Math.abs(differenceInCalendarDays(range.endDate, range.startDate)) + 1;
 }

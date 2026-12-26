@@ -36,7 +36,7 @@ function point(date: string): ViewerTrendPoint {
   };
 }
 
-// 第 6 輪審查 AAS：圖表開啟點補鍵盤入口（趨勢圖 select+按鈕、
+// 圖表開啟點補鍵盤入口（趨勢圖 select+按鈕、
 // 互動圓餅 sr-only 按鈕列），文案沿用既有 key。
 describe("chart keyboard entry (AAS)", () => {
   it("opens the selected day from ViewerTrendsChart via select + button", async () => {

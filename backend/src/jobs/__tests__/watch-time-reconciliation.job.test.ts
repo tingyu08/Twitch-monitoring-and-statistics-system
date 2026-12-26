@@ -1,5 +1,5 @@
 /**
- * watch-time-reconciliation.job.ts 單元測試（第 6 輪審查 UL）
+ * watch-time-reconciliation.job.ts 單元測試
  * 唯讀對帳：只 log 彙總、不改資料、不記 viewer 明文。
  */
 
@@ -39,7 +39,7 @@ describe("WatchTimeReconciliationJob", () => {
   });
 
   it("無漂移時回傳彙總並記 info，不記 warn", async () => {
-    // AEK：lifetime+summary 單支合併查詢，zero-watch 循序第二支
+    // lifetime+summary 單支合併查詢，zero-watch 循序第二支
     queryRaw
       .mockResolvedValueOnce([
         {
@@ -57,7 +57,7 @@ describe("WatchTimeReconciliationJob", () => {
     expect(result?.zeroWatchClosedDays).toBe(0);
     expect(logger.info).toHaveBeenCalledTimes(1);
     expect(logger.warn).not.toHaveBeenCalled();
-    // UM：零時數日查詢只算從未重算（source='chat'）且重算資格相符者，
+    // 零時數日查詢只算從未重算（source='chat'）且重算資格相符者，
     // 合法 0 秒（重算後 source='message'、關閉 collectDailyWatchTime 等）
     // 不得計入，否則 hasDrift 永久為真。
     const zeroSql = (queryRaw.mock.calls[1][0].strings as string[]).join("?");
@@ -92,7 +92,7 @@ describe("WatchTimeReconciliationJob", () => {
     expect(message).toContain("偏高 3（最大 120 分）");
     expect(message).toContain("有訊息但從未重算的已關閉日 4 筆");
     expect(message).toContain("未修改資料");
-    // WV：drift 是資料發現不是 job 失敗，仍記 success
+    // drift 是資料發現不是 job 失敗，仍記 success
     expect(jobEntry("watch-time-reconciliation")?.lastOutcome).toBe("success");
   });
 
@@ -106,7 +106,7 @@ describe("WatchTimeReconciliationJob", () => {
     expect(jobEntry("watch-time-reconciliation")?.lastOutcome).toBe("failure");
   });
 
-  // YY：純唯讀查詢卡住 10 分鐘逾時自己結束、記 failure，
+  // 純唯讀查詢卡住 10 分鐘逾時自己結束、記 failure，
   // isRunning 釋放、下一輪可再跑
   it("查詢卡住逾時後記 failure 並釋放 isRunning（YY）", async () => {
     jest.useFakeTimers();

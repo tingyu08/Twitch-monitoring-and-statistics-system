@@ -109,7 +109,7 @@ describe("DistributedListenerCoordinator", () => {
       await coordinator.stop();
 
       expect(coordinator.getAcquiredChannels()).toEqual([]);
-      // ZN：刪除帶 lastHeartbeat lte 條件，防晚到刪新鎖/新註冊列
+      // 刪除帶 lastHeartbeat lte 條件，防晚到刪新鎖/新註冊列
       expect(mockedPrisma.channelListenerLock.deleteMany).toHaveBeenCalledWith({
         where: {
           instanceId: coordinator.getInstanceId(),
@@ -164,7 +164,7 @@ describe("DistributedListenerCoordinator", () => {
       const sql = (mockedPrisma.$queryRaw.mock.calls[0][0] as string[]).join(" ");
       expect(sql).toContain("ON CONFLICT");
       expect(sql).toContain('"lastHeartbeat" <');
-      // ZN：晚到的自有分支不可把較新的續約心跳改舊
+      // 晚到的自有分支不可把較新的續約心跳改舊
       expect(sql).toContain("GREATEST");
       expect(coordinator.getAcquiredChannels()).toContain("alpha");
     });
@@ -200,7 +200,7 @@ describe("DistributedListenerCoordinator", () => {
 
       expect(acquired).toBe(false);
       expect(coordinator.getAcquiredChannels()).toEqual([]);
-      // VK（ERR-6）：取鎖錯誤要有節流 warn，不可完全無 log
+      // 取鎖錯誤要有節流 warn，不可完全無 log
       expect(logger.warn).toHaveBeenCalledWith(
         "DistributedCoordinator",
         expect.stringContaining("Failed to acquire lock for channel alpha"),
@@ -288,7 +288,7 @@ describe("DistributedListenerCoordinator", () => {
       ]);
     });
 
-    // ZW：失敗 throw，不再回 [] 假裝沒有實例（管理頁 500 明確呈現）
+    // 失敗 throw，不再回 [] 假裝沒有實例（管理頁 500 明確呈現）
     it("throws when getAllInstances fails", async () => {
       const coordinator = new DistributedListenerCoordinator();
       mockedPrisma.listenerInstance.findMany.mockRejectedValueOnce(new Error("db failed"));
@@ -337,7 +337,7 @@ describe("DistributedListenerCoordinator", () => {
       ]);
     });
 
-    // ZW：失敗 throw，不再回 [] 假裝沒有鎖
+    // 失敗 throw，不再回 [] 假裝沒有鎖
     it("throws when getChannelLocks fails", async () => {
       const coordinator = new DistributedListenerCoordinator();
       mockedPrisma.channelListenerLock.findMany.mockRejectedValueOnce(new Error("db failed"));
@@ -474,7 +474,7 @@ describe("DistributedListenerCoordinator", () => {
       expect(lost).toEqual([]);
     });
 
-    // 第 6 輪審查 XB（WZ 殘餘）：遺失判定時已 stopping，中止心跳且
+    // 遺失判定時已 stopping，中止心跳且
     // 跳過到期 cleanup（即使 cleanup 已到期），不重搶、不觸發 onLockLost。
     it("heartbeat stopping on a lost lock skips cleanup (XB)", async () => {
       const coordinator = new DistributedListenerCoordinator() as any;
@@ -502,8 +502,8 @@ describe("DistributedListenerCoordinator", () => {
       expect(coordinator.getAcquiredChannels()).toEqual(["alpha"]);
     });
 
-    // 第 6 輪審查 XB：stopping 在重搶期間才發生時，放掉剛搶回的鎖，
-    // 且 cleanup 照跑（WZ：不可事後改判 this.stopping 跳過 cleanup；
+    // stopping 在重搶期間才發生時，放掉剛搶回的鎖，
+    // 且 cleanup 照跑（不可事後改判 this.stopping 跳過 cleanup；
     // 這是最後一個頻道的現況語意，不是「stopping 一律跳過」通則）。
     it("heartbeat stopping during reacquire releases the lock and still cleans up (XB)", async () => {
       const coordinator = new DistributedListenerCoordinator() as any;
@@ -540,7 +540,7 @@ describe("DistributedListenerCoordinator", () => {
       expect(lost).toEqual([]);
     });
 
-    // 第 6 輪審查 XB（WZ 註解）：鎖續約拋錯記 log 後 cleanup 照跑，
+    // 鎖續約拋錯記 log 後 cleanup 照跑，
     // 不可因 renewChannelLocks 例外整段跳過。
     it("heartbeat lock renewal failure still runs cleanup (XB)", async () => {
       const coordinator = new DistributedListenerCoordinator() as any;
@@ -618,7 +618,7 @@ describe("DistributedListenerCoordinator", () => {
     });
   });
 
-  // ZN：心跳每段 5 秒逾時、重搶預算/錯誤即停、release 逾時。
+  // 心跳每段 5 秒逾時、重搶預算/錯誤即停、release 逾時。
   // 不做時間式 fencing：DB 中斷期間保留頻道，恢復後心跳判定遺失。
   describe("heartbeat timeouts (ZN)", () => {
     beforeEach(() => {
@@ -846,7 +846,7 @@ describe("DistributedListenerCoordinator", () => {
     });
   });
 
-  // ZE：啟動期 DB 操作永不返回時 30 秒逾時走既有失敗路徑，
+  // 啟動期 DB 操作永不返回時 30 秒逾時走既有失敗路徑，
   // 不擋 CLM 退避重試與 unified initialize。
   describe("startup DB timeouts (ZE)", () => {
     beforeEach(() => {

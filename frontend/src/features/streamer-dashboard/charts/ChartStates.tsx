@@ -9,13 +9,13 @@ import { claimAlertSlot } from "@/lib/alertSlot";
 
 interface ChartLoadingProps {
   message?: string;
-  // ABQ：dynamic chunk fallback 與資料載入狀態共用此元件，高度須對齊
+  // dynamic chunk fallback 與資料載入狀態共用此元件，高度須對齊
   // 圖表首次 render 的高度避免 CLS；預設 300 為多數圖表高度，
   // 呼叫端以 className 覆寫（可含 theme-card 等卡片外觀）。
   className?: string;
 }
 
-// ACR：深色 token 以 theme-card（white/10 疊 body via #581c87）為
+// 深色 token 以 theme-card（white/10 疊 body via #581c87）為
 // 最差底實算——gray-400 僅 3.25、red-400 2.94、red-300 4.43（標題
 // 非大字）皆不過 AA，改 gray-300（5.74）/red-200（5.84）；revenue
 // 寫死深底與 dialog 底較寬鬆。淺色 gray-600/red-700 過不改。
@@ -38,7 +38,7 @@ interface ChartErrorProps {
 
 export function ChartError({ error, onRetry }: ChartErrorProps) {
   const t = useTranslations("streamer.charts.states");
-  // ACF：與 chunk/render 錯誤卡共用 alert 槽位（見 alertSlot），
+  // 與 chunk/render 錯誤卡共用 alert 槽位（見 alertSlot），
   // 多圖同時 API 失敗只播報一張，不再每張硬編 role="alert"。
   return (
     <div ref={claimAlertSlot} className="flex flex-col items-center justify-center h-[300px] px-4">

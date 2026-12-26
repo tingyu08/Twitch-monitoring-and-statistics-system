@@ -2,7 +2,7 @@ import { getApiUrl } from "./api/getApiUrl";
 import { isChunkLoadError } from "./chunk-load-error";
 
 /**
- * 第 6 輪審查 VV（ERR-1）：把 render 錯誤回報到第一方後端端點
+ * 把 render 錯誤回報到第一方後端端點
  * （POST /api/client-error，寫入後端 logger；不引入外部追蹤服務）。
  *
  * - 只在 production 送出，development 維持 console 診斷。
@@ -11,7 +11,7 @@ import { isChunkLoadError } from "./chunk-load-error";
  * - 只送 pathname 不送 query（query 可能帶 code/token）。
  * - 絕不丟錯：回報失敗不能讓 error boundary 自己再出錯。
  *
- * ACK（ACF 殘餘）：訊息含變動內容（數值、UUID、時間戳）時，
+ * 訊息含變動內容（數值、UUID、時間戳）時，
  * 輪詢頁 boundary 每輪 reset 再 throw 的 key 每輪不同，約 5 輪
  * 吃光 session 上限、擠掉後續真錯誤。去重 key 改用正規化訊息
  * （payload 送原文），並加每區段配額 2 筆兜底未預見的變動
@@ -34,7 +34,7 @@ export function resetClientErrorReportsForTests(): void {
 }
 
 /**
- * ACK：去重用正規化。只併「獨立」數字（\b 界定），屬性名內嵌
+ * 去重用正規化。只併「獨立」數字（\b 界定），屬性名內嵌
  * 數字（tier1Count vs tier2Count）不併；引號內字串不動（屬性名
  * 是分辨根因的資訊）。Minified React error 整句跳過：#31 與
  * #185 是不同根因，且 args[] 是唯一分辨資訊，變動重複由區段
@@ -58,7 +58,7 @@ interface ParsedClientError {
 }
 
 /**
- * ACK：boundary 支援非 Error throw（throw "x" / null / 物件），
+ * boundary 支援非 Error throw（throw "x" / null / 物件），
  * 入口先正規化輸入再組 payload、扣額度；舊版有 section 時送
  * "[section:x] undefined" 且所有字串 throw 共用 key，無 section
  * 時扣了額度才在 message.slice 爆掉、根本沒送。String(error)
@@ -87,7 +87,7 @@ export function reportClientError(
     }
     const { rawMessage, errorName, digest, stack } = parseClientError(error);
 
-    // ABX：局部 boundary（SectionErrorBoundary）傳 section 標記，
+    // 局部 boundary（SectionErrorBoundary）傳 section 標記，
     // 以 [section:x] 前綴併入 message 辨識失敗區段（不擴後端
     // boundary enum，舊後端收到新 enum 會 400 遺失回報）。
     // chunk 類錯誤跨區段合併去重：共用 chunk 失敗時同頁多個區段
@@ -104,7 +104,7 @@ export function reportClientError(
     if (reportedKeys.has(dedupeKey)) {
       return;
     }
-    // ACK：每區段配額。chunk 那筆不計（部署問題不吃區段真錯誤
+    // 每區段配額。chunk 那筆不計（部署問題不吃區段真錯誤
     // 預算），但計入 session 上限；無 section 的整頁錯誤不套。
     const sectionCount = section ? (sectionReportCounts.get(section) ?? 0) : 0;
     if (!isChunkLoad && section && sectionCount >= MAX_REPORTS_PER_SECTION) {

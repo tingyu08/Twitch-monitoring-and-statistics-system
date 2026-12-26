@@ -1,5 +1,5 @@
 /**
- * 90 天訊息保留刪除的真 PostgreSQL 整合測試（第 6 輪審查 ADO，rescore-2 #39）。
+ * 90 天訊息保留刪除的真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 prisma，batchDeleteViewerMessages 的 raw DELETE
  * 條件（timestamp < cutoff）寫反或邊界差一天都驗不到。這支在

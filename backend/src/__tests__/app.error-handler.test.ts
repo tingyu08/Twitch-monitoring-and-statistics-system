@@ -1,6 +1,6 @@
 import request from "supertest";
 
-// 第 6 輪審查 BK N1：對 app.ts 真實掛載的全域 error handler 斷言。
+// 對 app.ts 真實掛載的全域 error handler 斷言。
 // 把 /api/health 換成會丟錯的測試 router，才能打到 5xx 與自訂 4xx 路徑；
 // body-parser 的 400/413 則直接走真實的全域 JSON 解析器。
 jest.mock("../modules/admin/health.routes", () => {
@@ -46,7 +46,7 @@ describe("global error handler (第 6 輪審查 BK N1)", () => {
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
-  // UU：/api/eventsub 必須跳過全域 JSON 解析，raw body 留給 Twurple 驗簽；
+  // /api/eventsub 必須跳過全域 JSON 解析，raw body 留給 Twurple 驗簽；
   // 壞 JSON 打到該路徑不可被解析器以 400 Invalid JSON 攔下（無 handler 時 404）
   it("does not JSON-parse EventSub webhook bodies (UU)", async () => {
     const response = await request(app)
@@ -99,7 +99,7 @@ describe("global error handler (第 6 輪審查 BK N1)", () => {
     );
   });
 
-  // 第 6 輪審查 ER：unhandled error log 不得含原始 viewerId/channelId 或 query
+  // unhandled error log 不得含原始 viewerId/channelId 或 query
   it("logs a normalized path without raw ids for unhandled errors", async () => {
     process.env.NODE_ENV = "production";
     const viewerId = "3f2b8c1e-9a4d-4e7f-8b21-6c5d0e9f1a2b";
@@ -120,7 +120,7 @@ describe("global error handler (第 6 輪審查 BK N1)", () => {
     expect(logged).not.toContain("token=leak");
   });
 
-  // VU（ERR-3）：未知路徑回 JSON 404，不再是 Express 預設 HTML
+  // 未知路徑回 JSON 404，不再是 Express 預設 HTML
   it("returns JSON 404 for unknown paths", async () => {
     const response = await request(app).get("/api/does-not-exist");
 
@@ -128,7 +128,7 @@ describe("global error handler (第 6 輪審查 BK N1)", () => {
     expect(response.body).toEqual({ error: "Not Found", code: "NOT_FOUND" });
   });
 
-  // VU（ERR-3）：Twurple EventSub 路由在 server 啟動後才掛上 app，
+  // Twurple EventSub 路由在 server 啟動後才掛上 app，
   // 排在 JSON 404 handler 之後；404 handler 必須放行 /api/eventsub，
   // 否則 webhook 全被攔下。模擬後掛：import app 之後才 app.use。
   it("does not intercept late-mounted EventSub routes with JSON 404", async () => {

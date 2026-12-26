@@ -1,5 +1,5 @@
 /**
- * Tests for error-response（第 6 輪審查 VU / ERR-3）
+ * Tests for error-response
  * 統一格式 { error, code, details? }；前端 httpClient 優先讀 error。
  */
 

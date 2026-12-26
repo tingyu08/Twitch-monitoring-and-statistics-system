@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * Revenue API 路由的 Zod 驗證 schemas
  *
- * 第 6 輪審查 ZK：讀取端點 handler 有讀 req.query 者一律 strict query
+ * 讀取端點 handler 有讀 req.query 者一律 strict query
  * （誤拼 ?day=7、?fromat=pdf 以前靜默用預設天數/CSV，匯出檔案範圍與
  * 請求不符）。schema 只宣告已知鍵為 optional string 擋未知鍵與重複
  * 參數，值的驗證維持 controller 原有 BAD_REQUEST 語意。

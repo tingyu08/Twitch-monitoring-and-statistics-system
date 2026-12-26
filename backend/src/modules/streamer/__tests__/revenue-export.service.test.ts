@@ -1,5 +1,5 @@
 /**
- * AEP #55：CSV/PDF 版面自 revenue.controller 移入 revenue-export.service，
+ * CSV/PDF 版面自 revenue.controller 移入 revenue-export.service，
  * 本檔以完整產物逐字比對（CSV）與 mock doc 呼叫序列（PDF）鎖定版面不變。
  */
 

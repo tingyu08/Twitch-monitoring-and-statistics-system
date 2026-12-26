@@ -42,7 +42,7 @@ export class DashboardLayoutController {
       await dashboardLayoutService.saveLayout(viewerId, channelId, layout);
       res.json({ success: true });
     } catch (error) {
-      // 第 6 輪審查 BK N7：channel 不存在回 404、layout 格式錯誤回 400。
+      // channel 不存在回 404、layout 格式錯誤回 400。
       if (error instanceof NotFoundError) {
         return sendError(res, 404, error.code, "Channel not found");
       }

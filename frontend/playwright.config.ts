@@ -6,7 +6,7 @@ import { defineConfig, devices } from "@playwright/test";
  * 執行測試：npx playwright test
  * 使用 Playwright 內建 page.route() 進行 API mock，不需要外部 mock server
  *
- * 第 6 輪審查 AEB（rescore-2 #47/#48）：
+ *
  * - E2E_PROD=1 時改跑正式建置（next start）；build 是 CI 的獨立 step
  *   （失敗 log 才看得到，不塞進 webServer），本機用 E2E_PROD 前先自己
  *   `npm run build`。CI 的 chromium job 與 e2e-nightly 的 firefox/webkit
@@ -23,7 +23,7 @@ const isProd = process.env.E2E_PROD === "1";
 
 export default defineConfig({
   testDir: "./e2e",
-  // 第 6 輪審查 WY/ZR：CI 跑 e2e/ 下全部 spec（以前 ci.yml 逐一列檔名，
+  // CI 跑 e2e/ 下全部 spec（以前 ci.yml 逐一列檔名，
   // 新增 spec 不會跑也沒提示、改名會無聲消失）。cross-browser 曾因 mock
   // 缺 contentType 讓儀表板卡載入而被 testIgnore 排除，ZR 修好 mock 與
   // 假綠斷言後移除排除，chromium 進 CI 阻擋 job；AEB 起 firefox/webkit

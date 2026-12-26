@@ -29,7 +29,7 @@ describe("isDataError", () => {
     expect(isDataError(prismaError("P2010"))).toBe(false);
   });
 
-  // 第 6 輪審查 BY：索引列超過 btree 上限（54000）重試永遠失敗，視為資料錯誤
+  // 索引列超過 btree 上限（54000）重試永遠失敗，視為資料錯誤
   it("treats P2010 with SQLSTATE 54000 (program limit exceeded) as a data error", () => {
     expect(isDataError(prismaError("P2010", { code: "54000" }))).toBe(true);
     expect(
@@ -77,7 +77,7 @@ describe("isInfrastructureError", () => {
     expect(isInfrastructureError(new Error("tx boom"))).toBe(false);
   });
 
-  // 第 6 輪審查 KR：pg-pool 取連線逾時無 code，但只可能是池問題，
+  // pg-pool 取連線逾時無 code，但只可能是池問題，
   // bisect 必須提早中止而非拆到單筆逐筆等池逾時
   it("matches pg-pool acquire timeout (no error code)", () => {
     expect(isInfrastructureError(new Error("timeout exceeded when trying to connect"))).toBe(true);
@@ -99,7 +99,7 @@ describe("isTransientDbError", () => {
     expect(isTransientDbError(new Error("tx boom"))).toBe(false);
   });
 
-  // YZ：唯讀查詢 withTimeout 的 TimeoutError 放在 retry 內層時
+  // 唯讀查詢 withTimeout 的 TimeoutError 放在 retry 內層時
   // 不可被判 transient，否則卡住的查詢會被重試數次、各等滿逾時。
   it("does not match withTimeout TimeoutError (YZ)", () => {
     expect(isTransientDbError(new TimeoutError("fetchMonitoredChannels timed out", 30000))).toBe(
@@ -107,10 +107,10 @@ describe("isTransientDbError", () => {
     );
   });
 
-  // YU：lock_timeout 55P03 該句確定未寫入，transient（不消耗丟棄
+  // lock_timeout 55P03 該句確定未寫入，transient（不消耗丟棄
   // 上限、冪等寫入可重試）且 infrastructure（bisect 提早中止）；
   // raw query 外層 P2010、SQLSTATE 在 meta/cause 兩種形狀都要認。
-  // ADP：statement_timeout 57014 列 transient（可重排不消耗丟棄
+  // statement_timeout 57014 列 transient（可重排不消耗丟棄
   // 次數）且 infrastructure（bisect 提早中止），isStatementTimeoutError
   // 供 db-retry 排除立即重試。
   it("matches lock_timeout 55P03 as transient and infrastructure (YU)", () => {

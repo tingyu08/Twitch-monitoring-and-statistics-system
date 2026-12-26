@@ -1,6 +1,6 @@
 /// <reference types="node" />
 /**
- * AEO（rescore-2 #50）：打包產物載入煙霧測試。
+ * 打包產物載入煙霧測試。
  *
  * CI 本來就有 build step，這支的價值是檢查產物完整性：以子行程跑
  * 正式 vite build（刪 NODE_ENV/VITEST*，避免 vitest 的

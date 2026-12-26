@@ -84,7 +84,7 @@ describe("POST /api/auth/logout proxy", () => {
     };
 
     expect(response.status).toBe(502);
-    // XI：502 統一 { error, code }，不再只回 message
+    // 502 統一 { error, code }，不再只回 message
     expect(response.body).toEqual({
       error: "Backend logout failed; will retry",
       code: "BAD_GATEWAY",
@@ -114,7 +114,7 @@ describe("POST /api/auth/logout proxy", () => {
     expect(response.cookies.set).toHaveBeenCalledTimes(1);
   });
 
-  // 第 6 輪審查 DA：登出時請瀏覽器清掉本站 HTTP 快取（只清 cache，不清 storage）
+  // 登出時請瀏覽器清掉本站 HTTP 快取（只清 cache，不清 storage）
   it.each([
     ["backend success", { ok: true, status: 200 }],
     ["backend 401 (already revoked)", { ok: false, status: 401 }],
@@ -129,7 +129,7 @@ describe("POST /api/auth/logout proxy", () => {
     expect(response.headers["Cache-Control"]).toBe("private, no-store, max-age=0");
   });
 
-  // 第 6 輪審查 DD：502（後端故障/逾時）不送 Clear-Site-Data，避免 logout_pending
+  // 502（後端故障/逾時）不送 Clear-Site-Data，避免 logout_pending
   // 重試期間每次載入頁面都清空整站快取
   it.each([
     ["backend 5xx", () => jest.fn().mockResolvedValue({ ok: false, status: 500 })],

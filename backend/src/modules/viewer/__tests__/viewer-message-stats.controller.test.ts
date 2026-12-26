@@ -53,7 +53,7 @@ const mockResult = {
 describe("ViewerMessageStatsController", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    // ZX：整支 automock，channelExists 預設回 undefined 會讓成功路徑變 404
+    // 整支 automock，channelExists 預設回 undefined 會讓成功路徑變 404
     (channelExists as jest.Mock).mockResolvedValue(true);
   });
 

@@ -21,17 +21,17 @@ export function ChannelVideosSection({ channelId }: Props) {
   const [videos, setVideos] = useState<PublicChannelVideo[]>([]);
   const [clips, setClips] = useState<PublicChannelClip[]>([]);
   const [loading, setLoading] = useState(false);
-  // 第 6 輪審查 CF：記錄失敗的 `${channelId}:${tab}`，只在目前分頁顯示錯誤；
+  // 記錄失敗的 `${channelId}:${tab}`，只在目前分頁顯示錯誤；
   // retryToken 變動會重新觸發 effect（失敗時不寫 loadedDataRef，所以不會被略過）
   const [errorKey, setErrorKey] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
 
-  // MB：per-channel 已載入分頁 Set（videos/clips state 只有單頻道，
+  // per-channel 已載入分頁 Set（videos/clips state 只有單頻道，
   // 跨頻道記 Set 會顯示錯頻道資料）；channelId 變就換新 Set
   const loadedDataRef = useRef<{ channelId: string; tabs: Set<"vods" | "clips"> } | null>(null);
 
   useEffect(() => {
-    // 第 6 輪審查 CL：改用每個 effect 自己的 cancelled 旗標（比照 StreamHourlyDialog）。
+    // 改用每個 effect 自己的 cancelled 旗標（比照 StreamHourlyDialog）。
     // 以前是全域 isFetchingRef：切分頁 / 換頻道時舊請求還在飛，新 effect 直接
     // return，舊請求結束後也不會補抓，新分頁停在空的「無資料」且沒有重試。
     // 現在新 effect 一律自己抓，舊請求的結果與 loading/錯誤狀態全部丟棄。
@@ -43,7 +43,7 @@ export function ChannelVideosSection({ channelId }: Props) {
       if (loadedDataRef.current?.channelId !== channelId) {
         loadedDataRef.current = { channelId, tabs: new Set() };
       }
-      // MB：已載入直接顯示；須關掉別的 effect 開的 loading，
+      // 已載入直接顯示；須關掉別的 effect 開的 loading，
       // 否則快速切分頁回來會永遠停在骨架（被 cancel 的 finally 不關）
       if (loadedDataRef.current.tabs.has(activeTab)) {
         setLoading(false);
@@ -68,7 +68,7 @@ export function ChannelVideosSection({ channelId }: Props) {
         loadedDataRef.current?.tabs.add(activeTab);
       } catch (error) {
         if (cancelled) return;
-        // 第 6 輪審查 CF：失敗不寫 loadedDataRef，顯示錯誤與重試，而不是「無資料」
+        // 失敗不寫 loadedDataRef，顯示錯誤與重試，而不是「無資料」
         console.error("Failed to fetch videos/clips", error);
         setErrorKey(key);
       } finally {
@@ -123,7 +123,7 @@ export function ChannelVideosSection({ channelId }: Props) {
             <div key={i} className="h-48 bg-gray-200 dark:bg-white/5 animate-pulse rounded-xl" />
           ))
         ) : hasError ? (
-          // ACN：納入 alert 槽位（一般 claim），與同頁 chunk 錯誤卡
+          // 納入 alert 槽位（一般 claim），與同頁 chunk 錯誤卡
           // 同波只播一次；骨架 div 帶 key、空狀態是 p，此 div 真重掛。
           <div
             ref={claimAlertSlot}
@@ -158,7 +158,7 @@ export function ChannelVideosSection({ channelId }: Props) {
   );
 }
 
-// 第 6 輪審查 ABB：卡片抽同檔子元件（主函式 197 行超基準 150），JSX 逐字
+// 卡片抽同檔子元件（主函式 197 行超基準 150），JSX 逐字
 // 搬移、key 移到子元件上；兩卡 duration/日期/縮圖處理不同，不合併共用卡。
 // 必須同檔：image-hosts.test.ts 鎖定 import next/image 的檔案清單。
 function VideoCard({ video, locale }: { video: PublicChannelVideo; locale: string }) {

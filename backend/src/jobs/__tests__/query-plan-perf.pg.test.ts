@@ -1,5 +1,5 @@
 /**
- * 熱查詢執行計畫防線（第 6 輪審查 VY / PERF-4，AEJ rescore-2 #11 擴充）。
+ * 熱查詢執行計畫防線。
  *
  * 索引被 migration 誤刪或查詢形狀退化成全表掃描時，單元測試（mock
  * prisma）與計時型 perf 測試都抓不到；這支在 TEST_POSTGRES_URL 有設定
@@ -73,7 +73,7 @@ async function explain(sql: string, params: unknown[] = []): Promise<PlanFacts> 
 }
 
 /**
- * AEJ：統一斷言形狀——指定表無 Seq Scan、預期索引（擇一集合只用在
+ * 統一斷言形狀——指定表無 Seq Scan、預期索引（擇一集合只用在
  * planner 有多個合理選擇時）真的出現、Index Cond 含預期欄位。
  * 失敗時 throw 並附實際計畫摘要，反向驗證靠這個 throw 證明非假綠。
  */

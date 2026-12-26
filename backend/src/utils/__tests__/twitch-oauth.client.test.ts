@@ -26,7 +26,7 @@ describe("TwitchOAuthClient", () => {
       expect(url).toContain("client_id=");
       expect(url).toContain("redirect_uri=");
       expect(url).toContain("state=state123");
-      // 第 6 輪審查 CR：預設 scope 不再含 user:read:email
+      // 預設 scope 不再含 user:read:email
       expect(url).toContain("scope=channel%3Aread%3Asubscriptions");
       expect(url).not.toContain("user%3Aread%3Aemail");
     });
@@ -49,7 +49,7 @@ describe("TwitchOAuthClient", () => {
 
       const res = await client.getAccessToken("code123");
       expect(res.access_token).toBe("at");
-      // AEL #34：secret/code 走 form body，不進 URL query
+      // secret/code 走 form body，不進 URL query
       const [url, body, config] = mockedAxios.post.mock.calls[0] as unknown as [
         string,
         URLSearchParams,
@@ -69,7 +69,7 @@ describe("TwitchOAuthClient", () => {
       await expect(client.getAccessToken("c")).rejects.toThrow();
     });
 
-    // 第 6 輪審查 JL：授權碼只能用一次，逾時不重試（可能已被 Twitch 處理）
+    // 授權碼只能用一次，逾時不重試（可能已被 Twitch 處理）
     it("should not retry authorization code exchange on timeout", async () => {
       mockedAxios.post.mockRejectedValueOnce({
         isAxiosError: true,
@@ -115,7 +115,7 @@ describe("TwitchOAuthClient", () => {
   });
 
   describe("getUserInfo", () => {
-    // 第 6 輪審查 CR：token 沒有 user:read:email 時 /helix/users 不回 email，
+    // token 沒有 user:read:email 時 /helix/users 不回 email，
     // 但 id/login/display_name/profile_image_url 照常回傳，登入流程只需這些。
     it("should fetch user info from twitch", async () => {
       mockedAxios.get.mockResolvedValueOnce({
@@ -144,7 +144,7 @@ describe("TwitchOAuthClient", () => {
       );
     });
 
-    // AEY（#69）：deadline 剩餘小於設定 timeout 時，每 attempt 的
+    // deadline 剩餘小於設定 timeout 時，每 attempt 的
     // axios timeout 以剩餘為準（設定 0 不限時也不例外，見實作註解）
     it("caps attempt timeout by login deadline remaining (AEY #69)", async () => {
       mockedAxios.get.mockResolvedValueOnce({ data: { data: [{ id: "1" }] } });
@@ -209,7 +209,7 @@ describe("TwitchOAuthClient", () => {
       await expect(client.getBroadcasterSubscriptions("at", "id")).rejects.toThrow(/Rate limit/);
     });
 
-    // 第 6 輪審查 PE：axios 逾時丟 TimeoutError，不被通用訊息吞掉
+    // axios 逾時丟 TimeoutError，不被通用訊息吞掉
     it("throws TimeoutError on axios timeout (PE)", async () => {
       const { TimeoutError } = await import("../timeout.utils");
       mockedAxios.get.mockRejectedValueOnce({
@@ -222,7 +222,7 @@ describe("TwitchOAuthClient", () => {
       );
     });
 
-    // 第 6 輪審查 PK：整體逾時（PJ）第二頁開始前丟 TimeoutError
+    // 整體逾時第二頁開始前丟 TimeoutError
     it("throws TimeoutError when overall budget exceeded (PJ/PK)", async () => {
       const { TimeoutError } = await import("../timeout.utils");
       mockedAxios.get.mockResolvedValueOnce({
@@ -280,7 +280,7 @@ describe("TwitchOAuthClient", () => {
 
       const res = await client.refreshAccessToken("refresh-token");
       expect(res.access_token).toBe("new-at");
-      // AEL #34：secret/refresh_token 走 form body，不進 URL query
+      // secret/refresh_token 走 form body，不進 URL query
       const [url, body, config] = mockedAxios.post.mock.calls[0] as unknown as [
         string,
         URLSearchParams,
@@ -310,7 +310,7 @@ describe("TwitchOAuthClient", () => {
     });
 
     it("maps other axios errors to generic refresh failure", async () => {
-      // ABS：500 會重試，三次都排滿才算真的走到 generic（舊版只排一次，
+      // 500 會重試，三次都排滿才算真的走到 generic（舊版只排一次，
       // 重試拿到 undefined 靠 TypeError 落到 generic，是假綠）
       mockedAxios.post
         .mockRejectedValueOnce({ isAxiosError: true, response: { status: 500 } })
@@ -323,7 +323,7 @@ describe("TwitchOAuthClient", () => {
       expect(mockedAxios.post).toHaveBeenCalledTimes(3);
     });
 
-    // 第 6 輪審查 ABS：歧義嘗試（逾時/5xx，Twitch 可能已處理並輪替、
+    // 歧義嘗試（逾時/5xx，Twitch 可能已處理並輪替、
     // 回應遺失）之後重試拿到的 400/401 不是 refresh 失效的證據——
     // 可能是自己第一次請求輪替掉的。降為暫時失敗不標 INVALID，
     // 下個週期單純 400 才收斂標記。重試本身保留：沿用/未處理/
@@ -399,7 +399,7 @@ describe("TwitchOAuthClient", () => {
       expect(mockedAxios.post).toHaveBeenCalledTimes(2);
     });
 
-    // ABS：ECONNREFUSED 發生在 connect 階段、保證未送達，是最安全的
+    // ECONNREFUSED 發生在 connect 階段、保證未送達，是最安全的
     // 重試對象，補進可重試清單（JL 的 isPreSendOAuthError 本就含它）。
     it("retries refresh on ECONNREFUSED (ABS)", async () => {
       mockedAxios.post

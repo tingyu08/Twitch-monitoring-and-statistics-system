@@ -46,11 +46,11 @@ jest.mock("../logger", () => ({
 
 import { CacheManager, CacheKeys, CacheTTL, cacheManager, getAdaptiveTTL } from "../cache-manager";
 
-// YD：世代 adopt handler 在模組載入時註冊，須在任何 clearAllMocks 前存下
+// 世代 adopt handler 在模組載入時註冊，須在任何 clearAllMocks 前存下
 const generationAdoptedHandler = (
   jest.requireMock("../redis-client").setOnCacheGenerationAdopted as jest.Mock
 ).mock.calls[0][0] as () => void;
-// ADY：模組載入時 handler 註冊次數（clearAllMocks 前存下，拆分後仍須恰好一次）
+// 模組載入時 handler 註冊次數（clearAllMocks 前存下，拆分後仍須恰好一次）
 const generationHandlerRegistrations = (
   jest.requireMock("../redis-client").setOnCacheGenerationAdopted as jest.Mock
 ).mock.calls.length;
@@ -154,7 +154,7 @@ describe("CacheManager", () => {
     });
 
     it("should promote recently accessed entries (LRU reorder)", () => {
-      // tiny cache（第 6 輪審查 DS N2：每筆含 ~300B 固定開銷，單筆上限 25%，需放大才能容納）
+      // tiny cache
       const tinyCache = new CacheManager(0.0015);
       tinyCache.set("a", "1".repeat(20));
       tinyCache.set("b", "2".repeat(20));
@@ -263,7 +263,7 @@ describe("CacheManager", () => {
       expect(cache.get("viewer:v3:channels_list")).toBeNull();
     });
 
-    // 第 6 輪審查 BL：entry 記錄自己的 tags，removeLocal 只處理這些 tag
+    // entry 記錄自己的 tags，removeLocal 只處理這些 tag
     it("removes a deleted key only from its own tag buckets and drops empty buckets", () => {
       cache.setWithTags("k1", "v1", 300, ["t1", "shared"]);
       cache.setWithTags("k2", "v2", 300, ["shared"]);
@@ -325,7 +325,7 @@ describe("CacheManager", () => {
       cache.set("revenue:abc:subs:30d", "v2");
       cache.set("revenue:xyz:overview", "v3");
 
-      // XJ：本機刪除是同步的，先斷言再 await 完成 Promise。
+      // 本機刪除是同步的，先斷言再 await 完成 Promise。
       const done = cache.deleteRevenueCache("abc");
 
       expect(cache.get("revenue:abc:overview")).toBeNull();
@@ -425,7 +425,7 @@ describe("CacheManager", () => {
       expect(cache.get("revenue:s1:overview")).toBeNull();
     });
 
-    // 第 6 輪審查 BL：部分失敗的聚合結果回給呼叫者，但不寫快取
+    // 部分失敗的聚合結果回給呼叫者，但不寫快取
     it("returns but does not cache the value when shouldCache returns false", async () => {
       const factory = jest.fn().mockResolvedValue({ partial: true });
       const shouldCache = jest.fn().mockReturnValue(false);
@@ -713,7 +713,7 @@ describe("CacheManager", () => {
     });
   });
 
-  // ========== 第 6 輪審查 DS N2：容量計入 key 與固定開銷、lookup 不建索引 ==========
+  // ========== N2：容量計入 key 與固定開銷、lookup 不建索引 ==========
 
   describe("entry overhead accounting (round 6 DS N2)", () => {
     it("counts key length and fixed per-entry overhead, not only value size", () => {
@@ -789,7 +789,7 @@ describe("CacheManager", () => {
       }
       expect(c.getKeyEpoch("lookup:viewer:old")).toBe(0);
       expect(c.getKeyEpoch("lookup:viewer:fresh")).toBeGreaterThan(1);
-      // PQ：cleanup 刪除後再 delete，epoch 不得重用刪除前的值（ABA）
+      // cleanup 刪除後再 delete，epoch 不得重用刪除前的值
       const before = 1;
       c.delete("lookup:viewer:old");
       expect(c.getKeyEpoch("lookup:viewer:old")).not.toBe(before);
@@ -827,7 +827,7 @@ describe("CacheManager", () => {
       redisCache.clear();
     });
 
-    // 第 6 輪審查 DW G1：Redis 失敗 WARN 不得寫出 key/tag/pattern 裡的 viewerId、channelId
+    // DW G1：Redis 失敗 WARN 不得寫出 key/tag/pattern 裡的 viewerId、channelId
     it("does not log raw viewer/channel ids when Redis writes fail", async () => {
       const { logger } = jest.requireMock("../logger");
       const warn = logger.warn as jest.Mock;
@@ -850,7 +850,7 @@ describe("CacheManager", () => {
       expect(logged).toContain("viewer:#");
     });
 
-    // 第 6 輪審查 NX：invalidateTag 的 Redis DEL 空窗內，新 fill 讀到舊值
+    // invalidateTag 的 Redis DEL 空窗內，新 fill 讀到舊值
     // 回填 L1，失效完成後必須再清一次，否則已刪除資料活到 TTL 到期
     it("re-clears L1 after invalidateTag so in-flight stale refill does not survive (NX)", async () => {
       const key = "viewer:v1:stats";
@@ -872,7 +872,7 @@ describe("CacheManager", () => {
         "viewer:v1",
       ]);
       expect(refilled).toEqual({ old: true });
-      // OO：失效進行中開始的 fill 不寫 L1（舊值只回傳給本次呼叫者）
+      // 失效進行中開始的 fill 不寫 L1（舊值只回傳給本次呼叫者）
       expect(redisCache.get(key)).toBeNull();
 
       resolveDelete();
@@ -880,7 +880,7 @@ describe("CacheManager", () => {
       expect(redisCache.get(key)).toBeNull();
     });
 
-    // 第 6 輪審查 OO：巢狀快取同 tag，失效空窗內外層 fill 讀到內層
+    // 巢狀快取同 tag，失效空窗內外層 fill 讀到內層
     // 舊值不得寫回（外層 key 不在失效快照、version 比對也會通過）
     it("does not cache a fill started during invalidateTag (OO)", async () => {
       const innerKey = "viewer:v1:channel:c1:stats:30d";
@@ -929,7 +929,7 @@ describe("CacheManager", () => {
       expect(redisCache.get(outerKey)).toEqual({ fresh: true });
     });
 
-    // 第 6 輪審查 OP：失效完成時外層 fill 還沒結束，新請求不得合併舊 fill
+    // 失效完成時外層 fill 還沒結束，新請求不得合併舊 fill
     it("does not merge post-invalidation requests into a stale fill (OP)", async () => {
       const outerKey = "viewer:v1:channel:c1:bff:31d";
       let resolveBump!: () => void;
@@ -1033,7 +1033,7 @@ describe("CacheManager", () => {
 
       expect(result).toBe("tagged-data");
       await Promise.resolve(); // let async redis calls settle
-      // 第 6 輪審查 OB：帶 tag 的 fill 改走 version 條件寫入（Lua 內含 tag 索引）
+      // 帶 tag 的 fill 改走 version 條件寫入（Lua 內含 tag 索引）
       expect(redisMock.redisSetJsonForFill).toHaveBeenCalledWith(
         "tagged-key",
         "tagged-data",
@@ -1043,7 +1043,7 @@ describe("CacheManager", () => {
       );
     });
 
-    // 第 6 輪審查 OB：fill 期間他實例失效（version 變化）時 Lua 擋下寫回，
+    // fill 期間他實例失效（version 變化）時 Lua 擋下寫回，
     // 值只回傳呼叫者，不進 L1/Redis
     it("does not cache fill result when tag version changed during fill (OB)", async () => {
       redisMock.redisSetJsonForFill.mockResolvedValue("conflict");
@@ -1055,7 +1055,7 @@ describe("CacheManager", () => {
       redisMock.redisBumpTagVersion.mockClear();
       await redisCache.invalidateTag("viewer:v1");
       expect(redisMock.redisBumpTagVersion).toHaveBeenCalledTimes(2);
-      // PG：PF 失效進行中計數 begin/end 順序不可交換或遺漏
+      // PF 失效進行中計數 begin/end 順序不可交換或遺漏
       expect(redisMock.redisBumpTagVersion).toHaveBeenNthCalledWith(
         1,
         "viewer:v1",
@@ -1068,12 +1068,12 @@ describe("CacheManager", () => {
         "end",
         expect.any(String)
       );
-      // PK：begin/end 必須同一 markerId，否則 ZREM 刪不到標記擋滿 30 秒
+      // begin/end 必須同一 markerId，否則 ZREM 刪不到標記擋滿 30 秒
       const bumpCalls = redisMock.redisBumpTagVersion.mock.calls;
       expect(bumpCalls[0][2]).toBe(bumpCalls[1][2]);
     });
 
-    // 第 6 輪審查 OS：onFillCommitted 只在主鍵確定寫入後呼叫，
+    // onFillCommitted 只在主鍵確定寫入後呼叫，
     // Lua 擋下（跨實例失效）時 staleKey 類副作用不得執行
     it("calls onFillCommitted only after the fill is written (OS)", async () => {
       const onFillCommitted = jest.fn();
@@ -1091,7 +1091,7 @@ describe("CacheManager", () => {
       expect(onFillCommitted).toHaveBeenCalledWith("fresh");
     });
 
-    // 第 6 輪審查 SH：RW error 分支——version 相符短 TTL 只寫 L1 且
+    // RW error 分支——version 相符短 TTL 只寫 L1 且
     // 不呼叫 onFillCommitted；version 已變不寫
     it("RW error branch writes L1 only when versions still match (SH)", async () => {
       const onFillCommitted = jest.fn();
@@ -1108,7 +1108,7 @@ describe("CacheManager", () => {
       expect(redisCache.get("sh-error-stale")).toBeNull();
     });
 
-    // 第 6 輪審查 OD：Redis 命中回填前 version 已變（失效空窗舊值）不回填 L1
+    // Redis 命中回填前 version 已變（失效空窗舊值）不回填 L1
     it("does not backfill L1 from Redis when tag version changed (OD)", async () => {
       redisMock.redisGetTagVersions.mockResolvedValueOnce([0]).mockResolvedValueOnce([1]);
       redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { old: true }, ttlSeconds: 180 });
@@ -1122,7 +1122,7 @@ describe("CacheManager", () => {
       expect(redisCache.get("od-hit")).toBeNull();
     });
 
-    // 第 6 輪審查 OV：tag version 讀取失敗（null）時 Redis 命中不回填 L1
+    // tag version 讀取失敗（null）時 Redis 命中不回填 L1
     it("does not backfill L1 when tag versions are unknown (OV)", async () => {
       redisMock.redisGetTagVersions.mockResolvedValue(null);
       redisMock.redisGetJsonWithTtl.mockResolvedValue({ value: { old: true }, ttlSeconds: 180 });
@@ -1136,7 +1136,7 @@ describe("CacheManager", () => {
       expect(redisCache.get("ov-hit")).toBeNull();
     });
 
-    // 第 6 輪審查 OG：命中回填的 version 重讀期間 clearLocal（世代 adopt）
+    // 命中回填的 version 重讀期間 clearLocal（世代 adopt）
     // 標失效 token，舊值不得寫回 L1
     it("does not backfill L1 when clearLocal invalidates during version recheck (OG)", async () => {
       let resolveVersions!: (v: number[]) => void;
@@ -1158,7 +1158,7 @@ describe("CacheManager", () => {
       expect(redisCache.get("og-hit")).toBeNull();
     });
 
-    // 第 6 輪審查 OD/QI：version 未知（失效進行中/讀取失敗）fail-closed，
+    // version 未知（失效進行中/讀取失敗）fail-closed，
     // L1 與 Redis 都不寫，避免巢狀 fill 舊值留滿 TTL
     it("writes neither L1 nor Redis when tag version unknown (OD/QI)", async () => {
       redisMock.redisGetTagVersions.mockResolvedValue(null);
@@ -1220,7 +1220,7 @@ describe("CacheManager", () => {
       expect(result).toBe("partial");
       expect(redisMock.redisSetJson).not.toHaveBeenCalledWith("bff-redis", "partial", 60);
       expect(redisMock.redisTagAddKeys).not.toHaveBeenCalledWith("t", ["bff-redis"], 60);
-      // 第 6 輪審查 OD：OB 後帶 tag fill 走 redisSetJsonForFill，一併斷言未呼叫
+      // OB 後帶 tag fill 走 redisSetJsonForFill，一併斷言未呼叫
       expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalled();
       expect(redisMock.redisReleaseLock).toHaveBeenCalled();
     });
@@ -1259,7 +1259,7 @@ describe("CacheManager", () => {
       redisCache.clear();
     });
 
-    // 第 6 輪審查 OO：巢狀快取同 tag，失效空窗內外層 fill 讀到內層
+    // 巢狀快取同 tag，失效空窗內外層 fill 讀到內層
     // 舊值不得寫回（外層 key 不在失效快照、version 比對也會通過）
     it("does not cache a fill started during invalidateTag (OO)", async () => {
       const innerKey = "viewer:v1:channel:c1:stats:30d";
@@ -1370,7 +1370,7 @@ describe("CacheManager", () => {
     });
   });
 
-  // ========== getAdaptiveTTL 啟用路徑（YD：取代空轉斷言） ==========
+  // ========== getAdaptiveTTL 啟用路徑（取代空轉斷言） ==========
 
   describe("getAdaptiveTTL with CACHE_ADAPTIVE_TTL_ENABLED=true (YD)", () => {
     // 常數在模組載入時讀 env，須以隔離 registry 重載一次真測啟用路徑
@@ -1595,7 +1595,7 @@ describe("CacheManager", () => {
       expect(redisMock.redisGetJsonWithTtl).not.toHaveBeenCalled();
       expect(redisMock.redisSetJson).not.toHaveBeenCalled();
       expect(redisMock.redisTagAddKeys).not.toHaveBeenCalled();
-      // 第 6 輪審查 OD：localOnly 也不得碰 OB 的 version 讀寫
+      // localOnly 也不得碰 OB 的 version 讀寫
       expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalled();
       expect(redisMock.redisGetTagVersions).not.toHaveBeenCalled();
       expect(redisMock.redisAcquireLock).not.toHaveBeenCalled();

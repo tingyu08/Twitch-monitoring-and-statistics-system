@@ -15,7 +15,7 @@ export function MessageTrendChart({ data, height = 350 }: MessageTrendChartProps
   const t = useTranslations("stats");
 
   if (!data || data.length === 0) {
-    // ABX：空狀態同有資料卡片高 466（標題區 90+圖 350+pb 24+邊框 2），
+    // 空狀態同有資料卡片高 466（標題區 90+圖 350+pb 24+邊框 2），
     // 與 dynamic fallback 一致；兩圖皆空（無留言 viewer 的常態）時
     // 不再 466→350 把下方內容上移（單欄 232、md 同列 116）。
     return (
@@ -46,7 +46,7 @@ export function MessageTrendChart({ data, height = 350 }: MessageTrendChartProps
               tickLine={false}
               axisLine={false}
               tickFormatter={(value) => {
-                // 第 3 輪審查 L1：後端給的是 UTC 的 YYYY-MM-DD；以前用 new Date()
+                // L1：後端給的是 UTC 的 YYYY-MM-DD；以前用 new Date()
                 // 再取本地 getMonth()/getDate()，UTC 以西的時區會少一天。
                 return formatMonthDay(value);
               }}

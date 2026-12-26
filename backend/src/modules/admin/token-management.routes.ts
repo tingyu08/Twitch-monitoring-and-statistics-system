@@ -25,7 +25,7 @@ router.get("/stats", async (_req: Request, res: Response) => {
   try {
     const stats = await tokenValidationService.getTokenStats();
 
-    // 第 6 輪審查 NY：移除 activeProviders/activeUserIds 假統計
+    // 移除 activeProviders/activeUserIds 假統計
     //（user provider 死碼移除後永遠 0/[]，且原本還重複查一次 tokenStats）
     res.json({
       success: true,
@@ -79,7 +79,7 @@ router.post(
 
 /**
  * POST /api/admin/tokens/recover-invalid
- * 一次性修復被誤標為 invalid 的 Token（第 3 輪審查 H2）
+ * 一次性修復被誤標為 invalid 的 Token
  * 對有 refreshToken 的 invalid token 逐筆試刷新，成功就改回 active。
  * 不放進每日排程，只手動觸發；進行中重複觸發接回同一輪（AAO 防重入），
  * 逾時／基礎設施 DB 錯誤中止整輪回 500，已恢復者重跑不會再撈到。
@@ -117,7 +117,7 @@ router.post(
   validateRequest(schemas.validateTokenSchema),
   async (req: Request, res: Response) => {
     try {
-      // ZI：validateRequest 已保證 tokenId 為 uuid 字串（失敗先回
+      // validateRequest 已保證 tokenId 為 uuid 字串（失敗先回
       // 400 VALIDATION_ERROR），handler 不再留不可達的缺失備援分支；
       // 以 schema 型別收窄，日後 schema 漂移 tsc 會紅。
       const { tokenId } = req.params as z.infer<typeof schemas.validateTokenSchema.params>;
@@ -130,7 +130,7 @@ router.post(
         notFound: validated.notFound,
       };
 
-      // 第 6 輪審查 IR：不存在的 tokenId 回 404，與 PATCH status 一致
+      // 不存在的 tokenId 回 404，與 PATCH status 一致
       if (result.notFound) {
         return res
           .status(404)
@@ -161,7 +161,7 @@ router.patch(
   validateRequest(schemas.updateTokenStatusSchema),
   async (req: Request, res: Response) => {
     try {
-      // ZI：同上，tokenId/status/reason 皆由 validateRequest 的
+      // 同上，tokenId/status/reason 皆由 validateRequest 的
       // schema 保證（status 為四值 enum），不再手刻不可達的備援檢查。
       const { tokenId } = req.params as z.infer<typeof schemas.updateTokenStatusSchema.params>;
       const { status, reason } = req.body as z.infer<typeof schemas.updateTokenStatusSchema.body>;
@@ -173,7 +173,7 @@ router.patch(
         message: `Token ${tokenId} status updated to ${status}`,
       });
     } catch (error) {
-      // 第 6 輪審查 HL：tokenId 不存在是客戶端錯誤，回 404 不誤報 500
+      // tokenId 不存在是客戶端錯誤，回 404 不誤報 500
       if ((error as { code?: string })?.code === "P2025") {
         return res
           .status(404)

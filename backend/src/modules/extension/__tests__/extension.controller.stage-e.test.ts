@@ -45,7 +45,7 @@ jest.mock("@prisma/client", () => ({
   PrismaClient: jest.fn(),
 }));
 
-// 第 6 輪審查 DJ G1：controller 也用 createHash（log 截短 hash），保留真實 crypto
+// DJ G1：controller 也用 createHash（log 截短 hash），保留真實 crypto
 jest.mock("crypto", () => ({
   ...jest.requireActual("crypto"),
   randomUUID: jest.fn(() => "test-uuid"),
@@ -114,7 +114,7 @@ interface TxMockOptions {
     watchSeconds: number;
     source: string;
   }>;
-  // 第 2 輪審查 H2 + 第 5 輪 AK：daily upsert CTE 回傳取代前後的秒數，
+  // H2 + 第 5 輪 AK：daily upsert CTE 回傳取代前後的秒數，
   // lifetime 分鐘增量 = max(0, floor(new/60) - floor(old/60))。
   dailyDeltaRows?: Array<{
     viewerId: string;
@@ -151,12 +151,12 @@ function makeTxMock({
       if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
         return dedupKeys.map((dedupKey) => ({ dedupKey }));
       }
-      // 第 2 輪審查 H2：daily upsert 的 CTE（WITH old/up ... RETURNING）
+      // H2：daily upsert 的 CTE（WITH old/up ... RETURNING）
       // 回傳設定好的變化量列；沒設定時回空陣列，lifetime 走 fallback。
       if (sqlText.includes("INSERT INTO viewer_channel_daily_stats")) {
         return dailyDeltaRows ?? [];
       }
-      // 第 1 輪審查 #8：flush 時的 viewer 資格查詢——回傳本批的 viewer 為合格
+      // #8：flush 時的 viewer 資格查詢——回傳本批的 viewer 為合格
       if (sqlText.includes("FROM viewers")) {
         return Array.from(new Set(dedupKeys.map((key) => key.split(":")[0]))).map((id) => ({
           id,
@@ -179,7 +179,7 @@ function makeTxMock({
 
 beforeEach(() => {
   jest.useFakeTimers();
-  // 第 6 輪審查 CK：fixture 以 Date.now() 往回推 60/120 秒造心跳，若剛好在 UTC 午夜後
+  // fixture 以 Date.now() 往回推 60/120 秒造心跳，若剛好在 UTC 午夜後
   // 幾分鐘內執行，區段會跨 UTC 日界被分到前一天，daily cap 斷言隨之 flaky。
   // 固定系統時間到「今天 UTC 正午」，讓所有相對時間 fixture 遠離日界。
   const utcNoonToday = new Date();
@@ -569,7 +569,7 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
   });
 
   it("does not let a message-source row compress the extension quota", async () => {
-    // 第 2 輪審查 H2：'message' 列（訊息推算的估算值）與 'chat' 列一樣會被
+    // H2：'message' 列（訊息推算的估算值）與 'chat' 列一樣會被
     // 本批覆寫，所以它的 80s 也要扣回額度：60 + 40 = 100。
     const todayUtc = new Date();
     todayUtc.setUTCHours(0, 0, 0, 0);
@@ -600,7 +600,7 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
   });
 
   it("replaces message rows in the daily upsert and credits lifetime only the delta", async () => {
-    // 第 2 輪審查 H2：實測秒數取代估算值、不要疊加；lifetime 只加 daily 列
+    // H2：實測秒數取代估算值、不要疊加；lifetime 只加 daily 列
     // 的變化量（且不往下修），不是原始秒數。
     const todayUtc = new Date();
     todayUtc.setUTCHours(0, 0, 0, 0);
@@ -648,7 +648,7 @@ describe("flushHeartbeatBuffer – per-viewer daily cap (#6)", () => {
   });
 
   it("credits lifetime the positive daily delta, not the raw pending seconds", async () => {
-    // 第 2 輪審查 H2 + 第 5 輪 AK：daily 列從 119s 被取代成 12300s，
+    // H2 + 第 5 輪 AK：daily 列從 119s 被取代成 12300s，
     // lifetime 分鐘增量 = floor(12300/60) - floor(119/60) = 205 - 1 = 204。
     // 204 與 ROUND/floor(變化量/60)=203、退回原始秒數的 1 都不同，
     // 能唯一證明走的是 floor 差路徑。
@@ -706,7 +706,7 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
       $executeRaw: jest.fn().mockResolvedValue(1),
       $queryRaw: jest.fn(async (...args: unknown[]) => {
         if (JSON.stringify(args).includes("viewer-poison")) {
-          // 第 2 輪審查 M5：毒丸必須帶資料類錯誤碼（P2003 外鍵違反），
+          // M5：毒丸必須帶資料類錯誤碼（P2003 外鍵違反），
           // 新的 isDataError 才會認定丟棄；沒有 code 的 plain Error 是 transient。
           const fkError = new Error("insert violates foreign key") as Error & {
             code: string;
@@ -715,7 +715,7 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
           throw fkError;
         }
         const sqlText = JSON.stringify(args[0]);
-        // 第 1 輪審查 #8：flush 時的 viewer 資格查詢
+        // #8：flush 時的 viewer 資格查詢
         if (sqlText.includes("FROM viewers")) {
           return [{ id: "viewer-good" }];
         }
@@ -748,7 +748,7 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
     expect(written[0].viewerId).toBe("viewer-good");
     expect(written[0].watchSeconds).toBe(30);
     expect(mockLogger.error).toHaveBeenCalledWith("EXTENSION", expect.stringContaining("毒丸資料"));
-    // 第 6 輪審查 DJ G1：只記筆數 + errorCode + 截短 hash，不能出現 viewer/channel 原文。
+    // DJ G1：只記筆數 + errorCode + 截短 hash，不能出現 viewer/channel 原文。
     const poisonLog = (mockLogger.error as jest.Mock).mock.calls.find(
       ([, msg]) => typeof msg === "string" && msg.includes("毒丸資料")
     )?.[1] as string;
@@ -884,7 +884,7 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
       "EXTENSION",
       expect.stringContaining("超過 24 小時")
     );
-    // 第 6 輪審查 DJ G1：樣本改截短 hash，不寫 dedupKey 原文（viewer/channel）。
+    // DJ G1：樣本改截短 hash，不寫 dedupKey 原文（viewer/channel）。
     const dropLog = (mockLogger.error as jest.Mock).mock.calls.find(
       ([, msg]) => typeof msg === "string" && msg.includes("超過 24 小時")
     )?.[1] as string;
@@ -898,7 +898,7 @@ describe("flushHeartbeatBuffer – poison batch bisect (#6)", () => {
   });
 });
 
-// 第 6 輪審查 BM：lastWatchedAt 是實際觀看結束時間（起點 + 計入秒數），
+// lastWatchedAt 是實際觀看結束時間（起點 + 計入秒數），
 // 不是伺服器收到請求的時間；requeue backstop 改看 receivedAt。
 describe("heartbeat lastWatchedAt uses the actual watch end (BM N6)", () => {
   it("sets lastWatchedAt to startMs + countableDuration, not server time", async () => {

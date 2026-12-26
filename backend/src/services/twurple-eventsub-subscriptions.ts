@@ -14,7 +14,7 @@ import {
 } from "./twurple-eventsub-context";
 import type { ChannelCheerEventInput, EventSubEventHandlers } from "./twurple-eventsub-handlers";
 
-// XF：訂閱建立用的事件/middleware 型別（原定義在 subscribeToChannel 內）。
+// 訂閱建立用的事件/middleware 型別（原定義在 subscribeToChannel 內）。
 // cheer 事件與 ChannelCheerEventInput 欄位相同，直接沿用。
 export interface StreamOnlineEvent {
   broadcasterDisplayName: string;
@@ -86,7 +86,7 @@ export class EventSubSubscriptions {
       logger.info("TwurpleEventSub", "所有監控頻道訂閱完成");
     } catch (error) {
       logger.error("TwurpleEventSub", "頻道訂閱發生錯誤", error);
-      // YZ：啟動訂閱失敗（尤其 fetchMonitoredChannels 逾時）時
+      // 啟動訂閱失敗（尤其 fetchMonitoredChannels 逾時）時
       // initialize 仍算成功、health 不降級，原本要等 reconcile
       // 週期（預設 30 分鐘）才補訂；開關台有輪詢備援、cheer 沒有，
       // 期間 Bits 會永久漏記。排 60 秒後 reconcile 補訂（屆時
@@ -171,7 +171,7 @@ export class EventSubSubscriptions {
     }
   }
 
-  // XF：本次要訂的 topic（未指定為全部四個），套用 cheer 授權與
+  // 本次要訂的 topic（未指定為全部四個），套用 cheer 授權與
   // job 模式過濾。
   buildRequestedTopics(onlyTopics: Set<string> | undefined, cheerAuthorized: boolean): Set<string> {
     const requestedTopics = onlyTopics
@@ -179,7 +179,7 @@ export class EventSubSubscriptions {
       : new Set(["stream.online", "stream.offline", "channel.update", "channel.cheer"]);
     // 無 bits:read 授權證據不訂 cheer，避免必定 403 的無效呼叫
     if (!cheerAuthorized) requestedTopics.delete("channel.cheer");
-    // WL（ARC-3）：job 模式 handleChannelUpdate 直接 return，訂
+    // job 模式 handleChannelUpdate 直接 return，訂
     // channel.update 純浪費 Twitch cost quota。連 onlyTopics/pending
     // 補訂一併擋，legacy 殘留不重建無用訂閱；遠端既有訂閱由
     // detectRemoteMissingSubscriptions 清理。
@@ -190,7 +190,7 @@ export class EventSubSubscriptions {
     return requestedTopics;
   }
 
-  // XF：Twitch 端還活著的 topic（物件有 _twitchSubscriptionData）。
+  // Twitch 端還活著的 topic（物件有 _twitchSubscriptionData）。
   computeAliveTopics(twitchChannelId: string): Set<string> {
     return new Set(
       (this.ctx.subscriptionObjects.get(twitchChannelId) ?? [])
@@ -208,7 +208,7 @@ export class EventSubSubscriptions {
     );
   }
 
-  // XF：逐 topic 建立訂閱（online→offline→update→cheer，sequential
+  // 逐 topic 建立訂閱（online→offline→update→cheer，sequential
   // await）。cheer 缺 bits:read 的失敗內層吞掉；其他 topic 拋錯由
   // subscribeToChannel 的 catch 放回 pending。
   async createTopicSubscriptions(
@@ -337,7 +337,7 @@ export class EventSubSubscriptions {
 
     let completed = false;
     try {
-      // YH：只刪本服務 callback 前綴的列。多環境共用 client ID 時
+      // 只刪本服務 callback 前綴的列。多環境共用 client ID 時
       // getSubscriptionsForUserPaginated 會回別環境的訂閱，舊寫法不
       // 檢查 callback 就刪；前綴未知（initialize 完成前）fail-closed
       // 跳過遠端刪除（stop 已按 id 刪已知訂閱），不可盲刪。
@@ -351,7 +351,7 @@ export class EventSubSubscriptions {
       const prefix = this.ctx.callbackUrlPrefix;
       const apiClient = this.ctx.apiClient as ApiClientWithEventSub;
       // getSubscriptions 只回第一頁，改用 per-user 分頁。
-      // YM：列表查詢同樣 30 秒逾時+熔斷，hang 住會拖死 reconcile；
+      // 列表查詢同樣 30 秒逾時+熔斷，hang 住會拖死 reconcile；
       // 逾時走下方 catch 記入待退訂下輪重試。
       const subs = await this.ctx.callRemoteWithTimeout(
         () =>
@@ -364,7 +364,7 @@ export class EventSubSubscriptions {
       completed = true;
       for (const sub of subs) {
         if (!isOwnSubscriptionRow(sub, prefix, twitchChannelId)) continue;
-        // YM：刪除成功/404 後清 Twurple 快取該後綴，否則 adopt 填入
+        // 刪除成功/404 後清 Twurple 快取該後綴，否則 adopt 填入
         // 的快取殘留，恢復監控時 resume 已刪的死列假存活
         const suffix = (sub._transport?.callback ?? sub.transport?.callback ?? "").slice(
           prefix.length
@@ -384,7 +384,7 @@ export class EventSubSubscriptions {
           // stop 已在背景刪除時這裡會 404，忽略。
           // 其他 status（401/429/5xx）代表訂閱可能還留在
           // Twitch 端，不能靜默吞掉；記 WARN 帶 type/status 並計數，
-          // 並記入待退訂集合由下輪 reconcile 重試（YH）。
+          // 並記入待退訂集合由下輪 reconcile 重試。
           const status = (deleteError as { statusCode?: unknown } | null)?.statusCode;
           if (status === 404) {
             try {
@@ -411,7 +411,7 @@ export class EventSubSubscriptions {
         }
       }
     } catch (error) {
-      // 列表查詢失敗同樣記入待退訂，下輪 reconcile 重試（YH）
+      // 列表查詢失敗同樣記入待退訂，下輪 reconcile 重試
       logger.error(
         "TwurpleEventSub",
         `Failed to unsubscribe from ${hashLogId(twitchChannelId)}`,
