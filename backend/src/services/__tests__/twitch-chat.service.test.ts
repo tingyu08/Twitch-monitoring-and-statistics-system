@@ -2787,3 +2787,88 @@ describe("TwurpleChatService token picking and retry (M5)", () => {
     });
   });
 });
+
+// ADT（rescore-2 #1）：拆分前補鎖定測試——disconnect 有 client 時的
+// 清理、舊 client 事件守衛、已連線且 token 有效時 initialize 直接返回，
+// 三條路徑原先無測試覆蓋，拆分漏搬也會全綠。
+describe("TwurpleChatService ADT split locking", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("disconnect with client clears channels, pendingJoins and heat maps (ADT)", async () => {
+    const service = new TwurpleChatService();
+    const quit = jest.fn();
+    (service as any).chatClient = { quit };
+    (service as any).isConnected = true;
+    (service as any).channels.add("demo");
+    (service as any).pendingJoins.set("demo", {
+      promise: Promise.resolve(),
+      generation: 0,
+      waiters: 0,
+      claimed: false,
+    });
+    (service as any).messageTimestamps.set("demo", [1]);
+    (service as any).heatWindowStartIndex.set("demo", 0);
+    (service as any).lastHeatAlert.set("demo", 1);
+    (service as any).channelIdCache.set("demo", "id-1");
+    const generationBefore = (service as any).connectionGeneration as number;
+
+    await service.disconnect();
+
+    expect(quit).toHaveBeenCalledTimes(1);
+    expect((service as any).chatClient).toBeNull();
+    expect((service as any).isConnected).toBe(false);
+    expect((service as any).channels.size).toBe(0);
+    expect((service as any).pendingJoins.size).toBe(0);
+    expect((service as any).messageTimestamps.size).toBe(0);
+    expect((service as any).heatWindowStartIndex.size).toBe(0);
+    expect((service as any).lastHeatAlert.size).toBe(0);
+    expect((service as any).channelIdCache.size).toBe(0);
+    expect((service as any).connectionGeneration).toBe(generationBefore + 1);
+    expect((service as any).cleanupInterval).toBeNull();
+  });
+
+  it("stale client events are ignored after client swap (ADT)", async () => {
+    const service = new TwurpleChatService();
+    let onMessage: ((...args: unknown[]) => void) | undefined;
+    const fakeClient = {
+      onMessage: jest.fn((cb: (...args: unknown[]) => void) => {
+        onMessage = cb;
+      }),
+      onSub: jest.fn(),
+      onResub: jest.fn(),
+      onSubGift: jest.fn(),
+      onRaid: jest.fn(),
+      onDisconnect: jest.fn(),
+      onConnect: jest.fn(),
+      onAuthenticationSuccess: jest.fn(),
+      quit: jest.fn(),
+    };
+    (service as any).chatClient = fakeClient;
+    const handleSpy = jest.spyOn(service as any, "handleMessage");
+    (service as any).setupEventHandlers();
+
+    // 換上新 client 後，舊 client 的事件不可再進 handleMessage
+    (service as any).chatClient = { quit: jest.fn() };
+    onMessage?.("#demo", "alice", "hello", { userInfo: { userId: "u1" } });
+
+    expect(handleSpy).not.toHaveBeenCalled();
+    await service.disconnect();
+  });
+
+  it("initialize returns early when connected and token still active (ADT)", async () => {
+    const service = new TwurpleChatService();
+    (service as any).chatClient = { quit: jest.fn() };
+    (service as any).isConnected = true;
+    (service as any).currentTokenId = "token-1";
+    (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({ status: "active" });
+    const internalSpy = jest.spyOn(service as any, "initializeInternal");
+
+    await service.initialize();
+
+    expect(internalSpy).not.toHaveBeenCalled();
+    expect((service as any).retryTimer).toBeNull();
+    await service.disconnect();
+  });
+});
