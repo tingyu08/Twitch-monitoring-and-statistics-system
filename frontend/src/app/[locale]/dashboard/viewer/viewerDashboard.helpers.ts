@@ -15,6 +15,11 @@ export function buildAvatarUrl(
 
 export function formatStreamDuration(startedAt: string): string {
   const start = new Date(startedAt);
+  // ADJ：socket startedAt 不經守衛，壞字串原印 NaNm；旁邊有
+  // 「開台時間」標籤，fallback 用 "-" 不用空白。
+  if (Number.isNaN(start.getTime())) {
+    return "-";
+  }
   const now = new Date();
   const diffMs = now.getTime() - start.getTime();
 
@@ -86,7 +91,11 @@ function compareFollowedThenName(a: FollowedChannel, b: FollowedChannel): number
 }
 
 function timeValue(value: string | null | undefined): number {
-  return value ? new Date(value).getTime() : 0;
+  // ADJ：壞字串原回 NaN，NaN !== 0 使比較器直接回 NaN、跳過後續
+  // 平手規則並可能打亂正常頻道順序；壞值視同無時間回 0。
+  if (!value) return 0;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? 0 : time;
 }
 
 export function getCurrentPageChannels(

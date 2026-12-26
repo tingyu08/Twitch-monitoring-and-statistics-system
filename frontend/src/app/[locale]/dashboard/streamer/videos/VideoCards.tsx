@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import Image from "next/image";
 
 import type { StreamerVideo } from "@/lib/api/streamer";
+import { formatDateOrDash } from "@/lib/utils/format-date";
 
 // 第 6 輪審查 AAQ：自 videos/page.tsx 逐字抽出（函式行數降至基準 150
 // 以下、移出凍結上限表）。回傳 fragment、必須放在 page 的 grid 容器
@@ -63,7 +64,7 @@ export function VideoCards({
                 {v.title}
               </h3>
               <div className="flex items-center justify-between text-xs theme-text-secondary">
-                <span>{new Date(v.createdAt).toLocaleDateString(locale)}</span>
+                <span>{formatDateOrDash(v.createdAt, locale)}</span>
                 <span className="flex items-center gap-1 font-medium text-purple-700 dark:text-purple-300">
                   👁️ {v.viewCount.toLocaleString()}
                 </span>

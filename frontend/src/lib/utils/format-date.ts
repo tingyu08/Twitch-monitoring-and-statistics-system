@@ -21,3 +21,32 @@ export function formatMonthDay(value: string): string {
   }
   return `${Number(match[2])}/${Number(match[3])}`;
 }
+
+/**
+ * ADJ：守衛只驗日期欄位型別（壞字串放行，Date.parse 守衛會為單筆
+ * 壞日期擋掉整個區塊，且接受非 ISO 格式語意不一致，ACY/ADJ 辯論
+ * 共識不加）；呈現層統一在此擋 Invalid Date。非字串一律拒絕：
+ * new Date(null) 是 1970、new Date(0) 亦然，會印看似正常的假日期。
+ */
+export function parseDateOrNull(value: unknown): Date | null {
+  if (typeof value !== "string" || !value) {
+    return null;
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * ADJ：日期欄位顯示，壞值回 "-"（與 MessageStatsSummary/
+ * TrackingDaysCard 既有空值一致，不回顯任意長的原始壞字串）。
+ * timeZone 由呼叫端依欄位語意決定（純日期欄位傳 "UTC" 避免
+ * UTC 以西少一天，完整時間戳不傳、以本地日期顯示），與改版前
+ * 各路徑 toLocaleDateString 參數逐一相同，正常顯示不變。
+ */
+export function formatDateOrDash(value: unknown, locale: string, timeZone?: string): string {
+  const date = parseDateOrNull(value);
+  if (!date) {
+    return "-";
+  }
+  return date.toLocaleDateString(locale, timeZone ? { timeZone } : undefined);
+}

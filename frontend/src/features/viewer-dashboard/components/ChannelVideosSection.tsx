@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { viewerApi } from "@/lib/api/viewer";
 import { claimAlertSlot } from "@/lib/alertSlot";
+import { formatDateOrDash } from "@/lib/utils/format-date";
 import type { PublicChannelVideo, PublicChannelClip } from "@/lib/api/streamer";
 import Image from "next/image";
 
@@ -195,7 +196,7 @@ function VideoCard({ video, locale }: { video: PublicChannelVideo; locale: strin
           {video.title}
         </h3>
         <div className="mt-2 flex items-center justify-between text-xs theme-text-muted">
-          <span>{new Date(video.publishedAt).toLocaleDateString(locale)}</span>
+          <span>{formatDateOrDash(video.publishedAt, locale)}</span>
           <span className="flex items-center gap-1">👁️ {video.viewCount.toLocaleString()}</span>
         </div>
       </div>
@@ -238,7 +239,7 @@ function ClipCard({ clip, locale }: { clip: PublicChannelClip; locale: string })
           {clip.title}
         </h3>
         <div className="mt-2 flex items-center justify-between text-xs theme-text-muted">
-          <span>{new Date(clip.createdAt).toLocaleDateString(locale)}</span>
+          <span>{formatDateOrDash(clip.createdAt, locale)}</span>
           <span className="flex items-center gap-1">👁️ {clip.viewCount.toLocaleString()}</span>
         </div>
       </div>

@@ -126,4 +126,22 @@ describe("DaySessionsDialog (AAN)", () => {
     await user.click(screen.getByRole("button", { name: /Morning stream/ }));
     expect(onSelectSession).toHaveBeenCalledWith(sessions[0]);
   });
+
+  // ADJ：壞 session.date 印 "-" 不印 NaN:NaN
+  it("shows dash instead of NaN time for a bad session date", async () => {
+    const user = userEvent.setup();
+    render(
+      <DaySessionsDialog
+        open
+        onOpenChange={jest.fn()}
+        date="2026-03-10"
+        sessions={[{ ...sessions[0], date: "not-a-date" }]}
+        onSelectSession={jest.fn()}
+      />
+    );
+    expect(screen.getByText("Morning stream")).toBeInTheDocument();
+    expect(screen.getByText("-")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("NaN");
+    await user.keyboard("{Escape}");
+  });
 });

@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
 import { DialogPanel } from "@/components/ui/DialogPanel";
 import type { ViewerTrendPoint } from "@/lib/api/viewer";
+import { parseDateOrNull } from "@/lib/utils/format-date";
 
 interface Props {
   open: boolean;
@@ -56,8 +57,10 @@ export function DaySessionsDialog({ open, onOpenChange, date, sessions, onSelect
 
         <div className="space-y-3 max-h-[400px] overflow-y-auto">
           {sessions.map((session, index) => {
-            const startTime = new Date(session.date);
-            const timeStr = `${startTime.getHours().toString().padStart(2, "0")}:${startTime.getMinutes().toString().padStart(2, "0")}`;
+            const startTime = parseDateOrNull(session.date);
+            const timeStr = startTime
+              ? `${startTime.getHours().toString().padStart(2, "0")}:${startTime.getMinutes().toString().padStart(2, "0")}`
+              : "-";
 
             return (
               <button

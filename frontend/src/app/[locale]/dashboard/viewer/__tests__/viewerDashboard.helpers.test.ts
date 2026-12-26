@@ -70,9 +70,32 @@ describe("viewerDashboard.helpers", () => {
     it("formats durations with only minutes when under one hour", () => {
       expect(formatStreamDuration("2026-01-01T12:10:00.000Z")).toBe("20m");
     });
+
+    // ADJ：socket startedAt 不經守衛，壞字串不印 NaNm
+    it("returns dash for an unparseable startedAt", () => {
+      expect(formatStreamDuration("not-a-date")).toBe("-");
+    });
   });
 
   describe("filterAndSortChannels", () => {
+    // ADJ：壞 lastWatched 視同無時間（0），不回 NaN 打亂排序；
+    // 正常頻道依 lastWatched 新到舊，壞值排最後
+    it("sorts channels with an unparseable lastWatched last", () => {
+      const bad = makeChannel({ id: "bad", displayName: "Bad", lastWatched: "not-a-date" });
+      const older = makeChannel({
+        id: "older",
+        displayName: "Older",
+        lastWatched: "2024-01-02T00:00:00.000Z",
+      });
+      const newer = makeChannel({
+        id: "newer",
+        displayName: "Newer",
+        lastWatched: "2024-01-03T00:00:00.000Z",
+      });
+      const sorted = filterAndSortChannels([bad, older, newer], "");
+      expect(sorted.map((c) => c.id)).toEqual(["newer", "older", "bad"]);
+    });
+
     it("returns an empty array when channels are nullish", () => {
       expect(filterAndSortChannels(null, "")).toEqual([]);
       expect(filterAndSortChannels(undefined, "")).toEqual([]);

@@ -368,7 +368,8 @@ function isPublicPagedResponse(
  * boundary，viewCount 缺/null 裸 toLocaleString 整頁 throw
  * （探針實測），故 viewCount 必填 number；日期缺/物件印
  * Invalid Date 假值，publishedAt/createdAt 必填 string（壞字串
- * 仍 Invalid Date，列殘餘）；clip duration 缺/物件 Math.round
+ * 由呈現層 formatDateOrDash 擋、守衛不加 Date.parse，ADJ 共識）；
+ * clip duration 缺/物件 Math.round
  * 印 NaNs，必填 number。url 缺席不 throw，但整張卡就是連結、
  * 會靜默變點不動的卡，必填 string（分級字面唯一例外）。
  * title/video duration 缺席只印空白、twitchVideoId/twitchClipId

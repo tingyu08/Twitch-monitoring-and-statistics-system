@@ -24,6 +24,18 @@ const mockChannels = [
   },
 ];
 
+// ADJ：合約日期是純日期（ViewerDailyStat.date Format:date，後端
+// buildDailySeries/buildStatsSummary 皆 toISOString().split("T")[0]
+// 或 dateKey）；舊 mock 用 datetime，頻道頁 stat.date.slice(5) 圖表
+// 標籤會切出 "01-01T00:00:00Z"，e2e 沒斷言到。IsoDay 模板型別讓
+// datetime 在編譯期就紅（satisfies 只鎖形狀、鎖不住 string 格式），
+// 兩份 mock 共用同一組日期常數。數值自洽：dailyStats 兩天加總
+// watchHours 3.5/messageCount 12/emoteCount 6，summary 與 channel
+// 欄位皆同批加總，timeRange 含首尾 2 天。
+type IsoDay = `${number}-${number}-${number}`;
+const day1: IsoDay = "2025-01-01";
+const day2: IsoDay = "2025-01-02";
+
 const mockChannelStats = {
   channel: {
     id: "ch_1",
@@ -31,31 +43,35 @@ const mockChannelStats = {
     displayName: "Shroud",
     avatarUrl: "https://ui-avatars.com/api/?name=Shroud",
     isLive: true,
+    totalWatchHours: 3.5,
+    totalMessages: 12,
+    lastWatched: day2,
   },
   dailyStats: [
     {
-      date: "2025-01-01T00:00:00Z",
+      date: day1,
       watchHours: 2.5,
       messageCount: 10,
       emoteCount: 5,
     },
     {
-      date: "2025-01-02T00:00:00Z",
+      date: day2,
       watchHours: 1.0,
       messageCount: 2,
       emoteCount: 1,
     },
   ],
+  timeRange: { startDate: day1, endDate: day2, days: 2 },
   summary: {
     totalWatchHours: 3.5,
     sessionCount: 2,
     totalMessages: 12,
     totalEmotes: 6,
     averageWatchMinutesPerDay: 105,
-    firstWatchDate: "2025-01-01T00:00:00Z",
-    lastWatchDate: "2025-01-02T00:00:00Z",
+    firstWatchDate: day1,
+    lastWatchDate: day2,
   },
-};
+} satisfies components["schemas"]["ViewerChannelStatsResponse"];
 
 // ACY：mock 改合約形狀並以 satisfies 鎖住（舊形狀
 // interactionBreakdown 為陣列、dailyBreakdown 欄位名不符，
@@ -63,17 +79,17 @@ const mockChannelStats = {
 // interactionBreakdown 是 dailyBreakdown 同批資料的加總。
 const mockMessageStats = {
   channelId: "ch_1",
-  timeRange: { startDate: "2025-01-01", endDate: "2025-01-02" },
+  timeRange: { startDate: day1, endDate: day2 },
   summary: {
     totalMessages: 12,
     avgMessagesPerStream: 6,
-    mostActiveDate: "2025-01-01",
+    mostActiveDate: day1,
     mostActiveDateCount: 10,
-    lastMessageAt: "2025-01-02",
+    lastMessageAt: day2,
   },
   dailyBreakdown: [
-    { date: "2025-01-01", totalMessages: 10, chatMessages: 10, subscriptions: 0, cheers: 0 },
-    { date: "2025-01-02", totalMessages: 2, chatMessages: 2, subscriptions: 0, cheers: 0 },
+    { date: day1, totalMessages: 10, chatMessages: 10, subscriptions: 0, cheers: 0 },
+    { date: day2, totalMessages: 2, chatMessages: 2, subscriptions: 0, cheers: 0 },
   ],
   interactionBreakdown: {
     chatMessages: 12,
@@ -84,6 +100,14 @@ const mockMessageStats = {
     totalBits: 0,
   },
 } satisfies components["schemas"]["ViewerMessageStatsResponse"];
+
+// ADJ：外層回應也以 satisfies 鎖合約（ChannelDetailResponse）。
+const mockChannelDetail = {
+  channelStats: mockChannelStats,
+  messageStats: mockMessageStats,
+  gameStats: [],
+  viewerTrends: [],
+} satisfies components["schemas"]["ChannelDetailResponse"];
 
 test.describe("Viewer Stats & Charts", () => {
   test.beforeEach(async ({ page }) => {
@@ -99,14 +123,7 @@ test.describe("Viewer Stats & Charts", () => {
 
     // 3. Mock channel detail BFF endpoint (new aggregated API)
     await page.route("**/api/viewer/channel-detail/**", async (route) => {
-      await route.fulfill({
-        json: {
-          channelStats: mockChannelStats,
-          messageStats: mockMessageStats,
-          gameStats: [],
-          viewerTrends: [],
-        },
-      });
+      await route.fulfill({ json: mockChannelDetail });
     });
 
     // 模擬登入完成，跳轉到 Viewer Dashboard

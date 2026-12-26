@@ -301,4 +301,21 @@ describe("ChannelVideosSection", () => {
     expect(vods).toHaveAttribute("aria-pressed", "false");
     expect(await screen.findByText("streamer.pages.videos.noClips")).toBeInTheDocument();
   });
+
+  // ADJ：守衛放行壞日期字串，卡片印 "-" 不印 Invalid Date，好卡照常
+  it("shows dash instead of Invalid Date for a bad publishedAt", async () => {
+    mockGetVideos.mockResolvedValueOnce({
+      data: [
+        { ...video, twitchVideoId: "bad", title: "Bad Date VOD", publishedAt: "not-a-date" },
+        video,
+      ],
+    });
+
+    const { container } = render(<ChannelVideosSection channelId="ch1" />);
+
+    expect(await screen.findByText("Bad Date VOD")).toBeInTheDocument();
+    expect(screen.getByText("My VOD")).toBeInTheDocument();
+    expect(container.textContent).not.toContain("Invalid Date");
+    expect(screen.getByText("-")).toBeInTheDocument();
+  });
 });

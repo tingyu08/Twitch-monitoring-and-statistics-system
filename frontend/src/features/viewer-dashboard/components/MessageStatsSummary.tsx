@@ -1,6 +1,7 @@
 import { MessageStatsSummary as SummaryType } from "@/lib/api/viewer";
 import { MessageSquare, Calendar, ChevronRight, Hash } from "lucide-react";
 import { useTranslations, useLocale } from "next-intl";
+import { formatDateOrDash } from "@/lib/utils/format-date";
 
 interface MessageStatsSummaryProps {
   summary: SummaryType;
@@ -48,9 +49,7 @@ export function MessageStatsSummary({ summary, isLoading }: MessageStatsSummaryP
     {
       title: t("stats.recentMessage"),
       // RP：lastMessageAt 只有日期，只顯示日期不假裝時間戳
-      value: summary.lastMessageAt
-        ? new Date(summary.lastMessageAt).toLocaleDateString(locale, { timeZone: "UTC" })
-        : "-",
+      value: formatDateOrDash(summary.lastMessageAt, locale, "UTC"),
       icon: ChevronRight,
       description: "",
     },

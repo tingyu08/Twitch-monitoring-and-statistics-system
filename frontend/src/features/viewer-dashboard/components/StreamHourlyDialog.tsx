@@ -6,6 +6,7 @@ import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveConta
 import { useLocale, useTranslations } from "next-intl";
 import { DialogPanel } from "@/components/ui/DialogPanel";
 import { viewerApi, type HourlyViewerStat } from "@/lib/api/viewer";
+import { parseDateOrNull } from "@/lib/utils/format-date";
 import { X } from "lucide-react";
 
 interface Props {
@@ -89,12 +90,19 @@ export function StreamHourlyDialog({
           <h2 className="text-xl font-bold theme-text-primary mb-1">
             {/* 第 6 輪審查 LN：date 是 UTC ISO 字串，標題以本地時間格式化，
                 不直接顯示原始字串（日期會差一天） */}
-            {date
-              ? new Date(date).toLocaleString(locale, {
-                  dateStyle: "medium",
-                  ...(date.includes("T") ? { timeStyle: "short" as const } : { timeZone: "UTC" }),
-                })
-              : ""}{" "}
+            {(() => {
+              const parsed = parseDateOrNull(date);
+              // ADJ：壞字串原印 Invalid Date；fallback 比照 date 為
+              // null 時的空字串，不用 "-"（會變「- 每小時分析」）。
+              return parsed
+                ? parsed.toLocaleString(locale, {
+                    dateStyle: "medium",
+                    ...(date?.includes("T")
+                      ? { timeStyle: "short" as const }
+                      : { timeZone: "UTC" }),
+                  })
+                : "";
+            })()}{" "}
             {t("charts.hourlyAnalysis")}
           </h2>
           <p className="theme-text-secondary text-sm line-clamp-2 pr-8">{title}</p>
@@ -156,8 +164,10 @@ function HourlyAreaChart({
             tick={{ fill: "currentColor", fontSize: 11 }}
             tickMargin={10}
             tickFormatter={(timestamp) => {
-              const date = new Date(timestamp);
-              return `${date.getHours().toString().padStart(2, "0")}:00`;
+              // ADJ：hourly 守衛只驗物件陣列，timestamp 非字串時
+              // new Date(null) 是 1970 假時刻、壞字串印 NaN:00。
+              const date = parseDateOrNull(timestamp);
+              return date ? `${date.getHours().toString().padStart(2, "0")}:00` : "";
             }}
           />
           <YAxis

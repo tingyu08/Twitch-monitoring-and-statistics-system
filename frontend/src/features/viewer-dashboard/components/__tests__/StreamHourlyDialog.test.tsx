@@ -51,6 +51,14 @@ const baseProps = {
 };
 
 describe("StreamHourlyDialog", () => {
+  // ADJ：壞 date 標題不印 Invalid Date（fallback 空字串比照 null）
+  it("does not show Invalid Date in the title for a bad date", async () => {
+    mockGetHourly.mockResolvedValue([]);
+    const { container } = render(<StreamHourlyDialog {...baseProps} date="not-a-date" />);
+    expect(await screen.findByText(/charts\.hourlyAnalysis/)).toBeInTheDocument();
+    expect(container.textContent).not.toContain("Invalid Date");
+  });
+
   beforeEach(() => {
     mockGetHourly.mockReset();
   });
