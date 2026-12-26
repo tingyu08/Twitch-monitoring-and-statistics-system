@@ -81,18 +81,12 @@ export function isTimeSeriesResponse(data: unknown): data is TimeSeriesResponse 
     isRecord(data) &&
     arrayField(data, "data", true) &&
     optionalString(data, "range") &&
-    optionalString(data, "granularity") &&
-    optionalBoolean(data, "isEstimated")
+    optionalString(data, "granularity")
   );
 }
 
 export function isHeatmapResponse(data: unknown): data is HeatmapResponse {
-  return (
-    isRecord(data) &&
-    arrayField(data, "data", true) &&
-    optionalString(data, "range") &&
-    optionalBoolean(data, "isEstimated")
-  );
+  return isRecord(data) && arrayField(data, "data", true) && optionalString(data, "range");
 }
 
 export function isSubscriptionTrendResponse(data: unknown): data is SubscriptionTrendResponse {

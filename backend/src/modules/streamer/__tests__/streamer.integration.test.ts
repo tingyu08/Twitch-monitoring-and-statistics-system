@@ -166,7 +166,6 @@ describe("Streamer Integration Tests", () => {
         { date: "2025-12-01", totalHours: 3.5, sessionCount: 1 },
         { date: "2025-12-02", totalHours: 5.0, sessionCount: 2 },
       ],
-      isEstimated: false,
     };
 
     it("應該成功取得時間序列資料（預設 day 粒度）", async () => {
@@ -265,7 +264,6 @@ describe("Streamer Integration Tests", () => {
         { dayOfWeek: 1, hour: 20, value: 3.5 },
         { dayOfWeek: 2, hour: 21, value: 2.0 },
       ],
-      isEstimated: false,
     };
 
     it("應該成功取得熱力圖資料", async () => {
@@ -319,7 +317,6 @@ describe("Streamer Integration Tests", () => {
       const emptyHeatmap = {
         range: "30d",
         data: [],
-        isEstimated: false,
       };
       (streamerService.getStreamerHeatmap as jest.Mock).mockResolvedValue(emptyHeatmap);
 

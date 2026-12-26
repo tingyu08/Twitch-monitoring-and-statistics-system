@@ -81,7 +81,6 @@ describe("streamer.ts", () => {
           { date: "2025-01-01", totalHours: 4, sessionCount: 1 },
           { date: "2025-01-02", totalHours: 6, sessionCount: 2 },
         ],
-        isEstimated: false,
       };
 
       mockHttpClient.mockResolvedValueOnce(mockResponse);
@@ -100,7 +99,6 @@ describe("streamer.ts", () => {
         range: "90d",
         granularity: "week" as const,
         data: [{ date: "2025-01-01", totalHours: 28, sessionCount: 7 }],
-        isEstimated: true,
       };
 
       mockHttpClient.mockResolvedValueOnce(mockResponse);
@@ -130,7 +128,6 @@ describe("streamer.ts", () => {
           { dayOfWeek: 0, hour: 14, value: 3.5 },
           { dayOfWeek: 1, hour: 15, value: 4.0 },
         ],
-        isEstimated: false,
       };
 
       mockHttpClient.mockResolvedValueOnce(mockResponse);
@@ -147,7 +144,6 @@ describe("streamer.ts", () => {
       const mockResponse = {
         range: "7d",
         data: [{ dayOfWeek: 5, hour: 20, value: 2.5 }],
-        isEstimated: false,
       };
 
       mockHttpClient.mockResolvedValueOnce(mockResponse);

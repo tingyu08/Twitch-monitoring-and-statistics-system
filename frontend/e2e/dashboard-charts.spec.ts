@@ -65,7 +65,6 @@ test.describe("Dashboard Charts and Data Visualization", () => {
           range: "30d",
           granularity: "day",
           data: mockData,
-          isEstimated: false,
         }),
       });
     });
@@ -90,9 +89,6 @@ test.describe("Dashboard Charts and Data Visualization", () => {
         body: JSON.stringify({
           range: "30d",
           data: mockData,
-          maxValue: 3,
-          minValue: 0,
-          isEstimated: false,
         }),
       });
     });
@@ -151,14 +147,10 @@ test.describe("Dashboard Charts and Data Visualization", () => {
             range: "30d",
             granularity: "day",
             data: timeSeriesData,
-            isEstimated: false,
           },
           heatmap: {
             range: "30d",
             data: heatmapData,
-            maxValue: 3,
-            minValue: 0,
-            isEstimated: false,
           },
           subscriptionTrend: {
             range: "30d",

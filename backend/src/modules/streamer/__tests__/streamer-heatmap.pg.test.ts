@@ -167,7 +167,6 @@ describePg("熱力圖 getStreamerHeatmap（PostgreSQL）", () => {
     expect(empty).toEqual({
       range: "30d",
       data: [],
-      isEstimated: false,
     });
   });
 });

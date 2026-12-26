@@ -2872,8 +2872,8 @@ components:
         minH: { type: integer, minimum: 1, maximum: 50 }
         maxW: { type: integer, minimum: 1, maximum: 24 }
         maxH: { type: integer, minimum: 1, maximum: 50 }
-        # WQ/WE：static/isDraggable/isResizable 路由 schema 接受但
-        # dashboard-layout.service 存/讀都剝掉，不文件化。
+        # ABY：static/isDraggable/isResizable 不文件化，路由與 service
+        # schema 皆不宣告，送入一律剝除、不落庫。
     DashboardLayoutResponse:
       type: object
       required: [layout]
@@ -3294,7 +3294,7 @@ components:
         sessionCount: { type: integer }
     TimeSeriesResponse:
       type: object
-      required: [range, granularity, data, isEstimated]
+      required: [range, granularity, data]
       properties:
         range: { type: string }
         granularity: { type: string, enum: [day, week] }
@@ -3302,7 +3302,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TimeSeriesDataPoint"
-        isEstimated: { type: boolean }
     HeatmapCell:
       type: object
       required: [dayOfWeek, hour, value]
@@ -3312,14 +3311,13 @@ components:
         value: { type: number }
     HeatmapResponse:
       type: object
-      required: [range, data, isEstimated]
+      required: [range, data]
       properties:
         range: { type: string }
         data:
           type: array
           items:
             $ref: "#/components/schemas/HeatmapCell"
-        isEstimated: { type: boolean }
     SubscriptionDataPoint:
       type: object
       required: [date, subsTotal, subsDelta]

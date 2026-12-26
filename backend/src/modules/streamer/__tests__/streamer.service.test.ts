@@ -181,8 +181,8 @@ describe("StreamerService", () => {
     it("should return empty data array when no channel found", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
       const res = await getStreamerTimeSeries("s1", "30d");
-      expect(res.data).toHaveLength(0);
-      expect(res.granularity).toBe("day");
+      // ABY：精確形狀鎖合約（isEstimated 已移除）
+      expect(res).toEqual({ range: "30d", granularity: "day", data: [] });
     });
 
     // 第 6 輪審查 LI：LF 空值不快取——頻道接回後第二次呼叫須查 DB
@@ -476,7 +476,7 @@ describe("StreamerService", () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue(null);
       const res = await getStreamerHeatmap("s1", "30d");
       // ABN：精確形狀鎖合約（maxValue/minValue 已移除）
-      expect(res).toEqual({ range: "30d", data: [], isEstimated: false });
+      expect(res).toEqual({ range: "30d", data: [] });
     });
 
     it("should generate 7*24 heatmap matrix with zero data", async () => {
@@ -487,7 +487,7 @@ describe("StreamerService", () => {
       expect(res.data).toHaveLength(7 * 24);
       expect(res.data.every((cell) => cell.value === 0)).toBe(true);
       // ABN：cells 路徑形狀同樣鎖死，不帶 maxValue/minValue
-      expect(Object.keys(res).sort()).toEqual(["data", "isEstimated", "range"]);
+      expect(Object.keys(res).sort()).toEqual(["data", "range"]);
     });
 
     it("should build heatmap matrix with session data (fallback path)", async () => {

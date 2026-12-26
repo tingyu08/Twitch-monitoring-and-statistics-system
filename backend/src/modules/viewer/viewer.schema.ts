@@ -18,9 +18,9 @@ const dashboardLayoutItemSchema = z.object({
   minH: z.number().int().min(1).max(50).optional(),
   maxW: z.number().int().min(1).max(24).optional(),
   maxH: z.number().int().min(1).max(50).optional(),
-  static: z.boolean().optional(),
-  isDraggable: z.boolean().optional(),
-  isResizable: z.boolean().optional(),
+  // ABY：static/isDraggable/isResizable 不宣告——前端從不送、service
+  // 存/讀剝除、yaml 不文件化；item 非 strict，送入（含錯型別）一律
+  // 剝除，與 moved 等 RGL 欄位一致，不再只擋這三欄的型別錯誤。
 });
 
 // Dashboard Layout Schema - 允許陣列格式

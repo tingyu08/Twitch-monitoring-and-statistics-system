@@ -3,9 +3,9 @@ import { isRecord, isRecordArray } from "./response-guards";
 import type { components } from "./openapi-types";
 
 // React Grid Layout 項目（第 6 輪審查 VJ / TYP-3：不再用 any[]）。
-// WE/TYP-2：後端 layoutItemSchema（dashboard-layout.service.ts）只存
-// i/x/y/w/h/minW/maxW/minH/maxH，static/isDraggable/isResizable 送出
-// 會被 zod 剝掉。WU：型別改由 openapi.yaml 產生（見 streamer.ts 慣例）。
+// WE/TYP-2：後端只存 i/x/y/w/h/minW/maxW/minH/maxH；ABY 起路由與
+// service schema 皆不宣告 static/isDraggable/isResizable，送出即剝掉。
+// WU：型別改由 openapi.yaml 產生（見 streamer.ts 慣例）。
 type Schemas = components["schemas"];
 
 export type DashboardLayoutItem = Schemas["DashboardLayoutItem"];

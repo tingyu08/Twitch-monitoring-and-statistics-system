@@ -73,7 +73,6 @@ async function mockStreamerDashboard(page: Page): Promise<string[]> {
             totalHours: 4 + i,
             sessionCount: 1,
           })),
-          isEstimated: false,
         },
         heatmap: {
           range: "30d",
@@ -82,9 +81,6 @@ async function mockStreamerDashboard(page: Page): Promise<string[]> {
             hour: i % 24,
             value: (i % 5) * 0.5,
           })),
-          maxValue: 2,
-          minValue: 0,
-          isEstimated: false,
         },
         subscriptionTrend: {
           range: "30d",

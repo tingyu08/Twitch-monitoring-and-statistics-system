@@ -191,6 +191,22 @@ describe("dashboard-layout / read query strict (ZK)", () => {
       layout: [{ ...item, moved: false }],
     });
     expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.layout).toStrictEqual([item]);
+    }
+  });
+
+  // ABY：static/isDraggable/isResizable 不再宣告，前端從不送、service
+  // 剝除不落庫；錯型別也不再 400，與 moved 等 RGL 欄位一致剝除。
+  it("static/isDraggable/isResizable stripped even with wrong types (ABY)", () => {
+    const result = saveDashboardLayoutSchema.body.safeParse({
+      channelId,
+      layout: [{ ...item, static: "yes", isDraggable: "yes", isResizable: null }],
+    });
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.layout).toStrictEqual([item]);
+    }
   });
 
   it("deleteDashboardLayout rejects query/body misuse, keeps uuid params", () => {

@@ -66,7 +66,6 @@ test.describe("Display Preferences (Story 1.5)", () => {
           range: "30d",
           granularity: "day",
           data: mockData,
-          isEstimated: false,
         }),
       });
     });
@@ -90,9 +89,6 @@ test.describe("Display Preferences (Story 1.5)", () => {
         body: JSON.stringify({
           range: "30d",
           data: mockData,
-          maxValue: 3,
-          minValue: 0,
-          isEstimated: false,
         }),
       });
     });

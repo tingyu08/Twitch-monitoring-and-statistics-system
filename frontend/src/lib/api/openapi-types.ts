@@ -4196,7 +4196,6 @@ export interface components {
             /** @enum {string} */
             granularity: "day" | "week";
             data: components["schemas"]["TimeSeriesDataPoint"][];
-            isEstimated: boolean;
         };
         HeatmapCell: {
             dayOfWeek: number;
@@ -4206,7 +4205,6 @@ export interface components {
         HeatmapResponse: {
             range: string;
             data: components["schemas"]["HeatmapCell"][];
-            isEstimated: boolean;
         };
         SubscriptionDataPoint: {
             /** Format: date */

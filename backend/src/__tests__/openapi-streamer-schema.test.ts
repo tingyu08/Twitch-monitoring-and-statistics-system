@@ -112,7 +112,8 @@ import {
   getPublicVideosHandler,
   getVideosHandler,
 } from "../modules/streamer/streamer-stats.controller";
-import { getHeatmapHandler } from "../modules/streamer/streamer.controller";
+import { getHeatmapHandler, getTimeSeriesHandler } from "../modules/streamer/streamer.controller";
+import { prisma } from "../db/prisma";
 import type { AuthRequest } from "../modules/auth/auth.middleware";
 import {
   expectResponseMatchesSchema,
@@ -218,8 +219,8 @@ describe("streamer videos/clips 回應符合 openapi schema（WQ）", () => {
   });
 });
 
-describe("streamer heatmap 回應符合 openapi schema（ABN）", () => {
-  it("GET /api/streamer/me/heatmap 符合 HeatmapResponse（無 maxValue/minValue）", async () => {
+describe("streamer heatmap 回應符合 openapi schema（ABN/ABY）", () => {
+  it("GET /api/streamer/me/heatmap 符合 HeatmapResponse（無 maxValue/minValue/isEstimated）", async () => {
     const body = await callHandler(getHeatmapHandler as never, {
       user: { streamerId: "streamer-1" },
       query: { range: "30d" },
@@ -227,7 +228,23 @@ describe("streamer heatmap 回應符合 openapi schema（ABN）", () => {
     expectResponseMatchesSchema(doc, "get", "/api/streamer/me/heatmap", 200, body);
     expect(body).not.toHaveProperty("maxValue");
     expect(body).not.toHaveProperty("minValue");
+    expect(body).not.toHaveProperty("isEstimated");
     expect(body.data).toContainEqual({ dayOfWeek: 1, hour: 10, value: 2 });
+  });
+
+  // ABY：timeSeries isEstimated 同為恆 false 死欄位一併移除，補合約案
+  // （此前 time-series 無 200 回應合約測試）。
+  it("GET /api/streamer/me/time-series 符合 TimeSeriesResponse（無 isEstimated）", async () => {
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+      { bucketDate: new Date().toISOString().slice(0, 10), totalSeconds: 3600, sessionCount: 1 },
+    ]);
+    const body = await callHandler(getTimeSeriesHandler as never, {
+      user: { streamerId: "streamer-1" },
+      query: { range: "7d", granularity: "day" },
+    });
+    expectResponseMatchesSchema(doc, "get", "/api/streamer/me/time-series", 200, body);
+    expect(body).not.toHaveProperty("isEstimated");
+    expect(body.data).toContainEqual(expect.objectContaining({ totalHours: 1, sessionCount: 1 }));
   });
 });
 

@@ -44,7 +44,6 @@ describe("useChartData Hooks", () => {
         data: mockData,
         range: "7d",
         granularity: "day",
-        isEstimated: false,
       });
 
       const { result } = renderHook(() => useTimeSeriesData("7d", "day"), { wrapper });
@@ -76,7 +75,6 @@ describe("useChartData Hooks", () => {
         data: mockData,
         range: "7d",
         granularity: "day",
-        isEstimated: false,
       });
 
       const { result } = renderHook(() => useTimeSeriesData("7d", "day"), { wrapper });
@@ -108,7 +106,6 @@ describe("useChartData Hooks", () => {
       mockedStreamerApi.getStreamerHeatmap.mockResolvedValue({
         data: mockData,
         range: "7d",
-        isEstimated: false,
       });
 
       const { result } = renderHook(() => useHeatmapData("7d"), { wrapper });
@@ -297,7 +294,6 @@ describe("useChartData Hooks", () => {
         data: mockData,
         range: "7d",
         granularity: "day",
-        isEstimated: false,
       })
       .mockRejectedValue(new Error("refetch failed"));
     const { result } = renderHook(() => useTimeSeriesData("7d", "day"), { wrapper });
@@ -315,7 +311,6 @@ describe("useChartData Hooks", () => {
     mockedStreamerApi.getStreamerHeatmap.mockResolvedValue({
       data: [],
       range: "7d",
-      isEstimated: false,
     });
     onlineManager.setOnline(false);
     try {
@@ -335,7 +330,6 @@ describe("useChartData Hooks", () => {
       data: [{ date: "2025-12-01", totalHours: range === "7d" ? 7 : 30, sessionCount: 1 }],
       range: range ?? "30d",
       granularity: "day" as const,
-      isEstimated: false,
     }));
     const { result, rerender } = renderHook(
       ({ range }: { range: "7d" | "30d" }) => useTimeSeriesData(range, "day"),
