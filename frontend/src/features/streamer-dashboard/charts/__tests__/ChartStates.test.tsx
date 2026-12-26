@@ -150,6 +150,16 @@ describe("ChartStates", () => {
       expect(screen.getByText("comingSoon")).toBeInTheDocument();
       // limitedData translation key rendered by mock
       expect(screen.getByText(/limitedData/i)).toBeInTheDocument();
+      // ACA：淺色 yellow-400/gray-300 疊 yellow-900/20 約 1.1:1，鎖淺/深 token
+      const heading = screen.getByText("comingSoon");
+      expect(heading).toHaveClass("text-yellow-800", "dark:text-yellow-400");
+      expect(heading).not.toHaveClass("text-yellow-400");
+      const body = screen.getByText(/limitedData/i);
+      expect(body).toHaveClass("text-gray-700", "dark:text-gray-300");
+      expect(body).not.toHaveClass("text-gray-300");
+      const banner = heading.closest("div")?.parentElement?.parentElement;
+      expect(banner).toHaveClass("bg-yellow-50", "dark:bg-yellow-900/20");
+      expect(banner).not.toHaveClass("bg-yellow-900/20");
     });
 
     it("沒有 onSync 時不應該顯示同步按鈕", () => {

@@ -112,7 +112,7 @@ export function StreamSummaryCards({
             <p className="theme-text-secondary text-lg">{t("noStreamData")}</p>
             <p className="theme-text-muted text-sm mt-2">{t("startStreamHint")}</p>
             {summary.isEstimated && (
-              <p className="text-yellow-500 text-xs mt-4 px-3 py-1 bg-yellow-900/20 border border-yellow-700 rounded inline-block">
+              <p className="text-yellow-800 dark:text-yellow-500 text-xs mt-4 px-3 py-1 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-300 dark:border-yellow-700 rounded inline-block">
                 ⚠️ {t("summary.dataSyncing")}
               </p>
             )}

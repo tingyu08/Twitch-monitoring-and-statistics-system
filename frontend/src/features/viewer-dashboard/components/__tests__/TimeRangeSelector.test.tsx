@@ -14,14 +14,17 @@ jest.mock("../DateRangePicker", () => ({
     onRangeSelect,
     disabled,
     active,
+    resetKey,
   }: {
     onRangeSelect: (range: { startDate: Date; endDate: Date }) => void;
     disabled?: boolean;
     active?: boolean;
+    resetKey?: number;
   }) => (
     <button
       data-testid="date-range-picker"
       data-active={String(active)}
+      data-reset-key={String(resetKey)}
       disabled={disabled}
       onClick={() =>
         onRangeSelect({
@@ -92,7 +95,9 @@ describe("TimeRangeSelector", () => {
     expect(mockOnRangeChange).toHaveBeenCalledWith("all");
   });
 
-  it("disables preset buttons when disabled prop is true", () => {
+  // ACA：loading 用 aria-disabled 而非原生 disabled——被聚焦的預設鈕變原生
+  // disabled 會掉焦點到 body 且無還原；aria-disabled 保留焦點、guard 擋觸發。
+  it("marks preset buttons aria-disabled (not native disabled) when disabled", () => {
     render(
       <TimeRangeSelector
         currentRange="30"
@@ -102,26 +107,64 @@ describe("TimeRangeSelector", () => {
       />
     );
 
-    // 只檢查預設按鈕（7天、30天、90天、全部）- 使用 role="radio" 因為已添加 ARIA 支援
     const presetRadios = ["days7", "days30", "days90", "all"];
     presetRadios.forEach((label) => {
       const radio = screen.getByRole("radio", { name: new RegExp(label) });
-      expect(radio).toBeDisabled();
+      expect(radio).toHaveAttribute("aria-disabled", "true");
+      // 無原生 disabled 才是防掉焦的關鍵（jsdom 不模擬掉焦，鎖屬性本身）
+      expect(radio).not.toBeDisabled();
+      expect(radio).not.toHaveAttribute("disabled");
     });
   });
 
-  it("does not call onRangeChange when disabled", () => {
-    render(
+  it("does not call onRangeChange when aria-disabled, and keeps focus on the button", () => {
+    const { rerender } = render(
       <TimeRangeSelector
         currentRange="30"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={jest.fn()}
+      />
+    );
+    const days7 = screen.getByRole("radio", { name: /days7/ });
+    days7.focus();
+    expect(document.activeElement).toBe(days7);
+
+    // 父層進 loading：同一節點不重掛、焦點不掉
+    rerender(
+      <TimeRangeSelector
+        currentRange="7"
         onRangeChange={mockOnRangeChange}
         onCustomRangeChange={jest.fn()}
         disabled={true}
       />
     );
+    expect(screen.getByRole("radio", { name: /days7/ })).toBe(days7);
+    expect(document.activeElement).toBe(days7);
 
-    fireEvent.click(screen.getByText("days7"));
+    fireEvent.click(days7);
     expect(mockOnRangeChange).not.toHaveBeenCalled();
+  });
+
+  // ACA：resetKey 須透傳 DateRangePicker（失敗退回清選取，中途漏傳會假綠）
+  it("passes resetKey through to DateRangePicker", () => {
+    const { rerender } = render(
+      <TimeRangeSelector
+        currentRange="custom"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+        resetKey={0}
+      />
+    );
+    expect(screen.getByTestId("date-range-picker")).toHaveAttribute("data-reset-key", "0");
+    rerender(
+      <TimeRangeSelector
+        currentRange="custom"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={mockOnCustomRangeChange}
+        resetKey={1}
+      />
+    );
+    expect(screen.getByTestId("date-range-picker")).toHaveAttribute("data-reset-key", "1");
   });
 
   it("renders DateRangePicker when onCustomRangeChange is provided", () => {

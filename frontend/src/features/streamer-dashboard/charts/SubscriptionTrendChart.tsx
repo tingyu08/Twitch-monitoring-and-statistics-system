@@ -65,7 +65,8 @@ export function SubscriptionTrendChart({
       {/* 估算徽章放在圖表外層，避免跑版 */}
       {showEstimateBadge && (
         <div className="mb-2 flex justify-start">
-          <span className="inline-flex items-center gap-1 px-2 py-1 bg-amber-900/40 border border-amber-500/60 rounded text-xs text-amber-100">
+          {/* ACA：舊 bg-amber-900/40+text-amber-100 淺色近白卡上僅約 1.9:1；淺色改 amber-50/800（約 6.8:1），深色 token 不變 */}
+          <span className="inline-flex items-center gap-1 px-2 py-1 bg-amber-50 dark:bg-amber-900/40 border border-amber-300 dark:border-amber-500/60 rounded text-xs text-amber-800 dark:text-amber-100">
             {/* ABU：⚠️ 為裝飾，旁邊文字已走 i18n 完整表達估算，aria-hidden
                 避免 SR 重複唸（舊 aria-label="estimate" 寫死英文） */}
             <span aria-hidden="true">⚠️</span>

@@ -159,6 +159,13 @@ describe("StreamSummaryCards", () => {
       // 檢查是否有 "估算" 文字
       expect(screen.getAllByText(/estimated/).length).toBeGreaterThan(0);
     });
+    // ACA：StatCard 估算徽章淺色 yellow-400 疊 yellow-900/30 約 1.1:1，
+    // 鎖淺/深 token 且無裸舊 token
+    const badge = screen.getAllByText(/estimated/)[0];
+    expect(badge).toHaveClass("bg-yellow-50", "text-yellow-800");
+    expect(badge).toHaveClass("dark:bg-yellow-900/30", "dark:text-yellow-400");
+    expect(badge).not.toHaveClass("bg-yellow-900/30");
+    expect(badge).not.toHaveClass("text-yellow-400");
   });
 
   it("應該預設顯示 30 天範圍", async () => {
@@ -271,6 +278,12 @@ describe("StreamSummaryCards", () => {
       expect(screen.getByText("noStreamData")).toBeInTheDocument();
       expect(screen.getByText(/summary.dataSyncing/i)).toBeInTheDocument();
     });
+    // ACA：dataSyncing 徽章淺色 yellow-500 疊 yellow-900/20 約 1.4:1
+    const badge = screen.getByText(/summary.dataSyncing/i);
+    expect(badge).toHaveClass("bg-yellow-50", "text-yellow-800");
+    expect(badge).toHaveClass("dark:bg-yellow-900/20", "dark:text-yellow-500");
+    expect(badge).not.toHaveClass("bg-yellow-900/20");
+    expect(badge).not.toHaveClass("text-yellow-500");
   });
 
   it("應該在錯誤為非 Error 物件時顯示預設錯誤訊息", async () => {

@@ -141,12 +141,16 @@ interface DateRangePickerProps {
   disabled?: boolean;
   // 第 6 輪審查 BW：父層目前是否處於自訂範圍；切回預設時重設內部狀態。
   active?: boolean;
+  // ACA：載入失敗退回時父層遞增；清舊選取與去重（原 key 重掛的目的），
+  // 但不重掛、不碰 pendingRestore，焦點還原得以存活。
+  resetKey?: number;
 }
 
 export function DateRangePicker({
   onRangeSelect,
   disabled = false,
   active = true,
+  resetKey = 0,
 }: DateRangePickerProps) {
   const t = useTranslations("datePicker");
   const localeStr = useLocale();
@@ -198,6 +202,13 @@ export function DateRangePicker({
       setRange(undefined);
     }
   }, [active]);
+
+  // ACA：失敗退回重設（取代 key 重掛）。掛載時 range 本就 undefined、
+  // 清除為 no-op，不需跳過初值；不碰 isOpen/pendingRestore。
+  useEffect(() => {
+    lastEmittedRef.current = null;
+    setRange(undefined);
+  }, [resetKey]);
 
   const today = new Date();
   const defaultMonth = subDays(today, 30);
@@ -290,33 +301,51 @@ export function DateRangePicker({
             showOutsideDays
             fixedWeeks
           />
-          <div className="mt-3 pt-3 border-t border-gray-700 flex justify-between items-center">
-            {/* ABU：hint 深色 gray-500 疊 #1a1b26 僅約 3.5:1，補 dark:gray-400（約 6.6:1）比照清除鈕；淺色不變 */}
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              {range?.from
-                ? range?.to
-                  ? t("selectedDays", {
-                      days: differenceInCalendarDays(range.to, range.from) + 1,
-                    })
-                  : t("selectEnd")
-                : t("selectStart")}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                setRange(undefined);
-                closeWithRestore();
-              }}
-              // ABP：舊 hover:text-white 淺色白字疊白底消失；比照中性弱化鈕慣例
-              // （videos/ThemeToggle/ChannelVideosSection）淺色 gray-500→hover
-              // gray-700（靜態對比約 2.5:1→4.8:1，淺色靜態色一併修），深色不變。
-              className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-white"
-            >
-              {t("clear")}
-            </button>
-          </div>
+          <DateRangeFooter
+            range={range}
+            onClear={() => {
+              setRange(undefined);
+              closeWithRestore();
+            }}
+          />
         </div>
       )}
+    </div>
+  );
+}
+
+// ACA：footer 抽同檔子元件（resetKey effect 使主函式超 150 行上限；
+// JSX 逐字搬移，hint/清除鈕 class 與文案不變）。
+function DateRangeFooter({
+  range,
+  onClear,
+}: {
+  range: DateRange | undefined;
+  onClear: () => void;
+}) {
+  const t = useTranslations("datePicker");
+  return (
+    <div className="mt-3 pt-3 border-t border-gray-700 flex justify-between items-center">
+      {/* ABU：hint 深色 gray-500 疊 #1a1b26 僅約 3.5:1，補 dark:gray-400（約 6.6:1）比照清除鈕；淺色不變 */}
+      <span className="text-xs text-gray-500 dark:text-gray-400">
+        {range?.from
+          ? range?.to
+            ? t("selectedDays", {
+                days: differenceInCalendarDays(range.to, range.from) + 1,
+              })
+            : t("selectEnd")
+          : t("selectStart")}
+      </span>
+      <button
+        type="button"
+        onClick={onClear}
+        // ABP：舊 hover:text-white 淺色白字疊白底消失；比照中性弱化鈕慣例
+        // （videos/ThemeToggle/ChannelVideosSection）淺色 gray-500→hover
+        // gray-700（靜態對比約 2.5:1→4.8:1，淺色靜態色一併修），深色不變。
+        className="text-xs text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-white"
+      >
+        {t("clear")}
+      </button>
     </div>
   );
 }

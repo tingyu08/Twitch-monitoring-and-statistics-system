@@ -28,8 +28,9 @@ export function ChannelTimeRangeBar({
 }) {
   return (
     <div className="mb-6 flex items-center justify-between flex-wrap gap-4">
+      {/* ACA：不再 key 重掛（遺失焦點還原 pending），改 resetKey prop 清選取 */}
       <TimeRangeSelector
-        key={selectorResetKey}
+        resetKey={selectorResetKey}
         currentRange={timeRange}
         onRangeChange={onRangeChange}
         onCustomRangeChange={onCustomRangeChange}

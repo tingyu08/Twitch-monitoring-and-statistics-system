@@ -361,6 +361,38 @@ describe("viewer DateRangePicker focus management (ABU)", () => {
     expect(document.activeElement).not.toBe(trigger);
   });
 
+  // ACA：載入失敗退回以 resetKey 清選取/去重（取代 key 重掛）；active 全程
+  // true 排除 BW effect 代清，pendingRestore 須存活並在 disabled 解除後還原。
+  it("resetKey clears selection and dedup while pending restore survives", async () => {
+    const user = userEvent.setup();
+    const onRangeSelect = jest.fn();
+    const { rerender } = render(
+      <DateRangePicker onRangeSelect={onRangeSelect} active resetKey={0} />
+    );
+    const trigger = screen.getByRole("button", { name: "選擇自訂日期範圍" });
+
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "pick-start" }));
+    // 選完父層進 loading（trigger disabled），pending 等待還原
+    rerender(<DateRangePicker onRangeSelect={onRangeSelect} active resetKey={0} disabled />);
+    await user.click(screen.getByRole("button", { name: "pick-end" }));
+    expect(onRangeSelect).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).not.toBe(trigger);
+
+    // 載入失敗退回：resetKey 遞增＋disabled 解除（不重掛）
+    rerender(<DateRangePicker onRangeSelect={onRangeSelect} active resetKey={1} />);
+    // 同一 DOM 節點、焦點還原、標籤重設回自訂日期
+    expect(screen.getByRole("button", { name: "選擇自訂日期範圍" })).toBe(trigger);
+    expect(document.activeElement).toBe(trigger);
+    expect(trigger).toHaveTextContent("自訂日期");
+
+    // 去重已清：再選同一段重新 emit
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "pick-start" }));
+    await user.click(screen.getByRole("button", { name: "pick-end" }));
+    expect(onRangeSelect).toHaveBeenCalledTimes(2);
+  });
+
   it("toggling disabled while open does not pull focus back into the dialog", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<DateRangePicker onRangeSelect={jest.fn()} />);

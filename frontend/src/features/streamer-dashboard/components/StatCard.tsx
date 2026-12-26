@@ -27,7 +27,7 @@ export function StatCard({ title, value, unit, subtitle, isEstimated }: StatCard
         </h3>
         {isEstimated && (
           <span
-            className="px-2 py-1 text-xs bg-yellow-900/30 text-yellow-400 rounded border border-yellow-700"
+            className="px-2 py-1 text-xs bg-yellow-50 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-400 rounded border border-yellow-300 dark:border-yellow-700"
             role="status"
             aria-label={t("estimatedValue")}
           >

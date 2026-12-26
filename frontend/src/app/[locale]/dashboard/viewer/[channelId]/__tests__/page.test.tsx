@@ -2,6 +2,7 @@ import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { addDays, format, startOfMonth, subDays } from "date-fns";
 
 import { viewerApi } from "@/lib/api/viewer";
 import { useAuthSession } from "@/features/auth/AuthContext";
@@ -137,6 +138,19 @@ jest.mock("@/features/viewer-dashboard/components/WatchTimeTrendChart", () => ({
 
 const mockGetChannelDetailAll = viewerApi.getChannelDetailAll as jest.Mock;
 
+// ACA：真 DayPicker 選日 helper（比照 DateRangePicker.real.test）——選擇器
+// 預設顯示今天往前 30 天那個月，取該月 3/10/12 號，一定早於今天。
+const SHOWN_MONTH = startOfMonth(subDays(new Date(), 30));
+const DAY_A = addDays(SHOWN_MONTH, 2);
+const DAY_B = addDays(SHOWN_MONTH, 9);
+const DAY_C = addDays(SHOWN_MONTH, 11);
+function dayButton(container: HTMLElement, date: Date): HTMLButtonElement {
+  const cell = container.querySelector(`[data-day="${format(date, "yyyy-MM-dd")}"]`);
+  const button = cell?.querySelector("button");
+  if (!button) throw new Error(`day ${format(date, "yyyy-MM-dd")} not rendered`);
+  return button;
+}
+
 function makeDetail(totalWatchHours: number, patch?: (detail: any) => void) {
   const detail: any = {
     channelStats: {
@@ -201,19 +215,35 @@ describe("ViewerChannelStatsPage range errors", () => {
     expect(main).not.toContainElement(screen.getByRole("button", { name: "nav.viewerDashboard" }));
 
     // AAE：退回過程不得閃整頁錯誤（拿掉 revertingAfterError 的變異須轉紅）
+    // ACA：退回幀不得卸載選擇器子樹（舊 spinner 早退先卸載、焦點還原
+    // pending 遺失）；查 removedNodes 而非當下 DOM，同一節點為主鎖。
+    const days7 = screen.getByRole("radio", { name: "days7" });
+    const radiogroup = screen.getByRole("radiogroup");
     let sawFullPageError = false;
-    const observer = new MutationObserver(() => {
+    let radiogroupRemoved = false;
+    const observer = new MutationObserver((mutations) => {
       if (document.body.textContent?.includes("channel.backToDashboard")) {
         sawFullPageError = true;
+      }
+      for (const mutation of mutations) {
+        mutation.removedNodes.forEach((node) => {
+          if (node === radiogroup || (node instanceof Node && node.contains(radiogroup))) {
+            radiogroupRemoved = true;
+          }
+        });
       }
     });
     observer.observe(document.body, { childList: true, subtree: true, characterData: true });
 
-    await user.click(screen.getByRole("radio", { name: "days7" }));
+    await user.click(days7);
 
     expect(await screen.findByRole("alert")).toHaveTextContent("timeRange.loadFailed");
     observer.disconnect();
     expect(sawFullPageError).toBe(false);
+    expect(radiogroupRemoved).toBe(false);
+    // 同一 DOM 節點（未重掛）、焦點仍在 days7（aria-disabled 不掉焦）
+    expect(screen.getByRole("radio", { name: "days7" })).toBe(days7);
+    expect(document.activeElement).toBe(days7);
     // 頁面保留、資料仍是上一個範圍、選擇器可用且退回 30 天
     expect(screen.getByText("12")).toBeInTheDocument();
     expect(screen.queryByText("channel.backToDashboard")).not.toBeInTheDocument();
@@ -222,12 +252,61 @@ describe("ViewerChannelStatsPage range errors", () => {
     );
     // KF：退回後行內錯誤訊息仍在，不被成功 effect 清掉
     expect(screen.getByRole("alert")).toHaveTextContent("timeRange.loadFailed");
-    expect(screen.getByRole("radio", { name: "days90" })).not.toBeDisabled();
+    // ACA：預設鈕改 aria-disabled，toBeDisabled 不看它會假綠，改查屬性
+    expect(screen.getByRole("radio", { name: "days90" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
 
     // 換到其他可成功的範圍後錯誤訊息消失
     await user.click(screen.getByRole("radio", { name: "days90" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     expect(mockGetChannelDetailAll).toHaveBeenLastCalledWith("ch1", 90, null);
+  });
+
+  // ACA：custom 退回 custom——resetKey 只在此路徑有作用（退回 preset 時
+  // BW active effect 已代清），且 pendingRestore 須跨失敗退回存活還原焦點。
+  it("reverts a failed custom range, restores trigger focus and allows reselecting it", async () => {
+    const user = userEvent.setup();
+    let failedRangeCalls = 0;
+    mockGetChannelDetailAll.mockImplementation(
+      (_id: string, _days: number, customRange?: { startDate: Date; endDate: Date } | null) => {
+        if (customRange && customRange.endDate.getTime() === DAY_C.getTime()) {
+          failedRangeCalls += 1;
+          return Promise.reject(new Error("boom"));
+        }
+        return Promise.resolve(makeDetail(12));
+      }
+    );
+
+    const { container } = renderPage();
+    expect(await screen.findByText("12")).toBeInTheDocument();
+
+    // 先選 3-10 成功（lastGood = custom 3-10）
+    await user.click(screen.getByRole("button", { name: "selectRange" }));
+    await user.click(dayButton(container, DAY_A));
+    await user.click(dayButton(container, DAY_B));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "selected" })).toHaveTextContent(
+        `${format(DAY_A, "MM/dd")} - ${format(DAY_B, "MM/dd")}`
+      )
+    );
+
+    // 再選 3-12 失敗：退回 3-10、行內錯誤、標籤重設、焦點回 trigger
+    await user.click(screen.getByRole("button", { name: "selected" }));
+    await user.click(dayButton(container, DAY_A));
+    await user.click(dayButton(container, DAY_C));
+    expect(await screen.findByRole("alert")).toHaveTextContent("timeRange.loadFailed");
+    const trigger = await screen.findByRole("button", { name: "selectRange" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(failedRangeCalls).toBe(1);
+
+    // 去重已清：再選同一段 3-12 重新呼叫 API（再次失敗）
+    await user.click(trigger);
+    await user.click(dayButton(container, DAY_A));
+    await user.click(dayButton(container, DAY_C));
+    await waitFor(() => expect(failedRangeCalls).toBe(2));
+    expect(await screen.findByRole("alert")).toHaveTextContent("timeRange.loadFailed");
   });
 
   // 第 6 輪審查 KB（JU regression）：背景重抓失敗保留畫面

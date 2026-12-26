@@ -158,6 +158,13 @@ describe("SubscriptionTrendChart estimate badge (ABU)", () => {
     expect(icon).not.toHaveAttribute("role");
     expect(icon).not.toHaveAttribute("aria-label");
     expect(screen.queryByRole("img", { name: "estimate" })).not.toBeInTheDocument();
+    // ACA：淺色 amber-100 疊 amber-900/40 僅約 1.9:1，鎖淺/深 token 兩組，
+    // 且不得殘留裸的舊 token（dark: 前綴不算裸 token，toHaveClass 精確比對）
+    const badge = screen.getByText("估算值（資料僅 30 天）").parentElement;
+    expect(badge).toHaveClass("bg-amber-50", "text-amber-800");
+    expect(badge).toHaveClass("dark:bg-amber-900/40", "dark:text-amber-100");
+    expect(badge).not.toHaveClass("bg-amber-900/40");
+    expect(badge).not.toHaveClass("text-amber-100");
   });
 
   it("hides the badge with full 90 days of data or a shorter range", () => {

@@ -16,6 +16,9 @@ export interface TimeRangeSelectorProps {
   onRangeChange: (range: TimeRange) => void;
   onCustomRangeChange: (range: CustomDateRange) => void;
   disabled?: boolean;
+  // ACA：載入失敗退回時遞增，傳給 DateRangePicker 清舊選取（取代 key 重掛，
+  // 重掛會遺失 ABU 的 pendingRestore 焦點還原）。
+  resetKey?: number;
 }
 
 // Keep for compatibility if used elsewhere for logic
@@ -31,6 +34,7 @@ export function TimeRangeSelector({
   onRangeChange,
   onCustomRangeChange,
   disabled = false,
+  resetKey = 0,
 }: TimeRangeSelectorProps) {
   const t = useTranslations("timeRange");
 
@@ -64,8 +68,13 @@ export function TimeRangeSelector({
               type="button"
               role="radio"
               aria-checked={currentRange === option.value}
-              onClick={() => onRangeChange(option.value as TimeRange)}
-              disabled={disabled}
+              // ACA：loading 用 aria-disabled 而非原生 disabled——被聚焦的鈕
+              // 變原生 disabled 會掉焦點到 body 且無還原；aria-disabled 保留
+              // 焦點與 tab 位置，onClick guard 擋觸發（鍵盤 Enter/Space 同走 click）。
+              aria-disabled={disabled || undefined}
+              onClick={() => {
+                if (!disabled) onRangeChange(option.value as TimeRange);
+              }}
               className={`
                 px-2 sm:px-3 py-1 sm:py-1.5 rounded-md text-xs sm:text-sm font-medium transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200
                 ${
@@ -87,6 +96,7 @@ export function TimeRangeSelector({
             onRangeSelect={onCustomRangeChange}
             disabled={disabled}
             active={currentRange === "custom"}
+            resetKey={resetKey}
           />
         </div>
       </div>

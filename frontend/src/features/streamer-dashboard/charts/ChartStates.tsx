@@ -129,12 +129,12 @@ export function ChartDataLimitedBanner({
 }: ChartDataLimitedBannerProps) {
   const t = useTranslations("streamer.charts.states");
   return (
-    <div className="bg-yellow-900/20 border border-yellow-600/50 rounded-lg p-4 mb-4">
+    <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-300 dark:border-yellow-600/50 rounded-lg p-4 mb-4">
       <div className="flex items-start gap-3">
         <span className="text-2xl">⚠️</span>
         <div className="flex-1">
-          <h3 className="font-semibold text-yellow-400">{t("comingSoon")}</h3>
-          <p className="text-sm text-gray-300 mt-1">
+          <h3 className="font-semibold text-yellow-800 dark:text-yellow-400">{t("comingSoon")}</h3>
+          <p className="text-sm text-gray-700 dark:text-gray-300 mt-1">
             {t("limitedData", { current: currentDays, min: minDays })}
           </p>
           {onSync && (
