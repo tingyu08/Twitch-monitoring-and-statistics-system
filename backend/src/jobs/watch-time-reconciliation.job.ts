@@ -70,48 +70,15 @@ function toNumber(value: bigint | number | null): number {
   return value === null ? 0 : Number(value);
 }
 
-/**
- * stored 表（lifetime/summary）逐配對比對 FLOOR(SUM(daily.watchSeconds)/60)。
- * 表名與欄名為內部常數（非外部輸入），以 Prisma.raw 帶入。
- */
-async function reconcileTable(
+interface ReconciliationCombinedRow {
+  lifetime: ReconciliationRow;
+  summary: ReconciliationRow;
+}
+
+function toTableReconciliation(
   table: "lifetime" | "summary",
-  storedTable: string,
-  storedColumn: string
-): Promise<WatchTimeTableReconciliation> {
-  const rows = await withQueryLabel(`watch-time-reconciliation:${table}`, () =>
-    prisma.$queryRaw<ReconciliationRow[]>(Prisma.sql`
-    WITH daily_totals AS (
-      SELECT "viewerId", "channelId",
-             FLOOR(SUM("watchSeconds") / 60)::integer AS expected_minutes
-      FROM viewer_channel_daily_stats
-      GROUP BY "viewerId", "channelId"
-    ),
-    compared AS (
-      SELECT s.${Prisma.raw(`"${storedColumn}"`)} - COALESCE(d.expected_minutes, 0) AS diff
-      FROM ${Prisma.raw(storedTable)} s
-      LEFT JOIN daily_totals d
-        ON d."viewerId" = s."viewerId" AND d."channelId" = s."channelId"
-    )
-    SELECT
-      COUNT(*) AS "totalPairs",
-      COUNT(*) FILTER (WHERE diff > ${RECONCILIATION_TOLERANCE_MINUTES}) AS "higherPairs",
-      COUNT(*) FILTER (WHERE diff < ${-RECONCILIATION_TOLERANCE_MINUTES}) AS "lowerPairs",
-      MAX(diff) FILTER (WHERE diff > ${RECONCILIATION_TOLERANCE_MINUTES})
-        AS "maxHigherDiffMinutes",
-      MAX(-diff) FILTER (WHERE diff < ${-RECONCILIATION_TOLERANCE_MINUTES})
-        AS "maxLowerDiffMinutes",
-      (
-        SELECT COUNT(*) FROM daily_totals d
-        WHERE NOT EXISTS (
-          SELECT 1 FROM ${Prisma.raw(storedTable)} s
-          WHERE s."viewerId" = d."viewerId" AND s."channelId" = d."channelId"
-        )
-      ) AS "missingStoredPairs"
-    FROM compared
-  `)
-  );
-  const row = rows[0];
+  row: ReconciliationRow | undefined
+): WatchTimeTableReconciliation {
   return {
     table,
     totalPairs: toNumber(row?.totalPairs ?? 0),
@@ -120,6 +87,66 @@ async function reconcileTable(
     maxHigherDiffMinutes: toNumber(row?.maxHigherDiffMinutes ?? null),
     maxLowerDiffMinutes: toNumber(row?.maxLowerDiffMinutes ?? null),
     missingStoredPairs: toNumber(row?.missingStoredPairs ?? 0),
+  };
+}
+
+/**
+ * AEK（rescore-2 #20d）：lifetime/summary 逐配對比對
+ * FLOOR(SUM(daily.watchSeconds)/60) 改單支查詢共用 daily_totals
+ * CTE（多次引用 PG 會 materialize，daily 全表只掃一次、兩表同
+ * 快照）；FULL JOIN 一次算出缺列數，省 NOT EXISTS 第二次掃描。
+ * 原三支重查詢平行跑改循序（本函式與 zero-watch 各自 withTimeout）。
+ */
+async function reconcileTables(): Promise<{
+  lifetime: WatchTimeTableReconciliation;
+  summary: WatchTimeTableReconciliation;
+}> {
+  const tol = RECONCILIATION_TOLERANCE_MINUTES;
+  const rows = await withQueryLabel("watch-time-reconciliation:tables", () =>
+    prisma.$queryRaw<ReconciliationCombinedRow[]>(Prisma.sql`
+    WITH daily_totals AS (
+      SELECT "viewerId", "channelId",
+             FLOOR(SUM("watchSeconds") / 60)::integer AS expected_minutes
+      FROM viewer_channel_daily_stats
+      GROUP BY "viewerId", "channelId"
+    ),
+    lifetime_compared AS (
+      SELECT s."viewerId" AS stored_viewer,
+             s."totalWatchTimeMinutes" - COALESCE(d.expected_minutes, 0) AS diff
+      FROM viewer_channel_lifetime_stats s
+      FULL JOIN daily_totals d
+        ON d."viewerId" = s."viewerId" AND d."channelId" = s."channelId"
+    ),
+    summary_compared AS (
+      SELECT s."viewerId" AS stored_viewer,
+             s."totalWatchMin" - COALESCE(d.expected_minutes, 0) AS diff
+      FROM viewer_channel_summary s
+      FULL JOIN daily_totals d
+        ON d."viewerId" = s."viewerId" AND d."channelId" = s."channelId"
+    )
+    SELECT
+      (SELECT json_build_object(
+        'totalPairs', COUNT(stored_viewer),
+        'higherPairs', COUNT(*) FILTER (WHERE diff > ${tol}),
+        'lowerPairs', COUNT(*) FILTER (WHERE diff < ${-tol}),
+        'maxHigherDiffMinutes', MAX(diff) FILTER (WHERE diff > ${tol}),
+        'maxLowerDiffMinutes', MAX(-diff) FILTER (WHERE diff < ${-tol}),
+        'missingStoredPairs', COUNT(*) FILTER (WHERE stored_viewer IS NULL)
+      ) FROM lifetime_compared) AS lifetime,
+      (SELECT json_build_object(
+        'totalPairs', COUNT(stored_viewer),
+        'higherPairs', COUNT(*) FILTER (WHERE diff > ${tol}),
+        'lowerPairs', COUNT(*) FILTER (WHERE diff < ${-tol}),
+        'maxHigherDiffMinutes', MAX(diff) FILTER (WHERE diff > ${tol}),
+        'maxLowerDiffMinutes', MAX(-diff) FILTER (WHERE diff < ${-tol}),
+        'missingStoredPairs', COUNT(*) FILTER (WHERE stored_viewer IS NULL)
+      ) FROM summary_compared) AS summary
+  `)
+  );
+  const row = rows[0];
+  return {
+    lifetime: toTableReconciliation("lifetime", row?.lifetime),
+    summary: toTableReconciliation("summary", row?.summary),
   };
 }
 
@@ -141,17 +168,21 @@ export class WatchTimeReconciliationJob {
       const todayUtcMidnight = new Date(
         Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
       );
-      const [lifetime, summary, zeroRows] = await withTimeout(
-        Promise.all([
-          reconcileTable("lifetime", "viewer_channel_lifetime_stats", "totalWatchTimeMinutes"),
-          reconcileTable("summary", "viewer_channel_summary", "totalWatchMin"),
-          // UM：只算「從未重算」的列。source='chat' 是 flush 建的 0 秒列；
-          // 重算過的列 source='message'，即使合法算出 0 秒（關台後才留言）
-          // 也不算漂移。另排除重算資格不符者（關閉 collectDailyWatchTime、
-          // 暫停/匿名/未同意，資格口徑同 watch-time.service），其 0 秒列
-          // 永遠不會被重算，計入會讓 hasDrift 永久為真、掩蓋佇列遺失。
-          withQueryLabel("watch-time-reconciliation:zero-rows", () =>
-            prisma.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
+      // AEK：兩支重查詢循序跑、各自 withTimeout（原三支平行搶連線池，
+      // 且單一 timeout 涵蓋總和會誤殺合法慢查詢）。
+      const { lifetime, summary } = await withTimeout(
+        reconcileTables(),
+        QUERY_TIMEOUT_MS,
+        "watch-time reconciliation table query timed out"
+      );
+      const zeroRows = await withTimeout(
+        // UM：只算「從未重算」的列。source='chat' 是 flush 建的 0 秒列；
+        // 重算過的列 source='message'，即使合法算出 0 秒（關台後才留言）
+        // 也不算漂移。另排除重算資格不符者（關閉 collectDailyWatchTime、
+        // 暫停/匿名/未同意，資格口徑同 watch-time.service），其 0 秒列
+        // 永遠不會被重算，計入會讓 hasDrift 永久為真、掩蓋佇列遺失。
+        withQueryLabel("watch-time-reconciliation:zero-rows", () =>
+          prisma.$queryRaw<Array<{ count: bigint | number }>>(Prisma.sql`
           SELECT COUNT(*) AS count
           FROM viewer_channel_daily_stats d
           JOIN viewers v ON v.id = d."viewerId"
@@ -167,10 +198,9 @@ export class WatchTimeReconciliationJob {
               WHERE c."viewerId" = v.id AND c."collectDailyWatchTime" = false
             )
         `)
-          ),
-        ]),
+        ),
         QUERY_TIMEOUT_MS,
-        "watch-time reconciliation queries timed out"
+        "watch-time reconciliation zero-watch query timed out"
       );
       const zeroWatchClosedDays = toNumber(zeroRows[0]?.count ?? 0);
       const hasDrift =

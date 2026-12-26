@@ -39,9 +39,14 @@ describe("WatchTimeReconciliationJob", () => {
   });
 
   it("無漂移時回傳彙總並記 info，不記 warn", async () => {
+    // AEK：lifetime+summary 單支合併查詢，zero-watch 循序第二支
     queryRaw
-      .mockResolvedValueOnce([tableRow()])
-      .mockResolvedValueOnce([tableRow({ totalPairs: BigInt(8), missingStoredPairs: BigInt(2) })])
+      .mockResolvedValueOnce([
+        {
+          lifetime: tableRow(),
+          summary: tableRow({ totalPairs: BigInt(8), missingStoredPairs: BigInt(2) }),
+        },
+      ])
       .mockResolvedValueOnce([{ count: BigInt(0) }]);
 
     const result = await new WatchTimeReconciliationJob().run(new Date("2026-12-25T02:40:00Z"));
@@ -55,7 +60,7 @@ describe("WatchTimeReconciliationJob", () => {
     // UM：零時數日查詢只算從未重算（source='chat'）且重算資格相符者，
     // 合法 0 秒（重算後 source='message'、關閉 collectDailyWatchTime 等）
     // 不得計入，否則 hasDrift 永久為真。
-    const zeroSql = (queryRaw.mock.calls[2][0].strings as string[]).join("?");
+    const zeroSql = (queryRaw.mock.calls[1][0].strings as string[]).join("?");
     expect(zeroSql).toContain("source = 'chat'");
     expect(zeroSql).toContain('"collectDailyWatchTime" = false');
     expect(zeroSql).toContain('"collectionPaused" = false');
@@ -64,14 +69,16 @@ describe("WatchTimeReconciliationJob", () => {
   it("偏高/偏低/零時數日存在時記 warn 彙總（含最大差異）", async () => {
     queryRaw
       .mockResolvedValueOnce([
-        tableRow({
-          higherPairs: BigInt(3),
-          maxHigherDiffMinutes: BigInt(120),
-          lowerPairs: BigInt(1),
-          maxLowerDiffMinutes: BigInt(45),
-        }),
+        {
+          lifetime: tableRow({
+            higherPairs: BigInt(3),
+            maxHigherDiffMinutes: BigInt(120),
+            lowerPairs: BigInt(1),
+            maxLowerDiffMinutes: BigInt(45),
+          }),
+          summary: tableRow({ lowerPairs: BigInt(2), maxLowerDiffMinutes: BigInt(9) }),
+        },
       ])
-      .mockResolvedValueOnce([tableRow({ lowerPairs: BigInt(2), maxLowerDiffMinutes: BigInt(9) })])
       .mockResolvedValueOnce([{ count: BigInt(4) }]);
 
     const result = await new WatchTimeReconciliationJob().run();
@@ -129,7 +136,15 @@ describe("WatchTimeReconciliationJob", () => {
     const first = job.run();
     const second = await job.run();
     expect(second).toBeNull();
-    resolvers.forEach((resolve) => resolve([tableRow()]));
+    // AEK 循序查詢：resolve 第一支後第二支才建立，逐支放行到跑完
+    let settled = false;
+    void first.then(() => {
+      settled = true;
+    });
+    while (!settled) {
+      resolvers.splice(0).forEach((resolve) => resolve([{ count: BigInt(0) }]));
+      await new Promise((resolve) => setImmediate(resolve));
+    }
     await first;
   });
 });

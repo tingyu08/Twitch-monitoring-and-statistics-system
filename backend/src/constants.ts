@@ -42,6 +42,9 @@ export const CacheTags = {
   // Viewer
   VIEWER_STATS: "viewer:stats",
   VIEWER_CHANNELS: "viewer:channels",
+  // AEK（rescore-2 #12）：全站共用直播中頻道快照，開關台/換遊戲只清此 tag，
+  // 不再清所有觀眾的追蹤清單快取。
+  LIVE_CHANNELS_SNAPSHOT: "channels:live-snapshot",
   VIEWER_BFF: "viewer:bff",
   VIEWER_MESSAGE_STATS: "viewer:message-stats",
   VIEWER_AUTH_SNAPSHOT: "viewer-auth-snapshot",

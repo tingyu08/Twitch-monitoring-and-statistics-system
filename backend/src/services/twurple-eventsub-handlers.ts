@@ -17,7 +17,8 @@ import {
 } from "../utils/stream-transition-tracker";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { runWithWriteGuard } from "../utils/job-write-guard";
-import { CacheTags, WriteGuardKeys } from "../constants";
+import { WriteGuardKeys } from "../constants";
+import { invalidateLiveChannelsSnapshot } from "./viewer-live-snapshot.service";
 import { cacheManager } from "../utils/cache-manager";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
 import { EVENTSUB_WRITES_SESSION, withDbRetry } from "./twurple-eventsub-context";
@@ -47,15 +48,16 @@ export interface StreamSessionResult {
 
 /**
  * EventSub 先寫入開台/下播時，Helix job 之後看到 DB 已
- * 一致、不會補清追蹤頻道列表快取，前端輪詢拿到舊快取會讓狀態來回跳
- * 最多約 3 分鐘。真的改變 DB 狀態後、推播前清 tag；失敗只 warn 不擋推播。
+ * 一致、不會補清直播快照，前端輪詢拿到舊快照會讓狀態來回跳。
+ * 真的改變 DB 狀態後、推播前清快照 tag（AEK：不再清所有觀眾
+ * 清單）；失敗只 warn 不擋推播。
  */
 export async function invalidateViewerChannelsCache(
   channelId?: string,
   streamerId?: string | null
 ): Promise<void> {
   try {
-    await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+    await invalidateLiveChannelsSnapshot();
     // 頻道詳細頁 BFF 快取帶 channel: tag，開台/下播
     // 也要清，否則 LIVE 徽章最長 stale 約 3.5 分鐘
     if (channelId) {

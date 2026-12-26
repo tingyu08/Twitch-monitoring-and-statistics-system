@@ -199,7 +199,8 @@ describe("updateLiveStatusFn offline restart suppression (review-r6-XM)", () => 
 
     expect(prisma.$executeRaw).toHaveBeenCalled();
     const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0]);
-    expect(tags).toContain("viewer:channels");
+    expect(tags).toContain("channels:live-snapshot");
+    expect(tags).not.toContain("viewer:channels");
     for (const id of ids) {
       expect(tags).toContain(`channel:${id}`);
       expect(emittedFor("stream.offline", id)).toHaveLength(0);

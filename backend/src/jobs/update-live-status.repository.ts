@@ -2,12 +2,13 @@ import { Prisma } from "@prisma/client";
 
 import { WriteGuardKeys } from "../constants";
 import { prisma } from "../db/prisma";
+import { isInfrastructureError } from "../utils/db-errors";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { logger } from "../utils/logger";
 import { memoryMonitor } from "../utils/memory-monitor";
 import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
-import { CHANNEL_QUERY_BATCH_SIZE } from "./update-live-status-config";
+import { BASE_API_BATCH_SIZE, CHANNEL_QUERY_BATCH_SIZE } from "./update-live-status-config";
 import type {
   ChangedChannelUpdate,
   LiveChannelUpdate,
@@ -151,27 +152,20 @@ export async function updateChannelsWithChanges(
   const succeededTwitchIds = new Set<string>();
 
   const combinedUpdates = mergeChannelUpdates(changedUpdates, liveUpdates);
-  const TX_BATCH_SIZE = combinedUpdates.length > 800 ? 10 : combinedUpdates.length > 300 ? 12 : 15;
 
-  for (let i = 0; i < combinedUpdates.length; i += TX_BATCH_SIZE) {
-    // 記憶體保護：如果記憶體過高，中止剩餘更新
-    if (memoryMonitor.isOverLimit()) {
-      memorySkippedCount = combinedUpdates.length - i;
-      logger.warn("Jobs", `記憶體超限，跳過剩餘 ${memorySkippedCount} 個頻道的 DB 更新`);
-      break;
+  // AEK（rescore-2 #20b）：原每批 15 筆 + 批間 sleep 150ms，一個
+  // API 批（≤100 頻道）要 7 句 UPDATE + 近 1 秒空等。改整批一句
+  // VALUES UPDATE、不 sleep；失敗時非基礎設施錯誤二分重試隔離
+  // 毒丸列（同心跳 flush 先例），其餘頻道照常寫入並推播，不因
+  // 一列壞資料整批每輪寫不進去。基礎設施錯誤（含 lock_timeout）
+  // 不二分，整批計失敗、下一輪重偵測。
+  const writeBatch = async (batch: MergedChannelUpdate[]): Promise<void> => {
+    if (batch.length === 0) {
+      return;
     }
-
-    const batch = combinedUpdates.slice(i, i + TX_BATCH_SIZE);
-    const batchIndex = Math.floor(i / TX_BATCH_SIZE) + 1;
-    const totalBatches = Math.ceil(combinedUpdates.length / TX_BATCH_SIZE);
-
     try {
       await runWithWriteGuard(WriteGuardKeys.LIVE_STATUS_BATCH_UPDATE, () =>
         retryDatabaseOperation(async () => {
-          if (batch.length === 0) {
-            return;
-          }
-
           const values = batch.map((update) => {
             const isLiveValue = typeof update.isLive === "boolean" ? update.isLive : null;
 
@@ -195,19 +189,30 @@ export async function updateChannelsWithChanges(
         succeededTwitchIds.add(update.twitchId);
       }
     } catch (error) {
+      if (batch.length > 1 && !isInfrastructureError(error)) {
+        const mid = Math.floor(batch.length / 2);
+        await writeBatch(batch.slice(0, mid));
+        await writeBatch(batch.slice(mid));
+        return;
+      }
       failCount += batch.length;
       lastError = error;
       logger.error(
         "Jobs",
-        `批次更新失敗 (${batchIndex}/${totalBatches}):`,
+        `頻道狀態更新失敗（${batch.length} 筆）:`,
         error instanceof Error ? error.message : String(error)
       );
     }
+  };
 
-    // 批次之間短暫延遲
-    if (i + TX_BATCH_SIZE < combinedUpdates.length) {
-      await new Promise((resolve) => setTimeout(resolve, 150));
+  for (let i = 0; i < combinedUpdates.length; i += BASE_API_BATCH_SIZE) {
+    // 記憶體保護：如果記憶體過高，中止剩餘更新
+    if (memoryMonitor.isOverLimit()) {
+      memorySkippedCount = combinedUpdates.length - i;
+      logger.warn("Jobs", `記憶體超限，跳過剩餘 ${memorySkippedCount} 個頻道的 DB 更新`);
+      break;
     }
+    await writeBatch(combinedUpdates.slice(i, i + BASE_API_BATCH_SIZE));
   }
 
   // 更新未變化但需要更新檢查時間的頻道

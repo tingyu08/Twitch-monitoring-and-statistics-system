@@ -18,6 +18,7 @@ jest.mock("../../db/prisma", () => ({
   prisma: {
     streamer: { findMany: jest.fn() },
     channel: { findMany: jest.fn() },
+    systemSetting: { findUnique: jest.fn(), upsert: jest.fn(), deleteMany: jest.fn() },
   },
 }));
 
@@ -114,6 +115,9 @@ describe("syncVideosJob", () => {
     // Default: empty results so handler exits quickly
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    ((prisma as any).systemSetting.findUnique as jest.Mock).mockResolvedValue(null);
+    ((prisma as any).systemSetting.upsert as jest.Mock).mockResolvedValue({});
+    ((prisma as any).systemSetting.deleteMany as jest.Mock).mockResolvedValue({ count: 1 });
     (twurpleVideoService.syncVideos as jest.Mock).mockResolvedValue(undefined);
     (twurpleVideoService.syncClips as jest.Mock).mockResolvedValue(undefined);
     (twurpleVideoService.syncViewerVideos as jest.Mock).mockResolvedValue(undefined);
@@ -406,6 +410,55 @@ describe("syncVideosJob", () => {
     await run();
 
     expect(logger.warn).toHaveBeenCalledWith("Jobs", expect.stringContaining("已達超時上限"));
+  });
+  // AEK（rescore-2 #20c）：續跑 checkpoint
+  describe("checkpoint resume (AEK)", () => {
+    const systemSetting = () => (prisma as any).systemSetting;
+
+    it("resumes streamer phase from saved cursor and clears it on completion", async () => {
+      systemSetting().findUnique.mockImplementation(async ({ where }: any) =>
+        where.key === "sync_videos_streamer_cursor" ? { value: "s50" } : null
+      );
+      (prisma.streamer.findMany as jest.Mock).mockResolvedValueOnce([makeStreamer("s51")]);
+
+      await run();
+
+      expect(prisma.streamer.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ id: { gt: "s50" } }),
+        })
+      );
+      expect(twurpleVideoService.syncVideos).toHaveBeenCalledWith("twitch-s51", "s51");
+      // 完整跑完清 cursor，下輪從頭
+      expect(systemSetting().deleteMany).toHaveBeenCalledWith({
+        where: { key: "sync_videos_streamer_cursor" },
+      });
+    });
+
+    it("wraps to the beginning in the same run when resume cursor is past the end", async () => {
+      systemSetting().findUnique.mockImplementation(async ({ where }: any) =>
+        where.key === "sync_videos_streamer_cursor" ? { value: "zzz" } : null
+      );
+      (prisma.streamer.findMany as jest.Mock)
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([makeStreamer("s1")]);
+
+      await run();
+
+      expect(prisma.streamer.findMany).toHaveBeenCalledTimes(2);
+      expect(twurpleVideoService.syncVideos).toHaveBeenCalledWith("twitch-s1", "s1");
+    });
+
+    it("checkpoint read failure runs from the beginning and does not write that key", async () => {
+      systemSetting().findUnique.mockRejectedValue(new Error("db down"));
+      (prisma.streamer.findMany as jest.Mock).mockResolvedValueOnce([makeStreamer("s1")]);
+
+      await run();
+
+      expect(twurpleVideoService.syncVideos).toHaveBeenCalledWith("twitch-s1", "s1");
+      expect(systemSetting().upsert).not.toHaveBeenCalled();
+      expect(systemSetting().deleteMany).not.toHaveBeenCalled();
+    });
   });
 });
 

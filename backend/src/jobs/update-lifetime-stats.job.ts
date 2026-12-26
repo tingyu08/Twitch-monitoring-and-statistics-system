@@ -345,70 +345,78 @@ async function processTargets(
   totalHint?: number,
   stopCheck: () => boolean = state.shouldStop
 ): Promise<{ failedCount: number; truncated: boolean }> {
-  const targetArray = Array.from(targetSet);
   let failedCount = 0;
   let truncated = false;
-  if (targetArray.length === 0) {
+  if (targetSet.size === 0) {
     return { failedCount, truncated };
   }
 
-  for (let i = 0; i < targetArray.length; i += BATCH_SIZE) {
-    if (stopCheck()) {
-      state.timedOut = true;
-      truncated = true;
-      logger.warn(
-        "CronJob",
-        `Lifetime Stats 更新達到執行時間上限，已處理 ${state.processed}/${totalHint ?? state.processed + (targetArray.length - i)}`
-      );
-      break;
+  // AEK（rescore-2 #20a）：原每批 50 配對 allSettled 屏障 + 批間
+  // sleep 200ms，慢配對讓其餘並行槽空等；且 stale 目標依
+  // updatedAt 排序、相鄰常為同一觀眾，5 條並行互等同一把
+  // per-viewer advisory lock。改同觀眾循序、跨觀眾經 limit 並行
+  // 串流（無屏障、無 sleep）；每配對交易與失敗計數語意不變，
+  // processed 含失敗、不含逾時跳過者。
+  const targetsByViewer = new Map<string, string[]>();
+  for (const target of targetSet) {
+    const viewerId = target.split("|")[0];
+    const group = targetsByViewer.get(viewerId);
+    if (group) {
+      group.push(target);
+    } else {
+      targetsByViewer.set(viewerId, [target]);
     }
+  }
 
-    const batch = targetArray.slice(i, i + BATCH_SIZE);
+  const processViewerGroup = async (targets: string[]): Promise<void> => {
+    for (const target of targets) {
+      if (stopCheck()) {
+        state.timedOut = true;
+        truncated = true;
+        return;
+      }
+      const [viewerId, channelId] = target.split("|");
+      try {
+        const aggregate = () =>
+          lifetimeStatsAggregator.aggregateStats(viewerId, channelId, {
+            preventDecreases: !state.fullUpdate,
+          });
+        // YG：全量長跑中一次暫時性交易逾時不該讓整輪重來（重算
+        // 冪等，可安全重試）；增量隔天會再選中，不加重試負擔。
+        await (state.fullUpdate ? retryDatabaseOperation(aggregate) : aggregate());
+        state.affectedChannels.add(channelId);
+        state.affectedViewers.add(viewerId);
+      } catch (error) {
+        // 第 4 輪審查 AA：一個配對失敗不要中止整個 job，記錄即可。
+        failedCount += 1;
+        state.pairFailed += 1;
+        state.lastError = error;
+      }
+      state.processed += 1;
+      if (state.processed % 100 === 0) {
+        logger.info(
+          "CronJob",
+          `已處理 ${state.processed}${totalHint ? `/${totalHint}` : ""} 組配對...`
+        );
+      }
+    }
+  };
 
-    // 第 4 輪審查 AA：allSettled——一個配對失敗不要中止整個 job
-    // （目標含 stale 配對後變多，影響範圍更大），記錄失敗筆數即可。
-    const results = await Promise.allSettled(
-      batch.map((target) =>
-        limit(async () => {
-          const [viewerId, channelId] = target.split("|");
-          const aggregate = () =>
-            lifetimeStatsAggregator.aggregateStats(viewerId, channelId, {
-              preventDecreases: !state.fullUpdate,
-            });
-          // YG：全量長跑中一次暫時性交易逾時不該讓整輪重來（重算
-          // 冪等，可安全重試）；增量隔天會再選中，不加重試負擔。
-          await (state.fullUpdate ? retryDatabaseOperation(aggregate) : aggregate());
-          state.affectedChannels.add(channelId);
-          state.affectedViewers.add(viewerId);
-        })
-      )
+  await Promise.all(
+    Array.from(targetsByViewer.values()).map((targets) => limit(() => processViewerGroup(targets)))
+  );
+
+  if (truncated) {
+    logger.warn(
+      "CronJob",
+      `Lifetime Stats 更新達到執行時間上限，已處理 ${state.processed}/${totalHint ?? targetSet.size}`
     );
-    const batchFailed = results.filter((r) => r.status === "rejected").length;
-    failedCount += batchFailed;
-    state.pairFailed += batchFailed;
-    const firstRejected = results.find((r) => r.status === "rejected");
-    if (firstRejected?.status === "rejected") {
-      state.lastError = firstRejected.reason;
-    }
-    if (batchFailed > 0) {
-      logger.warn(
-        "CronJob",
-        `Lifetime Stats 本批 ${batchFailed}/${batch.length} 組配對更新失敗，繼續處理其餘配對`
-      );
-    }
-
-    state.processed += batch.length;
-    if (state.processed % 100 === 0 || i + BATCH_SIZE >= targetArray.length) {
-      logger.info(
-        "CronJob",
-        `已處理 ${state.processed}${totalHint ? `/${totalHint}` : ""} 組配對...`
-      );
-    }
-
-    // P0 Fix: 批次間延遲，讓系統喘息
-    if (i + BATCH_SIZE < targetArray.length) {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
+  }
+  if (failedCount > 0) {
+    logger.warn(
+      "CronJob",
+      `Lifetime Stats 本階段 ${failedCount}/${targetSet.size} 組配對更新失敗，繼續處理其餘配對`
+    );
   }
   return { failedCount, truncated };
 }

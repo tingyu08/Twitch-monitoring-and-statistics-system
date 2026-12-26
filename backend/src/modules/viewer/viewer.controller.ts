@@ -1,7 +1,12 @@
 import { sendError } from "../../utils/error-response";
 import type { Response } from "express";
 import { readEnv } from "../../config/env-schema";
-import { recordConsent, getChannelStats, getFollowedChannels } from "./viewer.service";
+import {
+  recordConsent,
+  getChannelStats,
+  getFollowedChannels,
+  MAX_FOLLOWED_CHANNELS_RETURNED,
+} from "./viewer.service";
 import type { AuthRequest } from "../auth/auth.middleware";
 import { logger } from "../../utils/logger";
 import { cacheManager, CacheTTL, getAdaptiveTTL } from "../../utils/cache-manager";
@@ -170,6 +175,10 @@ export class ViewerController {
     try {
       // 獲取用戶追蹤的頻道 (真實資料)
       const channels = await getFollowedChannels(req.user.viewerId);
+      // AEK：截斷標示（恰好達上限也會設，屬可接受誤報；JSON 合約不變）
+      if (channels.length >= MAX_FOLLOWED_CHANNELS_RETURNED) {
+        res.setHeader("X-Truncated", "true");
+      }
       return res.json(channels);
     } catch (err) {
       logger.error("ViewerAPI", "取得觀眾頻道列表失敗", err);

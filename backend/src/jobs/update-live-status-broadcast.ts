@@ -1,5 +1,9 @@
-import { CacheTags } from "../constants";
+import { invalidateLiveChannelsSnapshot } from "../services/viewer-live-snapshot.service";
 import { webSocketGateway } from "../services/websocket.gateway";
+import {
+  CACHE_INVALIDATION_CONCURRENCY,
+  mapBoundedParallelSettled,
+} from "../utils/bounded-parallel";
 import { cacheManager } from "../utils/cache-manager";
 import { logger } from "../utils/logger";
 import {
@@ -28,10 +32,20 @@ export async function invalidateCachesForBatchTransitions(
     return false;
   }
   try {
-    await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
-    // 轉換頻道的詳細頁 BFF 快取（channel: tag）一併清
-    for (const update of transitions) {
-      await cacheManager.invalidateTag(`channel:${update.channelId}`);
+    // AEK（rescore-2 #12）：只清全站直播快照，不再清所有觀眾清單；
+    // 轉換頻道的詳細頁 BFF 快取（channel: tag）有限並行一併清，
+    // 任一失敗回 false 保留 dirty 讓整輪尾再試。
+    await invalidateLiveChannelsSnapshot();
+    const channelInvalidations = await mapBoundedParallelSettled(
+      transitions,
+      CACHE_INVALIDATION_CONCURRENCY,
+      (update) => cacheManager.invalidateTag(`channel:${update.channelId}`)
+    );
+    const failure = channelInvalidations.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected"
+    );
+    if (failure) {
+      throw failure.reason;
     }
     return true;
   } catch (error) {
@@ -54,7 +68,7 @@ export async function invalidateFollowedChannelsListIfDirty(
   }
   state.followedChannelsListDirty = false;
   try {
-    await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS);
+    await invalidateLiveChannelsSnapshot();
   } catch (error) {
     logger.warn("Jobs", "失效追蹤頻道列表快取失敗", error);
   }

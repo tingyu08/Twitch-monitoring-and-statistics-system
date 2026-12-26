@@ -150,6 +150,69 @@ interface SyncVideosRunState {
   viewerChannelsSkipped: number;
   lastError: unknown;
   isTimedOut: () => boolean;
+  /** AEK：實況主階段預算截止（總時限 60%），避免追蹤頻道階段整輪零進度 */
+  streamerPhaseDeadlineMs: number;
+  checkpointWriteWarned: boolean;
+}
+
+/**
+ * AEK（rescore-2 #20c）：續跑 checkpoint。原 cursor 只在記憶體，
+ * 90 分逾時後下一輪（6 小時後）從頭掃，尾段可能永遠輪不到。
+ * 兩階段各一個 systemSetting key（共用 JSON 時讀取失敗後寫入會
+ * 覆蓋另一階段 cursor）；存「最後處理完的 id」而非整頁最後一筆
+ * （中途逾時最多重做一批，upsert 冪等）；階段完整跑完才清
+ * （明確完成旗標，逾時不算跑完）；讀取失敗本輪不寫該 key、
+ * 從頭跑（現行行為）。記憶體跳過的批次 cursor 照樣推進，
+ * 否則會卡死在同一批。
+ */
+export const SYNC_VIDEOS_STREAMER_CURSOR_KEY = "sync_videos_streamer_cursor";
+export const SYNC_VIDEOS_FOLLOWED_CURSOR_KEY = "sync_videos_followed_cursor";
+const STREAMER_PHASE_BUDGET_RATIO = 0.6;
+
+interface PhaseCheckpoint {
+  resumeCursorId: string | undefined;
+  writable: boolean;
+}
+
+async function readPhaseCheckpoint(key: string): Promise<PhaseCheckpoint> {
+  try {
+    const setting = await prisma.systemSetting.findUnique({
+      where: { key },
+      select: { value: true },
+    });
+    return { resumeCursorId: setting?.value || undefined, writable: true };
+  } catch (error) {
+    logger.warn("Jobs", `Sync Videos checkpoint 讀取失敗（${key}），本輪從頭同步且不寫入`, error);
+    return { resumeCursorId: undefined, writable: false };
+  }
+}
+
+async function writePhaseCheckpoint(
+  state: SyncVideosRunState,
+  key: string,
+  checkpoint: PhaseCheckpoint,
+  lastCompletedId: string | undefined,
+  completed: boolean
+): Promise<void> {
+  if (!checkpoint.writable) {
+    return;
+  }
+  try {
+    if (completed || !lastCompletedId) {
+      await prisma.systemSetting.deleteMany({ where: { key } });
+    } else {
+      await prisma.systemSetting.upsert({
+        where: { key },
+        create: { key, value: lastCompletedId },
+        update: { value: lastCompletedId },
+      });
+    }
+  } catch (error) {
+    if (!state.checkpointWriteWarned) {
+      state.checkpointWriteWarned = true;
+      logger.warn("Jobs", `Sync Videos checkpoint 寫入失敗（${key}），下輪可能重掃`, error);
+    }
+  }
 }
 
 async function syncOneStreamer(streamer: StreamerSyncTarget, state: SyncVideosRunState) {
@@ -183,24 +246,38 @@ async function syncOneStreamer(streamer: StreamerSyncTarget, state: SyncVideosRu
 }
 
 async function syncStreamerPhase(state: SyncVideosRunState): Promise<void> {
-  let streamerCursorId: string | undefined;
+  const checkpoint = await readPhaseCheckpoint(SYNC_VIDEOS_STREAMER_CURSOR_KEY);
+  let streamerCursorId = checkpoint.resumeCursorId;
+  let lastCompletedId = checkpoint.resumeCursorId;
   let streamerBatchNum = 0;
+  let completed = false;
+  let wrapped = false;
+  const phaseTimedOut = (): boolean =>
+    state.isTimedOut() || Date.now() >= state.streamerPhaseDeadlineMs;
 
   while (true) {
-    if (state.isTimedOut()) {
-      logger.warn("Jobs", "Sync Videos Job 已達超時上限，提前結束");
+    if (phaseTimedOut()) {
+      logger.warn("Jobs", "Sync Videos 實況主階段已達時間預算，提前結束（下輪續跑）");
       break;
     }
 
     const streamerChunk = await loadStreamerBatch(streamerCursorId);
     if (streamerChunk.length === 0) {
+      // 續跑 cursor 之後已無資料（或該段實況主已刪除）：同輪繞回
+      // 開頭，不白等 6 小時；已繞過或本來就從頭則為完整跑完。
+      if (streamerCursorId && !wrapped) {
+        wrapped = true;
+        streamerCursorId = undefined;
+        continue;
+      }
+      completed = true;
       break;
     }
 
-    streamerCursorId = streamerChunk[streamerChunk.length - 1]?.id;
-
+    let interrupted = false;
     for (let i = 0; i < streamerChunk.length; i += BATCH_SIZE) {
-      if (state.isTimedOut()) {
+      if (phaseTimedOut()) {
+        interrupted = true;
         break;
       }
 
@@ -210,18 +287,32 @@ async function syncStreamerPhase(state: SyncVideosRunState): Promise<void> {
 
       if (await shouldSkipBatch(MAX_MEMORY_MB, "實況主同步")) {
         state.totalSkipped += batch.length;
+        lastCompletedId = batch[batch.length - 1]?.id ?? lastCompletedId;
         continue;
       }
 
       for (const streamer of batch) {
-        if (state.isTimedOut()) {
+        if (phaseTimedOut()) {
+          interrupted = true;
           break;
         }
         if (!streamer.twitchUserId) {
           state.totalSkipped++;
+          lastCompletedId = streamer.id;
           continue;
         }
         await syncOneStreamer(streamer, state);
+        lastCompletedId = streamer.id;
+      }
+      await writePhaseCheckpoint(
+        state,
+        SYNC_VIDEOS_STREAMER_CURSOR_KEY,
+        checkpoint,
+        lastCompletedId,
+        false
+      );
+      if (interrupted) {
+        break;
       }
 
       if (i + BATCH_SIZE < streamerChunk.length) {
@@ -231,11 +322,25 @@ async function syncStreamerPhase(state: SyncVideosRunState): Promise<void> {
         // 下一批開頭的 shouldSkipBatch 只在 heap 超過門檻時才觸發 GC。
       }
     }
+    if (interrupted) {
+      break;
+    }
 
+    streamerCursorId = streamerChunk[streamerChunk.length - 1]?.id;
     if (streamerChunk.length < ENTITY_QUERY_BATCH_SIZE) {
+      // 最後一頁不滿且未被逾時打斷才算完整跑完（Claude 辯論陷阱 2）
+      completed = true;
       break;
     }
   }
+
+  await writePhaseCheckpoint(
+    state,
+    SYNC_VIDEOS_STREAMER_CURSOR_KEY,
+    checkpoint,
+    lastCompletedId,
+    completed
+  );
 }
 
 async function syncOneFollowedChannel(
@@ -270,42 +375,74 @@ async function syncOneFollowedChannel(
 async function syncFollowedChannelPhase(state: SyncVideosRunState): Promise<void> {
   logger.info("Jobs", "開始同步觀眾追蹤名單影片和剪輯...");
 
-  let followedChannelCursorId: string | undefined;
+  const checkpoint = await readPhaseCheckpoint(SYNC_VIDEOS_FOLLOWED_CURSOR_KEY);
+  let followedChannelCursorId = checkpoint.resumeCursorId;
+  let lastCompletedId = checkpoint.resumeCursorId;
   let followedBatchNum = 0;
+  let completed = false;
+  let wrapped = false;
 
   while (true) {
     if (state.isTimedOut()) {
-      logger.warn("Jobs", "Sync Videos Job 已達超時上限，提前結束觀眾內容同步");
+      logger.warn("Jobs", "Sync Videos Job 已達超時上限，提前結束觀眾內容同步（下輪續跑）");
       break;
     }
 
     const batch = await loadFollowedChannelBatch(followedChannelCursorId);
     if (batch.length === 0) {
+      if (followedChannelCursorId && !wrapped) {
+        wrapped = true;
+        followedChannelCursorId = undefined;
+        continue;
+      }
+      completed = true;
       break;
     }
 
     followedBatchNum += 1;
-    followedChannelCursorId = batch[batch.length - 1]?.id;
-
     logger.info("Jobs", `[觀眾內容] 處理第 ${followedBatchNum} 批 (${batch.length} 個 Channel)...`);
 
     if (await shouldSkipBatch(MAX_MEMORY_MB, "觀眾內容同步")) {
-      // VU（ERR-2）：跳過也要計數，整輪全跳過不可顯示完成/成功
+      // VU（ERR-2）：跳過也要計數，整輪全跳過不可顯示完成/成功；
+      // AEK：跳過仍推進 checkpoint，避免卡死同一批。
       state.viewerChannelsSkipped += batch.length;
+      lastCompletedId = batch[batch.length - 1]?.id ?? lastCompletedId;
+      followedChannelCursorId = lastCompletedId;
+      await writePhaseCheckpoint(
+        state,
+        SYNC_VIDEOS_FOLLOWED_CURSOR_KEY,
+        checkpoint,
+        lastCompletedId,
+        false
+      );
       if (batch.length < BATCH_SIZE) {
+        completed = true;
         break;
       }
       continue;
     }
 
+    let interrupted = false;
     for (const channel of batch) {
       if (state.isTimedOut()) {
+        interrupted = true;
         break;
       }
-      if (!channel.twitchChannelId) {
-        continue;
+      if (channel.twitchChannelId) {
+        await syncOneFollowedChannel(channel, state);
       }
-      await syncOneFollowedChannel(channel, state);
+      lastCompletedId = channel.id;
+    }
+    followedChannelCursorId = lastCompletedId;
+    await writePhaseCheckpoint(
+      state,
+      SYNC_VIDEOS_FOLLOWED_CURSOR_KEY,
+      checkpoint,
+      lastCompletedId,
+      false
+    );
+    if (interrupted) {
+      break;
     }
 
     if (batch.length === BATCH_SIZE) {
@@ -315,9 +452,18 @@ async function syncFollowedChannelPhase(state: SyncVideosRunState): Promise<void
     }
 
     if (batch.length < BATCH_SIZE) {
+      completed = true;
       break;
     }
   }
+
+  await writePhaseCheckpoint(
+    state,
+    SYNC_VIDEOS_FOLLOWED_CURSOR_KEY,
+    checkpoint,
+    lastCompletedId,
+    completed
+  );
 }
 
 async function runSyncVideosJob(): Promise<void> {
@@ -354,6 +500,8 @@ async function runSyncVideosJob(): Promise<void> {
     viewerChannelsSkipped: 0,
     lastError: undefined,
     isTimedOut: () => timeoutTriggered,
+    streamerPhaseDeadlineMs: startTime + JOB_TIMEOUT_MS * STREAMER_PHASE_BUDGET_RATIO,
+    checkpointWriteWarned: false,
   };
   const timeoutHandle = setTimeout(() => {
     timeoutTriggered = true;

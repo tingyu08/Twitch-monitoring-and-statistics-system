@@ -326,8 +326,8 @@ export async function updateLiveStatusFn() {
     }
 
     // 以前只在「live 頻道 metadata 變動（含 viewerCount）」時每批清一次，
-    // 下播反而不清。改為開播/下播/標題/遊戲變動才清，整輪只清一次。channels_list
-    // 沒有 per-channel tag（一個列表含數百頻道，逐頻道打 tag 成本更高），只能清 VIEWER_CHANNELS。
+    // 下播反而不清。改為開播/下播/標題/遊戲變動才清，整輪只清一次。
+    // AEK：清的是全站直播快照 tag，清單本體快取不受影響。
     stage = "清追蹤列表快取";
     await invalidateFollowedChannelsListIfDirty(state);
 

@@ -80,7 +80,12 @@ jest.mock("../../utils/job-circuit-breaker", () => ({
 }));
 
 jest.mock("../../constants", () => ({
-  CacheTags: { CHANNEL: "channel", VIEWER: "viewer", VIEWER_CHANNELS: "viewer:channels" },
+  CacheTags: {
+    CHANNEL: "channel",
+    VIEWER: "viewer",
+    VIEWER_CHANNELS: "viewer:channels",
+    LIVE_CHANNELS_SNAPSHOT: "channels:live-snapshot",
+  },
   WriteGuardKeys: {
     LIVE_STATUS: "live-status",
     LIVE_STATUS_CHECK_TIME: "update-live-status:check-time-only",
@@ -482,9 +487,10 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
 
     await updateLiveStatusFn();
 
-    // JC：viewer:channels 一次 + 轉換頻道的 channel: tag
+    // JC/AEK：直播快照 tag 一次 + 轉換頻道的 channel: tag，不清 viewer:channels
     const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0]);
-    expect(tags.filter((t) => t === "viewer:channels")).toHaveLength(1);
+    expect(tags.filter((t) => t === "channels:live-snapshot")).toHaveLength(1);
+    expect(tags).not.toContain("viewer:channels");
     expect(tags).toContain("channel:a");
   });
 
@@ -503,7 +509,8 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
     await updateLiveStatusFn();
 
     const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0]);
-    expect(tags.filter((t) => t === "viewer:channels")).toHaveLength(1);
+    expect(tags.filter((t) => t === "channels:live-snapshot")).toHaveLength(1);
+    expect(tags).not.toContain("viewer:channels");
   });
 
   // 第 6 輪審查 FF：開關台轉換要在推播前清快取，不是整輪結束才清
@@ -535,9 +542,9 @@ describe("updateLiveStatusFn channels_list invalidation (review-r6-BL)", () => {
     await updateLiveStatusFn();
 
     expect(logger.warn).toHaveBeenCalledWith("Jobs", "失效追蹤頻道列表快取失敗", expect.any(Error));
-    // 第 6 輪審查 XB：批次失效失敗保留 dirty，整輪尾再清一次 viewer:channels
+    // 第 6 輪審查 XB：批次失效失敗保留 dirty，整輪尾再清一次直播快照
     const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0]);
-    expect(tags.filter((t) => t === "viewer:channels")).toHaveLength(2);
+    expect(tags.filter((t) => t === "channels:live-snapshot")).toHaveLength(2);
     expect(logger.error).not.toHaveBeenCalledWith(
       "Jobs",
       expect.stringContaining("直播狀態更新任務執行失敗"),
@@ -1361,7 +1368,7 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
 
       const tags = (cacheManager.invalidateTag as jest.Mock).mock.calls.map((c) => c[0] as string);
       return {
-        viewerInvalidations: tags.filter((t) => t === "viewer:channels").length,
+        viewerInvalidations: tags.filter((t) => t === "channels:live-snapshot").length,
         tags,
       };
     }
@@ -1414,10 +1421,10 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
       return { pageError, tags };
     }
 
-    it("遊戲變動設 dirty 後第 2 頁失敗：catch 仍清 viewer:channels 恰一次", async () => {
+    it("遊戲變動設 dirty 後第 2 頁失敗：catch 仍清直播快照恰一次", async () => {
       const { pageError, tags } = await runPage2Failure("xe-page2-game", "game");
 
-      expect(tags).toEqual(["viewer:channels"]);
+      expect(tags).toEqual(["channels:live-snapshot"]);
       expect(jobEntry("update-live-status")?.lastOutcome).toBe("partial");
       expect(jobEntry("update-live-status")?.lastSucceeded).toBe(500);
       expect(jobEntry("update-live-status")?.lastFailed).toBe(1);
@@ -1429,7 +1436,7 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
     it("下播轉換已於批次清 dirty 後第 2 頁失敗：catch 不再清第二次", async () => {
       const { tags } = await runPage2Failure("xe-page2-off", "transition");
 
-      expect(tags).toEqual(["viewer:channels", "channel:xe-page2-off-000"]);
+      expect(tags).toEqual(["channels:live-snapshot", "channel:xe-page2-off-000"]);
       expect(jobEntry("update-live-status")?.lastOutcome).toBe("partial");
       expect(jobEntry("update-live-status")?.lastError?.code).toBe("PAGE2_DOWN");
     });
@@ -1439,7 +1446,7 @@ describe("updateLiveStatusFn pagination/budget/dirty/outer-catch (review-r6-XB)"
 
       const { pageError, tags } = await runPage2Failure("xe-page2-redis", "game");
 
-      expect(tags).toEqual(["viewer:channels"]);
+      expect(tags).toEqual(["channels:live-snapshot"]);
       expect(logger.warn).toHaveBeenCalledWith(
         "Jobs",
         "失效追蹤頻道列表快取失敗",

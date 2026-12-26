@@ -1,6 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { logger } from "../utils/logger";
 import { webSocketGateway } from "./websocket.gateway";
+import {
+  CACHE_INVALIDATION_CONCURRENCY,
+  mapBoundedParallelSettled,
+} from "../utils/bounded-parallel";
 import { cacheManager } from "../utils/cache-manager";
 import { lockViewerWrites } from "../utils/viewer-write-lock";
 import { MessageType } from "../types/db-values";
@@ -593,8 +597,24 @@ export async function runPostCommitEffects(
       }
     }
 
-    for (const viewerId of affectedViewerIds) {
-      await cacheManager.invalidateTag(`viewer:${viewerId}`);
+    // AEK（rescore-2 #14）：逐一 await 拉長 flush 且首個失敗害其餘
+    // 觀眾不失效；改有限並行 allSettled 全部嘗試，失敗只計數 log
+    // 不往外拋（資料已 commit，維持不重排語意）。Set 已去重，
+    // 不會重複失效同一觀眾。
+    const invalidations = await mapBoundedParallelSettled(
+      Array.from(affectedViewerIds),
+      CACHE_INVALIDATION_CONCURRENCY,
+      (viewerId) => cacheManager.invalidateTag(`viewer:${viewerId}`)
+    );
+    const failures = invalidations.filter(
+      (result): result is PromiseRejectedResult => result.status === "rejected"
+    );
+    if (failures.length > 0) {
+      logger.warn(
+        "ViewerMessage",
+        `批次寫入後快取失效失敗 ${failures.length}/${invalidations.length} 位觀眾（資料已落地，靠 TTL 兜底）`,
+        failures[0].reason
+      );
     }
   } catch (sideEffectError) {
     logger.error(

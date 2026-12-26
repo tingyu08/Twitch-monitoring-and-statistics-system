@@ -53,7 +53,11 @@ jest.mock("../../config/session-write-authority", () => ({
 
 jest.mock("../../constants", () => ({
   WriteGuardKeys: { STREAM_SESSION_END: "end", STREAM_SESSION_CREATE: "create" },
-  CacheTags: { REVENUE_BITS_AGG: "revenue:bits-agg", VIEWER_CHANNELS: "viewer:channels" },
+  CacheTags: {
+    REVENUE_BITS_AGG: "revenue:bits-agg",
+    VIEWER_CHANNELS: "viewer:channels",
+    LIVE_CHANNELS_SNAPSHOT: "channels:live-snapshot",
+  },
 }));
 
 jest.mock("../../utils/cache-manager", () => ({
@@ -332,14 +336,15 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
     expect(streamOfflineLastEmittedAt.has("c1")).toBe(false);
   });
 
-  // 第 6 輪審查 FF：DB 真的改變狀態就清追蹤列表快取，含防抖/停用靜默路徑
+  // 第 6 輪審查 FF/AEK：DB 真的改變狀態就清直播快照（不清清單本體），含防抖/停用靜默路徑
   it("invalidates viewer channels cache on online and offline writes (FF)", async () => {
     db.streamSession.findFirst.mockResolvedValue(null);
     db.streamSession.create.mockImplementation((args: unknown) => args);
 
     await service.handleStreamOnline("t1", { displayName: "Demo", startedAt: new Date() });
 
-    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channels:live-snapshot");
+    expect(cacheManager.invalidateTag).not.toHaveBeenCalledWith("viewer:channels");
     // 清快取在推播之前
     expect((cacheManager.invalidateTag as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
       (webSocketGateway.broadcastStreamStatus as jest.Mock).mock.invocationCallOrder[0]
@@ -355,7 +360,8 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
 
     await service.handleStreamOffline("t1");
 
-    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channels:live-snapshot");
+    expect(cacheManager.invalidateTag).not.toHaveBeenCalledWith("viewer:channels");
   });
 
   it("still invalidates when offline is debounced or unmonitored, but not when nothing changed (FF)", async () => {
@@ -368,13 +374,15 @@ describe("TwurpleEventSubService handleStreamOffline shared transition record (r
       endedAt: null,
     });
     await service.handleStreamOffline("t1");
-    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channels:live-snapshot");
+    expect(cacheManager.invalidateTag).not.toHaveBeenCalledWith("viewer:channels");
 
     // 停用頻道靜默寫入仍要清
     (cacheManager.invalidateTag as jest.Mock).mockClear();
     db.channel.findUnique.mockResolvedValue({ id: "c1", channelName: "demo", isMonitored: false });
     await service.handleStreamOffline("t1");
-    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:channels");
+    expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channels:live-snapshot");
+    expect(cacheManager.invalidateTag).not.toHaveBeenCalledWith("viewer:channels");
 
     // 沒有 open session、DB 沒變：不清
     (cacheManager.invalidateTag as jest.Mock).mockClear();

@@ -4,6 +4,10 @@
  */
 
 import { createHash } from "crypto";
+import {
+  CACHE_INVALIDATION_CONCURRENCY,
+  mapBoundedParallelSettled,
+} from "../../utils/bounded-parallel";
 import { cacheManager } from "../../utils/cache-manager";
 import { errorCodeOf, isDataError, isInfrastructureError } from "../../utils/db-errors";
 import { logger } from "../../utils/logger";
@@ -200,13 +204,18 @@ async function flushHeartbeatBufferOnce(): Promise<PendingHeartbeat[]> {
     const written = await flushEntries(entries);
 
     const affectedViewerIds = Array.from(new Set(written.map((heartbeat) => heartbeat.viewerId)));
-    // 有限並行失效（每批 8），避免逐一 await 拉長 flush、buffer 累積
-    for (let i = 0; i < affectedViewerIds.length; i += 8) {
-      await Promise.all(
-        affectedViewerIds
-          .slice(i, i + 8)
-          .map((viewerId) => cacheManager.invalidateTag(`viewer:${viewerId}`))
-      );
+    // 有限並行失效，避免逐一 await 拉長 flush、buffer 累積；
+    // 任一失敗仍重拋進下方重排/二分路徑（AEK 抽共用 helper，語意不變）
+    const invalidations = await mapBoundedParallelSettled(
+      affectedViewerIds,
+      CACHE_INVALIDATION_CONCURRENCY,
+      (viewerId) => cacheManager.invalidateTag(`viewer:${viewerId}`)
+    );
+    const firstFailure = invalidations.find(
+      (result): result is PromiseRejectedResult => result.status === "rejected"
+    );
+    if (firstFailure) {
+      throw firstFailure.reason;
     }
 
     heartbeatFlushFailureCount = 0;

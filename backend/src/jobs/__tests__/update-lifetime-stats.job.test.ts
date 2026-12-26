@@ -1261,13 +1261,14 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(50);
+      // AEK：逐配對檢查時限，第一組就推過預算，其餘跳過（原批次屏障跑滿 50）
+      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(1);
       expect(upsert()).toHaveBeenCalledTimes(1);
       expect(logger.warn).toHaveBeenCalledWith(
         "CronJob",
         expect.stringContaining("部分完成（超時中止）")
       );
-      expectPartialIncomplete(50);
+      expectPartialIncomplete(1);
     });
 
     // 檢查點推進必須早於結尾 log（advanceCheckpoint 在 recordJobRun/結尾
@@ -1309,12 +1310,12 @@ describe("update-lifetime-stats.job", () => {
         expect(idx).toBeGreaterThan(-1);
         return idx;
       };
-      const processIdx = warnIndex("Lifetime Stats 更新達到執行時間上限，已處理 50/51");
+      const processIdx = warnIndex("Lifetime Stats 更新達到執行時間上限，已處理 1/51");
       const checkpointIdx = warnIndex("檢查點不推進");
       const partialIdx = warnIndex("部分完成（超時中止）");
       expect(processIdx).toBeLessThan(checkpointIdx);
       expect(checkpointIdx).toBeLessThan(partialIdx);
-      expectPartialIncomplete(50);
+      expectPartialIncomplete(1);
     });
 
     // backfill 收集/處理逾時原因互相掩護（既有 40% 測試兩者同時觸發）：
@@ -1351,7 +1352,7 @@ describe("update-lifetime-stats.job", () => {
 
       await run(false);
 
-      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(50);
+      expect(lifetimeStatsAggregator.aggregateStats).toHaveBeenCalledTimes(1);
       expect(upsert()).not.toHaveBeenCalled();
       expect(logger.warn).toHaveBeenCalledWith(
         "CronJob",

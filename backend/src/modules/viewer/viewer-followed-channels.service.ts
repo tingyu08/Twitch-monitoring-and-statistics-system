@@ -9,17 +9,29 @@ import {
   fetchSummaryRows,
 } from "./viewer-summary-read.repository";
 import { scheduleSummaryStatsSync } from "./viewer-summary-refresh.service";
+import { applyLiveSnapshot } from "../../services/viewer-live-snapshot.service";
 import type { FollowedChannel, ViewerChannelSummaryRow } from "./viewer.types";
 
 /**
+ * AEK（rescore-2 #12）：清單回傳上限。Twitch 追蹤上限 2000，另加
+ * 觀看歷史餘裕取 3000；前端搜尋/分頁靠整份清單，不做分頁合約
+ * 變更，超限截斷（live 優先排序後）並由 controller 標 X-Truncated。
+ */
+export const MAX_FOLLOWED_CHANNELS_RETURNED = 3000;
+
+/**
  * 獲取觀看者追蹤的所有頻道 (合併自 Twitch Follows 和 觀看歷史)
+ *
+ * AEK：每人快取只存靜態/統計欄位（直播欄位為填入當下值，僅作
+ * 快照查詢失敗時兜底）；回傳前疊加全站直播快照再排序，開關台
+ * 只清快照 tag、不再清所有觀眾清單。
  */
 export async function getFollowedChannels(viewerId: string): Promise<FollowedChannel[]> {
   const cacheKey = `viewer:${viewerId}:channels_list`;
 
   // P1 Fix: 使用後端快取 + 物化摘要表避免昂貴查詢
   const ttl = getAdaptiveTTL(CacheTTL.MEDIUM, cacheManager);
-  return cacheManager.getOrSetWithTags(
+  const cached = await cacheManager.getOrSetWithTags(
     cacheKey,
     async () => {
       const startTime = Date.now();
@@ -33,7 +45,6 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
           // update-live-status job 每分鐘維護，fetchSummaryRows 已 COALESCE(c.*, vcs.*)，
           // 新鮮度上限為 job 週期 + 本快取 TTL，與先前（快取命中時同樣不校正）一致。
           const mapped = mapSummaryRowsToFollowedChannels(summaryRows);
-          const sorted = sortFollowedChannels(mapped);
 
           // 背景同步 summary 表的 messageCount/totalWatchMin，避免 LEFT JOIN 失效時顯示舊值
           void scheduleSummaryStatsSync(viewerId);
@@ -41,9 +52,9 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
           const totalTime = Date.now() - startTime;
           logger.debug(
             "ViewerService",
-            `getFollowedChannels 已由摘要表回應，耗時 ${totalTime}ms（共 ${sorted.length} 個頻道）`
+            `getFollowedChannels 已由摘要表回應，耗時 ${totalTime}ms（共 ${mapped.length} 個頻道）`
           );
-          return sorted;
+          return mapped;
         }
 
         const snapshotAt = new Date();
@@ -52,13 +63,12 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
         // 寫入失敗仍回傳即時計算結果（錯誤已在 persistSummaryRows 記 warn）。
         await persistSummaryRows(viewerId, computed, snapshotAt).catch((): void => undefined);
 
-        const sorted = sortFollowedChannels(computed);
         const totalTime = Date.now() - startTime;
         logger.debug(
           "ViewerService",
-          `getFollowedChannels 已重建摘要，耗時 ${totalTime}ms（共 ${sorted.length} 個頻道）`
+          `getFollowedChannels 已重建摘要，耗時 ${totalTime}ms（共 ${computed.length} 個頻道）`
         );
-        return sorted;
+        return computed;
       } catch (error) {
         logger.error("ViewerService", "取得追蹤頻道列表失敗", error);
         throw error;
@@ -67,6 +77,17 @@ export async function getFollowedChannels(viewerId: string): Promise<FollowedCha
     ttl, // 適應性 TTL（根據記憶體壓力從 30 秒到 3 分鐘）
     [`viewer:${viewerId}`, CacheTags.VIEWER_CHANNELS]
   );
+
+  const overlaid = await applyLiveSnapshot(cached);
+  const sorted = sortFollowedChannels(overlaid);
+  if (sorted.length > MAX_FOLLOWED_CHANNELS_RETURNED) {
+    logger.warn(
+      "ViewerService",
+      `追蹤清單超過回傳上限，截斷 ${sorted.length} -> ${MAX_FOLLOWED_CHANNELS_RETURNED}（viewer=${hashLogId(viewerId)}）`
+    );
+    return sorted.slice(0, MAX_FOLLOWED_CHANNELS_RETURNED);
+  }
+  return sorted;
 }
 
 function compareFollowedThenName(a: FollowedChannel, b: FollowedChannel): number {

@@ -1074,12 +1074,13 @@ describe("ViewerMessageRepository flush batch emits", () => {
       },
     ]);
 
-    // 第 2 輪審查 M6：資料已落地，commit 後的 invalidate 失敗不觸發重排。
+    // 第 2 輪審查 M6/AEK：資料已落地，commit 後的 invalidate 失敗
+    // 不觸發重排；AEK 改 allSettled 計數 warn，不再走外層 error。
     expect(ok).toBe(true);
     expect((repo as any).retryBuffer).toHaveLength(0);
-    expect(logger.error).toHaveBeenCalledWith(
+    expect(logger.warn).toHaveBeenCalledWith(
       "ViewerMessage",
-      "批次寫入 commit 後副作用失敗（資料已落地，不重排）",
+      expect.stringContaining("快取失效失敗 1/1 位觀眾"),
       expect.any(Error)
     );
   });

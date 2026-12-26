@@ -75,7 +75,12 @@ jest.mock("../../utils/job-circuit-breaker", () => ({
 }));
 
 jest.mock("../../constants", () => ({
-  CacheTags: { CHANNEL: "channel", VIEWER: "viewer", VIEWER_CHANNELS: "viewer:channels" },
+  CacheTags: {
+    CHANNEL: "channel",
+    VIEWER: "viewer",
+    VIEWER_CHANNELS: "viewer:channels",
+    LIVE_CHANNELS_SNAPSHOT: "channels:live-snapshot",
+  },
   WriteGuardKeys: {
     LIVE_STATUS: "live-status",
     LIVE_STATUS_CHECK_TIME: "update-live-status:check-time-only",
@@ -212,7 +217,7 @@ describe("updateLiveStatusFn stuck-run protection (YR)", () => {
 
     jest.useFakeTimers();
     // 101 個 live 頻道 -> API 批次 100+1；viewerCount 全變動走寫入，
-    // 第一批 TX 子批次（15/批共 7 次）成功、第二批的寫入卡住，
+    // AEK 起整批一句 UPDATE：第一批成功、第二批的寫入卡住，
     // 確保看門狗觸發時已有成功寫入（殺 succeeded 用 processed 推算的變異）
     const rows = Array.from({ length: 101 }, (_, i) => channelRow(i + 1));
     (prisma.channel.groupBy as jest.Mock).mockResolvedValue([
@@ -232,7 +237,7 @@ describe("updateLiveStatusFn stuck-run protection (YR)", () => {
     let executeRawCalls = 0;
     (prisma.$executeRaw as jest.Mock).mockImplementation(() => {
       executeRawCalls++;
-      if (executeRawCalls === 8) {
+      if (executeRawCalls === 2) {
         return new Promise<number>((res) => {
           release = res;
         });
@@ -242,10 +247,10 @@ describe("updateLiveStatusFn stuck-run protection (YR)", () => {
 
     const pending = updateLiveStatusFn();
     try {
-      for (let i = 0; i < 50 && executeRawCalls < 8; i++) {
+      for (let i = 0; i < 50 && executeRawCalls < 2; i++) {
         await jest.advanceTimersByTimeAsync(1000);
       }
-      expect(executeRawCalls).toBe(8);
+      expect(executeRawCalls).toBe(2);
 
       jest.advanceTimersByTime(150 * 1000);
       expect(jobEntry("update-live-status")?.lastOutcome).toBe("failure");

@@ -18,7 +18,11 @@ import { PrivacyAuditAction } from "../../types/db-values";
 import { invalidateViewerAuthSnapshot } from "../../services/viewer-auth-snapshot.service";
 
 export { getChannelStats } from "./viewer-channel-stats.service";
-export { getFollowedChannels, warmViewerChannelsCache } from "./viewer-followed-channels.service";
+export {
+  getFollowedChannels,
+  warmViewerChannelsCache,
+  MAX_FOLLOWED_CHANNELS_RETURNED,
+} from "./viewer-followed-channels.service";
 export {
   refreshViewerChannelSummaryForChannels,
   refreshViewerChannelSummaryForViewer,
