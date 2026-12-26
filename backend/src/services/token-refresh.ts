@@ -27,6 +27,10 @@
  * - ACC：同 tokenId+參數密文並行呼叫合併為 single-flight（見
  *   refreshAndPersistToken 註解），共享結果/錯誤，flight 120 秒
  *   上限到期全員收 TimeoutError。
+ * - ACG：參數舊世代且列上已換新 pair、access 新鮮時直接回列上
+ *   access 不再刷（遲到舊密文/一舊一新並行）；送出收 invalid 時
+ *   重讀列，世代已換新且 access 新鮮同樣回列上 access、期間被
+ *   REVOKED 改拋 TokenRevokedError，重讀失敗往外拋不吞成 invalid。
  */
 import { prisma } from "../db/prisma";
 import { TwitchOAuthClient } from "../utils/twitch-oauth.client";
@@ -65,14 +69,39 @@ export function isRefreshTokenInvalidError(error: unknown): boolean {
  * flight 會吸住所有後來同 key 呼叫直到重啟。到期全員收
  * TimeoutError（四呼叫端皆不標 INVALID：settings 暫時失敗、
  * validate/recover 中止整批、chat 保留排重試），entry 清除；
- * 被放棄的 run 晚到 commit 仍寫回 ACTIVE 新 pair、無害。
+ * 被放棄的 run 晚到 commit 仍寫回 ACTIVE 新 pair、無害。ACG
+ * invalid 重讀再加 LONG，理論最壞 30+61.2+30 略超 120（invalid
+ * 須先收到 400/401，OAuth 重試通常未跑滿；真撞到就是全員
+ * TimeoutError 暫時失敗、重讀被放棄只是唯讀，無害）。
+ *
+ * ACG 世代預檢＋invalid 重讀（ACC 交接殘餘兩項）：不同 key 兩
+ * flight 經 AAR 改用列上值仍可能同時送同一支 refresh，輪替模式
+ * 輸家收 invalid 誤回一次；flight 結束後遲到的舊密文呼叫也會
+ * 再輪替一次。修法不用 TTL 結果快取（Claude 辯論否決：沿用
+ * 模式重刷無害、輪替模式由預檢覆蓋，且快取要在記憶體留明文
+ * access）：查列後參數明文與列上不同世代、列 ACTIVE 且 access
+ * 新鮮（剩 >60 秒）就直接回列上 access——同世代不可回（正是
+ * 剛被 401 的那顆），不同世代代表呼叫端 pair 已被別路徑換掉、
+ * 列上 access 不是被拒的那顆；status 非 ACTIVE（如 recover 的
+ * INVALID 需 persist 翻回）與 access 過期/到期未知照刷。送出
+ * 收 invalid 時重讀列一次（LONG、失敗往外拋不吞成 invalid，
+ * recover 不標記、吞掉會掩蓋 DB 故障）：世代已換新且 access
+ * 新鮮回列上 access（救贏家不經本函式的 Twurple/他實例路徑，
+ * 以及預檢時 access 已過期的雙 flight 輸家），期間被 REVOKED
+ * 改拋 TokenRevokedError，其餘原樣拋 invalid。不用新世代重試
+ * 刷新（世代剛變 access 必然新鮮、known 集合會與送出值脫節）。
+ * 預檢/重讀命中即證明列上 refresh 明文換過＝輪替直接證據，
+ * 記 info 只帶 tokenId、不記 refreshReused（沒送出無從比對）。
  *
  * 殘餘：Twurple RefreshingAuthProvider 路徑（chat addUserForToken、
  * helix follow-sync、revenue onRefresh）不經此函式不合併，靠
- * AAR/ABS 守衛；不同 key 仍可能經 AAR 改用列上值同時送同一支
- * refresh（DB 終態正確、可能誤回一次 reauth）；flight 結束後才
- * 到的舊密文呼叫會再刷一次（不可直接回列上 access，可能正是
- * 剛被 401 的那顆）；多實例部署不防。
+ * AAR/ABS 守衛；輸家 invalid 早於贏家 persist 時重讀世代未變，
+ * 參數正是送出值的輸家 known 集合與列上相同、mark 會 applied
+ * 短暫標 INVALID 並誤回一次（贏家 persist 後翻回 ACTIVE，DB
+ * 終態正確；不延遲重讀，真正失效的每顆都多等不值得）；chat
+ * 參數永遠是重讀的列上當下值、同世代不預檢，auth failure 後
+ * 即使 access 新鮮也會再輪替一次；沿用模式明文永遠相同、預檢
+ * 不命中，兩項殘餘在該模式只是多打一次請求；多實例部署不防。
  */
 const REFRESH_FLIGHT_TIMEOUT_MS = 120_000;
 const refreshFlights = new Map<string, Promise<{ accessToken: string; expiresIn: number }>>();
@@ -108,6 +137,72 @@ export async function refreshAndPersistToken(
   return flight;
 }
 
+/** ACG：列上 access 剩餘壽命門檻（重送上限 10 秒、expiresAt 最多
+ *  因回應延遲高估約 20 秒，60 秒足夠；expiresIn 無呼叫端依賴）。 */
+const ROW_ACCESS_FRESH_MARGIN_MS = 60_000;
+
+interface RowTokenSnapshot {
+  status: string;
+  refreshToken: string | null;
+  accessToken?: string | null;
+  expiresAt?: Date | null;
+}
+
+/**
+ * ACG：列上 pair 已是別的世代且 access 新鮮時回列上 access，
+ * 否則 null（照刷/原樣拋錯）。世代認明文（reencrypt 只換密文
+ * 不算換世代）；解密失敗回 null 不拋錯，維持 AAR 行為。
+ */
+function freshRowAccess(
+  row: RowTokenSnapshot,
+  otherRefreshPlain: string
+): { accessToken: string; expiresIn: number } | null {
+  if (
+    row.status !== TokenStatus.ACTIVE ||
+    !row.refreshToken ||
+    !row.accessToken ||
+    !row.expiresAt
+  ) {
+    return null;
+  }
+  const remainingMs = row.expiresAt.getTime() - Date.now();
+  if (remainingMs <= ROW_ACCESS_FRESH_MARGIN_MS) {
+    return null;
+  }
+  try {
+    if (decryptToken(row.refreshToken) === otherRefreshPlain) {
+      return null;
+    }
+    return {
+      accessToken: decryptToken(row.accessToken),
+      expiresIn: Math.floor(remainingMs / 1000),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ACG 世代預檢：參數與列上密文相同＝同世代直接跳過（不解密
+ * 參數）；密文不同才解密參數比明文，參數解不開不預檢照刷
+ * 列上值（AAR 原行為本來就不解密參數）。
+ */
+function supersededRowAccess(
+  row: RowTokenSnapshot,
+  encryptedRefreshToken: string
+): { accessToken: string; expiresIn: number } | null {
+  if (!row.refreshToken || row.refreshToken === encryptedRefreshToken) {
+    return null;
+  }
+  let callerRefreshPlain: string;
+  try {
+    callerRefreshPlain = decryptToken(encryptedRefreshToken);
+  } catch {
+    return null;
+  }
+  return freshRowAccess(row, callerRefreshPlain);
+}
+
 async function runRefreshAndPersistToken(
   tokenId: string,
   encryptedRefreshToken: string
@@ -122,7 +217,14 @@ async function runRefreshAndPersistToken(
   const row = await withTimeout(
     prisma.twitchToken.findUnique({
       where: { id: tokenId },
-      select: { streamerId: true, viewerId: true, status: true, refreshToken: true },
+      select: {
+        streamerId: true,
+        viewerId: true,
+        status: true,
+        refreshToken: true,
+        accessToken: true,
+        expiresAt: true,
+      },
     }),
     API_TIMEOUT_MS.LONG,
     "refreshAndPersistToken owner lookup timed out"
@@ -130,11 +232,51 @@ async function runRefreshAndPersistToken(
   if (row?.status === TokenStatus.REVOKED) {
     throw new TokenRevokedError();
   }
+  const supersededHit = row ? supersededRowAccess(row, encryptedRefreshToken) : null;
+  if (supersededHit) {
+    logger.info(
+      "Token Refresh",
+      `Token ${tokenId} caller generation superseded, returning fresh row access (ACG)`
+    );
+    return supersededHit;
+  }
   const owner: TokenOwnerRef | null = row
     ? { streamerId: row.streamerId, viewerId: row.viewerId }
     : null;
   const refreshToken = decryptToken(row?.refreshToken ?? encryptedRefreshToken);
-  const newTokenData = await twitchClient.refreshAccessToken(refreshToken);
+  let newTokenData: Awaited<ReturnType<TwitchOAuthClient["refreshAccessToken"]>>;
+  try {
+    newTokenData = await twitchClient.refreshAccessToken(refreshToken);
+  } catch (refreshError) {
+    if (!(refreshError instanceof RefreshTokenInvalidError)) {
+      throw refreshError;
+    }
+    // ACG invalid 重讀：世代已換新且 access 新鮮回列上 access，
+    // 不誤回 reauth；期間被 REVOKED 改拋型別化錯誤。重讀失敗
+    // （含 LONG 逾時）往外拋不吞成 invalid——recover 不標記，
+    // 吞掉會掩蓋 DB 故障繼續整批（Claude 辯論必改）；死掉的
+    // refresh 下次仍回 400，往外拋安全。
+    const reread = await withTimeout(
+      prisma.twitchToken.findUnique({
+        where: { id: tokenId },
+        select: { status: true, refreshToken: true, accessToken: true, expiresAt: true },
+      }),
+      API_TIMEOUT_MS.LONG,
+      "refreshAndPersistToken invalid re-read timed out"
+    );
+    if (reread?.status === TokenStatus.REVOKED) {
+      throw new TokenRevokedError();
+    }
+    const hit = reread ? freshRowAccess(reread, refreshToken) : null;
+    if (hit) {
+      logger.info(
+        "Token Refresh",
+        `Token ${tokenId} refresh invalid but generation superseded, returning fresh row access (ACG)`
+      );
+      return hit;
+    }
+    throw refreshError;
+  }
 
   const outcome = await persistRefreshedToken(
     tokenId,
