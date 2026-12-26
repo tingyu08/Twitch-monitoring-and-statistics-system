@@ -18,7 +18,7 @@ describe("job-status", () => {
   it("reports expected jobs as unknown before first run", () => {
     const snapshot = getJobStatusSnapshot();
     const names = snapshot.map((j) => j.jobName);
-    // WV/ZF/ZL：15 個主要 job 全接上（含 summary-refresh 佇列與 persist 記帳），expected 清單精確鎖定
+    // WV/ZF/ZL：16 個主要 job 全接上（含 summary-refresh 佇列與 persist 記帳），expected 清單精確鎖定
     expect(names).toEqual([
       "aggregate-daily-messages",
       "auto-join-live-channels",
@@ -29,6 +29,7 @@ describe("job-status", () => {
       "summary-refresh",
       "summary-refresh-persist",
       "sync-subscriptions",
+      "sync-subscriptions-worker",
       "sync-user-follows",
       "sync-videos",
       "update-lifetime-stats",

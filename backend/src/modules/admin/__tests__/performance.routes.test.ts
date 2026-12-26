@@ -185,11 +185,27 @@ describe("performance.routes", () => {
       expect(performanceLogger.warn).toHaveBeenCalled();
     });
 
-    it("returns 500 when queue status throws", async () => {
+    // AES（#65）：Redis 斷線只降級佇列欄位，其餘統計照回不整支 500
+    it("degrades queue field instead of 500 when queue status throws (AES)", async () => {
       (revenueSyncQueue.getStatus as jest.Mock).mockRejectedValue(new Error("queue error"));
       const res = await request(app).get("/api/admin/performance/stats");
-      expect(res.status).toBe(500);
-      expect(res.body.success).toBe(false);
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.queues.revenueSync).toBeNull();
+      expect(res.body.data.queues.dataExport).not.toBeNull();
+      expect(res.body.data.unavailable).toEqual(["revenueSync"]);
+      expect(res.body.data.alerts).toContain("Revenue queue stats unavailable");
+      expect(res.body.data.api).toBeDefined();
+      expect(res.body.data.memory).toBeDefined();
+    });
+
+    it("returns 200 with both queues unavailable when Redis is down (AES)", async () => {
+      (revenueSyncQueue.getStatus as jest.Mock).mockRejectedValue(new Error("redis down"));
+      (dataExportQueue.getStatus as jest.Mock).mockRejectedValue(new Error("redis down"));
+      const res = await request(app).get("/api/admin/performance/stats");
+      expect(res.status).toBe(200);
+      expect(res.body.data.queues).toEqual({ revenueSync: null, dataExport: null });
+      expect(res.body.data.unavailable).toEqual(["revenueSync", "dataExport"]);
     });
 
     it("returns 500 when getStats throws synchronously", async () => {

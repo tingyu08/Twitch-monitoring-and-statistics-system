@@ -141,6 +141,7 @@
     "watchHours": "Watch Hours",
     "messageCount": "Messages",
     "summary": "Watch Statistics Summary",
+    "sectionUnavailable": "This section failed to load. Please refresh later.",
     "chatAnalysis": "Chat Interaction Analysis",
     "watchTrend": "Watch Hours Trend",
     "allData": "All Data",

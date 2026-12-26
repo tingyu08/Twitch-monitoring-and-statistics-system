@@ -141,6 +141,7 @@
     "watchHours": "觀看時數",
     "messageCount": "留言數",
     "summary": "觀看統計摘要",
+    "sectionUnavailable": "此區塊資料載入失敗，請稍後重新整理。",
     "chatAnalysis": "聊天互動分析",
     "watchTrend": "觀看時數趨勢",
     "allData": "全部資料",

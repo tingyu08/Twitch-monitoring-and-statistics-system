@@ -4120,6 +4120,7 @@ export interface components {
             messageStats: components["schemas"]["ViewerMessageStatsResponse"] | null;
             gameStats: components["schemas"]["GameStats"][] | null;
             viewerTrends: components["schemas"]["ViewerTrendPoint"][] | null;
+            partialFailures?: ("messageStats" | "gameStats" | "viewerTrends")[];
         };
         LifetimeBadge: {
             id: string;

@@ -704,6 +704,7 @@ describe("ViewerController", () => {
         messageStats: expect.any(Object),
         gameStats: expect.any(Array),
         viewerTrends: expect.any(Array),
+        partialFailures: [],
       });
     });
 
@@ -836,6 +837,8 @@ describe("ViewerController", () => {
         messageStats: null,
         gameStats: expect.any(Array),
         viewerTrends: expect.any(Array),
+        // AES（#66）：部分失敗明確標示，前端顯示提示不消失
+        partialFailures: ["messageStats"],
       });
       const options = mockedCacheManager.getOrSetWithTags.mock.calls[0][4] as {
         shouldCache: (value: unknown) => boolean;

@@ -81,6 +81,7 @@ describe("sync-subscriptions resilience", () => {
     __resetSyncSubscriptionsRetryForTesting();
     (shouldSkipForCircuitBreaker as jest.Mock).mockReturnValue(false);
     (prisma.streamer.findMany as jest.Mock).mockResolvedValue([]);
+    (revenueService.syncSubscriptionSnapshot as jest.Mock).mockResolvedValue(undefined);
   });
 
   it("skips run when circuit breaker is active", async () => {
@@ -284,5 +285,52 @@ describe("sync-subscriptions resilience", () => {
       new Error("cache exploded")
     );
     await expect(queueProcessor({ streamerId: "s-err" })).rejects.toThrow("cache exploded");
+  });
+
+  // AES（#68）：worker 實際成敗記 sync-subscriptions-worker，
+  // producer 入列成功不代表快照成功
+  it("records worker partial while retry pending, failure on final attempt (AES)", async () => {
+    (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
+      new Error("twitch down")
+    );
+    await expect(
+      queueProcessor({ streamerId: "s-worker" }, { isFinalAttempt: false })
+    ).rejects.toThrow("twitch down");
+    expect(jobEntry("sync-subscriptions-worker")?.lastOutcome).toBe("partial");
+    expect(jobEntry("sync-subscriptions-worker")?.lastFailed).toBe(0);
+
+    await expect(
+      queueProcessor({ streamerId: "s-worker" }, { isFinalAttempt: true })
+    ).rejects.toThrow("twitch down");
+    expect(jobEntry("sync-subscriptions-worker")?.lastOutcome).toBe("failure");
+    expect(jobEntry("sync-subscriptions-worker")?.lastFailed).toBe(1);
+    // producer 名稱未被 worker 覆寫
+    expect(jobEntry("sync-subscriptions")?.lastOutcome).toBe("unknown");
+  });
+
+  it("records non-retryable worker errors as notFound without degrading (AES)", async () => {
+    (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValue(
+      Object.assign(new Error("not affiliate"), { retryable: false })
+    );
+    await expect(
+      queueProcessor({ streamerId: "s-viewer" }, { isFinalAttempt: true })
+    ).rejects.toThrow("not affiliate");
+    expect(jobEntry("sync-subscriptions-worker")?.lastOutcome).toBe("success");
+    expect(jobEntry("sync-subscriptions-worker")?.lastNotFound).toBe(1);
+    expect(jobEntry("sync-subscriptions-worker")?.lastFailed).toBe(0);
+  });
+
+  it("records worker success and does not downgrade after success (AES)", async () => {
+    await queueProcessor({ streamerId: "s-ok" }, { isFinalAttempt: false });
+    expect(jobEntry("sync-subscriptions-worker")?.lastOutcome).toBe("success");
+    expect(jobEntry("sync-subscriptions-worker")?.lastSucceeded).toBe(1);
+    (revenueService.syncSubscriptionSnapshot as jest.Mock).mockRejectedValueOnce(
+      new Error("later fail")
+    );
+    await expect(queueProcessor({ streamerId: "s-ok" }, { isFinalAttempt: true })).rejects.toThrow(
+      "later fail"
+    );
+    expect(jobEntry("sync-subscriptions-worker")?.lastOutcome).toBe("success");
+    expect(jobEntry("sync-subscriptions-worker")?.lastFailed).toBe(0);
   });
 });

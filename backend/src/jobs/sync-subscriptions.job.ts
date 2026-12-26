@@ -10,6 +10,8 @@ import { logger } from "../utils/logger";
 import { awaitCronJitter } from "../utils/cron-task";
 import { hashLogId } from "../utils/log-hash";
 import { revenueSyncQueue, type RevenueSyncJobData } from "../utils/revenue-sync-queue";
+import type { QueueAttemptInfo } from "../utils/queue-adapter";
+import { isNonRetryableError } from "../utils/non-retryable-error";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { withTimeout } from "../utils/timeout.utils";
 import {
@@ -33,11 +35,53 @@ const PER_STREAMER_TIMEOUT_MS = 60 * 1000;
 const CACHE_PREWARM_TIMEOUT_MS = 60 * 1000;
 const CACHE_PREWARM_TIMEOUT_MESSAGE = "REVENUE_CACHE_PREWARM_TIMEOUT";
 
+// AES（rescore-2 #68）：producer 的 success 只代表入列，worker 實際
+// 成敗另記 sync-subscriptions-worker（不可寫回 producer 名稱：每名
+// 只留最後一筆，單人失敗會蓋掉整輪入列結果）。以 UTC 日彙總每位
+// 實況主最新狀態：成功=succeeded、不可重試（非 Affiliate/無 token
+// 等，觀眾帳號亦會入列）=notFound 不降級、可重試未到最後一次=
+// incomplete 立刻 partial、最後一次仍失敗=failed。重啟後 Map 清空
+// （殘餘）；consecutiveUnsuccessfulRuns 按筆累加非按輪。
+type WorkerOutcome = "succeeded" | "notFound" | "pending" | "failed";
+const workerOutcomes = new Map<string, WorkerOutcome>();
+let workerOutcomeDate = "";
+
+function recordWorkerOutcome(streamerId: string, outcome: WorkerOutcome, error?: unknown): void {
+  const today = new Date().toISOString().slice(0, 10);
+  if (today !== workerOutcomeDate) {
+    workerOutcomeDate = today;
+    workerOutcomes.clear();
+  }
+  // 當天已成功者不再被後續重試/重複入列降級
+  if (workerOutcomes.get(streamerId) === "succeeded" && outcome !== "succeeded") return;
+  workerOutcomes.set(streamerId, outcome);
+  let succeeded = 0;
+  let failed = 0;
+  let notFound = 0;
+  let pending = 0;
+  for (const value of workerOutcomes.values()) {
+    if (value === "succeeded") succeeded++;
+    else if (value === "failed") failed++;
+    else if (value === "notFound") notFound++;
+    else pending++;
+  }
+  recordJobRun("sync-subscriptions-worker", {
+    succeeded,
+    failed,
+    notFound,
+    incomplete: pending > 0,
+    error,
+  });
+}
+
 /**
  * revenue-sync 佇列處理器。註冊集中在 workers.ts 的 startWorkers()，
  * import 本模組不啟動 worker。
  */
-export async function processRevenueSyncJob(data: RevenueSyncJobData): Promise<void> {
+export async function processRevenueSyncJob(
+  data: RevenueSyncJobData,
+  attempt: QueueAttemptInfo = { isFinalAttempt: false }
+): Promise<void> {
   const { streamerId } = data;
 
   // VW（QUA-7）：統一 withTimeout，訊息維持 Timeout after 60s（測試斷言）
@@ -49,14 +93,25 @@ export async function processRevenueSyncJob(data: RevenueSyncJobData): Promise<v
       `Timeout after ${PER_STREAMER_TIMEOUT_MS / 1000}s`
     );
   } catch (error) {
+    // AES（#68）：同步段失敗如實記 worker 狀態；可重試者靠佇列
+    // 指數退避當天補跑（attempts 12，約 17 小時窗）
+    recordWorkerOutcome(
+      streamerId,
+      isNonRetryableError(error) ? "notFound" : attempt.isFinalAttempt ? "failed" : "pending",
+      error
+    );
     // 逾時不取消背景同步，完成寫入後補清快取，
     // 否則期間重新填入的舊 subs/overview 留到 TTL 到期
     void syncPromise.then(
-      () => cacheManager.deleteRevenueCache(streamerId),
+      () => {
+        recordWorkerOutcome(streamerId, "succeeded");
+        return cacheManager.deleteRevenueCache(streamerId);
+      },
       () => {}
     );
     throw error;
   }
+  recordWorkerOutcome(streamerId, "succeeded");
 
   // cron sync 後先清舊快取再 prewarm，否則使用者看到
   // 的是 sync 前的舊數字直到 TTL 到期。ZF：整段序列包總逾時，
@@ -111,6 +166,8 @@ let retryScheduled = false;
 /** 測試用：重置補跑排程狀態 */
 export function __resetSyncSubscriptionsRetryForTesting(): void {
   retryScheduled = false;
+  workerOutcomes.clear();
+  workerOutcomeDate = "";
 }
 
 // 補跑排程共用。入列失敗、讀 DB 失敗、熔斷器跳過

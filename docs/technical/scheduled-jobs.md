@@ -42,7 +42,7 @@ production 的 `startAllJobs` 在程序啟動約 60 秒後才跑
 | `channel-stats-sync.job.ts` | `35 * * * *`（每小時） | `CHANNEL_STATS_CRON` | 從 Twitch API 同步頻道統計 |
 | `sync-user-follows.job.ts` | `50 * * * *`（每小時） | `SYNC_FOLLOWS_CRON` | 同步使用者追蹤名單 |
 | `sync-videos.job.ts` | `0 0 */6 * * *`（每 6 小時） | 無（寫死） | VOD 與剪輯同步 |
-| `sync-subscriptions.job.ts` | `20 0 * * *`（每日） | `SYNC_SUBSCRIPTIONS_CRON` | 訂閱快照同步 |
+| `sync-subscriptions.job.ts` | `20 0 * * *`（每日） | `SYNC_SUBSCRIPTIONS_CRON` | 訂閱快照同步（入列後 worker 以 attempts 12、30s 指數退避約 17 小時窗當天補跑；實際成敗記 job-status `sync-subscriptions-worker`，producer 只代表入列） |
 | `data-retention.job.ts` | `0 3 * * *`（每日） | `DATA_RETENTION_CRON_EXPRESSION` | 分級保留政策與過期刪除 |
 | `cleanup-extension-heartbeat-dedup.job.ts` | `20 5 * * *`（每日） | `CLEANUP_HEARTBEAT_DEDUP_CRON` | 清理 heartbeat dedup 舊資料（保留天數下限 2 天） |
 | `watch-time-reconciliation.job.ts` | `40 10 * * *` Asia/Taipei（每日） | `WATCH_TIME_RECONCILIATION_CRON` | 觀看時數唯讀對帳（只 log 不改資料） |

@@ -93,8 +93,17 @@ export function ChannelViewerTrendsSection({
   channelId: string | undefined;
   dialogs: StreamDialogs;
 }) {
+  const t = useTranslations();
   return (
     <>
+      {/* AES（#66）：null=查詢失敗顯示提示；[]=圖表自有空狀態。 */}
+      {!viewerTrends && (
+        <div className="mb-8">
+          <p className="theme-card p-6 text-sm theme-text-secondary">
+            {t("stats.sectionUnavailable")}
+          </p>
+        </div>
+      )}
       {viewerTrends && (
         <div className="mb-8">
           <ViewerTrendsChart

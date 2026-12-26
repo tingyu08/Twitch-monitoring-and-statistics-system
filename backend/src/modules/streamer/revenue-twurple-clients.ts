@@ -103,7 +103,9 @@ export class RevenueTwurpleClients {
       const refreshToken = tokenData.refreshToken ? decryptToken(tokenData.refreshToken) : null;
 
       if (!refreshToken) {
-        throw new TwitchReauthRequiredError("No refresh token available for revenue sync");
+        // AES（#68）：無 refresh token 重試結果相同，標不可重試，
+        // 否則每天重試到底並記 worker 失敗
+        throw new TwitchReauthRequiredError("No refresh token available for revenue sync", false);
       }
 
       // WI（QUA-4）：onRefresh 落庫統一走工廠（欄位見 token-persistence；

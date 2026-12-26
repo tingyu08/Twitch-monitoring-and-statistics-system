@@ -486,7 +486,14 @@ export function isChannelDetailResponse(data: unknown): data is Schemas["Channel
     (data.gameStats === undefined || data.gameStats === null || isRecordArray(data.gameStats)) &&
     (data.viewerTrends === undefined ||
       data.viewerTrends === null ||
-      isViewerTrendArray(data.viewerTrends))
+      isViewerTrendArray(data.viewerTrends)) &&
+    // AES（#66）：partialFailures optional（舊快取缺欄位容忍），
+    // 有值時須為已知區塊字串陣列，否則整包判失敗不顯示假提示。
+    (data.partialFailures === undefined ||
+      (Array.isArray(data.partialFailures) &&
+        data.partialFailures.every(
+          (v) => v === "messageStats" || v === "gameStats" || v === "viewerTrends"
+        )))
   );
 }
 
@@ -683,6 +690,7 @@ export const viewerApi = {
     messageStats: ViewerMessageStatsResponse | null;
     gameStats: GameStats[] | null;
     viewerTrends: ViewerTrendPoint[] | null;
+    partialFailures?: ("messageStats" | "gameStats" | "viewerTrends")[];
   } | null> {
     try {
       const response = await httpClient<Schemas["ChannelDetailResponse"]>(

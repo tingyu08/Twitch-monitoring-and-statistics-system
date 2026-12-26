@@ -290,11 +290,21 @@ export class ViewerController {
             // 主統計失敗回 503，不可用 200+null 覆寫前端好資料
             throw new Error("CHANNEL_STATS_UNAVAILABLE");
           }
+          // AES（rescore-2 #66）：明確標示部分失敗區塊，前端顯示提示
+          // 而非區塊直接消失。null 本身亦只代表子查詢失敗（成功必回
+          // 物件/陣列，[] 為無資料）；partialFailures 為 optional，
+          // 舊快取缺欄位不違反合約。
+          const partialFailures: string[] = [];
+          if (messageStatsResult.status === "rejected") partialFailures.push("messageStats");
+          if (analyticsResult.status === "rejected") {
+            partialFailures.push("gameStats", "viewerTrends");
+          }
           return {
             channelStats,
             messageStats,
             gameStats,
             viewerTrends,
+            partialFailures,
           };
         },
         ttl,

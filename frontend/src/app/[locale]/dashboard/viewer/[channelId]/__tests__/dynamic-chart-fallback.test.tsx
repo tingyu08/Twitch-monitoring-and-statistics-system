@@ -81,7 +81,7 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
       setIsHourlyModalOpen: jest.fn(),
       selectedStream: null,
     };
-    const { container, rerender } = render(
+    const { rerender } = render(
       <ChannelViewerTrendsSection
         viewerTrends={[{ date: "2026-12-26" } as never]}
         loading={false}
@@ -101,7 +101,10 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
         dialogs={dialogs as never}
       />
     );
-    expect(container).toBeEmptyDOMElement();
+    // AES（#66）：viewerTrends=null 為查詢失敗，顯示提示不消失；
+    // dialog 本身仍靜默（無 dialog 元素）
+    expect(screen.getByText("stats.sectionUnavailable")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   // ABX：chunk 失敗只掛該圖，錯誤卡與 fallback 同高/外觀
@@ -175,7 +178,7 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
       setIsHourlyModalOpen,
       selectedStream: null,
     };
-    const { container, rerender } = render(
+    const { rerender } = render(
       <ChannelViewerTrendsSection
         viewerTrends={null}
         loading={false}
@@ -183,7 +186,10 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
         dialogs={dialogs as never}
       />
     );
-    expect(container).toBeEmptyDOMElement();
+    // AES（#66）：viewerTrends=null 為查詢失敗，顯示提示不消失；
+    // dialog 本身仍靜默（無 dialog 元素）
+    expect(screen.getByText("stats.sectionUnavailable")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 
     rerender(
       <ChannelViewerTrendsSection
@@ -217,7 +223,7 @@ describe("StreamHourlyDialog boundary key (ACB)", () => {
       isHourlyModalOpen: true,
       setIsHourlyModalOpen: jest.fn(),
     };
-    const { container, rerender } = render(
+    const { rerender } = render(
       <ChannelViewerTrendsSection
         viewerTrends={null}
         loading={false}
@@ -249,6 +255,20 @@ describe("StreamHourlyDialog boundary key (ACB)", () => {
     );
     // 新場次 boundary 重置、dialog chunk 正常（mock loading null）
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(container).toBeEmptyDOMElement();
+    // AES（#66）：viewerTrends=null 為查詢失敗，顯示提示不消失；
+    // dialog 本身仍靜默（無 dialog 元素）
+    expect(screen.getByText("stats.sectionUnavailable")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  // AES（#66）：messageStats/gameStats null（查詢失敗）顯示提示，
+  // gameStats=[]（無資料）維持隱藏
+  it("部分失敗區塊顯示提示而非消失 (AES)", () => {
+    const { rerender } = render(<ChannelChatSection t={t} messageStats={null} />);
+    expect(screen.getByText("stats.sectionUnavailable")).toBeInTheDocument();
+    rerender(<ChannelGameSection t={t} gameStats={null} loading={false} />);
+    expect(screen.getByText("stats.sectionUnavailable")).toBeInTheDocument();
+    rerender(<ChannelGameSection t={t} gameStats={[]} loading={false} />);
+    expect(screen.queryByText("stats.sectionUnavailable")).not.toBeInTheDocument();
   });
 });

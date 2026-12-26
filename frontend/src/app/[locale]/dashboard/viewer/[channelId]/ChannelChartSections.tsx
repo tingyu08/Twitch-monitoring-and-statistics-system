@@ -90,7 +90,20 @@ export function ChannelChatSection({
   t: (key: string, values?: Record<string, string | number | Date>) => string;
   messageStats: ViewerMessageStatsResponse | null;
 }) {
-  if (!messageStats) return null;
+  // AES（#66）：null 只代表子查詢失敗（成功必回物件），顯示提示
+  // 不讓區塊直接消失。純文字不搶 alert 槽位（多卡同文案重複播報）。
+  if (!messageStats) {
+    return (
+      <div className="mb-8">
+        <h2 className="text-lg font-semibold theme-text-gradient mb-4">
+          {t("stats.chatAnalysis")}
+        </h2>
+        <p className="theme-card p-6 text-sm theme-text-secondary">
+          {t("stats.sectionUnavailable")}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="mb-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <h2 className="text-lg font-semibold theme-text-gradient mb-4">{t("stats.chatAnalysis")}</h2>
@@ -147,7 +160,20 @@ export function ChannelGameSection({
   gameStats: GameStats[] | null;
   loading: boolean;
 }) {
-  if (!gameStats || gameStats.length === 0) return null;
+  // AES（#66）：null=查詢失敗顯示提示；[]=無資料維持隱藏。
+  if (!gameStats) {
+    return (
+      <div className="mb-8">
+        <h2 className="text-lg font-semibold theme-text-gradient mb-4">
+          {t("streamer.charts.gameSelection")}
+        </h2>
+        <p className="theme-card p-6 text-sm theme-text-secondary">
+          {t("stats.sectionUnavailable")}
+        </p>
+      </div>
+    );
+  }
+  if (gameStats.length === 0) return null;
   return (
     <div className="mb-8">
       <h2 className="text-lg font-semibold theme-text-gradient mb-4">

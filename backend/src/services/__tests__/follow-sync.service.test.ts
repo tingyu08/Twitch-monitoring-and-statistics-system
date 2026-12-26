@@ -428,6 +428,8 @@ describe("syncFollowsForOwner (review-r6-UF)", () => {
 
     expect(result.followsCreated).toBe(0);
     expect(result.ownerIneligible).toBe(false);
+    // AES（#67）：整批失敗計入 writeFailures，呼叫端不可假成功
+    expect(result.writeFailures).toBe(1);
     expect(onFollowsWritten).toHaveBeenCalledTimes(1);
   });
 

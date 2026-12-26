@@ -3197,6 +3197,14 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ViewerTrendPoint"
+        # AES（rescore-2 #66）：messageStats/gameStats/viewerTrends 為
+        # null 代表該子查詢失敗（成功必回物件/陣列，[] 為無資料）；
+        # partialFailures 明列失敗區塊。optional：舊快取可能缺欄位。
+        partialFailures:
+          type: array
+          items:
+            type: string
+            enum: [messageStats, gameStats, viewerTrends]
     # WU：巢狀五組與 radarScores 後端組裝全欄必回（正常與空結構路徑
     # 一致），補 required；badges 抽具名 LifetimeBadge（前端別名 Badge）。
     # channelDisplayName 僅空結構路徑回、正常路徑不回，維持選填。

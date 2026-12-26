@@ -65,6 +65,8 @@ export const JOB_STATUS_EXPECTED_NAMES = [
   // ZL：維護狀態持久化獨立記帳，persist 失敗/卡住不污染 flush 結果
   "summary-refresh-persist",
   "sync-subscriptions",
+  // AES（#68）：訂閱同步 worker 實際成敗（producer 只代表入列）
+  "sync-subscriptions-worker",
   "sync-user-follows",
   "sync-videos",
   "update-lifetime-stats",

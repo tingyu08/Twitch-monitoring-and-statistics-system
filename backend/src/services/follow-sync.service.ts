@@ -177,6 +177,13 @@ export interface SyncFollowsForOwnerResult {
   fetchedCount: number;
   /** 擁有者已刪除/匿名化而停止同步（未刪除、未排摘要刷新） */
   ownerIneligible: boolean;
+  /**
+   * AES（rescore-2 #67）：整批 upsert 失敗或找不到頻道而未寫入的
+   * 追蹤筆數。>0 代表部分失敗，呼叫端不可記成功；下輪同步冪等
+   * 重跑同一批（withDbRetry 已先重試）。尾段刪除照常：失敗批的
+   * 既有追蹤已在 planChunkWrites 移出刪除集合，不會誤刪。
+   */
+  writeFailures: number;
 }
 
 export interface SyncFollowsForOwnerOptions {
@@ -474,16 +481,19 @@ async function upsertChunkFollows(params: {
   followsToUpsert: FollowedChannel[];
   existingChannelMap: Map<string, ExistingChannel>;
   markWrote: () => void;
-}): Promise<{ ineligible: boolean; followsCreated: number }> {
+}): Promise<{ ineligible: boolean; followsCreated: number; writeFailures: number }> {
   const { ownerId, ownerType, twitchUserId, followsToUpsert, existingChannelMap, markWrote } =
     params;
   let followsCreated = 0;
+  let writeFailures = 0;
 
   // 追蹤 upsert（SN：退追再追時 followedAt 更新；日期未變者已在規劃濾掉）
   const followRows: Array<{ channelId: string; followedAt: Date }> = [];
   for (const follow of followsToUpsert) {
     const channel = existingChannelMap.get(follow.broadcasterId);
     if (!channel) {
+      // AES：靜默遺失同樣計入 writeFailures，不可假成功
+      writeFailures++;
       logger.warn("Jobs", `找不到頻道 ${follow.broadcasterLogin}，跳過追蹤記錄建立`);
       continue;
     }
@@ -527,10 +537,13 @@ async function upsertChunkFollows(params: {
 
       if (insertedCount === null) {
         logger.debug("Jobs", `使用者已刪除或匿名化，停止追蹤同步：user=${hashLogId(twitchUserId)}`);
-        return { ineligible: true, followsCreated };
+        return { ineligible: true, followsCreated, writeFailures };
       }
       followsCreated += Number(insertedCount);
     } catch (error) {
+      // AES（#67）：整批失敗計入 writeFailures 反映 job 狀態，
+      // 不再只 warn 假成功；其餘批次照常寫入（partial）。
+      writeFailures += rows.length;
       logger.warn(
         "Jobs",
         `批次 upsert 失敗 (size=${batch.length}):`,
@@ -539,7 +552,7 @@ async function upsertChunkFollows(params: {
     }
   }
 
-  return { ineligible: false, followsCreated };
+  return { ineligible: false, followsCreated, writeFailures };
 }
 
 export async function syncFollowsForOwner(
@@ -554,6 +567,7 @@ export async function syncFollowsForOwner(
     followStatus: "complete",
     fetchedCount: 0,
     ownerIneligible: false,
+    writeFailures: 0,
   };
   let wrote = false;
 
@@ -645,6 +659,7 @@ export async function syncFollowsForOwner(
       // XQ：先累加已寫入筆數、設旗標，再 break（第 1 批成功、第 2 批
       // 才匿名化時仍回報第 1 批筆數）。
       result.followsCreated += followUpsert.followsCreated;
+      result.writeFailures += followUpsert.writeFailures;
       if (followUpsert.ineligible) {
         result.ownerIneligible = true;
         break;
@@ -753,7 +768,14 @@ export async function triggerFollowSyncForUser(
       return;
     }
 
-    if (result.followStatus !== "complete") {
+    if (result.writeFailures > 0) {
+      // AES（#67）：部分寫入失敗不印完成；下輪同步冪等重跑
+      logger.warn(
+        "Jobs",
+        `⚠️ 追蹤同步部分失敗: 新增 ${result.followsCreated}, 移除 ${result.followsRemoved}, ` +
+          `未寫入 ${result.writeFailures}（下輪重跑）`
+      );
+    } else if (result.followStatus !== "complete") {
       logger.info(
         "Jobs",
         `✅ 追蹤同步完成（清單不完整，未刪除）: 新增 ${result.followsCreated}, 移除 0`

@@ -184,6 +184,7 @@ export class SyncUserFollowsJob {
                 return {
                   success: true,
                   followStatus: userResult.followStatus,
+                  writeFailures: userResult.writeFailures,
                   channelsCreated: userResult.channelsCreated,
                   followsCreated: userResult.followsCreated,
                   followsRemoved: userResult.followsRemoved,
@@ -198,6 +199,7 @@ export class SyncUserFollowsJob {
                 return {
                   success: false,
                   followStatus: "error" as FollowedChannelsStatus,
+                  writeFailures: 0,
                   channelsCreated: 0,
                   followsCreated: 0,
                   followsRemoved: 0,
@@ -211,7 +213,9 @@ export class SyncUserFollowsJob {
           if (taskResult.success) {
             // 清單抓取失敗（error）算失敗：upsert 的資料保留，但不計入已處理；
             // 清單被截斷（truncated）算成功，但另外計數（每輪都可能發生，不能算失敗）。
-            if (taskResult.followStatus === "error") {
+            // AES（#67）：整批寫入失敗（writeFailures>0）算失敗，
+            // 不可記 usersProcessed 讓 job-status 假成功
+            if (taskResult.followStatus === "error" || taskResult.writeFailures > 0) {
               result.usersFailed++;
             } else {
               result.usersProcessed++;
@@ -426,6 +430,7 @@ export class SyncUserFollowsJob {
     followsCreated: number;
     followsRemoved: number;
     followStatus: FollowedChannelsStatus;
+    writeFailures: number;
   }> {
     const decryptedAccessToken = decryptToken(user.accessToken);
     const decryptedRefreshToken = user.refreshToken ? decryptToken(user.refreshToken) : "";
@@ -455,6 +460,7 @@ export class SyncUserFollowsJob {
       followsCreated: result.followsCreated,
       followsRemoved: result.followsRemoved,
       followStatus: result.followStatus,
+      writeFailures: result.writeFailures,
     };
   }
 

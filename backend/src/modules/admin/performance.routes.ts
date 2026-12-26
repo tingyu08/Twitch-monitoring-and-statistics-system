@@ -33,93 +33,101 @@ const router = Router();
  * GET /api/admin/performance/stats
  * 取得 API 效能統計（含快取統計）
  */
-router.get("/stats", (_req: Request, res: Response) => {
+// AES（rescore-2 #65）：佇列統計（Redis）失敗只降級該欄位，不整支 500。
+// getStatus 型別永不回 null，null+unavailable+alert 明確標示不可用。
+function queueAlerts(
+  label: string,
+  queue: { oldestWaitingMs?: number; oldestActiveMs?: number; failedRatioPercent?: number } | null,
+  waitingMs: number,
+  activeMs: number,
+  failedRatio: number
+): string[] {
+  if (!queue) return [`${label} queue stats unavailable`];
+  const alerts: string[] = [];
+  if ((queue.oldestWaitingMs || 0) > waitingMs) {
+    alerts.push(`${label} queue waiting oldest > ${waitingMs / 1000}s`);
+  }
+  // ZF：active 年齡告警。revenue 單 job 上限約 120 秒（sync 60 +
+  // 清快取/prewarm 60），180 秒=1.5 倍；export concurrency 1 且無總
+  // 逾時，30 分鐘先告警（無人排隊時 waiting 不響）。
+  if ((queue.oldestActiveMs || 0) > activeMs) {
+    alerts.push(`${label} queue active oldest > ${activeMs / 1000}s`);
+  }
+  if ((queue.failedRatioPercent || 0) > failedRatio) {
+    alerts.push(`${label} queue failed ratio > ${failedRatio}%`);
+  }
+  return alerts;
+}
+
+router.get("/stats", async (_req: Request, res: Response) => {
   try {
     const stats = performanceMonitor.getStats();
     const cacheStats = cacheManager.getStats();
     const memUsage = process.memoryUsage();
 
-    Promise.all([revenueSyncQueue.getStatus(), dataExportQueue.getStatus()])
-      .then(([revenueQueue, exportQueue]) => {
-        const alerts: string[] = [];
-        if ((revenueQueue.oldestWaitingMs || 0) > 120000) {
-          alerts.push("Revenue queue waiting oldest > 120s");
-        }
-        if ((exportQueue.oldestWaitingMs || 0) > 300000) {
-          alerts.push("Export queue waiting oldest > 300s");
-        }
-        // ZF：active 年齡告警。revenue 單 job 上限約 120 秒
-        // （sync 60 + 清快取/prewarm 60），180 秒=1.5 倍；超過
-        // 代表完成回寫卡住或 worker 連線半死，不是 prewarm 慢。
-        // export concurrency 1 且無總逾時，正常幾分鐘完成、
-        // 2 小時才回收，30 分鐘先告警（無人排隊時 waiting 不響）。
-        if ((revenueQueue.oldestActiveMs || 0) > 180000) {
-          alerts.push("Revenue queue active oldest > 180s");
-        }
-        if ((exportQueue.oldestActiveMs || 0) > 1800000) {
-          alerts.push("Export queue active oldest > 1800s");
-        }
-        if ((revenueQueue.failedRatioPercent || 0) > 5) {
-          alerts.push("Revenue queue failed ratio > 5%");
-        }
-        if ((exportQueue.failedRatioPercent || 0) > 10) {
-          alerts.push("Export queue failed ratio > 10%");
-        }
-
-        if (alerts.length > 0) {
-          performanceLogger.warn(`Queue alerts: ${alerts.join("; ")}`);
-        }
-
-        performanceLogger.info(
-          `Performance stats requested: ${stats.totalRequests} total requests`
-        );
-        res.json({
-          success: true,
-          data: {
-            api: {
-              ...stats,
-              slowThreshold: API_SLOW_THRESHOLD_MS,
-            },
-            cache: cacheStats,
-            memory: {
-              heapUsed: Math.round(memUsage.heapUsed / 1024 / 1024),
-              heapTotal: Math.round(memUsage.heapTotal / 1024 / 1024),
-              rss: Math.round(memUsage.rss / 1024 / 1024),
-              external: Math.round(memUsage.external / 1024 / 1024),
-              // WI：併入舊 /api/monitoring/memory 的 arrayBuffers 與門檻
-              // （舊寫死 totalRAM 512/warning 350 已廢，門檻統一解析）
-              arrayBuffers: Math.round(memUsage.arrayBuffers / 1024 / 1024),
-              thresholds: resolveHeapThresholdsMB(),
-              unit: "MB",
-            },
-            queues: {
-              revenueSync: revenueQueue,
-              dataExport: exportQueue,
-            },
-            redis: {
-              circuitBreaker: getRedisCircuitBreakerStats(),
-            },
-            jobs: {
-              circuitBreaker: getJobCircuitBreakerSnapshot(),
-            },
-            alerts,
-            system: {
-              uptime: Math.floor(process.uptime()),
-              nodeVersion: process.version,
-              platform: process.platform,
-            },
-            collectedAt: new Date().toISOString(),
-          },
-        });
-      })
-      .catch((error) => {
-        performanceLogger.error("Failed to get queue stats", error);
-        res.status(500).json({
-          success: false,
-          error: "Failed to retrieve queue statistics",
-          code: "INTERNAL_ERROR",
-        });
-      });
+    const [revenueResult, exportResult] = await Promise.allSettled([
+      revenueSyncQueue.getStatus(),
+      dataExportQueue.getStatus(),
+    ]);
+    const revenueQueue = revenueResult.status === "fulfilled" ? revenueResult.value : null;
+    const exportQueue = exportResult.status === "fulfilled" ? exportResult.value : null;
+    const unavailable: string[] = [];
+    if (revenueResult.status === "rejected") {
+      unavailable.push("revenueSync");
+      performanceLogger.error("Failed to get revenue queue stats", revenueResult.reason);
+    }
+    if (exportResult.status === "rejected") {
+      unavailable.push("dataExport");
+      performanceLogger.error("Failed to get export queue stats", exportResult.reason);
+    }
+    const alerts = [
+      ...queueAlerts("Revenue", revenueQueue, 120000, 180000, 5),
+      ...queueAlerts("Export", exportQueue, 300000, 1800000, 10),
+    ];
+    if (alerts.length > 0) {
+      performanceLogger.warn(`Queue alerts: ${alerts.join("; ")}`);
+    }
+    performanceLogger.info(`Performance stats requested: ${stats.totalRequests} total requests`);
+    res.json({
+      success: true,
+      data: {
+        api: {
+          ...stats,
+          slowThreshold: API_SLOW_THRESHOLD_MS,
+        },
+        cache: cacheStats,
+        memory: {
+          heapUsed: Math.round(memUsage.heapUsed / 1024 / 1024),
+          heapTotal: Math.round(memUsage.heapTotal / 1024 / 1024),
+          rss: Math.round(memUsage.rss / 1024 / 1024),
+          external: Math.round(memUsage.external / 1024 / 1024),
+          // WI：併入舊 /api/monitoring/memory 的 arrayBuffers 與門檻
+          // （舊寫死 totalRAM 512/warning 350 已廢，門檻統一解析）
+          arrayBuffers: Math.round(memUsage.arrayBuffers / 1024 / 1024),
+          thresholds: resolveHeapThresholdsMB(),
+          unit: "MB",
+        },
+        queues: {
+          revenueSync: revenueQueue,
+          dataExport: exportQueue,
+        },
+        // AES：Redis 斷線時標示哪些佇列統計不可用，其餘照回
+        unavailable,
+        redis: {
+          circuitBreaker: getRedisCircuitBreakerStats(),
+        },
+        jobs: {
+          circuitBreaker: getJobCircuitBreakerSnapshot(),
+        },
+        alerts,
+        system: {
+          uptime: Math.floor(process.uptime()),
+          nodeVersion: process.version,
+          platform: process.platform,
+        },
+        collectedAt: new Date().toISOString(),
+      },
+    });
   } catch (error) {
     performanceLogger.error("Failed to get performance stats", error);
     res.status(500).json({
