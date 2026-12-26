@@ -12,7 +12,7 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 
 | Job              | 內容                                                                 |
 | ---------------- | -------------------------------------------------------------------- |
-| `format`         | Prettier 格式檢查 + 註解票號守衛（`scripts/check-comment-tickets.mjs` 及其測試）+ workflow 釘版守衛（uses 釘 SHA、image 釘 digest、playwright 套件與 image 同版；獨立 job，不擋 deploy 的 needs） |
+| `format`         | Prettier 格式檢查 + 註解票號守衛（`scripts/check-comment-tickets.mjs` 及其測試）+ 資料匯出檔守衛（`backend/exports/` 或匯出檔名進版控就紅；偵測不是預防，清除程序見 `export-zip-history-purge.md`）+ workflow 釘版守衛（uses 釘 SHA、image 釘 digest、playwright 套件與 image 同版；獨立 job，不擋 deploy 的 needs） |
 | `audit`          | production 相依漏洞掃描（high 以上未豁免變紅；deploy 的 needs）       |
 | `backend`        | 空 PostgreSQL 驗證全部 migration 可套用、型別檢查（含測試）、lint（type-aware，floating/misused-promises 為 error；complexity/行數與 type-aware 豁免清單皆已清空，不得新增豁免）、Jest（含真 PostgreSQL/Redis service 整合測試）、覆蓋率（門檻寫在 ci.yml 的 Test 步驟，ratchet 只升不降）；CI 有任何 skipped/todo test 就變紅（防整合測試靜默 skip） |
 | `frontend`       | 型別檢查（含 e2e）、OpenAPI 型別 drift 檢查、lint（整個 frontend、warning 0、src/e2e type-aware、complexity/行數門檻同 backend 數值，eslint.config.mjs 凍結上限表已清空、不得新增列放寬）、Jest + 覆蓋率（門檻在 `frontend/jest.config.mjs`，ratchet 只升不降；同樣不准 skip）、next build、bundle 預算檢查；deploy 的 needs，紅燈擋後端部署 |
@@ -38,13 +38,32 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 firefox/webkit 全部 mocked spec（e2e 相關路徑變更時 push/PR 也跑）；
 `.github/workflows/quality-extras.yml` 跑視覺回歸與 mutation
 testing（push main 且相關路徑變更時 visual 與 mutation 都跑，排程只跑 mutation，
-無 PR 觸發、不擋 deploy）。注意：`frontend/visual` 目前沒有已提交的
-baseline，設定 `updateSnapshots: none` 禁止 CI 自動產生，visual job
-在 baseline 經 workflow_dispatch 產生、人工確認並提交前會紅燈。
+無 PR 觸發、不擋 deploy）。`frontend/visual` 的 baseline 已提交
+（2026-12-27 本機 Linux 以 Playwright 1.66.1、與 CI 同版，正式
+建置產生並人工看圖確認；spec 會等中文字型切片 loaded 才截圖，
+本機連跑 5 次全綠），但 CI 容器首次比對結果待確認：本機系統
+字型與 CI 容器備援字型不同，若首次比對因字型環境紅燈，照下方
+dispatch 程序以 CI 容器重產 baseline，不要在本機反覆洗圖。
+設定 `updateSnapshots: none` 禁止 CI 自動洗基準；門檻
+`maxDiffPixelRatio` 0.01 在 1280x720 約 9216 像素，實測隱藏
+首頁標題的差異為 11657 像素（1.26%）會被抓到，但更小的文字
+回歸可能仍在門檻內，CI 基準穩定後再收緊。
+baseline 更新程序（以 CI 容器結果為準，dispatch 會一併跑
+mutation job）：
+
+```sh
+gh workflow run quality-extras.yml --ref main -f update_snapshots=true
+gh run list --workflow quality-extras.yml --event workflow_dispatch --limit 1
+d=$(mktemp -d); gh run download <run-id> -n visual-baselines -D "$d"
+find "$d" -name '*.png'   # 人工看圖後覆蓋 frontend/visual/ 下同名檔並提交
+```
+
+本機重產僅限與 CI 同版 Playwright、字型就緒後截圖並人工看圖；
+不要把本機洗基準當常態。
 Node 版本跟執行目標走：backend job 讀 Dockerfile 精確版，擋部署的
 frontend/e2e/e2e-fullstack 與 format/audit 用 runner toolcache 的
-22.x（不加 check-latest，新版 Node 不擋部署），不擋部署的 extension
-與 e2e-nightly 用 22+check-latest 提早暴露新版。確切步驟與 service 設定一律看
+22.x（不加 check-latest，新版 Node 不擋部署），不擋部署的 extension、
+e2e-nightly 與 quality-extras 用 22+check-latest 提早暴露新版。確切步驟與 service 設定一律看
 workflow 本身，不要依本文件推測。
 
 ## 2. 部署現況

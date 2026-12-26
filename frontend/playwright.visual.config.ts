@@ -7,8 +7,14 @@ import { defineConfig, devices } from "@playwright/test";
  * 視覺測試由 .github/workflows/quality-extras.yml 執行。用正式建置
  * （next build + next start）而非 dev server（辯論共識：dev 的字型/
  * HMR 注入會讓截圖不穩，且 Next 16 同目錄不能開第二個 dev server）。
- * CI 設 updateSnapshots: "none"，baseline 只能經 workflow_dispatch
- * 帶 update 參數產生 artifact、人工看過再提交，禁止 CI 自動洗基準。
+ * CI 設 updateSnapshots: "none"，禁止 CI 自動洗基準。現行 baseline
+ * 為本機 Linux 以 Playwright 1.66.1（與 CI 同版）正式建置產生並
+ * 人工看圖確認，CI 首次比對結果待確認；之後更新優先經
+ * workflow_dispatch 產生 artifact、人工看過再提交，以 CI 容器
+ * 字型環境為準（程序見 docs/guides/ci-and-deployment-notes.md）。
+ * maxDiffPixelRatio 0.01 在 1280x720 約 9216 像素，較小的文字
+ * 消失仍可能在門檻內；先等 CI 基準穩定再收緊，不要只靠這支 spec
+ * 抓文字層級的回歸。
  */
 export default defineConfig({
   testDir: "./visual",

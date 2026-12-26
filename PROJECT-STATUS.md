@@ -21,7 +21,10 @@
   admin 白名單刻意不進 schema）、
   前後端 type-aware lint 與 eslint 豁免清空、監控併入 admin
   （舊 `/api/monitoring` 僅轉址）、CSP nonce 強制執行、OAuth scope 依 mode 拆分、容器預設非 root。
-- 待使用者事項（文件不假裝已解決）：DB 備份腳本已備但 VPS
+- 待使用者事項（文件不假裝已解決）：git 歷史中的兩個資料匯出 zip
+  已定案清除、腳本與指南已備（`docs/guides/export-zip-history-purge.md`），
+  但歷史尚未改寫、檔案仍公開，待全部批次整合、三段 push 與
+  部署確認後，凍結再執行改寫與 force-push；DB 備份腳本已備但 VPS
   是否啟用/演練待確認、LICENSE 已定案 MIT（push 後不可撤回，
   見 pending-decisions #96）、容器非 root 已定案預設 node、
   VPS volume chown 親手清單待執行（見 pending-decisions #23）、

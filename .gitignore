@@ -107,3 +107,8 @@ backend/reports/
 tools/mutation/node_modules/
 # 負載基準量測輸出（本機產生，不進版控）
 backend/perf-metrics/
+
+# 資料匯出檔（匯出路徑預設相對 cwd，從根目錄執行會落在
+# backend/exports/ 之外，一併忽略檔名）
+viewer-data-export-*
+viewer-data-export*.zip

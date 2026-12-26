@@ -43,6 +43,13 @@ jobs:
         run: |
           node --test scripts/check-comment-tickets.test.mjs
           node scripts/check-comment-tickets.mjs
+      # 資料匯出檔不得進版控（.gitignore 擋一般 add，force-add 仍可繞）。
+      # 這是偵測不是預防：公開 repo 上 CI 變紅時檔案已經公開，
+      # 清除歷史程序見 docs/guides/export-zip-history-purge.md。
+      - name: Check no data export files tracked
+        run: |
+          tracked=$(git -c core.quotePath=false ls-files | grep -E '^backend/exports/|(^|/)viewer-data-export(-|[^/]*\.zip$)' || true)
+          [ -z "$tracked" ] || { echo "::error::匯出檔被提交：$tracked"; exit 1; }
       # 釘版守衛（規則見檔頭）：擋 *-latest runner、未釘 SHA 的 uses:（含 step 內無 dash 寫法）、
       # 未釘 digest 的 image:。@playwright/test 須與全部 workflow 的 e2e image tag 同版
       # （只改一邊瀏覽器 revision 對不上），掃全部 workflow 並 sort -u，多版本自然不等而變紅。
