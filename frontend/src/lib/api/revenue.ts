@@ -67,9 +67,18 @@ export type BitsRevenueDataPoint = Schemas["BitsRevenuePoint"];
 export type TopSupporter = Schemas["TopSupporter"];
 
 /**
- * ZQ（TYP-4）：收益回應守衛。overview 錨點為 subscriptions/bits
- * 巢狀物件與 totalEstimatedRevenue，形狀錯誤以前在 render 時爆掉
+ * ZQ（TYP-4）：收益回應守衛。形狀錯誤以前在 render 時爆掉
  * 或顯示假零。
+ *
+ * ACV：overview 巢狀欄位分級（探針實測）。UI 裸用 toFixed/
+ * toLocaleString 的 subscriptions.estimatedMonthlyRevenue、
+ * bits.estimatedRevenue、bits.totalBits、totalEstimatedRevenue
+ * 必填 number，subscriptions/bits 必填 record（舊守衛錨點任一
+ * 即可、{subscriptions:{},bits:{}} 明文放行，render 必 throw）；
+ * current/tier1-3/eventCount 是 React child，物件 throw、缺席
+ * 空白，存在才驗且拒 null（後端全欄 || 0/Number() 不回 null，
+ * 空白會被誤認有資料，同 ACO userName:null 先例）。擋下走
+ * RevenueErrorState／ACN 續顯舊資料的 query 錯誤路徑。
  *
  * ACO 陣列端點逐筆分級（真 recharts 探針）：UI 裸用、缺失會 throw
  * 或顯示 NaN 的欄位必填（bits/subs 的 date 與加總/成長率數值、
@@ -89,10 +98,17 @@ export function isRevenueOverview(data: unknown): data is RevenueOverviewData {
   const subs = data.subscriptions;
   const bits = data.bits;
   return (
-    (isRecord(subs) || isRecord(bits) || typeof data.totalEstimatedRevenue === "number") &&
-    (subs === undefined || isRecord(subs)) &&
-    (bits === undefined || isRecord(bits)) &&
-    optionalNumber(data, "totalEstimatedRevenue") &&
+    isRecord(subs) &&
+    typeof subs.estimatedMonthlyRevenue === "number" &&
+    optionalNumber(subs, "current") &&
+    optionalNumber(subs, "tier1") &&
+    optionalNumber(subs, "tier2") &&
+    optionalNumber(subs, "tier3") &&
+    isRecord(bits) &&
+    typeof bits.estimatedRevenue === "number" &&
+    typeof bits.totalBits === "number" &&
+    optionalNumber(bits, "eventCount") &&
+    typeof data.totalEstimatedRevenue === "number" &&
     optionalBoolean(data, "stale")
   );
 }

@@ -63,7 +63,11 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     [
       "revenue overview",
       isRevenueOverview,
-      { subscriptions: {}, bits: {}, totalEstimatedRevenue: 0 },
+      {
+        subscriptions: { estimatedMonthlyRevenue: 0 },
+        bits: { estimatedRevenue: 0, totalBits: 0 },
+        totalEstimatedRevenue: 0,
+      },
     ],
     ["revenue subscriptions", isSubscriptionRevenueArray, []],
     ["revenue bits", isBitsRevenueArray, []],
@@ -93,18 +97,170 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
   });
 
   // ACK：dailyBreakdown 非物件陣列擋下（放行會讓 recharts 尺寸
-  // 到達後延遲 throw、輪詢每輪錯誤卡重播）；缺席仍放行（子集）。
+  // 到達後延遲 throw、輪詢每輪錯誤卡重播）。ACV 起 messageStats
+  // 存在時 summary 必填（缺失整頁 throw），base 帶合法 summary
+  // 才測得到 dailyBreakdown 本身；messageStats 缺席/null 放行。
   it("channel-detail dailyBreakdown 非物件陣列擋下", () => {
     const base = { channelStats: { dailyStats: [] } };
-    expect(isChannelDetailResponse({ ...base, messageStats: {} })).toBe(true);
-    expect(isChannelDetailResponse({ ...base, messageStats: { dailyBreakdown: [] } })).toBe(true);
-    expect(isChannelDetailResponse({ ...base, messageStats: { dailyBreakdown: {} } })).toBe(false);
-    expect(isChannelDetailResponse({ ...base, messageStats: { dailyBreakdown: "abc" } })).toBe(
+    const summary = { totalMessages: 0, avgMessagesPerStream: 0 };
+    expect(isChannelDetailResponse(base)).toBe(true);
+    expect(isChannelDetailResponse({ ...base, messageStats: null })).toBe(true);
+    expect(isChannelDetailResponse({ ...base, messageStats: {} })).toBe(false);
+    expect(isChannelDetailResponse({ ...base, messageStats: { summary } })).toBe(true);
+    expect(
+      isChannelDetailResponse({ ...base, messageStats: { summary, dailyBreakdown: [] } })
+    ).toBe(true);
+    expect(
+      isChannelDetailResponse({ ...base, messageStats: { summary, dailyBreakdown: {} } })
+    ).toBe(false);
+    expect(
+      isChannelDetailResponse({ ...base, messageStats: { summary, dailyBreakdown: "abc" } })
+    ).toBe(false);
+    expect(
+      isChannelDetailResponse({ ...base, messageStats: { summary, dailyBreakdown: [null] } })
+    ).toBe(false);
+  });
+
+  // ACV：dailyStats 逐筆分級。date/watchHours 必填（裸 slice 與
+  // reduce 串接/NaN），messageCount/emoteCount 存在才驗。
+  it("channel-detail dailyStats 逐筆欄位分級", () => {
+    const good = { date: "2026-03-10", watchHours: 2, messageCount: 5, emoteCount: 1 };
+    const wrap = (dailyStats: unknown) => ({ channelStats: { dailyStats } });
+    expect(isChannelDetailResponse(wrap([good]))).toBe(true);
+    expect(isChannelDetailResponse(wrap([{ date: good.date, watchHours: 2 }]))).toBe(true);
+    expect(isChannelDetailResponse(wrap([{ ...good, date: 20260310 }]))).toBe(false);
+    expect(isChannelDetailResponse(wrap([{ ...good, date: null }]))).toBe(false);
+    expect(isChannelDetailResponse(wrap([{ watchHours: 2 }]))).toBe(false);
+    expect(isChannelDetailResponse(wrap([{ ...good, watchHours: "2" }]))).toBe(false);
+    expect(isChannelDetailResponse(wrap([{ date: good.date }]))).toBe(false);
+    expect(isChannelDetailResponse(wrap([{ ...good, messageCount: "5" }]))).toBe(false);
+    expect(isChannelDetailResponse(wrap([{ ...good, emoteCount: null }]))).toBe(false);
+    // getChannelStats 共用同一分級
+    expect(isViewerChannelStatsResponse({ dailyStats: [good] })).toBe(true);
+    expect(isViewerChannelStatsResponse({ dailyStats: [{ ...good, date: 1 }] })).toBe(false);
+  });
+
+  // ACV：channel 存在才驗欄位型別，缺/null/{} 子集放行。
+  it("channel-detail channel 欄位存在才驗", () => {
+    const wrap = (channel: unknown) => ({ channelStats: { dailyStats: [], channel } });
+    expect(isChannelDetailResponse(wrap(undefined))).toBe(true);
+    expect(isChannelDetailResponse(wrap(null))).toBe(true);
+    expect(isChannelDetailResponse(wrap({}))).toBe(true);
+    expect(isChannelDetailResponse(wrap({ displayName: "x", avatarUrl: null }))).toBe(true);
+    expect(isChannelDetailResponse(wrap("abc"))).toBe(false);
+    expect(isChannelDetailResponse(wrap({ displayName: {} }))).toBe(false);
+    expect(isChannelDetailResponse(wrap({ name: 42 }))).toBe(false);
+    expect(isChannelDetailResponse(wrap({ avatarUrl: {} }))).toBe(false);
+    expect(isChannelDetailResponse(wrap({ isLive: "false" }))).toBe(false);
+    expect(isChannelDetailResponse(wrap({ isLive: true }))).toBe(true);
+  });
+
+  // ACV：messageStats.summary 必填與欄位分級；e2e 形狀
+  // （interactionBreakdown 為陣列、無 timeRange）必過。
+  it("channel-detail messageStats summary 分級", () => {
+    const base = { channelStats: { dailyStats: [] } };
+    const summary = {
+      totalMessages: 12,
+      avgMessagesPerStream: 6,
+      mostActiveDate: "2026-03-10",
+      mostActiveDateCount: 10,
+      lastMessageAt: null,
+    };
+    const wrap = (s: unknown) => ({ ...base, messageStats: { summary: s } });
+    expect(isChannelDetailResponse(wrap(summary))).toBe(true);
+    expect(
+      isChannelDetailResponse({
+        ...base,
+        messageStats: { summary, dailyBreakdown: [], interactionBreakdown: [{ type: "chat" }] },
+      })
+    ).toBe(true);
+    expect(isChannelDetailResponse(wrap({ avgMessagesPerStream: 6 }))).toBe(false);
+    expect(isChannelDetailResponse(wrap({ totalMessages: 12 }))).toBe(false);
+    expect(isChannelDetailResponse(wrap({ ...summary, totalMessages: "12" }))).toBe(false);
+    expect(isChannelDetailResponse(wrap({ ...summary, mostActiveDate: {} }))).toBe(false);
+    expect(isChannelDetailResponse(wrap({ ...summary, lastMessageAt: {} }))).toBe(false);
+    expect(isChannelDetailResponse(wrap({ ...summary, mostActiveDateCount: "10" }))).toBe(false);
+  });
+
+  // ACV：viewerTrends 逐筆分級（DaySessionsDialog 在 boundary
+  // 外裸用三數值與 title/category）。
+  it("channel-detail viewerTrends 逐筆欄位分級", () => {
+    const base = { channelStats: { dailyStats: [] } };
+    const good = {
+      date: "2026-03-10",
+      avgViewers: 10,
+      peakViewers: 20,
+      durationHours: 2,
+      title: "t",
+      category: "c",
+      sessionId: "s1",
+    };
+    const wrap = (viewerTrends: unknown) => ({ ...base, viewerTrends });
+    expect(isChannelDetailResponse(wrap([good]))).toBe(true);
+    expect(isChannelDetailResponse(wrap(null))).toBe(true);
+    expect(
+      isChannelDetailResponse(
+        wrap([{ date: good.date, avgViewers: 1, peakViewers: 2, durationHours: 3 }])
+      )
+    ).toBe(true);
+    expect(isChannelDetailResponse(wrap([{ ...good, date: 20260310 }]))).toBe(false);
+    expect(isChannelDetailResponse(wrap([{ ...good, avgViewers: undefined }]))).toBe(false);
+    expect(isChannelDetailResponse(wrap([{ ...good, peakViewers: "20" }]))).toBe(false);
+    const { durationHours: _omit, ...noDuration } = good;
+    expect(isChannelDetailResponse(wrap([noDuration]))).toBe(false);
+    expect(isChannelDetailResponse(wrap([{ ...good, title: {} }]))).toBe(false);
+    expect(isChannelDetailResponse(wrap([{ ...good, category: {} }]))).toBe(false);
+    expect(isChannelDetailResponse(wrap([{ ...good, sessionId: 1 }]))).toBe(false);
+  });
+
+  // ACV：revenue overview 巢狀欄位分級。金額/totalBits 必填，
+  // child 欄位存在才驗且拒 null，缺 tier 子集放行。
+  it("revenue overview 巢狀欄位分級", () => {
+    const good = {
+      subscriptions: {
+        current: 120,
+        estimatedMonthlyRevenue: 612.5,
+        tier1: 100,
+        tier2: 15,
+        tier3: 5,
+      },
+      bits: { totalBits: 8750, estimatedRevenue: 87.5, eventCount: 42 },
+      totalEstimatedRevenue: 700,
+    };
+    expect(isRevenueOverview(good)).toBe(true);
+    expect(isRevenueOverview({ ...good, stale: true })).toBe(true);
+    expect(
+      isRevenueOverview({
+        subscriptions: { estimatedMonthlyRevenue: 0 },
+        bits: { estimatedRevenue: 0, totalBits: 0 },
+        totalEstimatedRevenue: 0,
+      })
+    ).toBe(true);
+    // 舊明文放行形狀 render 必 throw，改擋
+    expect(isRevenueOverview({ subscriptions: {}, bits: {}, totalEstimatedRevenue: 0 })).toBe(
       false
     );
-    expect(isChannelDetailResponse({ ...base, messageStats: { dailyBreakdown: [null] } })).toBe(
+    expect(isRevenueOverview({ totalEstimatedRevenue: 1 })).toBe(false);
+    expect(isRevenueOverview({ ...good, subscriptions: undefined })).toBe(false);
+    expect(
+      isRevenueOverview({
+        ...good,
+        subscriptions: { ...good.subscriptions, estimatedMonthlyRevenue: "612.5" },
+      })
+    ).toBe(false);
+    expect(isRevenueOverview({ ...good, bits: { estimatedRevenue: 1 } })).toBe(false);
+    expect(isRevenueOverview({ ...good, bits: { ...good.bits, estimatedRevenue: null } })).toBe(
       false
     );
+    expect(isRevenueOverview({ ...good, totalEstimatedRevenue: undefined })).toBe(false);
+    expect(
+      isRevenueOverview({ ...good, subscriptions: { ...good.subscriptions, tier1: {} } })
+    ).toBe(false);
+    expect(
+      isRevenueOverview({ ...good, subscriptions: { ...good.subscriptions, current: null } })
+    ).toBe(false);
+    expect(isRevenueOverview({ ...good, bits: { ...good.bits, eventCount: {} } })).toBe(false);
+    expect(isRevenueOverview({ ...good, stale: "yes" })).toBe(false);
   });
 
   it("channels 非陣列擋下（以前 normalize 成 [] 當成功清空清單）", () => {

@@ -252,13 +252,55 @@ export function isViewerConsentResponse(data: unknown): data is ViewerConsentRes
   );
 }
 
+/**
+ * ACV：dailyStats 逐筆分級。date 必填 string 是頻道頁 useMemo 裸
+ * stat.date.slice(5) 與 normalize computedSummary.firstWatchDate
+ * （卡片再 .slice）的安全前提，數字/缺/null 皆整頁 throw（探針
+ * 實測）；watchHours 必填 number，字串會讓 summary reduce 變字串
+ * 串接假值、缺失 NaN 且趨勢圖靜默斷線。messageCount/emoteCount
+ * 圖表未讀、只在 summary 缺失時進 reduce，存在才驗（與 Claude
+ * 辯論共識：必填會把 summary 齊全的正常頁變整頁錯誤；兩者與
+ * summary 同缺時卡片 NaN 為殘餘）。
+ */
+function isDailyStatArray(data: unknown): boolean {
+  return (
+    isRecordArray(data) &&
+    data.every(
+      (item) =>
+        typeof item.date === "string" &&
+        typeof item.watchHours === "number" &&
+        optionalNumber(item, "messageCount") &&
+        optionalNumber(item, "emoteCount")
+    )
+  );
+}
+
+/**
+ * ACV：channel 整包直通 normalize，displayName/name 物件會讓
+ * React child throw、avatarUrl 物件進 next/image src、isLive
+ * 字串 "false" 亮 LIVE／0 印出 0，皆存在才驗；avatarUrl null
+ * 有 buildAvatarUrl fallback 放行。channel 缺/null 走 normalize
+ * fallback，維持放行。
+ */
+function isChannelInfoShape(channel: unknown): boolean {
+  return (
+    channel === undefined ||
+    channel === null ||
+    (isRecord(channel) &&
+      optionalString(channel, "displayName") &&
+      optionalString(channel, "name") &&
+      optionalNullableString(channel, "avatarUrl") &&
+      optionalBoolean(channel, "isLive"))
+  );
+}
+
 export function isViewerChannelStatsResponse(
   data: unknown
 ): data is Schemas["ViewerChannelStatsResponse"] {
   return (
     isRecord(data) &&
-    arrayField(data, "dailyStats", true) &&
-    (data.channel === undefined || data.channel === null || isRecord(data.channel)) &&
+    isDailyStatArray(data.dailyStats) &&
+    isChannelInfoShape(data.channel) &&
     (data.summary === undefined || isRecord(data.summary))
   );
 }
@@ -329,25 +371,74 @@ export function isHourlyViewerStatArray(data: unknown): data is HourlyViewerStat
   return isRecordArray(data);
 }
 
-export function isChannelDetailResponse(data: unknown): data is Schemas["ChannelDetailResponse"] {
-  if (!isRecord(data)) return false;
-  const channelStats = data.channelStats;
+/**
+ * ACV：messageStats 存在時 ChannelChatSection 無 boundary 直接
+ * MessageStatsSummary，summary 缺失即 summary.totalMessages 整頁
+ * throw，故 summary 必填 record、totalMessages/avgMessagesPerStream
+ * 裸 toLocaleString 必填 number；mostActiveDate 物件 child throw、
+ * lastMessageAt 物件變 Invalid Date，皆 optionalNullableString
+ * （null 合法）；mostActiveDateCount 模板字串不 throw，存在才驗。
+ * interactionBreakdown 在 boundary 圖表內且 e2e mock 形狀與合約
+ * 不符（陣列 vs 物件），維持不驗（殘餘）。
+ */
+function isMessageStatsShape(messageStats: unknown): boolean {
+  if (messageStats === undefined || messageStats === null) return true;
+  if (!isRecord(messageStats)) return false;
+  const summary = messageStats.summary;
   return (
-    (channelStats === null ||
-      (isRecord(channelStats) && arrayField(channelStats, "dailyStats", true))) &&
+    isRecord(summary) &&
+    typeof summary.totalMessages === "number" &&
+    typeof summary.avgMessagesPerStream === "number" &&
+    optionalNullableString(summary, "mostActiveDate") &&
+    optionalNullableString(summary, "lastMessageAt") &&
+    optionalNumber(summary, "mostActiveDateCount") &&
     // ACK：dailyBreakdown 存在時必須是物件陣列。只驗 isRecord 時
     // 非陣列（{}、"abc"、{length:1}）放行，MessageTrendChart 同步
     // 只看 length、等 SafeResponsiveContainer 尺寸到達後 recharts
     // 才 throw（實測 chartData.slice/data.map is not a function），
     // 輪詢每輪 reset 都先收錯誤卡再延遲重掛、alert 重播。擋下後
     // 整包 channel-detail 判失敗，與 dailyStats 現行做法一致。
-    (data.messageStats === undefined ||
-      data.messageStats === null ||
-      (isRecord(data.messageStats) && arrayField(data.messageStats, "dailyBreakdown"))) &&
+    arrayField(messageStats, "dailyBreakdown")
+  );
+}
+
+/**
+ * ACV：viewerTrends 不全在 boundary 內——DaySessionsDialog 在
+ * boundary 外裸用 avgViewers/peakViewers.toLocaleString、
+ * durationHours.toFixed、title/category child，缺值要等使用者
+ * 點開多場次日子才整頁 throw；date 另是圖表 slice/localeCompare
+ * 前提。故 date 與三數值必填，title/category/sessionId 存在才驗。
+ */
+function isViewerTrendArray(data: unknown): boolean {
+  return (
+    isRecordArray(data) &&
+    data.every(
+      (item) =>
+        typeof item.date === "string" &&
+        typeof item.avgViewers === "number" &&
+        typeof item.peakViewers === "number" &&
+        typeof item.durationHours === "number" &&
+        optionalString(item, "title") &&
+        optionalString(item, "category") &&
+        optionalString(item, "sessionId")
+    )
+  );
+}
+
+export function isChannelDetailResponse(data: unknown): data is Schemas["ChannelDetailResponse"] {
+  if (!isRecord(data)) return false;
+  const channelStats = data.channelStats;
+  return (
+    (channelStats === null ||
+      (isRecord(channelStats) &&
+        isDailyStatArray(channelStats.dailyStats) &&
+        isChannelInfoShape(channelStats.channel))) &&
+    isMessageStatsShape(data.messageStats) &&
+    // gameStats 只進 boundary 內 GameStatsChart，逐筆不驗（殘餘）。
     (data.gameStats === undefined || data.gameStats === null || isRecordArray(data.gameStats)) &&
     (data.viewerTrends === undefined ||
       data.viewerTrends === null ||
-      isRecordArray(data.viewerTrends))
+      isViewerTrendArray(data.viewerTrends))
   );
 }
 
