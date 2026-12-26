@@ -77,5 +77,7 @@ describe("shouldRetryDashboardQuery (UH)", () => {
     expect(shouldRetryDashboardQuery(0, new Error("network"))).toBe(true);
     expect(shouldRetryDashboardQuery(1, new Error("network"))).toBe(false);
     expect(shouldRetryDashboardQuery(0, null)).toBe(true);
+    // ADS（#80）：守衛擋下的 INVALID_RESPONSE 不重試
+    expect(shouldRetryDashboardQuery(0, { status: 200, code: "INVALID_RESPONSE" })).toBe(false);
   });
 });

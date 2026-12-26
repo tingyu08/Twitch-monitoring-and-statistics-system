@@ -1,6 +1,13 @@
 import { useEffect } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import type { Socket } from "socket.io-client";
+import type { AppSocket } from "@/lib/socket";
+import {
+  parseChannelUpdatePayload,
+  parseStatsUpdateBatchPayload,
+  parseStatsUpdatePayload,
+  parseStreamOfflinePayload,
+  parseStreamOnlinePayload,
+} from "@/lib/socket-event-guards";
 import type { FollowedChannel } from "@/lib/api/viewer";
 import {
   applyChannelUpdate,
@@ -12,7 +19,7 @@ import {
 // 第 6 輪審查 ZV：自 viewer/page.tsx 抽出（原頁面函式 454 行超標），
 // effect 本體、依賴與清理順序與原版相同，呼叫端須在早退判斷前呼叫。
 export function useChannelSocketEvents(
-  socket: Socket | null,
+  socket: AppSocket | null,
   socketConnected: boolean,
   queryClient: QueryClient
 ) {
@@ -65,15 +72,14 @@ export function useChannelSocketEvents(
       flushTimer = setTimeout(flushMutations, 180);
     };
 
-    // 處理開台事件（即時通知）
-    const handleStreamOnline = (data: {
-      channelId: string;
-      channelName: string;
-      title?: string;
-      gameName?: string;
-      viewerCount?: number;
-      startedAt?: string;
-    }) => {
+    // 處理開台事件（即時通知）。ADS（#79）：先收 unknown 過守衛，
+    // startedAt 為 string | null；channelId/channelName 有其一即可套用。
+    const handleStreamOnline = (raw: unknown) => {
+      const data = parseStreamOnlinePayload(raw);
+      if (!data) {
+        console.warn("[WebSocket] Ignoring malformed stream.online payload");
+        return;
+      }
       console.log("[WebSocket] Stream online:", data);
       updateSingleChannel(
         (ch) => ch.id === data.channelId || ch.channelName === data.channelName,
@@ -84,7 +90,12 @@ export function useChannelSocketEvents(
     };
 
     // 處理關台事件（即時通知）
-    const handleStreamOffline = (data: { channelId: string; channelName: string }) => {
+    const handleStreamOffline = (raw: unknown) => {
+      const data = parseStreamOfflinePayload(raw);
+      if (!data) {
+        console.warn("[WebSocket] Ignoring malformed stream.offline payload");
+        return;
+      }
       console.log("[WebSocket] Stream offline:", data);
       updateSingleChannel(
         (ch) => ch.id === data.channelId || ch.channelName === data.channelName,
@@ -94,15 +105,12 @@ export function useChannelSocketEvents(
       );
     };
 
-    const handleChannelUpdate = (data: {
-      channelId?: string;
-      channelName?: string;
-      twitchChannelId?: string;
-      title?: string;
-      gameName?: string;
-      viewerCount?: number;
-      startedAt?: string;
-    }) => {
+    const handleChannelUpdate = (raw: unknown) => {
+      const data = parseChannelUpdatePayload(raw);
+      if (!data) {
+        console.warn("[WebSocket] Ignoring malformed channel.update payload");
+        return;
+      }
       updateSingleChannel(
         (ch) =>
           ch.id === data.channelId ||
@@ -114,7 +122,13 @@ export function useChannelSocketEvents(
       );
     };
 
-    const handleStatsUpdate = (data: { channelId: string; messageCountDelta: number }) => {
+    const handleStatsUpdate = (raw: unknown) => {
+      // ADS：delta 必須是有限數字，undefined/NaN 曾通過 <= 0 把 NaN 寫進快取。
+      const data = parseStatsUpdatePayload(raw);
+      if (!data) {
+        console.warn("[WebSocket] Ignoring malformed stats-update payload");
+        return;
+      }
       if (data.messageCountDelta <= 0) return;
 
       updateSingleChannel(
@@ -123,10 +137,13 @@ export function useChannelSocketEvents(
       );
     };
 
-    const handleStatsBatchUpdate = (payload: {
-      updates?: Array<{ channelId: string; messageCountDelta: number }>;
-    }) => {
-      const updates = payload?.updates || [];
+    const handleStatsBatchUpdate = (raw: unknown) => {
+      const payload = parseStatsUpdateBatchPayload(raw);
+      if (!payload) {
+        console.warn("[WebSocket] Ignoring malformed stats-update-batch payload");
+        return;
+      }
+      const updates = payload.updates;
       for (const update of updates) {
         if (update.messageCountDelta <= 0) continue;
 

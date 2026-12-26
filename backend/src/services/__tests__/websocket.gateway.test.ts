@@ -70,22 +70,37 @@ describe("WebSocketGateway", () => {
     const gateway = new WebSocketGateway();
     (gateway as any).io = { to };
 
+    // ADS（#79）：startedAt 以 Date 傳入、出口正規化為 ISO 字串
     gateway.broadcastStreamStatus("stream.online", {
       channelId: "ch-1",
+      channelName: "demo",
       twitchChannelId: "tw-1",
       title: "live",
+      startedAt: new Date("2026-12-26T00:00:00.000Z"),
     });
 
     expect(events).toEqual([
       {
         room: "channel:ch-1",
         event: "stream.online",
-        data: { channelId: "ch-1", twitchChannelId: "tw-1", title: "live" },
+        data: {
+          channelId: "ch-1",
+          channelName: "demo",
+          twitchChannelId: "tw-1",
+          title: "live",
+          startedAt: "2026-12-26T00:00:00.000Z",
+        },
       },
       {
         room: "channel:tw-1",
         event: "stream.online",
-        data: { channelId: "ch-1", twitchChannelId: "tw-1", title: "live" },
+        data: {
+          channelId: "ch-1",
+          channelName: "demo",
+          twitchChannelId: "tw-1",
+          title: "live",
+          startedAt: "2026-12-26T00:00:00.000Z",
+        },
       },
     ]);
   });
@@ -112,7 +127,7 @@ describe("WebSocketGateway", () => {
     expect(events[0]).toEqual({
       room: "channel:ch-1",
       event: "channel.update",
-      data: { channelId: "ch-1", title: "new" },
+      data: { channelId: "ch-1", title: "new", startedAt: null },
     });
   });
 
@@ -187,14 +202,14 @@ describe("WebSocketGateway", () => {
     (gateway as any).io = { to, emit };
 
     gateway.emitViewerStats("v-1", { channelId: "ch-2", messageCountDelta: 3 });
-    gateway.emit("global.event", { hello: "world" });
 
     expect(to).toHaveBeenCalledWith("viewer:v-1");
     expect(emit).toHaveBeenCalledWith("stats-update", { channelId: "ch-2", messageCountDelta: 3 });
-    expect(emit).toHaveBeenCalledWith("global.event", { hello: "world" });
+    // ADS（#79）：generic emit 已刪除，不得再有全域廣播入口
+    expect((gateway as unknown as { emit?: unknown }).emit).toBeUndefined();
   });
 
-  it("falls back to global emit when channel.update payload has no keys", () => {
+  it("drops channel.update payload without keys instead of global broadcast (ADS)", () => {
     const emit = jest.fn();
     const to = jest.fn().mockReturnValue({ emit });
     const gateway = new WebSocketGateway();
@@ -203,7 +218,30 @@ describe("WebSocketGateway", () => {
 
     gateway.broadcastStreamStatus("channel.update", { title: "no-id-update" });
 
-    expect(emit).toHaveBeenCalledWith("channel.update", { title: "no-id-update" });
+    expect(to).not.toHaveBeenCalled();
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it("normalizes startedAt null and Invalid Date to null on stream.online (ADS)", () => {
+    const events: Array<{ room: string; event: string; data: any }> = [];
+    const to = jest.fn().mockImplementation((room: string) => ({
+      emit: (event: string, data: unknown) => events.push({ room, event, data }),
+    }));
+    const gateway = new WebSocketGateway();
+    (gateway as any).io = { to };
+
+    gateway.broadcastStreamStatus("stream.online", {
+      channelId: "ch-1",
+      channelName: "demo",
+      startedAt: null,
+    });
+    gateway.broadcastStreamStatus("stream.online", {
+      channelId: "ch-2",
+      channelName: "demo2",
+      startedAt: new Date(Number.NaN),
+    });
+
+    expect(events.map((e) => e.data.startedAt)).toEqual([null, null]);
   });
 
   it("emits single viewer stats update", () => {
@@ -319,7 +357,12 @@ describe("WebSocketGateway", () => {
 
     (gateway as any).io = { to };
 
-    gateway.broadcastStreamStatus("stream.online", { title: "noop" });
+    gateway.broadcastStreamStatus("stream.online", {
+      channelId: "",
+      channelName: "demo",
+      title: "noop",
+      startedAt: null,
+    });
 
     expect(to).not.toHaveBeenCalled();
     expect(emit).not.toHaveBeenCalled();
@@ -348,12 +391,22 @@ describe("WebSocketGateway", () => {
       {
         room: "channel:ch-main",
         event: "channel.update",
-        data: { channelId: "ch-main", twitchChannelId: "tw-main", title: "update" },
+        data: {
+          channelId: "ch-main",
+          twitchChannelId: "tw-main",
+          title: "update",
+          startedAt: null,
+        },
       },
       {
         room: "channel:tw-main",
         event: "channel.update",
-        data: { channelId: "ch-main", twitchChannelId: "tw-main", title: "update" },
+        data: {
+          channelId: "ch-main",
+          twitchChannelId: "tw-main",
+          title: "update",
+          startedAt: null,
+        },
       },
     ]);
   });
@@ -380,7 +433,11 @@ describe("WebSocketGateway", () => {
 
     gateway.broadcastStreamStatus("channel.update", { channelId: "ch-x", title: "x" });
 
-    expect(fakePending.set).toHaveBeenCalledWith("ch-x", { channelId: "ch-x", title: "x" });
+    expect(fakePending.set).toHaveBeenCalledWith("ch-x", {
+      channelId: "ch-x",
+      title: "x",
+      startedAt: null,
+    });
     expect(fakePending.delete).not.toHaveBeenCalled();
 
     await gateway.shutdown();
@@ -418,7 +475,10 @@ describe("WebSocketGateway", () => {
       gateway.emitViewerStats("viewer-x", { channelId: "ch-x", messageCountDelta: 1 })
     ).not.toThrow();
     expect(() =>
-      gateway.broadcastStreamStatus("stream.offline", { channelId: "ch-x" })
+      gateway.broadcastStreamStatus("stream.offline", {
+        channelId: "ch-x",
+        channelName: "demo",
+      })
     ).not.toThrow();
     expect(() =>
       gateway.broadcastChatHeat({ channelId: "ch-x", channelName: "demo", heatLevel: 1 })
@@ -426,7 +486,6 @@ describe("WebSocketGateway", () => {
     expect(() =>
       gateway.broadcastRaid({ channelId: "ch-x", channelName: "demo", raider: "r", viewers: 1 })
     ).not.toThrow();
-    expect(() => gateway.emit("evt", { x: 1 })).not.toThrow();
   });
 
   it("flushes channel.update to twitchChannelId room when channelId is absent", () => {
@@ -451,7 +510,7 @@ describe("WebSocketGateway", () => {
       {
         room: "channel:tw-only",
         event: "channel.update",
-        data: { twitchChannelId: "tw-only", title: "update" },
+        data: { twitchChannelId: "tw-only", title: "update", startedAt: null },
       },
     ]);
   });

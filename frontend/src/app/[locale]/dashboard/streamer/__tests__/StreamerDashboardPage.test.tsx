@@ -222,10 +222,29 @@ describe("StreamerDashboardPage", () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        summary: { streamCount: 5 },
-        timeSeries: { data: [{ x: 1 }] },
-        heatmap: [{ dayOfWeek: 1, hour: 1, streamCount: 1 }],
-        subscriptionTrend: [{ date: "2026-03-01", totalSubs: 1 }],
+        summary: {
+          range: "30d",
+          totalStreamHours: 5,
+          totalStreamSessions: 2,
+          avgStreamDurationMinutes: 150,
+          isEstimated: false,
+        },
+        timeSeries: {
+          range: "30d",
+          granularity: "day",
+          data: [{ date: "2026-03-01", totalHours: 1, sessionCount: 1 }],
+        },
+        heatmap: { range: "30d", data: [{ dayOfWeek: 1, hour: 1, value: 1 }] },
+        subscriptionTrend: {
+          range: "30d",
+          data: [{ date: "2026-03-01", subsTotal: 1, subsDelta: 0 }],
+          hasExactData: false,
+          isEstimated: false,
+          estimateSource: "daily_snapshot",
+          minDataDays: 7,
+          currentDataDays: 7,
+          availableDays: 7,
+        },
       }),
     }) as jest.Mock;
   });
@@ -330,19 +349,29 @@ describe("StreamerDashboardPage", () => {
     // UH：bootstrap 成功以 setQueryData 預填（含 summary），不 invalidate
     expect(mockSetQueryData).toHaveBeenCalledWith(
       ["streamer", "time-series", "30d", "day"],
-      [{ x: 1 }]
+      [{ date: "2026-03-01", totalHours: 1, sessionCount: 1 }]
     );
     expect(mockSetQueryData).toHaveBeenCalledWith(["streamer", "summary", "30d"], {
-      streamCount: 5,
+      range: "30d",
+      totalStreamHours: 5,
+      totalStreamSessions: 2,
+      avgStreamDurationMinutes: 150,
+      isEstimated: false,
     });
-    expect(mockSetQueryData).toHaveBeenCalledWith(
-      ["streamer", "heatmap", "30d"],
-      [{ dayOfWeek: 1, hour: 1, streamCount: 1 }]
-    );
-    expect(mockSetQueryData).toHaveBeenCalledWith(
-      ["streamer", "subscription-trend", "30d"],
-      [{ date: "2026-03-01", totalSubs: 1 }]
-    );
+    expect(mockSetQueryData).toHaveBeenCalledWith(["streamer", "heatmap", "30d"], {
+      range: "30d",
+      data: [{ dayOfWeek: 1, hour: 1, value: 1 }],
+    });
+    expect(mockSetQueryData).toHaveBeenCalledWith(["streamer", "subscription-trend", "30d"], {
+      range: "30d",
+      data: [{ date: "2026-03-01", subsTotal: 1, subsDelta: 0 }],
+      hasExactData: false,
+      isEstimated: false,
+      estimateSource: "daily_snapshot",
+      minDataDays: 7,
+      currentDataDays: 7,
+      availableDays: 7,
+    });
     expect(mockInvalidateQueries).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(screen.getByText("summary-enabled")).toBeInTheDocument();
@@ -490,9 +519,18 @@ describe("StreamerDashboardPage", () => {
       ok: true,
       json: async () => ({
         summary: null,
-        timeSeries: { data: [] },
-        heatmap: [{ dayOfWeek: 1, hour: 1, streamCount: 1 }],
-        subscriptionTrend: [{ date: "2026-03-01", totalSubs: 1 }],
+        timeSeries: { range: "30d", granularity: "day", data: [] },
+        heatmap: { range: "30d", data: [{ dayOfWeek: 1, hour: 1, value: 1 }] },
+        subscriptionTrend: {
+          range: "30d",
+          data: [{ date: "2026-03-01", subsTotal: 1, subsDelta: 0 }],
+          hasExactData: false,
+          isEstimated: false,
+          estimateSource: "daily_snapshot",
+          minDataDays: 7,
+          currentDataDays: 7,
+          availableDays: 7,
+        },
       }),
     });
     mockTimeSeries = { data: [], isLoading: false, error: null, refresh: jest.fn() };
@@ -516,6 +554,23 @@ describe("StreamerDashboardPage", () => {
         ["streamer", "summary", "30d"],
         expect.anything()
       );
+      // ADS（#80）：正向斷言其餘三段有寫入、未走降級 invalidate，
+      // 避免守衛擋下時假綠（null summary 等同缺席、不是驗證失敗）。
+      expect(mockSetQueryData).toHaveBeenCalledWith(["streamer", "heatmap", "30d"], {
+        range: "30d",
+        data: [{ dayOfWeek: 1, hour: 1, value: 1 }],
+      });
+      expect(mockSetQueryData).toHaveBeenCalledWith(["streamer", "subscription-trend", "30d"], {
+        range: "30d",
+        data: [{ date: "2026-03-01", subsTotal: 1, subsDelta: 0 }],
+        hasExactData: false,
+        isEstimated: false,
+        estimateSource: "daily_snapshot",
+        minDataDays: 7,
+        currentDataDays: 7,
+        availableDays: 7,
+      });
+      expect(mockInvalidateQueries).not.toHaveBeenCalled();
     });
 
     // SF：bootstrap 完成前圖表顯示 loading，等完成後才出現空狀態
@@ -523,6 +578,40 @@ describe("StreamerDashboardPage", () => {
       expect(screen.getByText("noStreamData")).toBeInTheDocument();
     });
     expect(screen.getAllByText("loadingCharts").length).toBeGreaterThan(1);
+  });
+
+  // ADS（rescore-2 #80）：任一段形狀錯誤整批不寫快取、走降級 invalidate
+  it("does not write cache when a bootstrap section fails validation", async () => {
+    (global.fetch as jest.Mock).mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        summary: {
+          range: "30d",
+          totalStreamHours: 5,
+          totalStreamSessions: 2,
+          avgStreamDurationMinutes: 150,
+          isEstimated: false,
+        },
+        timeSeries: {
+          range: "30d",
+          granularity: "day",
+          data: [{ date: "2026-03-01", totalHours: "bad", sessionCount: 1 }],
+        },
+        heatmap: { range: "30d", data: [{ dayOfWeek: 1, hour: 1, value: 1 }] },
+        subscriptionTrend: {
+          range: "30d",
+          data: [{ date: "2026-03-01", subsTotal: 1, subsDelta: 0 }],
+        },
+      }),
+    });
+
+    render(<StreamerDashboard />);
+
+    await waitFor(() => {
+      expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["streamer"] });
+    });
+    expect(mockSetQueryData).not.toHaveBeenCalled();
+    expect(mockWarn).toHaveBeenCalledWith("Dashboard bootstrap failed", expect.anything());
   });
 
   // 第 6 輪審查 DB：bootstrap 卡住時要逾時並走降級（各圖表 query 自行重抓）
@@ -566,10 +655,29 @@ describe("StreamerDashboardPage", () => {
       resolveBootstrap?.({
         ok: true,
         json: async () => ({
-          summary: { streamCount: 1 },
-          timeSeries: { data: [{ x: 1 }] },
-          heatmap: [{ dayOfWeek: 1, hour: 1, streamCount: 1 }],
-          subscriptionTrend: [{ date: "2026-03-01", totalSubs: 1 }],
+          summary: {
+            range: "30d",
+            totalStreamHours: 5,
+            totalStreamSessions: 2,
+            avgStreamDurationMinutes: 150,
+            isEstimated: false,
+          },
+          timeSeries: {
+            range: "30d",
+            granularity: "day",
+            data: [{ date: "2026-03-01", totalHours: 1, sessionCount: 1 }],
+          },
+          heatmap: { range: "30d", data: [{ dayOfWeek: 1, hour: 1, value: 1 }] },
+          subscriptionTrend: {
+            range: "30d",
+            data: [{ date: "2026-03-01", subsTotal: 1, subsDelta: 0 }],
+            hasExactData: false,
+            isEstimated: false,
+            estimateSource: "daily_snapshot",
+            minDataDays: 7,
+            currentDataDays: 7,
+            availableDays: 7,
+          },
         }),
       });
       await Promise.resolve();

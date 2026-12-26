@@ -346,7 +346,15 @@ test.describe("Dashboard Switch Feature", () => {
 
     // Mock streamer API endpoints for after navigation
     await page.route("**/api/streamer/me/summary**", async (route) => {
-      await route.fulfill({ json: { range: "30d", totalStreamHours: 0, totalStreamSessions: 0 } });
+      await route.fulfill({
+        json: {
+          range: "30d",
+          totalStreamHours: 0,
+          totalStreamSessions: 0,
+          avgStreamDurationMinutes: 0,
+          isEstimated: false,
+        },
+      });
     });
     await page.route("**/api/streamer/me/time-series**", async (route) => {
       await route.fulfill({ json: { range: "30d", data: [] } });

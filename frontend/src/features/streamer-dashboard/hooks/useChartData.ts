@@ -38,8 +38,11 @@ export const streamerDashboardKeys = {
 // 長時間卡住圖表，且舊 SWR 三次退避對重查詢過重；其他錯誤最多重試一次
 // （failureCount 從 0 起算）。
 export function shouldRetryDashboardQuery(failureCount: number, error: unknown): boolean {
-  const { status } = (error ?? {}) as { status?: unknown };
+  const { status, code } = (error ?? {}) as { status?: unknown; code?: unknown };
   if (typeof status === "number" && status >= 400 && status < 500) return false;
+  // ADS（#80）：守衛擋下的 INVALID_RESPONSE status 是 200，重抓同一份
+  // 壞形狀不會變好，不重試、直接呈現錯誤。
+  if (code === "INVALID_RESPONSE") return false;
   return failureCount < 1;
 }
 

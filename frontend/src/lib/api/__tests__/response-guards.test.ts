@@ -46,7 +46,11 @@ import {
 
 describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
   it.each([
-    ["summary", isStreamerSummary, { range: "30d", totalStreamHours: 0 }],
+    [
+      "summary",
+      isStreamerSummary,
+      { range: "30d", totalStreamHours: 0, totalStreamSessions: 0, avgStreamDurationMinutes: 0 },
+    ],
     ["time-series", isTimeSeriesResponse, { range: "30d", data: [] }],
     ["heatmap", isHeatmapResponse, { range: "30d", data: [] }],
     [
@@ -73,7 +77,28 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     ["revenue bits", isBitsRevenueArray, []],
     ["top-supporters", isTopSupporterArray, []],
     ["dashboard-layout", isDashboardLayoutResponse, { layout: null }],
-    ["lifetime-stats", isLifetimeStatsResponse, { lifetimeStats: {} }],
+    [
+      "lifetime-stats",
+      isLifetimeStatsResponse,
+      {
+        lifetimeStats: {
+          watchTime: { totalMinutes: 0 },
+          messages: { totalMessages: 0, chatMessages: 0 },
+          loyalty: {},
+          activity: { mostActiveMonthCount: 0 },
+          rankings: { watchTimePercentile: 0, messagePercentile: 0 },
+        },
+        badges: [],
+        radarScores: {
+          watchTime: 0,
+          interaction: 0,
+          loyalty: 0,
+          activity: 0,
+          contribution: 0,
+          community: 0,
+        },
+      },
+    ],
     ["channels", isFollowedChannelsResponse, []],
     ["consent", isViewerConsentResponse, { viewerId: "v", consentedAt: "2026-01-01" }],
     ["channel stats", isViewerChannelStatsResponse, { dailyStats: [] }],
@@ -464,5 +489,81 @@ describe("ZQ 覆蓋守門：lib/api 每處 httpClient 呼叫不是有守衛就�
       );
       expect(matches).toHaveLength(1);
     }
+  });
+});
+
+// ADS（rescore-2 #80）：streamer 四守衛逐筆加深 + lifetime 巢狀分級，
+// 壞 payload 必須擋下（原只驗頂層會放行進圖表/快取）。
+describe("ADS 守衛加深：逐筆與巢狀壞 payload", () => {
+  it("summary 三數值必填、isEstimated 存在才驗", () => {
+    const good = { totalStreamHours: 1, totalStreamSessions: 2, avgStreamDurationMinutes: 30 };
+    expect(isStreamerSummary(good)).toBe(true);
+    expect(isStreamerSummary({ ...good, isEstimated: true })).toBe(true);
+    expect(isStreamerSummary({ totalStreamHours: 1 })).toBe(false);
+    expect(isStreamerSummary({ ...good, totalStreamSessions: "2" })).toBe(false);
+    expect(isStreamerSummary({ ...good, avgStreamDurationMinutes: null })).toBe(false);
+    expect(isStreamerSummary({ ...good, isEstimated: "yes" })).toBe(false);
+  });
+
+  it("time-series/heatmap 逐筆欄位必填", () => {
+    expect(
+      isTimeSeriesResponse({ data: [{ date: "2026-03-01", totalHours: 1, sessionCount: 1 }] })
+    ).toBe(true);
+    expect(isTimeSeriesResponse({ data: [{ date: "2026-03-01", totalHours: "1" }] })).toBe(false);
+    expect(isTimeSeriesResponse({ data: [{ totalHours: 1, sessionCount: 1 }] })).toBe(false);
+    expect(isHeatmapResponse({ data: [{ dayOfWeek: 1, hour: 2, value: 3 }] })).toBe(true);
+    expect(isHeatmapResponse({ data: [{ dayOfWeek: 1, hour: 2 }] })).toBe(false);
+    expect(isHeatmapResponse({ data: [{ dayOfWeek: 1, hour: 2, value: null }] })).toBe(false);
+  });
+
+  it("subscription-trend subsTotal/subsDelta number|null 必填、缺席擋下", () => {
+    const point = { date: "2026-03-01", subsTotal: null, subsDelta: 0 };
+    expect(isSubscriptionTrendResponse({ data: [point] })).toBe(true);
+    expect(isSubscriptionTrendResponse({ data: [{ date: "2026-03-01" }] })).toBe(false);
+    expect(isSubscriptionTrendResponse({ data: [{ ...point, subsTotal: "1" }] })).toBe(false);
+    expect(isSubscriptionTrendResponse({ data: [{ ...point, date: 20260301 }] })).toBe(false);
+  });
+
+  it("game-stats 逐筆 gameName/totalHours 必填", () => {
+    expect(isGameStatsArray([{ gameName: "g", totalHours: 1 }])).toBe(true);
+    expect(isGameStatsArray([{ gameName: "g" }])).toBe(false);
+    expect(isGameStatsArray([{ totalHours: 1 }])).toBe(false);
+    expect(isGameStatsArray([{ gameName: "g", totalHours: 1, percentage: "5" }])).toBe(false);
+  });
+
+  it("lifetime 巢狀必填欄壞掉擋下、存在才驗欄缺席放行", () => {
+    const good = {
+      lifetimeStats: {
+        watchTime: { totalMinutes: 10, firstWatchedAt: null },
+        messages: { totalMessages: 5, chatMessages: 4 },
+        loyalty: {},
+        activity: { mostActiveMonth: null, mostActiveMonthCount: 3 },
+        rankings: { watchTimePercentile: 90, messagePercentile: 80 },
+      },
+      badges: [{ id: "b1", progress: 50 }],
+      radarScores: {
+        watchTime: 1,
+        interaction: 2,
+        loyalty: 3,
+        activity: 4,
+        contribution: 5,
+        community: 6,
+      },
+    };
+    expect(isLifetimeStatsResponse(good)).toBe(true);
+    // 舊守衛放行的形狀
+    expect(isLifetimeStatsResponse({ lifetimeStats: {} })).toBe(false);
+    const badWatch = JSON.parse(JSON.stringify(good)) as typeof good;
+    (badWatch.lifetimeStats.watchTime as Record<string, unknown>).totalMinutes = "10";
+    expect(isLifetimeStatsResponse(badWatch)).toBe(false);
+    const badBadge = JSON.parse(JSON.stringify(good)) as typeof good;
+    (badBadge.badges[0] as Record<string, unknown>).progress = null;
+    expect(isLifetimeStatsResponse(badBadge)).toBe(false);
+    const badRadar = JSON.parse(JSON.stringify(good)) as typeof good;
+    delete (badRadar.radarScores as Record<string, unknown>).community;
+    expect(isLifetimeStatsResponse(badRadar)).toBe(false);
+    const badMonth = JSON.parse(JSON.stringify(good)) as typeof good;
+    (badMonth.lifetimeStats.activity as Record<string, unknown>).mostActiveMonth = 202603;
+    expect(isLifetimeStatsResponse(badMonth)).toBe(false);
   });
 });

@@ -11,11 +11,15 @@ import {
 import { authLogger } from "@/lib/logger";
 import { fetchWithRefresh } from "@/lib/api/httpClient";
 import type { StreamerInfo } from "@/lib/api/auth";
-import type {
-  HeatmapResponse,
-  SubscriptionTrendResponse,
-  TimeSeriesResponse,
-  StreamerSummary,
+import {
+  isHeatmapResponse,
+  isStreamerSummary,
+  isSubscriptionTrendResponse,
+  isTimeSeriesResponse,
+  type HeatmapResponse,
+  type StreamerSummary,
+  type SubscriptionTrendResponse,
+  type TimeSeriesResponse,
 } from "@/lib/api/streamer";
 
 // 第 6 輪審查 DB：首次載入 bootstrap 的逾時上限
@@ -50,32 +54,49 @@ export function useStreamerBootstrap(user: StreamerInfo | null): boolean {
           throw new Error(`Dashboard bootstrap failed: ${response.status}`);
         }
 
-        const data: {
-          summary: StreamerSummary;
-          timeSeries: TimeSeriesResponse;
-          heatmap: HeatmapResponse;
-          subscriptionTrend: SubscriptionTrendResponse;
-        } = await response.json();
+        const data: unknown = await response.json();
 
         if (cancelled) return;
+
+        // ADS（rescore-2 #80）：首載原本未驗證直接寫快取，壞 payload
+        // 污染 30 秒 staleTime。四段全部驗完才開始寫（任一段壞掉整批
+        // throw 走下方 catch 降級 invalidate，不部分寫入）；summary
+        // 缺席/null 等同沒有（summary query 自抓），有值但形狀錯則 throw。
+        const sections = (data ?? {}) as {
+          summary?: unknown;
+          timeSeries?: unknown;
+          heatmap?: unknown;
+          subscriptionTrend?: unknown;
+        };
+        if (
+          !isTimeSeriesResponse(sections.timeSeries) ||
+          !isHeatmapResponse(sections.heatmap) ||
+          !isSubscriptionTrendResponse(sections.subscriptionTrend) ||
+          (sections.summary != null && !isStreamerSummary(sections.summary))
+        ) {
+          throw new Error("Dashboard bootstrap payload failed validation");
+        }
+        const summary: StreamerSummary | undefined = isStreamerSummary(sections.summary)
+          ? sections.summary
+          : undefined;
+        const timeSeries: TimeSeriesResponse = sections.timeSeries;
+        const heatmap: HeatmapResponse = sections.heatmap;
+        const subscriptionTrend: SubscriptionTrendResponse = sections.subscriptionTrend;
 
         // 第 6 輪審查 UH：setQueryData 預填寫入新鮮時間戳，staleTime
         // 30 秒內各 hook 掛載不重抓（取代 SWR bootstrapSeededAt 補丁）；
         // summary 一併預填，不再由 StreamSummaryCards 自抓重複請求。
-        if (data.summary) {
-          queryClient.setQueryData(
-            streamerDashboardKeys.summary(bootstrapChartRange),
-            data.summary
-          );
+        if (summary) {
+          queryClient.setQueryData(streamerDashboardKeys.summary(bootstrapChartRange), summary);
         }
         queryClient.setQueryData(
           streamerDashboardKeys.timeSeries(bootstrapChartRange, bootstrapGranularity),
-          data.timeSeries.data
+          timeSeries.data
         );
-        queryClient.setQueryData(streamerDashboardKeys.heatmap(bootstrapChartRange), data.heatmap);
+        queryClient.setQueryData(streamerDashboardKeys.heatmap(bootstrapChartRange), heatmap);
         queryClient.setQueryData(
           streamerDashboardKeys.subscriptionTrend(bootstrapSubsRange),
-          data.subscriptionTrend
+          subscriptionTrend
         );
         setBootstrapLoaded(true);
       } catch (err) {

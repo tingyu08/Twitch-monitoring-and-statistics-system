@@ -1,8 +1,13 @@
 "use client";
 
 import React, { useEffect, useCallback, useRef } from "react";
-import type { Socket } from "socket.io-client";
-import { SocketContext } from "@/lib/socket";
+import { SocketContext, type AppSocket } from "@/lib/socket";
+import {
+  parseChatHeatPayload,
+  parseStreamOfflinePayload,
+  parseStreamOnlinePayload,
+  parseStreamRaidPayload,
+} from "@/lib/socket-event-guards";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { toast } from "sonner";
 import { useTranslations } from "next-intl";
@@ -18,7 +23,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   const prevUserRef = useRef<typeof user>(null);
 
   // Event handlers for WebSocket lifecycle
-  const handleConnect = useCallback((socket: Socket) => {
+  const handleConnect = useCallback((socket: AppSocket) => {
     console.log("[SocketProvider] Connected:", socket.id);
 
     // 第 2 輪審查 H1：viewer 房間已由伺服器端在連線時依驗證過的 socket
@@ -127,13 +132,14 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!socket) return;
 
-    // 監聽直播事件
-    const handleStreamOnline = (data: {
-      channelId: string;
-      channelName: string;
-      startedAt: string;
-      notify?: boolean;
-    }) => {
+    const warnMalformed = (event: string) =>
+      console.warn(`[SocketProvider] Ignoring malformed ${event} payload`);
+    // 監聽直播事件。ADS（#79）：handler 先收 unknown 過 runtime 守衛，
+    // startedAt 為 string | null（舊宣告必填 string 與後端漂移）；
+    // toast 需要 channelName，缺席或形狀錯誤忽略並 warn，不靜默。
+    const handleStreamOnline = (raw: unknown) => {
+      const data = parseStreamOnlinePayload(raw);
+      if (!data?.channelName) return warnMalformed("stream.online");
       console.log("Stream Online:", data);
       // 第 6 輪審查 EK：後端防抖擋下的開台只同步狀態（notify:false），不跳 toast
       if (data.notify === false) return;
@@ -147,7 +153,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       });
     };
 
-    const handleStreamOffline = (data: { channelId: string; channelName: string }) => {
+    const handleStreamOffline = (raw: unknown) => {
+      const data = parseStreamOfflinePayload(raw);
+      if (!data?.channelName) return warnMalformed("stream.offline");
       console.log("Stream Offline:", data);
       toast.info(`${data.channelName} ${t("streamOffline")}`);
     };
@@ -156,7 +164,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
 
     // 監聯聊天室熱度
     // 第 6 輪審查 CX：payload 不再含聊天訊息，toast 不顯示 description
-    const handleChatHeat = (data: { channelName: string; heatLevel: number }) => {
+    const handleChatHeat = (raw: unknown) => {
+      const data = parseChatHeatPayload(raw);
+      if (!data) return warnMalformed("chat.heat");
       console.log("Chat Heat:", data);
       toast.warning(`${data.channelName} ${t("chatHeat")} 🔥 (${data.heatLevel}+ / 5s)`, {
         duration: 5000,
@@ -165,7 +175,9 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
     };
 
     // 監聽 Raid 事件
-    const handleStreamRaid = (data: { channelName: string; raider: string; viewers: number }) => {
+    const handleStreamRaid = (raw: unknown) => {
+      const data = parseStreamRaidPayload(raw);
+      if (!data) return warnMalformed("stream.raid");
       console.log("Raid:", data);
       toast.success(`🚀 ${data.raider} → ${data.channelName}`, {
         description: `${t("raidAlert", {

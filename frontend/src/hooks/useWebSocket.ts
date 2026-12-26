@@ -18,7 +18,8 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { io, Socket } from "socket.io-client";
+import { io } from "socket.io-client";
+import type { AppSocket } from "@/lib/socket";
 import { httpClient } from "@/lib/api/httpClient";
 
 const SOCKET_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:4000";
@@ -55,7 +56,7 @@ export interface WebSocketOptions {
   /** Enable/disable auto-connect on mount */
   autoConnect?: boolean;
   /** Called when connected */
-  onConnect?: (socket: Socket) => void;
+  onConnect?: (socket: AppSocket) => void;
   /** Called when disconnected */
   onDisconnect?: (reason: string) => void;
   /** Called on connection error */
@@ -69,7 +70,7 @@ export interface WebSocketOptions {
 }
 
 export interface WebSocketState {
-  socket: Socket | null;
+  socket: AppSocket | null;
   connected: boolean;
   connecting: boolean;
   reconnectAttempt: number;
@@ -88,7 +89,7 @@ type SetWebSocketState = Dispatch<SetStateAction<WebSocketState>>;
 // 超上限表），deps 具名物件傳 refs——多數 ref 同型別，位置參數傳錯
 // TypeScript 抓不到。邏輯逐字搬移，只改 optionsRef 讀回呼與 clearTimer。
 interface ScheduleReconnectDeps {
-  socketRef: RefObject<Socket | null>;
+  socketRef: RefObject<AppSocket | null>;
   reconnectTimeoutRef: RefObject<NodeJS.Timeout | null>;
   reconnectAttemptRef: RefObject<number>;
   currentDelayRef: RefObject<number>;
@@ -165,7 +166,7 @@ function scheduleReconnectAttempt(deps: ScheduleReconnectDeps): void {
 // socket.io-client 會重新對應。改 opts 已用真 client/server 實測有效。
 function applyTransportOrder(
   pollingFirstRef: RefObject<boolean>,
-  socket: Socket,
+  socket: AppSocket,
   pollingFirst: boolean
 ): void {
   pollingFirstRef.current = pollingFirst;
@@ -186,7 +187,7 @@ interface CreateSocketDeps {
   scheduleReconnect: () => void;
 }
 
-function createSocketConnection(deps: CreateSocketDeps): Socket | null {
+function createSocketConnection(deps: CreateSocketDeps): AppSocket | null {
   const {
     pollingFirstRef,
     authFailedRef,
@@ -204,7 +205,7 @@ function createSocketConnection(deps: CreateSocketDeps): Socket | null {
 
   console.log("[WebSocket] Creating new socket connection");
 
-  const socket = io(SOCKET_URL, {
+  const socket: AppSocket = io(SOCKET_URL, {
     withCredentials: true,
     // 第 6 輪審查 YW：websocket-first，但不加 tryAllTransports——engine.io
     // 6.6.4 的 _onError 只在 opening 階段失敗時 shift 到下一個 transport，
@@ -358,7 +359,7 @@ export function useWebSocket(options: WebSocketOptions = {}): WebSocketState & W
     nextReconnectDelay: INITIAL_DELAY_MS,
   });
 
-  const socketRef = useRef<Socket | null>(null);
+  const socketRef = useRef<AppSocket | null>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   // 第 6 輪審查 DH：連線穩定計時器，到期才把退避歸零
   const stableTimeoutRef = useRef<NodeJS.Timeout | null>(null);

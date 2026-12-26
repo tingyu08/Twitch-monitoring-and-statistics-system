@@ -64,15 +64,29 @@ export type CreateStreamTemplatePayload = Omit<CreateTemplateRequest, "tags" | "
  * tags）形狀錯誤時以前會靜默變成空圖表/空表單，存檔甚至可能清掉
  * tags；守衛擋下走既有錯誤路徑。其餘欄位存在才驗（子集 mock 相容）。
  */
+/**
+ * ADS（rescore-2 #80）：四守衛逐筆/欄位加深（原只驗頂層，壞筆進圖表
+ * reduce/split 才爆，且 bootstrap 首載未驗直接寫快取）。分級比照 ACY：
+ * 圖表/卡片裸讀會 throw 或印 NaN/undefined 者必填；缺席只少標籤者
+ * 存在才驗（isEstimated）；UI 未讀不驗。後端四端點全欄必回。
+ */
 export function isStreamerSummary(data: unknown): data is StreamerSummary {
   return (
     isRecord(data) &&
-    (typeof data.range === "string" || typeof data.totalStreamHours === "number") &&
+    typeof data.totalStreamHours === "number" &&
+    typeof data.totalStreamSessions === "number" &&
+    typeof data.avgStreamDurationMinutes === "number" &&
     optionalString(data, "range") &&
-    optionalNumber(data, "totalStreamHours") &&
-    optionalNumber(data, "totalStreamSessions") &&
-    optionalNumber(data, "avgStreamDurationMinutes") &&
     optionalBoolean(data, "isEstimated")
+  );
+}
+
+function isTimeSeriesDataPoint(item: Record<string, unknown>): boolean {
+  // TimeSeriesChart：date 切字串、totalHours/sessionCount reduce 加總。
+  return (
+    typeof item.date === "string" &&
+    typeof item.totalHours === "number" &&
+    typeof item.sessionCount === "number"
   );
 }
 
@@ -80,19 +94,45 @@ export function isTimeSeriesResponse(data: unknown): data is TimeSeriesResponse 
   return (
     isRecord(data) &&
     arrayField(data, "data", true) &&
+    (data.data as Record<string, unknown>[]).every(isTimeSeriesDataPoint) &&
     optionalString(data, "range") &&
     optionalString(data, "granularity")
   );
 }
 
+function isHeatmapCell(item: Record<string, unknown>): boolean {
+  // HeatmapChart：hour/dayOfWeek/value 全進算術，缺一格整圖 NaN。
+  return (
+    typeof item.dayOfWeek === "number" &&
+    typeof item.hour === "number" &&
+    typeof item.value === "number"
+  );
+}
+
 export function isHeatmapResponse(data: unknown): data is HeatmapResponse {
-  return isRecord(data) && arrayField(data, "data", true) && optionalString(data, "range");
+  return (
+    isRecord(data) &&
+    arrayField(data, "data", true) &&
+    (data.data as Record<string, unknown>[]).every(isHeatmapCell) &&
+    optionalString(data, "range")
+  );
+}
+
+function isSubscriptionDataPoint(item: Record<string, unknown>): boolean {
+  // SubscriptionTrendChart：date.split 裸用；subsTotal/subsDelta 以
+  // !== null 過濾，缺席（undefined）會混進圖表，故 number | null 必填。
+  return (
+    typeof item.date === "string" &&
+    (typeof item.subsTotal === "number" || item.subsTotal === null) &&
+    (typeof item.subsDelta === "number" || item.subsDelta === null)
+  );
 }
 
 export function isSubscriptionTrendResponse(data: unknown): data is SubscriptionTrendResponse {
   return (
     isRecord(data) &&
     arrayField(data, "data", true) &&
+    (data.data as Record<string, unknown>[]).every(isSubscriptionDataPoint) &&
     optionalString(data, "range") &&
     optionalBoolean(data, "hasExactData") &&
     optionalBoolean(data, "isEstimated") &&
@@ -103,8 +143,21 @@ export function isSubscriptionTrendResponse(data: unknown): data is Subscription
   );
 }
 
+function isGameStatsItem(item: Record<string, unknown>): boolean {
+  // GameStatsChart 只裸讀 gameName（軸）/totalHours（Bar）；
+  // 其餘欄位 UI 未讀，存在才驗。ADS 一併逐筆驗（原只驗頂層陣列）。
+  return (
+    typeof item.gameName === "string" &&
+    typeof item.totalHours === "number" &&
+    optionalNumber(item, "avgViewers") &&
+    optionalNumber(item, "peakViewers") &&
+    optionalNumber(item, "streamCount") &&
+    optionalNumber(item, "percentage")
+  );
+}
+
 export function isGameStatsArray(data: unknown): data is GameStats[] {
-  return isRecordArray(data);
+  return isRecordArray(data) && data.every(isGameStatsItem);
 }
 
 function isPagedDataResponse(

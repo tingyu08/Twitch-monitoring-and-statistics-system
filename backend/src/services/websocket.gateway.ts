@@ -15,6 +15,48 @@ import { getViewerAuthSnapshotById } from "../services/viewer-auth-snapshot.serv
 import { createRateLimitStore } from "../utils/rate-limit-store";
 import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { prisma } from "../db/prisma";
+import type {
+  ChannelUpdatePayload,
+  ChatHeatPayload,
+  ClientToServerEvents,
+  ServerToClientEvents,
+  StatsUpdatePayload,
+  StreamOfflinePayload,
+  StreamOnlinePayload,
+  StreamRaidPayload,
+} from "../types/socket-events";
+
+// ADS（rescore-2 #79）：gateway 套用 socket-events 契約型別。
+// 發送端（job/EventSub）帶的 startedAt 是 Date | null，wire 契約是
+// string | null；正規化集中在 gateway 出口，發送端不必各自轉換，
+// Invalid Date 轉 null 不 throw（toISOString 會 throw 並被整批 catch
+// 吞掉同批後續推播）。
+type StreamOnlineInput = Omit<StreamOnlinePayload, "startedAt"> & {
+  startedAt: Date | string | null;
+};
+type ChannelUpdateInput = Omit<ChannelUpdatePayload, "startedAt"> & {
+  startedAt?: Date | string | null;
+};
+
+type StreamStatusBroadcast =
+  | readonly ["stream.online", StreamOnlineInput]
+  | readonly ["stream.offline", StreamOfflinePayload]
+  | readonly ["channel.update", ChannelUpdateInput];
+
+interface SocketData {
+  viewerId?: string;
+  tokenVersion?: number;
+}
+
+type GatewayServer = Server<ClientToServerEvents, ServerToClientEvents, never, SocketData>;
+type GatewaySocket = Socket<ClientToServerEvents, ServerToClientEvents, never, SocketData>;
+
+function normalizeStartedAt(value: Date | string | null | undefined): string | null {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
+  return typeof value === "string" ? value : null;
+}
 
 // 每條 socket 最多加入的 channel 房間數，防 room-flooding。
 const MAX_CHANNEL_ROOMS_PER_SOCKET = 50;
@@ -108,13 +150,10 @@ export function attachRedisStateLogging(
  * - Only sends updates to clients subscribed to specific channels
  */
 export class WebSocketGateway {
-  private io: Server | null = null;
+  private io: GatewayServer | null = null;
   private pubClient: Redis | null = null;
   private subClient: Redis | null = null;
-  private pendingChannelUpdates: Map<
-    string,
-    { channelId?: string; twitchChannelId?: string; [key: string]: unknown }
-  > = new Map();
+  private pendingChannelUpdates: Map<string, ChannelUpdatePayload> = new Map();
   private channelUpdateFlushTimer: NodeJS.Timeout | null = null;
   private readonly CHANNEL_UPDATE_DEBOUNCE_MS = readEnv("CHANNEL_UPDATE_DEBOUNCE_MS");
   private readonly MAX_PENDING_UPDATES = readEnv("MAX_PENDING_CHANNEL_UPDATES");
@@ -152,7 +191,10 @@ export class WebSocketGateway {
     });
   }
 
-  private async authenticateSocket(socket: Socket, next: (err?: Error) => void): Promise<void> {
+  private async authenticateSocket(
+    socket: GatewaySocket,
+    next: (err?: Error) => void
+  ): Promise<void> {
     try {
       const token = socket.handshake.auth?.token;
       if (typeof token !== "string" || token.length === 0) {
@@ -208,25 +250,28 @@ export class WebSocketGateway {
 
   public initialize(httpServer: HttpServer) {
     this.handshakeIpStore.init({ windowMs: 60_000 } as never);
-    this.io = new Server(httpServer, {
-      cors: {
-        origin: this.CORS_ORIGIN,
-        methods: ["GET", "POST"],
-        credentials: true,
-      },
-      path: "/socket.io", // 默認路徑
-      // 定期清理，避免連線狀態 Map 無界累積
-      pingTimeout: 60000,
-      pingInterval: 25000,
-      maxHttpBufferSize: MAX_HTTP_BUFFER_SIZE,
-      // VR（SEC-7）：半開連線逾時縮短 + 匿名 handshake IP 限流
-      connectTimeout: SOCKET_CONNECT_TIMEOUT_MS,
-      allowRequest: this.allowHandshakeRequest,
-    });
+    this.io = new Server<ClientToServerEvents, ServerToClientEvents, never, SocketData>(
+      httpServer,
+      {
+        cors: {
+          origin: this.CORS_ORIGIN,
+          methods: ["GET", "POST"],
+          credentials: true,
+        },
+        path: "/socket.io", // 默認路徑
+        // 定期清理，避免連線狀態 Map 無界累積
+        pingTimeout: 60000,
+        pingInterval: 25000,
+        maxHttpBufferSize: MAX_HTTP_BUFFER_SIZE,
+        // VR（SEC-7）：半開連線逾時縮短 + 匿名 handshake IP 限流
+        connectTimeout: SOCKET_CONNECT_TIMEOUT_MS,
+        allowRequest: this.allowHandshakeRequest,
+      }
+    );
 
     this.registerAuthMiddleware();
 
-    this.io.on("connection", (socket: Socket) => {
+    this.io.on("connection", (socket) => {
       this.handleConnection(socket);
     });
 
@@ -283,12 +328,12 @@ export class WebSocketGateway {
     }
   }
 
-  private handleConnection(socket: Socket) {
+  private handleConnection(socket: GatewaySocket) {
     logger.debug("WebSocket", `Client connected: ${socket.id}`);
 
     // viewer 房間由伺服器端依驗證過的 token 加入，
     // 不再接受 client 傳來的 viewerId。
-    const viewerId = socket.data.viewerId as string | undefined;
+    const viewerId = socket.data.viewerId;
     if (viewerId) {
       // XJ：socket.io join/leave 回 Promise（redis adapter 同步加房間、
       // Promise 僅供 ack），失敗無處可回報，void 標明不等待。
@@ -297,7 +342,7 @@ export class WebSocketGateway {
       // 在 disconnectViewerSockets 之後才 join。join 後以不經快取的 DB
       // tokenVersion 再驗一次；登出若在 revalidate 後才發生，socket 已在
       // room 內，會被 disconnectViewerSockets 抓到。DB 出錯 fail closed。
-      const tokenVersion = socket.data.tokenVersion as number | undefined;
+      const tokenVersion = socket.data.tokenVersion;
       // AAA：複查加 SHORT 逾時——舊版查詢卡住時 socket 一直留在
       // viewer 房間，註解說 fail closed 實際 fail open；逾時 throw
       // 走既有 catch 斷線。不用 LONG：前端連線穩定 15 秒重置退避，
@@ -323,6 +368,7 @@ export class WebSocketGateway {
     let roomLimitRejected = 0;
 
     // P1 Memory: Join channel-specific rooms for targeted broadcasting
+    // ADS：契約宣告 string，但 client 輸入不可信，維持 unknown + parseChannelId。
     socket.on("join-channel", (payload: unknown) => {
       const channelId = parseChannelId(payload);
       if (!channelId) {
@@ -385,10 +431,7 @@ export class WebSocketGateway {
   /**
    * Send stats update to a specific viewer
    */
-  public emitViewerStats(
-    viewerId: string,
-    stats: { channelId: string; messageCountDelta: number }
-  ) {
+  public emitViewerStats(viewerId: string, stats: StatsUpdatePayload) {
     if (!this.io) return;
     this.io.to(`viewer:${viewerId}`).emit("stats-update", stats);
   }
@@ -396,10 +439,7 @@ export class WebSocketGateway {
   /**
    * Send batched stats updates to a specific viewer
    */
-  public emitViewerStatsBatch(
-    viewerId: string,
-    updates: Array<{ channelId: string; messageCountDelta: number }>
-  ) {
+  public emitViewerStatsBatch(viewerId: string, updates: StatsUpdatePayload[]) {
     if (!this.io || updates.length === 0) return;
     this.io.to(`viewer:${viewerId}`).emit("stats-update-batch", { updates });
   }
@@ -408,35 +448,38 @@ export class WebSocketGateway {
    * P1 Memory: Broadcast stream status updates ONLY to interested clients
    * Replaces global emit for stream.online/offline/update events
    */
-  public broadcastStreamStatus(
-    event: "stream.online" | "stream.offline" | "channel.update",
-    channelData: { channelId?: string; twitchChannelId?: string; [key: string]: unknown }
-  ) {
+  public broadcastStreamStatus(...[event, channelData]: StreamStatusBroadcast) {
     if (!this.io) return;
 
     if (event === "channel.update") {
-      this.enqueueChannelUpdate(channelData);
+      this.enqueueChannelUpdate({
+        ...channelData,
+        startedAt: normalizeStartedAt(channelData.startedAt),
+      });
       return;
     }
 
+    const payload: StreamOnlinePayload | StreamOfflinePayload =
+      event === "stream.online"
+        ? { ...channelData, startedAt: normalizeStartedAt(channelData.startedAt) }
+        : channelData;
+
     // Client can join room by channelId or twitchChannelId
     // We emit to both rooms to be safe
-    if (channelData.channelId) {
-      this.io.to(`channel:${channelData.channelId}`).emit(event, channelData);
+    if (payload.channelId) {
+      this.io.to(`channel:${payload.channelId}`).emit(event, payload);
     }
-    if (channelData.twitchChannelId) {
-      this.io.to(`channel:${channelData.twitchChannelId}`).emit(event, channelData);
+    if (payload.twitchChannelId) {
+      this.io.to(`channel:${payload.twitchChannelId}`).emit(event, payload);
     }
   }
 
-  private enqueueChannelUpdate(channelData: {
-    channelId?: string;
-    twitchChannelId?: string;
-    [key: string]: unknown;
-  }): void {
+  private enqueueChannelUpdate(channelData: ChannelUpdatePayload): void {
     const key = channelData.channelId || channelData.twitchChannelId;
     if (!key) {
-      this.emit("channel.update", channelData);
+      // ADS：舊版無 ID 時走 generic emit 全域廣播給所有連線；
+      // channel.update 是頻道狀態，沒有房間就沒有合法收件人，直接丟棄。
+      logger.debug("WebSocket", "channel.update 無 channelId/twitchChannelId，丟棄不廣播");
       return;
     }
 
@@ -486,7 +529,7 @@ export class WebSocketGateway {
    * Broadcast Chat Heat alerts to channel subscribers (room-based)
    * P1 Optimization: Only send to clients subscribed to this channel
    */
-  public broadcastChatHeat(data: { channelId: string; channelName: string; heatLevel: number }) {
+  public broadcastChatHeat(data: ChatHeatPayload) {
     if (!this.io) return;
 
     // 明確白名單欄位，避免呼叫端夾帶聊天內容等多餘欄位被廣播
@@ -504,27 +547,16 @@ export class WebSocketGateway {
    * Broadcast Raid events to channel subscribers (room-based)
    * P1 Optimization: Only send to clients subscribed to this channel
    */
-  public broadcastRaid(data: {
-    channelId: string;
-    channelName: string;
-    raider: string;
-    viewers: number;
-  }) {
+  public broadcastRaid(data: StreamRaidPayload) {
     if (!this.io) return;
 
     // Room-based broadcast - only clients subscribed to this channel will receive
     this.io.to(`channel:${data.channelId}`).emit("stream.raid", data);
   }
 
-  /**
-   * 通用廣播 (Restored to fix regression, but discouraged)
-   * The ChatService depends on this for events like 'chat.heat' where it doesn't have the Channel ID handy.
-   */
-  public emit(event: string, data: unknown) {
-    if (this.io) {
-      this.io.emit(event, data);
-    }
-  }
+  // ADS（rescore-2 #79）：generic emit(event: string, data: unknown) 已刪除。
+  // 它繞過契約、且允許把 viewer 專屬事件（如 stats-update）全域廣播；
+  // 所有事件改走上方具名方法，型別由 socket-events 契約鎖定。
 
   public getConnectionCount(): number {
     if (!this.io) return 0;
