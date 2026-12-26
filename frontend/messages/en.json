@@ -547,11 +547,9 @@
     },
     "layout": {
       "displaySettings": "Display Settings",
-      "customize": "Customize dashboard layout",
       "showHide": "Show/Hide sections",
       "showAll": "Show All",
       "hideAll": "Hide All",
-      "count": "{count}/4 sections",
       "summaryCards": "Summary Cards",
       "summaryCardsDesc": "Key metrics overview",
       "timeSeries": "Schedule Analysis",

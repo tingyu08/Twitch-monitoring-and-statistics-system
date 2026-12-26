@@ -9,15 +9,17 @@
 
 import { useState, useRef, useEffect, type RefObject } from "react";
 import { useTranslations } from "next-intl";
-import { useUiPreferences, PREFERENCE_ITEMS, type UiPreferences } from "../hooks/useUiPreferences";
+import { PREFERENCE_ITEMS, type UiPreferences } from "../hooks/useUiPreferences";
 
+// ADF：唯一正式呼叫端（streamer/page）固定傳 preferences+onToggle 的
+// compact 版面；非 compact 版面、compact prop、內部 useUiPreferences
+// fallback 與 default export 皆零正式消費者，已刪除（對比不過 AA 的
+// 死碼修了也沒人用）。props 改 required。
 interface DisplayPreferencesProps {
-  /** 外部傳入的偏好設定（用於受控模式） */
-  preferences?: UiPreferences;
+  /** 偏好設定（受控） */
+  preferences: UiPreferences;
   /** 切換偏好的回調 */
-  onToggle?: (key: keyof UiPreferences) => void;
-  /** 是否使用緊湊模式 */
-  compact?: boolean;
+  onToggle: (key: keyof UiPreferences) => void;
 }
 
 // AAU：原 keyMap 在 map 內每項重建且型別 Record<string, string>，
@@ -101,14 +103,9 @@ function Toggle({
 /**
  * 顯示設定面板
  */
-export function DisplayPreferences({
-  preferences: externalPrefs,
-  onToggle,
-  compact = false,
-}: DisplayPreferencesProps) {
+export function DisplayPreferences({ preferences, onToggle }: DisplayPreferencesProps) {
   const t = useTranslations("streamer.layout");
   const [isExpanded, setIsExpanded] = useState(false);
-  const internalHook = useUiPreferences();
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   // Map preference items to translations
@@ -135,35 +132,18 @@ export function DisplayPreferences({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isExpanded]);
 
-  // 使用外部傳入的或內部的偏好設定
-  const preferences = externalPrefs || internalHook.preferences;
-  const togglePreference = onToggle || internalHook.togglePreference;
   const visibleCount = Object.values(preferences).filter(Boolean).length;
 
-  // AAU：compact/完整兩種版面抽成同檔子元件（行數上限）；同一實例動態
-  // 切換 compact 時子樹會重掛載，唯一呼叫端固定傳 compact，可接受。
-  if (compact) {
-    return (
-      <CompactDisplayPreferences
-        translatedItems={translatedItems}
-        preferences={preferences}
-        togglePreference={togglePreference}
-        visibleCount={visibleCount}
-        isExpanded={isExpanded}
-        onToggleExpanded={() => setIsExpanded(!isExpanded)}
-        dropdownRef={dropdownRef}
-      />
-    );
-  }
-
+  // AAU：版面抽成同檔子元件（行數上限）；ADF 刪非 compact 後僅剩此版面。
   return (
-    <FullDisplayPreferences
+    <DisplayPreferencesPanel
       translatedItems={translatedItems}
       preferences={preferences}
-      togglePreference={togglePreference}
+      togglePreference={onToggle}
       visibleCount={visibleCount}
       isExpanded={isExpanded}
       onToggleExpanded={() => setIsExpanded(!isExpanded)}
+      dropdownRef={dropdownRef}
     />
   );
 }
@@ -175,11 +155,13 @@ interface DisplayPreferencesPanelProps {
   visibleCount: number;
   isExpanded: boolean;
   onToggleExpanded: () => void;
+  dropdownRef: RefObject<HTMLDivElement | null>;
 }
 
 // AAU：自 DisplayPreferences 抽出（行數上限），JSX 逐字搬移；
-// t 在子元件各自取，不經 props 傳遞。
-function CompactDisplayPreferences({
+// t 在子元件各自取，不經 props 傳遞。ADF：原 Compact 版面，
+// 非 compact 刪除後改名 Panel。
+function DisplayPreferencesPanel({
   translatedItems,
   preferences,
   togglePreference,
@@ -187,9 +169,9 @@ function CompactDisplayPreferences({
   isExpanded,
   onToggleExpanded,
   dropdownRef,
-}: DisplayPreferencesPanelProps & { dropdownRef: RefObject<HTMLDivElement | null> }) {
+}: DisplayPreferencesPanelProps) {
   const t = useTranslations("streamer.layout");
-  // 緊湊模式：按鈕 + 下拉面板
+  // 按鈕 + 下拉面板
   return (
     <div className="relative" ref={dropdownRef}>
       <button
@@ -288,118 +270,3 @@ function CompactDisplayPreferences({
     </div>
   );
 }
-
-function FullDisplayPreferences({
-  translatedItems,
-  preferences,
-  togglePreference,
-  visibleCount,
-  isExpanded,
-  onToggleExpanded,
-}: DisplayPreferencesPanelProps) {
-  const t = useTranslations("streamer.layout");
-  return (
-    <div className="bg-gray-800/30 rounded-xl border border-gray-700/50">
-      {/* Header - 可點擊展開/收合 */}
-      <button
-        onClick={onToggleExpanded}
-        className="w-full flex items-center justify-between p-4 text-left hover:bg-gray-700/30 rounded-t-xl transition-colors"
-        aria-expanded={isExpanded}
-        aria-controls="display-preferences-panel"
-      >
-        <div className="flex items-center gap-3">
-          <svg
-            className="w-5 h-5 text-purple-400"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-            />
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-            />
-          </svg>
-          <div>
-            <h3 className="text-sm font-medium text-white">{t("displaySettings")}</h3>
-            <p className="text-xs text-gray-400">{t("customize")}</p>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-gray-300 bg-gray-700/50 px-2 py-1 rounded">
-            {t("count", { count: visibleCount })}
-          </span>
-          <svg
-            className={`w-5 h-5 text-gray-400 transition-transform ${
-              isExpanded ? "rotate-180" : ""
-            }`}
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-            aria-hidden="true"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-          </svg>
-        </div>
-      </button>
-
-      {/* Expanded Panel */}
-      {isExpanded && (
-        <div
-          id="display-preferences-panel"
-          className="p-4 pt-0 space-y-2 border-t border-gray-700/50"
-        >
-          {translatedItems.map((item) => (
-            <Toggle
-              key={item.key}
-              id={`pref-${item.key}`}
-              checked={preferences[item.key]}
-              onChange={() => togglePreference(item.key)}
-              label={item.label}
-              description={item.description}
-              icon={item.icon}
-            />
-          ))}
-
-          {/* Quick Actions */}
-          <div className="flex gap-2 pt-2 border-t border-gray-700/30">
-            <button
-              onClick={() => {
-                PREFERENCE_ITEMS.forEach((item) => {
-                  if (!preferences[item.key]) {
-                    togglePreference(item.key);
-                  }
-                });
-              }}
-              className="flex-1 px-3 py-1.5 text-xs text-gray-300 hover:text-white bg-gray-700/50 hover:bg-gray-600/50 rounded transition-colors"
-            >
-              {t("showAll")}
-            </button>
-            <button
-              onClick={() => {
-                PREFERENCE_ITEMS.forEach((item) => {
-                  if (preferences[item.key]) {
-                    togglePreference(item.key);
-                  }
-                });
-              }}
-              className="flex-1 px-3 py-1.5 text-xs text-gray-300 hover:text-white bg-gray-700/50 hover:bg-gray-600/50 rounded transition-colors"
-            >
-              {t("hideAll")}
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export default DisplayPreferences;

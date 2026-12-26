@@ -28,6 +28,26 @@ describe("i18n messages", () => {
     }
   });
 
+  // ADF：DisplayPreferences 非 compact 版面刪除，customize/count 兩鍵
+  // 隨刪；保留的 layout 鍵兩邊同時誤刪時鍵集合與 tsc 都抓不到，逐鍵鎖
+  it("defines streamer layout copy in both locales (ADF)", () => {
+    for (const messages of [zhMessages, enMessages]) {
+      const layout = messages.streamer.layout;
+      expect(layout.displaySettings).toBeTruthy();
+      expect(layout.showHide).toBeTruthy();
+      expect(layout.showAll).toBeTruthy();
+      expect(layout.hideAll).toBeTruthy();
+      expect(layout.summaryCards).toBeTruthy();
+      expect(layout.summaryCardsDesc).toBeTruthy();
+      expect(layout.timeSeries).toBeTruthy();
+      expect(layout.timeSeriesDesc).toBeTruthy();
+      expect(layout.heatmap).toBeTruthy();
+      expect(layout.heatmapDesc).toBeTruthy();
+      expect(layout.subs).toBeTruthy();
+      expect(layout.subsDesc).toBeTruthy();
+    }
+  });
+
   // ABH：ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到
   it("defines videos tab and noThumbnail copy in both locales (ABH)", () => {
     for (const messages of [zhMessages, enMessages]) {

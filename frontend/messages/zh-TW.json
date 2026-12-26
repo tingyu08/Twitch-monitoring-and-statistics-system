@@ -538,11 +538,9 @@
     },
     "layout": {
       "displaySettings": "顯示設定",
-      "customize": "自訂儀表板顯示的區塊",
       "showHide": "顯示/隱藏儀表板區塊",
       "showAll": "全部顯示",
       "hideAll": "全部隱藏",
-      "count": "{count}/4 區塊",
       "summaryCards": "概覽卡片",
       "summaryCardsDesc": "重要數據總覽",
       "timeSeries": "開台時間分析",

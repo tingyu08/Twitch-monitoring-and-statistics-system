@@ -130,7 +130,7 @@ export default function StreamerDashboard() {
         <StreamerProfileHeader t={t} user={user} onLogout={logout} />
 
         <div className="mb-6 flex justify-end">
-          <DisplayPreferences preferences={preferences} onToggle={togglePreference} compact />
+          <DisplayPreferences preferences={preferences} onToggle={togglePreference} />
         </div>
 
         {/* Story 1.2: 開台統計總覽 */}

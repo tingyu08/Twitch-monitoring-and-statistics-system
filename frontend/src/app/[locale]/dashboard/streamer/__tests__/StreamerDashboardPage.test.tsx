@@ -372,14 +372,13 @@ describe("StreamerDashboardPage", () => {
     );
     expect(screen.getByTestId("user-avatar")).toHaveAttribute("alt", "Profile");
     expect(screen.getByText('welcome:{"name":"Test Streamer"}')).toBeInTheDocument();
-    // AAL 特徵：DisplayPreferences 收到 uiPrefs 與 compact、toggle 傳遞
+    // AAL 特徵：DisplayPreferences 收到 uiPrefs、toggle 傳遞（ADF：compact prop 已刪）
     expect(displayPreferencesProps.preferences).toEqual({
       showSummaryCards: true,
       showTimeSeriesChart: true,
       showHeatmapChart: true,
       showSubscriptionChart: true,
     });
-    expect(displayPreferencesProps.compact).toBe(true);
     await user.click(screen.getByRole("button", { name: "toggle-pref" }));
     expect(mockTogglePreference).toHaveBeenCalledWith("showSummaryCards");
 
