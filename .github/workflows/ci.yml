@@ -1,10 +1,33 @@
-# SEC-4（第 6 輪審查 ABT/ACS）：uses: 釘 commit SHA、行尾只寫 patch 版本
-# （Dependabot 靠它更新，版本後勿加字）；image 釘 digest，Dependabot
-# 不更新 workflow 內的 image，需每月人工查。tag 與 digest 必須一起改：
-# 兩者並存時只有 digest 生效，只改 tag 不會換版也不報錯。
-# 查 SHA：gh api repos/actions/checkout/git/ref/tags/v7.0.1 --jq .object
-# （type 若為 tag 而非 commit，須再解參照）；查 digest：
-# docker buildx imagetools inspect postgres:17（最後查證 2026-12-26）。
+# SEC-4（第 6 輪審查 ABT/ACS/ADE）釘版規則，format job 有守衛擋寫回浮動：
+# - uses: 釘 commit SHA、行尾只寫 patch 版本（Dependabot 靠它更新，
+#   版本後勿加字）。查 SHA：gh api repos/actions/checkout/git/ref/tags/v7.0.1
+#   --jq .object（type 若為 tag 而非 commit，須再解參照）。
+# - image: 釘 digest，tag 與 digest 必須一起改：兩者並存時只有 digest
+#   生效，只改 tag 不會換版也不報錯。Dependabot 不更新 workflow 內的
+#   image（postgres/redis/playwright），由 pin-check.yml 每月排程比對
+#   現行 digest、漂移就變紅並印出新值，人工改回這裡（最後查證
+#   2026-12-26，三者皆與釘住值一致）。查法（本機無 Docker 也可）：
+#   Docker Hub 頂層 digest 用 hub.docker.com/v2/repositories/library/
+#   <repo>/tags/<tag> 的 JSON 頂層 digest 欄位（勿取 images[] 內的
+#   單一架構 digest）；MCR 用 HEAD mcr.microsoft.com/v2/playwright/
+#   manifests/<tag>（Accept 須含 OCI index 與 manifest list）讀
+#   Docker-Content-Digest。playwright image 版本須與 frontend 的
+#   @playwright/test 一致（Dependabot 已 ignore 該套件）：pin-check
+#   只警告新版，升級須 package+lockfile+image 同批人工做。
+# - runs-on: 釘 ubuntu-26.04（ADE：ubuntu-latest 已於 2026-11 遷移至
+#   26.04，釘住避免下次遷移漸進期間同 run 不同 job 落在不同 OS、或
+#   無預警弄紅 deploy；只釘 OS 大版，image 內工具仍每週浮動，backend
+#   job 的 Runner image notice 供追查。label 被 GitHub deprecate 時
+#   須人工升版，pin-check 月查順便看 runner-images 公告）。
+# - Node 版本跟執行目標走：backend 讀 Dockerfile 精確版；frontend/
+#   e2e/extension 不進映像，用 22+check-latest 提早暴露新 22.x；
+#   format/audit 是純工具且 audit 擋部署，用 runner toolcache 的 22.x，
+#   不加 check-latest（新版 Node 不該擋住不跑該版本的部署，ACS 共識）。
+#   Node 22 維護至 2027-04-30，升版時改 6 處 node-version: 22 與
+#   Dockerfile（backend 自動跟上），2027 年初起月查追蹤。
+# - 不引入 Renovate（ADE 評估）：雖能更新 workflow image digest，但需
+#   contents+workflows 寫入權，能改 workflow 的 bot 有機會取走 repo
+#   層級的部署金鑰，與 SEC-4 目的相反；三個 image 用 pin-check 足夠。
 # ACS 將三個 action 由 v4（node20 runtime）升至 v7（node24）：
 # checkout v7 阻擋 pull_request_target/workflow_run checkout fork PR
 # （本 repo 無此觸發）、setup-node v5 起 packageManager 欄位會觸發
@@ -27,7 +50,7 @@ permissions:
 jobs:
   # 第 6 輪審查 UC：Prettier 格式檢查（獨立 job，不擋 deploy needs）
   format:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,12 +61,23 @@ jobs:
         run: npm ci --ignore-scripts
       - name: Prettier check
         run: npm run format:check
+      # SEC-4（ADE）：釘版守衛，擋 *-latest runner、未釘 SHA 的 uses:、
+      # 未釘 digest 的 image: 寫回 workflow（規則見檔頭）。
+      - name: Check workflow pinning
+        run: |
+          fail=0
+          for f in .github/workflows/*.yml; do
+            grep -HnE '^[[:space:]]*runs-on:[[:space:]]*[^[:space:]]*-latest' "$f" && fail=1
+            grep -HnE '^[[:space:]]*- uses:' "$f" | grep -vE '@[0-9a-f]{40}([[:space:]]|$)' && fail=1
+            grep -HnE '^[[:space:]]*image:' "$f" | grep -vE '@sha256:[0-9a-f]{64}([[:space:]]|$)' && fail=1
+          done
+          [ "$fail" = 0 ] || { echo "::error::workflow 有未釘版的 runner/action/image，見上方行號與 ci.yml 檔頭"; exit 1; }
   # SEC-3：production 相依漏洞掃描，high 以上未豁免就變紅。
   # 例外走 .github/audit-allowlist.json 的有期限豁免（expires + reason，
   # 過期自動失效），格式見 scripts/audit-production-deps.mjs。
   # 本 job 是 deploy-backend 的 needs，PR 上也會跑（紅燈擋合併與部署）。
   audit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -55,7 +89,7 @@ jobs:
       - name: npm audit (production deps, high+)
         run: node scripts/audit-production-deps.mjs
   backend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     # stream-metric-retention.pg.test.ts 要真的 PostgreSQL 才驗得到 SQL；沒有它會被略過
     services:
@@ -103,6 +137,10 @@ jobs:
       # log 要登入才看得到，版本號寫成 notice 才能從 API 讀到
       - name: Report Node version
         run: echo "::notice title=Node version::$(node -v)"
+      # SEC-4（ADE）：runner image 每週更新、label 只釘 OS 大版；印出
+      # 實際 image 版本，紅燈時能分辨是 image 更新還是程式問題。
+      - name: Report runner image
+        run: echo "::notice title=Runner image::${ImageOS:-unknown} ${ImageVersion:-unknown}"
       - name: Install backend dependencies
         run: npm ci --workspace backend --include-workspace-root
       - name: Generate Prisma client
@@ -155,7 +193,7 @@ jobs:
           --reporters=../scripts/no-skipped-tests-reporter.cjs
 
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -245,7 +283,7 @@ jobs:
   # testIgnore 排除，ZR 修好後 chromium 一併進本阻擋 job；firefox/webkit
   # 只在本機跑，CI 不驗（加三瀏覽器拖慢且本機未安裝無法驗證）。
   e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     # 第 6 輪審查 KQ：runner 上 playwright install --with-deps 連續失敗
     # （apt 系統相依安裝），改用 Playwright 官方 image，瀏覽器與系統相依
@@ -280,7 +318,7 @@ jobs:
           retention-days: 7
 
   extension:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -311,7 +349,7 @@ jobs:
   # 第 6 輪審查 CM：部署相關的 shell 測試（入口腳本、latest-main 守衛）。
   # deploy_entry.sh 需人工安裝到 VPS，CI 無法驗證線上那份；這裡只驗 repo 內的版本。
   deploy-scripts:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -335,7 +373,7 @@ jobs:
   # 每次都跑且納入 deploy needs：paths filter 讓 job 被 skip 時 deploy
   # 也會被 skip（needs skipped 時預設 if success() 不成立）。
   docker-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -398,7 +436,7 @@ jobs:
     # 第 6 輪審查 WY：docker-build 也納入，映像建不起來或 smoke 失敗
     # 就不送上 VPS（入口先 build 再換版，舊容器雖不受影響，但白佔部署鎖）。
     needs: [backend, deploy-scripts, audit, docker-build]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-26.04
     # 第 6 輪審查 CM：VPS 最壞路徑 = 等部署鎖 30 + 建置 + 健康 3 + 觀察 1.5 + 健康 3
     # + 回滾健康 3 分鐘，40 分會在回滾途中砍掉 ssh。拉到 60；入口腳本也已改成斷線後
     # 仍會跑完健康檢查／回滾並寫 VPS 上的 ~/twitch-deploy.log（需人工安裝新版入口）。

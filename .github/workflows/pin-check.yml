@@ -1,0 +1,63 @@
+# SEC-4（第 6 輪審查 ADE）：workflow 內 image digest 的月查自動化。
+# Dependabot 不更新 workflow image，人工月查又沒有可靠觸發點（action
+# 只有三個，Dependabot 不一定每月開 PR），改由本 workflow 每月比對
+# ci.yml 釘住的 digest 與 registry 現行 digest，漂移就變紅並印出應
+# 改成的值；更新方式與其餘月查項目（runner label 公告、Node 22 到期、
+# playwright 新版）見 ci.yml 檔頭。獨立 workflow 的理由同 audit.yml：
+# 不加 schedule 到 ci.yml，避免排程 run 干擾部署基準查詢；也不併入
+# audit.yml，以免與資安紅燈混在一起。
+name: Pin Check
+on:
+  schedule:
+    - cron: "23 3 1 * *" # 每月 1 日 03:23 UTC
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  image-digests:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check workflow image digests
+        run: |
+          refs=$(grep -E '^[[:space:]]*image:' .github/workflows/ci.yml | sed -E 's/^[[:space:]]*image:[[:space:]]*//')
+          count=$(printf '%s\n' "$refs" | grep -c .)
+          echo "workflow images: $count"
+          [ "$count" = 3 ] || { echo "::error::預期 3 個 workflow image，實際 $count；新增/移除 image 時同步更新本 workflow 與 ci.yml 檔頭"; exit 1; }
+          fail=0
+          for ref in $refs; do
+            pinned=${ref##*@}
+            name_tag=${ref%@*}
+            case "$name_tag" in
+              mcr.microsoft.com/*)
+                path=${name_tag#mcr.microsoft.com/}
+                repo=${path%:*}
+                tag=${path##*:}
+                current=$(curl -fsSI --retry 3 -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' "https://mcr.microsoft.com/v2/$repo/manifests/$tag" | tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest:[[:space:]]*//p')
+                ;;
+              *)
+                repo=${name_tag%:*}
+                tag=${name_tag##*:}
+                case "$repo" in */*) full=$repo ;; *) full=library/$repo ;; esac
+                # 頂層 digest 才是 manifest list 的；images[] 內是單一架構的，勿取
+                current=$(curl -fsS --retry 3 "https://hub.docker.com/v2/repositories/$full/tags/$tag" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("digest") or "")')
+                ;;
+            esac
+            echo "$name_tag pinned=$pinned current=${current:-<empty>}"
+            if ! printf '%s' "$current" | grep -qE '^sha256:[0-9a-f]{64}$'; then
+              echo "::error::$name_tag 查不到合法的現行 digest（查法見 ci.yml 檔頭）"
+              fail=1
+            elif [ "$current" != "$pinned" ]; then
+              echo "::error::$name_tag digest 已漂移，將 ci.yml 改為 $name_tag@$current"
+              fail=1
+            fi
+          done
+          # playwright 新版只警告不擋：升級須 package+lockfile+image 同批人工做
+          pw_tag=$(printf '%s\n' "$refs" | sed -n 's|.*playwright:v\([0-9.]*\)-.*|\1|p')
+          latest=$(curl -fsS --retry 3 https://registry.npmjs.org/@playwright%2ftest/latest | python3 -c 'import json,sys; print(json.load(sys.stdin).get("version") or "")')
+          echo "@playwright/test image=$pw_tag latest=${latest:-<empty>}"
+          if [ -n "$latest" ] && [ "$latest" != "$pw_tag" ]; then
+            echo "::warning::@playwright/test 有新版 $latest（image 釘 $pw_tag），升級須 package+lockfile+image 同批人工做"
+          fi
+          [ "$fail" = 0 ] || exit 1

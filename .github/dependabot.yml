@@ -36,8 +36,8 @@ updates:
   # nodejs/Release schedule.json 查證）前不會有升級提醒，升 24 需人工
   # 評估排程。每週檢查：釘 digest 後 base 安全修補靠 PR 合併進來，
   # monthly 會讓修補延遲最長一個月。
-  # workflow 內的 image digest 不在 Dependabot 範圍，需人工更新
-  # （見 ci.yml 檔頭）。
+  # workflow 內的 image digest 不在 Dependabot 範圍，由 pin-check.yml
+  # 每月排程偵測漂移、人工更新（見 ci.yml 檔頭）。
   - package-ecosystem: docker
     directory: /
     schedule:
