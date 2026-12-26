@@ -739,8 +739,19 @@ describe("viewer.service", () => {
       );
     });
 
-    it("falls back when summary query errors and persists deletes/inserts/updates", async () => {
-      prisma.$queryRaw.mockRejectedValueOnce(new Error("no summary table")).mockResolvedValueOnce([
+    it("falls back when summary table is not ready (42P01) and persists deletes/inserts/updates (rescore-2 #15)", async () => {
+      // Prisma 7 raw query 真實形狀：P2010 + SQLSTATE 在
+      // meta.driverAdapterError.cause.originalCode
+      const notReady = Object.assign(
+        new Error('relation "viewer_channel_summary" does not exist'),
+        {
+          code: "P2010",
+          meta: {
+            driverAdapterError: { cause: { originalCode: "42P01", kind: "TableDoesNotExist" } },
+          },
+        }
+      );
+      prisma.$queryRaw.mockRejectedValueOnce(notReady).mockResolvedValueOnce([
         {
           id: "same",
           channelName: "same-name",
@@ -848,6 +859,68 @@ describe("viewer.service", () => {
         expect.any(Error)
       );
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(4);
+    });
+
+    it("falls back when summary column is not ready (42703) (rescore-2 #15)", async () => {
+      const notReady = Object.assign(new Error('column "totalWatchMin" does not exist'), {
+        code: "P2010",
+        meta: {
+          driverAdapterError: { cause: { originalCode: "42703", kind: "ColumnNotFound" } },
+        },
+      });
+      prisma.$queryRaw.mockRejectedValueOnce(notReady).mockResolvedValueOnce([]);
+      prisma.$executeRaw.mockResolvedValue(1);
+
+      const result = await getFollowedChannels("viewer-not-ready-column");
+
+      expect(result).toEqual([]);
+      expect(log.debug).toHaveBeenCalledWith(
+        "ViewerService",
+        "viewer_channel_summary 尚未就緒，改用來源查詢回退",
+        notReady
+      );
+    });
+
+    it("does not fall back to rebuild on summary query connection failure (rescore-2 #15)", async () => {
+      const unreachable = Object.assign(new Error("Can't reach database server"), {
+        code: "P2010",
+        meta: { driverAdapterError: { cause: { kind: "DatabaseNotReachable" } } },
+      });
+      prisma.$queryRaw.mockRejectedValueOnce(unreachable);
+
+      await expect(getFollowedChannels("viewer-db-down")).rejects.toBe(unreachable);
+      // 只打了摘要查詢一次，沒有跑更重的來源重建
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(log.debug).not.toHaveBeenCalledWith(
+        "ViewerService",
+        "viewer_channel_summary 尚未就緒，改用來源查詢回退",
+        expect.anything()
+      );
+      expect(log.error).toHaveBeenCalledWith("ViewerService", "取得追蹤頻道列表失敗", unreachable);
+    });
+
+    it("does not fall back when daily aggregate fails before summary query (rescore-2 #15)", async () => {
+      const unreachable = Object.assign(new Error("Can't reach database server"), {
+        code: "P1001",
+      });
+      prisma.viewerChannelDailyStat.groupBy.mockRejectedValueOnce(unreachable);
+
+      await expect(getFollowedChannels("viewer-daily-down")).rejects.toBe(unreachable);
+      expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      expect(log.error).toHaveBeenCalledWith("ViewerService", "取得追蹤頻道列表失敗", unreachable);
+    });
+
+    it("does not fall back on unknown summary query errors (rescore-2 #15)", async () => {
+      const unknown = new Error("no summary table");
+      prisma.$queryRaw.mockRejectedValueOnce(unknown);
+
+      await expect(getFollowedChannels("viewer-unknown-err")).rejects.toBe(unknown);
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      expect(log.debug).not.toHaveBeenCalledWith(
+        "ViewerService",
+        "viewer_channel_summary 尚未就緒，改用來源查詢回退",
+        expect.anything()
+      );
     });
 
     it("applies deep sort tie-breakers for live and offline channels", async () => {
