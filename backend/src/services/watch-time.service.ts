@@ -20,6 +20,12 @@ import { readEnv } from "../config/env-schema";
 const PRE_MESSAGE_BUFFER_MIN = 5; // 第一則訊息前保守回推 5 分鐘
 const POST_MESSAGE_BUFFER_MIN = 10; // 最後一則訊息後保守延伸 10 分鐘
 const MESSAGE_DRIVEN_SOURCE = "message";
+// 無場次且末則留言還很新時延後重算的間隔。剛開台的自己頻道在
+// EventSub 關閉時，isLive 與 session 都可能晚幾分鐘才出現（虛擬
+// 場次補償要 isLive 先到）；立刻歸 0 且之後建場次不觸發重算，
+// 只在開台時留言的觀眾會永久 0 秒。延後一次讓場次有機會出現，
+// 真離線時重算仍是 0、末則已超過間隔便不再延後，自行終止。
+const NO_SESSION_RECALC_DEFER_MS = 15 * 60 * 1000;
 const WATCH_TIME_DEBUG_LOGS = readEnv("WATCH_TIME_DEBUG_LOGS");
 
 interface StreamSessionBounds {
@@ -39,7 +45,12 @@ interface WatchTimeAccumulator {
 
 /**
  * 找訊息所屬的 session：startedAt <= msgTime 中 startedAt 最晚的一場。
- * 當天完全沒有 session 時回傳 null（不 clamp，沿用紀錄缺失時的行為）。
+ * 當天完全沒有 session 時回傳 null，呼叫端不計推算時數：bot 自己
+ * 的頻道沒開台也監聽聊天，離線留言不能記成觀看。分不出「真的
+ * 沒開台」與「開過台但紀錄缺失」，但正在直播而 session 尚未建立
+ * 者由 loadStreamSessions 的虛擬場次補上，剛開台連 isLive 都還
+ * 沒到的窗口由延後重算補；兩者都缺時寧可少算，也不要讓每句
+ * 離線留言灌 15 分鐘且對帳修不掉。
  * 訊息早於所有 session 時回傳第一場（開播前的聊天 clamp 到第一場開始，
  * 約等於 0，與單場時代的行為一致）。
  * 殘留未關閉的 session（endedAt null）與新場次重疊時，取最晚開始者。
@@ -60,6 +71,49 @@ function findSessionFor(
   return found ?? sessions[0] ?? null;
 }
 
+/**
+ * 區段 [start, end] 與當天所有場次聯集的交集秒數。
+ * 只 clamp 起訖兩端不夠：兩場之間的離線空檔若留言不間斷（間隔
+ * 都在 10 分鐘內），區段會整段跨過空檔，起點還在空檔裡、終點
+ * 落在下一場，clamp 兩端都碰不到，空檔被整段算成觀看。交集
+ * 讓空檔不計、場內照計；無場次時交集為 0。
+ * 未關閉場次（endedAt null）的有效終點取下一場開始（殘留未關
+ * 的舊場被新場取代，與 findSessionFor 取最晚開始者一致），
+ * 無下一場時取當天結束。場次重疊時先合併再量，不重複計。
+ */
+function watchSecondsWithinSessions(
+  start: Date,
+  end: Date,
+  sessions: StreamSessionBounds[],
+  dayEnd?: Date
+): number {
+  if (end.getTime() <= start.getTime() || sessions.length === 0) return 0;
+  const clipped: Array<[number, number]> = [];
+  for (let i = 0; i < sessions.length; i++) {
+    const session = sessions[i];
+    if (!session) continue;
+    const effectiveEnd = session.endedAt ?? sessions[i + 1]?.startedAt ?? dayEnd ?? end;
+    const from = Math.max(start.getTime(), session.startedAt.getTime());
+    const to = Math.min(end.getTime(), effectiveEnd.getTime());
+    if (to > from) clipped.push([from, to]);
+  }
+  clipped.sort((a, b) => a[0] - b[0]);
+  let totalMs = 0;
+  let mergedFrom: number | null = null;
+  let mergedTo = 0;
+  for (const [from, to] of clipped) {
+    if (mergedFrom === null || from > mergedTo) {
+      if (mergedFrom !== null) totalMs += mergedTo - mergedFrom;
+      mergedFrom = from;
+      mergedTo = to;
+    } else if (to > mergedTo) {
+      mergedTo = to;
+    }
+  }
+  if (mergedFrom !== null) totalMs += mergedTo - mergedFrom;
+  return totalMs / 1000;
+}
+
 function accumulateWatchTime(
   accumulator: WatchTimeAccumulator,
   msgTime: Date,
@@ -67,6 +121,9 @@ function accumulateWatchTime(
   dayStart?: Date,
   dayEnd?: Date
 ): WatchTimeAccumulator {
+  // 無場次不計時（離線聊天，見 findSessionFor 註解）。交集本身
+  // 也會算出 0，這裡提早回傳讓 accumulator 不累積假區段。
+  if (sessions.length === 0) return accumulator;
   const session = findSessionFor(sessions, msgTime);
   // 區段起點不得早於所屬 session 開始，也不得早於當天開始
   const clampStart = (time: Date): Date => {
@@ -110,9 +167,11 @@ function accumulateWatchTime(
     // 用 lastMessage 的 session clamp 前一段的終點
     const endTime = clampEnd(previousSessionEnd, accumulator.lastSession);
 
-    const durationSeconds = Math.max(
-      0,
-      (endTime.getTime() - accumulator.currentStart.getTime()) / 1000
+    const durationSeconds = watchSecondsWithinSessions(
+      accumulator.currentStart,
+      endTime,
+      sessions,
+      dayEnd
     );
 
     // 訊息間隔 10~15 分鐘時，新段起點（msg-5min）會早於
@@ -170,6 +229,7 @@ function accumulateSegment(
 
 function finalizeAccumulator(
   accumulator: WatchTimeAccumulator,
+  sessions: StreamSessionBounds[],
   dayStart?: Date,
   dayEnd?: Date
 ): WatchTimeAccumulator {
@@ -188,7 +248,7 @@ function finalizeAccumulator(
       ...accumulator,
       totalSeconds:
         accumulator.totalSeconds +
-        Math.max(0, (endTime.getTime() - accumulator.currentStart.getTime()) / 1000),
+        watchSecondsWithinSessions(accumulator.currentStart, endTime, sessions, dayEnd),
     };
   }
 
@@ -545,7 +605,7 @@ export async function updateViewerWatchTime(
           return;
         }
 
-        accumulator = finalizeAccumulator(accumulator, dayStart, dayEnd);
+        accumulator = finalizeAccumulator(accumulator, streamSessions, dayStart, dayEnd);
 
         totalWatchSeconds = accumulator.totalSeconds;
 
@@ -558,6 +618,29 @@ export async function updateViewerWatchTime(
           totalMessages,
           prevWatchSeconds,
         });
+
+        // 無場次但末則留言還很新：可能是剛開台、isLive 與
+        // session 都還沒到（見 NO_SESSION_RECALC_DEFER_MS）。
+        // 同 tx 把待辦以未來 createdAt 寫回，補撈到期再算一次；
+        // 真離線時那次仍是 0 且末則已超過間隔，不再延後。
+        // 待辦表穩態靠補撈喚醒：期間有其他留言的 flush 輪次
+        // 或重啟才會撈到，閒置時可能晚於間隔才重算。
+        const lastMessageAt = segments[segments.length - 1]?.lastAt;
+        if (
+          streamSessions.length === 0 &&
+          lastMessageAt &&
+          Date.now() - lastMessageAt.getTime() < NO_SESSION_RECALC_DEFER_MS
+        ) {
+          await tx.$executeRaw(Prisma.sql`
+            INSERT INTO watch_time_recalc_queue ("viewerId", "channelId", date, "createdAt")
+            VALUES (${viewerId}::text, ${channelId}::text, ${dayStart
+              .toISOString()
+              .slice(0, 10)}::date, ${new Date(
+              Date.now() + NO_SESSION_RECALC_DEFER_MS
+            )}::timestamptz)
+            ON CONFLICT DO NOTHING
+          `);
+        }
       },
       { maxWait: 6000, timeout: 15000 }
     );

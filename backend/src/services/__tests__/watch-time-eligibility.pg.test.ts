@@ -61,6 +61,13 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
        VALUES ($1, $2, 'login-wt-elig', CURRENT_TIMESTAMP)`,
       [CHANNEL, `twitch-${CHANNEL}`]
     );
+    // 覆蓋昨日 10:00 留言的場次：無場次日推算為 0，合格者預期
+    // 900 秒須有場次
+    await pg.exec(
+      `INSERT INTO stream_sessions (id, "channelId", "startedAt", "endedAt", "updatedAt")
+       VALUES ('session-wt-elig', $1, $2::timestamp, $3::timestamp, CURRENT_TIMESTAMP)`,
+      [CHANNEL, `${dayKey(1)} 09:00:00`, `${dayKey(1)} 11:00:00`]
+    );
     for (const seed of CASES) {
       const viewerId = `viewer-wt-elig-${seed.key}`;
       await pg.exec(

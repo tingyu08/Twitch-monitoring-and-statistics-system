@@ -495,6 +495,13 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
        VALUES ($1, 'twitch-channel-watch-pg', 'watchpgchannel', CURRENT_TIMESTAMP)`,
         [WATCH_CHANNEL]
       );
+      // 覆蓋留言時段的場次：無場次日推算為 0，本組驗的是有場次日的
+      // 下修/上修/實測拆欄，須有場次才有推算值
+      await pg.exec(
+        `INSERT INTO stream_sessions (id, "channelId", "startedAt", "endedAt", "updatedAt")
+         VALUES ('session-watch-pg', $1, $2::timestamp, $3::timestamp, CURRENT_TIMESTAMP)`,
+        [WATCH_CHANNEL, at(1, 9), at(1, 13)]
+      );
       await insertMessage("watch-msg-1", 10, 0);
       await insertMessage("watch-msg-2", 10, 5);
       await insertMessage("watch-msg-3", 11, 0);
@@ -624,6 +631,11 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
         `INSERT INTO channels (id, "twitchChannelId", "channelName", "updatedAt")
          VALUES ($1, 'twitch-channel-seg-pg', 'segpgchannel', CURRENT_TIMESTAMP)`,
         [channel]
+      );
+      await pg.exec(
+        `INSERT INTO stream_sessions (id, "channelId", "startedAt", "endedAt", "updatedAt")
+         VALUES ('session-seg-pg', $1, $2::timestamp, $3::timestamp, CURRENT_TIMESTAMP)`,
+        [channel, at(1, 9), at(1, 12)]
       );
       const times = [
         "10:00:00",

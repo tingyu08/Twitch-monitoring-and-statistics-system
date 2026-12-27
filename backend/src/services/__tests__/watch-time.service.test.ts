@@ -427,7 +427,12 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("splits sessions when message gap exceeds post buffer", async () => {
-    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
+    ]);
     mockMessageSegments([
       new Date("2026-02-26T10:00:00.000Z"),
       new Date("2026-02-26T11:00:00.000Z"),
@@ -537,7 +542,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   it("finalizeAccumulator returns accumulator unchanged when session bounds are missing", () => {
     const acc = { currentStart: null, lastMessage: null, totalSeconds: 12 };
-    expect(__watchTimeTestables.finalizeAccumulator(acc)).toEqual(acc);
+    expect(__watchTimeTestables.finalizeAccumulator(acc, [])).toEqual(acc);
   });
 
   it("counts the second stream on the same day (#10)", async () => {
@@ -713,10 +718,11 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(upsertSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         create: expect.objectContaining({
-          // 兩則訊息差距 8 分鐘 < 10 分鐘，不拆段；終點用最後一則訊息的
-          // B 場 clamp 到 21:16：20:53->21:16 = 1380 秒
+          // 兩則訊息差距 8 分鐘 < 10 分鐘，不拆段；區段 20:53->21:16
+          // 與兩場交集：A 場 20:53->21:00 加 B 場 21:05->21:16，
+          // 兩場間 5 分鐘空檔不計 = 1080 秒
           //（若誤用第一則訊息的 A 場 clamp 到 21:00，只剩 420 秒）
-          watchSeconds: 1380,
+          watchSeconds: 1080,
         }),
       })
     );
@@ -747,7 +753,12 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   it("keeps segments contiguous without overlap at 14- and 15-minute gaps (BM N1)", async () => {
-    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
+    ]);
     mockMessageSegments([
       new Date("2026-02-26T10:00:00.000Z"),
       new Date("2026-02-26T10:14:00.000Z"),
@@ -851,7 +862,12 @@ describe("watch-time.service updateViewerWatchTime", () => {
   // 段查詢 SQL 形狀——window function 分段、COUNT 轉 integer
   // （否則 pg 回 BigInt 相加丟錯）、GROUP BY 後 ORDER BY grp 保證段序。
   it("queries message segments with window function instead of all timestamps (WH)", async () => {
-    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
+    ]);
     mockMessageSegments([
       new Date("2026-02-26T10:00:00.000Z"),
       new Date("2026-02-26T10:09:00.000Z"),
@@ -876,8 +892,138 @@ describe("watch-time.service updateViewerWatchTime", () => {
     );
   });
 
+  // 當天無場次（沒開台）時離線留言不記推算時數，但 messageCount
+  // 照記、daily 照 upsert（source 標 message，對帳不誤報未重算）。
+  it("counts no watch time on a day without any session (AIL)", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+    mockMessageSegments([
+      new Date("2026-02-26T10:00:00.000Z"),
+      new Date("2026-02-26T11:00:00.000Z"),
+    ]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ watchSeconds: 0, messageCount: 2 }),
+      })
+    );
+
+    // UTC 午夜前關台、午夜後留言：隔天查無重疊場次，同樣不記
+    upsertSpy.mockClear();
+    mockMessageSegments([new Date("2026-02-27T00:01:00.000Z")]);
+    await updateViewerWatchTime(viewerId, channelId, new Date("2026-02-27T10:00:00.000Z"), {
+      allowOverwrite: true,
+    });
+    expect(upsertSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ watchSeconds: 0, messageCount: 1 }),
+      })
+    );
+  });
+
+  // 既有灌水列在離線日重算時下修到 0，lifetime/summary 精確覆寫
+  it("revises inflated offline-day estimate down to zero (AIL)", async () => {
+    const txMock = setupTxMock();
+    txMock.viewerChannelDailyStat.findFirst.mockResolvedValue({
+      watchSeconds: 900,
+      measuredWatchSeconds: 0,
+      estimatedWatchSeconds: 900,
+    });
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z")]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ watchSeconds: 0, messageCount: 1 }),
+      })
+    );
+    const sqlText = (txMock.$executeRaw as jest.Mock).mock.calls
+      .map((args: unknown[]) => JSON.stringify(args))
+      .join(" ");
+    expect(sqlText).toContain("= COALESCE((");
+  });
+
+  // 無任何 session 但 channel 直播中（虛擬場次）仍計時：
+  // 「正在直播但場次未建」與「沒開台」靠 isLive 區分
+  it("counts via virtual session when live with no session rows at all (AIL)", async () => {
+    const txMock = setupTxMock();
+    txMock.channel.findUnique.mockResolvedValue({
+      isLive: true,
+      currentStreamStartedAt: new Date("2026-02-26T12:00:00.000Z"),
+    });
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+    mockMessageSegments([new Date("2026-02-26T12:02:30.000Z")]);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ watchSeconds: 750, messageCount: 1 }),
+      })
+    );
+  });
+
+  // 兩場之間的離線空檔留言不間斷，區段跨過空檔：只計場內交集，
+  // 空檔不因 clamp 兩端碰不到而整段灌入
+  it("excludes the offline gap between sessions from a bridging segment (AIL)", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T08:00:00.000Z"),
+        endedAt: new Date("2026-02-26T10:00:00.000Z"),
+      },
+      {
+        startedAt: new Date("2026-02-26T13:30:00.000Z"),
+        endedAt: new Date("2026-02-26T16:00:00.000Z"),
+      },
+    ]);
+    // 12:00 起每 9 分鐘一則到 13:57，間隔都在 10 分鐘內不切段
+    const timestamps: Date[] = [];
+    for (let minute = 12 * 60; minute <= 13 * 60 + 57; minute += 9) {
+      timestamps.push(new Date(Date.UTC(2026, 1, 26, 0, minute)));
+    }
+    mockMessageSegments(timestamps);
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        // 區段 11:55->14:07 與場次交集只有 B 場 13:30->14:07 = 2220 秒
+        create: expect.objectContaining({ watchSeconds: 2220 }),
+      })
+    );
+  });
+
+  // 無場次且末則留言還很新（可能剛開台、isLive/session 未到）：
+  // 延後重算一次；留言已舊則不延後
+  it("defers one recalculation when no session but the last message is fresh (AIL)", async () => {
+    const txMock = setupTxMock();
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+    const now = new Date();
+    mockMessageSegments([now]);
+
+    await updateViewerWatchTime(viewerId, channelId, now, { allowOverwrite: true });
+
+    const sqlText = (txMock.$executeRaw as jest.Mock).mock.calls
+      .map((args: unknown[]) => JSON.stringify(args))
+      .join(" ");
+    expect(sqlText).toContain("INSERT INTO watch_time_recalc_queue");
+
+    const oldTxMock = setupTxMock();
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([]);
+    mockMessageSegments([new Date("2026-02-26T10:00:00.000Z")]);
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+    const oldSqlText = (oldTxMock.$executeRaw as jest.Mock).mock.calls
+      .map((args: unknown[]) => JSON.stringify(args))
+      .join(" ");
+    expect(oldSqlText).not.toContain("INSERT INTO watch_time_recalc_queue");
+  });
+
   // 段累加與逐則累加等價的性質測試。隨機留言（間隔含 0、
-  // 恰 10 分鐘、多 1ms、10-15 分鐘重疊區）與隨機場次（含未關閉場），
+  // 恰 10 分鐘、多 1ms、10-15 分鐘重疊區）與隨機場次（1-3 場、
+  // 含未關閉場；零場次另有專案，兩邊同為 0 不具鑑別力），
   // 兩邊秒數必須完全相等（浮點路徑相同，不用近似比對）。
   it("segment accumulation equals per-message accumulation on randomized cases (WH)", () => {
     const { accumulateWatchTime, accumulateSegment, finalizeAccumulator } = __watchTimeTestables;
@@ -901,7 +1047,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     ];
 
     for (let trial = 0; trial < 300; trial++) {
-      const sessionCount = Math.floor(rand() * 3);
+      const sessionCount = 1 + Math.floor(rand() * 3);
       const sessions = Array.from({ length: sessionCount }, (_, i) => {
         const startedAt = new Date(dayStart.getTime() + (i * 6 + rand() * 3) * 3600_000);
         const endedAt =
@@ -924,7 +1070,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
       for (const ts of timestamps) {
         perMessage = accumulateWatchTime(perMessage, ts, sessions, dayStart, dayEnd);
       }
-      const expected = finalizeAccumulator(perMessage, dayStart, dayEnd).totalSeconds;
+      const expected = finalizeAccumulator(perMessage, sessions, dayStart, dayEnd).totalSeconds;
 
       mockMessageSegments(timestamps);
       let perSegment = { currentStart: null, lastMessage: null, totalSeconds: 0 } as Parameters<
@@ -933,7 +1079,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
       for (const segment of segmentRows) {
         perSegment = accumulateSegment(perSegment, segment, sessions, dayStart, dayEnd);
       }
-      const actual = finalizeAccumulator(perSegment, dayStart, dayEnd).totalSeconds;
+      const actual = finalizeAccumulator(perSegment, sessions, dayStart, dayEnd).totalSeconds;
 
       expect(actual).toBe(expected);
     }

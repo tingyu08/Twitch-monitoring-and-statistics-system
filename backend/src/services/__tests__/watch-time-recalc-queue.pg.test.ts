@@ -117,6 +117,13 @@ describePg("watch-time 重算待辦持久化（PostgreSQL，WN）", () => {
        VALUES ($1, 'twitch-channel-queue-pg', $2, CURRENT_TIMESTAMP)`,
       [CHANNEL_ID, CHANNEL_NAME]
     );
+    // 覆蓋昨日留言時段的場次：無場次日推算為 0，本檔多案預期
+    // 重算後 watchSeconds > 0
+    await pg.exec(
+      `INSERT INTO stream_sessions (id, "channelId", "startedAt", "endedAt", "updatedAt")
+       VALUES ('session-queue-pg', $1, $2::timestamp, $3::timestamp, CURRENT_TIMESTAMP)`,
+      [CHANNEL_ID, at(1, 9), at(1, 12)]
+    );
   });
   afterAll(async () => {
     await pg.teardown(prisma);
