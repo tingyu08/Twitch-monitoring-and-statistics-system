@@ -323,8 +323,10 @@ describePg("熱查詢執行計畫（PostgreSQL）", () => {
     );
   });
 
-  it("每日統計重疊 session 範圍走 endedAt 索引", async () => {
-    // 每日統計重疊 session 查詢形狀（無 channelId）
+  it("無 channelId 的 session 重疊範圍可用 endedAt 索引", async () => {
+    // 索引守衛：正式碼沒有這個查詢形狀（watch-time 與
+    // viewer-message-stats 的重疊查詢都帶 channelId，planner 走
+    // 別的索引）；此形狀只鎖 endedAt 索引存在且可用。
     await expectIndexPlan(
       `SELECT "channelId", "startedAt", "endedAt" FROM stream_sessions
        WHERE "startedAt" < $1::timestamp AND "endedAt" > $2::timestamp`,

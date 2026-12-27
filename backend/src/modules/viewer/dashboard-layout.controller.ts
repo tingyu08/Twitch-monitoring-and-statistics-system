@@ -26,11 +26,8 @@ export class DashboardLayoutController {
 
   public saveLayout = async (req: AuthRequest, res: Response) => {
     try {
-      // POST /api/viewer/:viewerId/dashboard-layout
-      // Body: { channelId, layout }
-      // But route will likely be /api/viewer/dashboard/layout (without viewerId in path, derived from token)
-      // Or /api/viewer/stats/:channelId/layout
-      // Let's stick to using token for viewerId.
+      // POST /api/viewer/dashboard-layout
+      // Body: { channelId, layout }；viewerId 由 token 取得，不放路徑。
 
       const channelId = getStringField(req.body, "channelId");
       const layout: unknown = getRecordField(req.body, "layout");

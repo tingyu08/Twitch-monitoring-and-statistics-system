@@ -340,7 +340,9 @@ export class ViewerMessageRepository {
       // 而跳過；flush 先走，刪除等到 flush 提交、再刪掉新列。ORDER BY id 只是
       // 保險（shared lock 彼此不互斥，真正互斥的只有刪除那一列的 UPDATE）。
       // timeout 取捨：FOR SHARE 可能要等一個正在跑的刪除 tx（刪重度使用者的
-      // 全部訊息可能要好幾秒），給 15 秒；逾時整批重排、最多 3 次後丟棄。
+      // 全部訊息可能要好幾秒），給 15 秒；交易逾時（P2028）屬暫時性
+      // 錯誤，整批重排只拉長退避、不計入重試上限，不因次數被丟棄
+      //（仍可能因 retry buffer 滿或關機排水逾期而丟棄）。
       const result = await prisma.$transaction((tx) => persistBatch(tx, dedupedBatch), {
         maxWait: 6000,
         timeout: 15000,

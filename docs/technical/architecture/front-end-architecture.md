@@ -49,7 +49,7 @@ frontend/src/
   已定案安全優先（見 `frontend/csp.js` 檔頭）。
 - 認證狀態由 `features/auth/AuthContext.tsx` 管理；登入 cookie 為
   httpOnly，前端不保存 token（extension token 經 postMessage 同步）。
-- 即時更新走 Socket.IO（`hooks/useWebSocket.ts`），輪詢為退路。
+- 即時更新走 Socket.IO（`hooks/useWebSocket.ts`）推播與 React Query 輪詢並存：推播更新已加入房間的頻道，輪詢涵蓋房間外頻道與推播不帶的欄位。
 
 ## 4. 路由要點
 

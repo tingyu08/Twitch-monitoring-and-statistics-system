@@ -285,7 +285,6 @@ export async function updateLiveStatusFn() {
       adaptiveSlowPollGroups,
       slowPollIndex,
     };
-    // 整輪累積，結束時最多失效一次全站直播快照（批次轉換時另先清一次）
     let cursorId: string | undefined;
 
     // 分頁串流處理，避免累積全量頻道資料
@@ -331,9 +330,9 @@ export async function updateLiveStatusFn() {
       }
     }
 
-    // 以前只在「live 頻道 metadata 變動（含 viewerCount）」時每批清一次，
-    // 下播反而不清。改為開播/下播/遊戲/換場變動才清，整輪只清一次。
-    // 清的是全站直播快照 tag，清單本體快取不受影響。
+    // 批次有開台/下播轉換時已在推播前先清過全站直播快照；這裡只清
+    // 剩餘的 dirty（純遊戲/換場變動，或批次清除失敗）。清的是全站
+    // 直播快照 tag，清單本體快取不受影響。
     stage = "清追蹤列表快取";
     await invalidateFollowedChannelsListIfDirty(state);
 

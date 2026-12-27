@@ -160,7 +160,7 @@ export function SocketProvider({ children }: { children: React.ReactNode }) {
       toast.info(`${data.channelName} ${t("streamOffline")}`);
     };
 
-    // Optimization: channel.update removed - now handled by React Query refetchInterval
+    // channel.update / stats-update 由 viewer 頁的 useChannelSocketEvents 訂閱，本元件不處理
 
     // 監聯聊天室熱度
     // payload 不再含聊天訊息，toast 不顯示 description

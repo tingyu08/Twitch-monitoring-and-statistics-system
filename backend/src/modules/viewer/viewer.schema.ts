@@ -63,7 +63,7 @@ export const listenChannelsSchema = {
   }),
 };
 
-// PATCH /api/viewer/privacy/consent - 更新同意設定
+// PATCH /api/viewer/pref/status - 更新同意設定
 // 欄位必須和 controller（viewer-privacy.controller.ts 的
 // collect* 清單）一致；舊 schema 只收 trackWatchTime 等，Zod 預設 strip 會
 // 把前端送的 collect* 全部刪掉，變成空 {} 還回 200。欄位清單以

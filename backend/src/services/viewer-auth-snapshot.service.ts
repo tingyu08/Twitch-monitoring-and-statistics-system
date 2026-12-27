@@ -4,7 +4,7 @@ import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { CacheTags } from "../constants";
 import { readEnv } from "../config/env-schema";
 
-// 多實例撤銷延遲上限與 tokenVersion 快取一致（原600）
+// snapshot TTL 預設 60 秒，與 tokenVersion 快取一致；多實例撤銷延遲上限即此值
 const VIEWER_AUTH_SNAPSHOT_TTL_SECONDS = readEnv("VIEWER_AUTH_SNAPSHOT_TTL_SECONDS");
 
 export interface ViewerAuthSnapshot {
@@ -98,7 +98,8 @@ export async function getViewerAuthSnapshotByTwitchUserId(
 
 /**
  * requireAuth 專用 tokenVersion 查詢。直接查 DB 的 tokenVersion，不巢狀讀
- * 600 秒 snapshot；numeric key 本身快取 60 秒且只存本機。
+ * snapshot（巢狀會讓兩層 TTL 相加、撤銷延遲翻倍）；numeric key 本身
+ * 快取 60 秒且只存本機。
  */
 export async function getViewerTokenVersion(viewerId: string): Promise<number | null> {
   // null 無法被 get() 與 miss 區分，用 -1 sentinel 負快取已刪 viewer，
@@ -135,7 +136,7 @@ export async function getViewerTokenVersion(viewerId: string): Promise<number | 
  *
  * 有了 fill token 失效，delete 已足以阻止登出前 in-flight
  * 的舊 snapshot/tokenVersion 寫回，不再需要把新 snapshot 寫入快取；只刪不寫
- * 也避免 refresh 的 DB 讀取與 consent/pause 更新交錯時把舊欄位寫回 600 秒。
+ * 也避免 refresh 的 DB 讀取與 consent/pause 更新交錯時把舊欄位寫回快取、活滿整個 TTL。
  * 呼叫端必須在 DB 寫入完成後、回應送出前呼叫，並傳入所有相關 twitchUserId
  *（刪帳號時包含舊 ID 與匿名化 ID）。
  */

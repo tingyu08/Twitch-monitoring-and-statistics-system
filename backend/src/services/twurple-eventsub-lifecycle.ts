@@ -263,8 +263,8 @@ export class EventSubLifecycle {
         (error as { statusCode?: number; status?: number })?.statusCode ??
         (error as { status?: number })?.status;
       const topic = topicOf(subscription);
-      // cheer 403 是缺 bits:read 的常態（授權已撤銷但 DB token 尚未
-      // 更新等），降 debug 不印 stack，避免淹沒真正的建立失敗。
+      // cheer 只在 DB 有 bits:read 證據時才訂閱，403 代表授權已撤銷
+      // 但 DB 尚未更新，降 debug 不印 stack，避免淹沒真正的建立失敗。
       // broadcasterId 以 hashLogId 記錄，不寫明文
       if (topic === "channel.cheer" && statusCode === 403) {
         logger.debug(
@@ -277,13 +277,14 @@ export class EventSubLifecycle {
       // 不要因此把頻道從 subscribedChannels 移除：單一 topic 建立失敗
       // （例如 409 已存在）不代表其他 topic 沒訂閱，移除會造成 reconcile
       // 每輪重建迴圈。
-      // 暫時性失敗（5xx/429/網路）排補訂，否則該 topic
-      // 永遠不存在、cheer Bits 永久漏記。409 已存在與 403 缺 scope 不重試。
+      // 403 以外的建立失敗不分狀態碼（含 409）都排補訂，否則該 topic
+      // 永遠不存在、cheer Bits 永久漏記；403 走下方分支，不進快速補訂。
       if (!broadcasterId) return;
       if (statusCode === 403) {
-        // 核心 topic 缺授權才標記撤銷（1 小時後 reconcile 再試）；
-        // channel.cheer 需 bits:read，外部頻道 403 是常態，不可標記整個
-        // 頻道，否則同批其他 topic 的補訂會被跳過且 pending 被丟棄
+        // 核心 topic 缺授權才標記撤銷（標記過期後 reconcile 再試）；
+        // channel.cheer 403 只節流 cheer 本身，不可標記整個頻道，
+        // 否則同批其他 topic 的補訂會被跳過且 pending 被丟棄。DB 已無
+        // bits:read 證據時，reconcile 會丟棄該 pending，不無限保留。
         if (topic === "channel.cheer") {
           this.ctx.cheerForbiddenAt.set(broadcasterId, Date.now());
           this.ctx.addPendingTopic(broadcasterId, topic);
@@ -295,8 +296,9 @@ export class EventSubLifecycle {
         }
         return;
       }
-      // 409 可能是舊訂閱刪除未完成就重建的競態，排延遲補訂確認；
-      // 走下方共用計數上限（24 小時 5 次），持續 409 不無限每分鐘迴圈
+      // 409 可能是舊訂閱刪除未完成就重建的競態，與其他非 403 失敗
+      // 共用下方計數上限（自上次失敗起 24 小時滑動窗內超過 5 次改
+      // 週期 reconcile 低頻重試），持續失敗不無限每分鐘迴圈。
       if (!topic) return;
       const retryKey = `${broadcasterId}:${topic}`;
       // 順手修剪逾 24 小時窗的計數，避免頻道流動下 Map 只增不刪

@@ -22,7 +22,7 @@ const config: QueueAdapterConfig<RevenueSyncJobData> = {
   retryDelayMs: 30000,
   removeOnComplete: { count: 50, age: 86400 },
   removeOnFail: { count: 100, age: 86400 },
-  // 記憶體佇列只是 Redis 不可用時的 fallback，上限放寬到與 BullMQ 路徑同級，
+  // 記憶體佇列只是未設或無效 REDIS_URL 時的 fallback，上限放寬到與 BullMQ 路徑同級，
   // 否則第 51 位之後的實況主每天被跳過。
   memoryMaxQueueSize: readEnv("REVENUE_MEMORY_QUEUE_MAX_SIZE"),
   maxQueuedJobs: readEnv("REVENUE_QUEUE_MAX_WAITING"),

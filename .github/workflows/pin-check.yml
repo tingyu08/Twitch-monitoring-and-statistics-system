@@ -2,7 +2,8 @@
 # Dependabot 不更新 workflow image，人工月查又沒有可靠觸發點（action
 # 只有三個，Dependabot 不一定每月開 PR），改由本 workflow 每月比對
 # 全部 workflow 釘住的 digest 與 registry 現行 digest（playwright
-# image 散在 ci.yml 與 e2e-nightly.yml，去重後仍預期 3 個唯一 ref），
+# image 散在 ci.yml、e2e-nightly.yml 與 quality-extras.yml，去重後
+# 仍預期 3 個唯一 ref），
 # 漂移就變紅並印出應
 # 改成的值；更新方式與其餘月查項目（runner label 公告、Node 22 到期、
 # playwright 新版）見 ci.yml 檔頭。獨立 workflow 的理由同 audit.yml：

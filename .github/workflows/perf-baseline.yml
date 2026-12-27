@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        # digest 與 ci.yml backend job 相同，升級時兩處一起改
+        # digest 與 ci.yml 兩處 postgres image 相同，升級時三處一起改
         image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
         env:
           POSTGRES_PASSWORD: test

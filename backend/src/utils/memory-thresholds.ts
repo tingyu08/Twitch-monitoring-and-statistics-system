@@ -1,19 +1,14 @@
 /**
  * Memory Thresholds Configuration
  *
- * 統一的記憶體閾值常數。
- * 所有記憶體相關的監控和保護機制應使用這些統一的閾值，確保一致性。
+ * 記憶體閾值常數的固定 MB 預設值。
+ *
+ * 注意：多數消費者預設不用這些固定值——memory-monitor 與 sync-videos
+ * 未明確設定對應 env 時，改以 heap_size_limit 比例計算門檻（見各
+ * 消費者註解）；只有明確設定 env、或直接讀取本常數的消費者才用到
+ * 這裡的數字。改預設值前先確認目標消費者走哪條路。
  *
  * @module memory-thresholds
- *
- * @example
- * ```typescript
- * import { MEMORY_THRESHOLDS } from './memory-thresholds';
- *
- * if (currentMemoryMB > MEMORY_THRESHOLDS.WARNING_MB) {
- *   logger.warn('Memory usage is high');
- * }
- * ```
  */
 
 import { readEnv } from "../config/env-schema";
@@ -23,25 +18,29 @@ import { readEnv } from "../config/env-schema";
 // 保留 memory-monitor/sync-videos 的「有沒有設」判斷語意）
 export const MEMORY_THRESHOLDS = {
   /**
-   * 警告閾值 - 約 50% RAM
-   * 達到此閾值時 memory-monitor 觸發 GC（冷卻期內不重複）
+   * 警告閾值固定 MB 預設。memory-monitor 只在明確設定
+   * MEMORY_WARNING_MB 時使用，否則用 heap 比例門檻；達 warning
+   * 門檻時觸發 GC（冷卻期內不重複）。
    */
   WARNING_MB: readEnv("MEMORY_WARNING_MB") ?? 350,
 
   /**
-   * 危險閾值 - 約 70% RAM
-   * 達到此閾值時強制清理快取
+   * 危險閾值固定 MB 預設。memory-monitor 只在明確設定
+   * MEMORY_CRITICAL_MB 時使用，否則用 heap 比例門檻（達門檻連續
+   * 確認後清本機快取並 GC）；jobs 啟動守衛直接讀本常數，未設 env
+   * 時即用此預設值。
    */
   CRITICAL_MB: readEnv("MEMORY_CRITICAL_MB") ?? 420,
 
   /**
-   * 最大閾值 - 約 80% RAM
-   * 達到此閾值時應該停止新任務
+   * 最大閾值固定 MB 預設。sync-videos 只在明確設定 MEMORY_MAX_MB
+   * 時使用，否則用 heap 比例的 warning 門檻；超過先 GC，仍超過
+   * 就跳過該批次。
    */
   MAX_MB: readEnv("MEMORY_MAX_MB") ?? 450,
 
   /**
-   * GC 觸發閾值設定值（目前無消費者讀取，GC 由 WARNING_MB 觸發）
+   * GC 觸發閾值設定值（目前無消費者讀取；GC 由 memory-monitor 的 warning 門檻觸發，預設為 heap 比例）
    */
   GC_TRIGGER_MB: readEnv("MEMORY_GC_TRIGGER_MB"),
 } as const;

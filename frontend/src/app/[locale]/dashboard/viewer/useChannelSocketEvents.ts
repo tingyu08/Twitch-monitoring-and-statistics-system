@@ -23,7 +23,7 @@ export function useChannelSocketEvents(
   socketConnected: boolean,
   queryClient: QueryClient
 ) {
-  // WebSocket 事件監聽（只處理開台/關台事件，觀眾數由 React Query 輪詢）
+  // WebSocket 事件監聽（開台/關台、channel.update、stats-update 皆在此處理，與輪詢並存）
   useEffect(() => {
     if (!socket || !socketConnected) return;
 

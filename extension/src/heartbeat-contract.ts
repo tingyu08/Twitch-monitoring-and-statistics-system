@@ -12,9 +12,10 @@
  * - 200：已接受/忽略（paused、stale、deduped、未追蹤頻道），刪 pending。
  * - 401/403：token 失效，保留 pending 等重新同步，不消耗重試次數。
  * - 429：限流，保留 pending，不消耗重試次數。
- * - 5xx/網路錯誤：暫時失敗，保留 pending 重試。
- * - 其他 4xx：永久失敗，刪 pending。新增必填欄位會讓舊版 extension
- *   收到 400 並永久丟資料——新欄位一律 optional 先行。
+ * - 404/408/5xx/網路錯誤：暫時失敗，保留 pending 重試。
+ * - 其餘 4xx（含 400）：永久失敗，刪 pending。新增必填欄位會讓舊版
+ *   extension 收到 400 並永久丟資料——新欄位一律 optional 先行。
+ * 保留的 pending 只受重試視窗與筆數上限淘汰，沒有重試次數上限。
  */
 
 /** POST 心跳路徑（app.ts 掛載 + routes 組成，app-mount 測試以此打真實 app）。 */

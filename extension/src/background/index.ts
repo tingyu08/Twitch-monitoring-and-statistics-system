@@ -79,7 +79,7 @@ interface PendingSession extends WatchSession {
    */
   id?: string | undefined;
   /**
-   * pending 期間的 5xx / 網路錯誤次數：遙測用，不再是
+   * pending 期間的暫時失敗（404 / 408 / 5xx / 網路錯誤）次數：遙測用，不再是
    * 淘汰規則——淘汰改以 24h 年齡為準（見 PENDING_SESSION_MAX_AGE_MS）。
    */
   pendingAttempts: number;
@@ -670,8 +670,8 @@ async function handleHeartbeat(channel: string, timestamp: string) {
 // 一般 4xx 丟掉——遇到 429 要原樣留 pending、不消耗重試次數。
 // dropped（無法歸屬或已換人，直接丟棄）、auth-pending
 //（401 過期，比照 429 保留、不消耗重試次數，等本人重新同步後上傳）。
-// failed 拆成 transient（5xx / 網路錯誤，可重試）與
-// rejected（其他 4xx，永久失敗，直接丟棄），pending 迴圈靠這個區分
+// failed 拆成 transient（404 / 408 / 5xx / 網路錯誤，可重試）與
+// rejected（其餘 4xx，永久失敗，直接丟棄），pending 迴圈靠這個區分
 // 「停下來等」與「丟掉」。
 type SubmitStatus =
   "success" | "rate-limited" | "transient" | "rejected" | "dropped" | "auth-pending";
@@ -897,9 +897,10 @@ async function retryPendingSessions() {
     const batch = pendingSessions.slice(0, MAX_PENDING_RETRY_PER_TICK);
 
     const epochAtStart = sessionEpoch;
-    // 這一輪「處理過」的 id = 原本讀到的全部，包含 429 /
-    // 5xx break 後沒碰到的尾巴——合併寫回時它們要被扣掉，再由 stillPending
-    // 補回來，否則尾巴會出現兩次。
+    // processedIds 只取自 batch（本輪前 MAX_PENDING_RETRY_PER_TICK 筆）：
+    // 提前 break 後 batch 內沒送到的尾巴也算在內，合併寫回時先扣掉、
+    // 再由 stillPending 補回，否則會出現兩次。batch 以外的待送資料
+    // 不可放進來，否則會被扣掉又沒人補回而遺失。
     const processedIds = new Set(batch.map(pendingSessionId));
 
     console.log(`[Bmad BG] Retrying ${pendingSessions.length} pending sessions`);
@@ -927,7 +928,7 @@ async function retryPendingSessions() {
         stillPending.push(session, ...batch.slice(i + 1));
         break;
       }
-      // transient（5xx / 網路錯誤）：次數 +1 後停下來，剩下的原樣保留；
+      // transient（404 / 408 / 5xx / 網路錯誤）：次數 +1 後停下來，剩下的原樣保留；
       // 後端掛了，繼續打只是浪費。
       stillPending.push(
         {

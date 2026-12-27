@@ -46,7 +46,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 25
     # 與 ci.yml e2e 相同 Playwright image（版本須與 @playwright/test 一致，
-    # 升級時三處一起改：frontend/package.json、ci.yml、本檔）
+    # 升級時一起改：frontend/package.json、package-lock.json、ci.yml、
+    # e2e-nightly.yml、本檔；是否同版由 ci.yml format job 檢查）
     container:
       image: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
       options: --ipc=host

@@ -54,7 +54,7 @@ export class ViewerPrivacyController {
 
   /**
    * 獲取細粒度隱私同意設定
-   * GET /api/viewer/privacy/consent
+   * GET /api/viewer/pref/status
    */
   async getConsentSettings(req: Request, res: Response): Promise<void> {
     try {
@@ -83,7 +83,7 @@ export class ViewerPrivacyController {
 
   /**
    * 更新細粒度隱私同意設定
-   * PATCH /api/viewer/privacy/consent
+   * PATCH /api/viewer/pref/status
    */
   async updateConsentSettings(req: Request, res: Response): Promise<void> {
     try {
@@ -146,7 +146,7 @@ export class ViewerPrivacyController {
 
   /**
    * 接受所有隱私同意（首次登入使用）
-   * POST /api/viewer/privacy/consent/accept-all
+   * POST /api/viewer/pref/opt-all
    */
   async acceptAllConsent(req: Request, res: Response): Promise<void> {
     try {

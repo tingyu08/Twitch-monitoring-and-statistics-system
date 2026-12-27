@@ -97,7 +97,7 @@ export interface QueueAdapterConfig<T> {
   retryDelayMs: number;
   removeOnComplete: JobsOptions["removeOnComplete"];
   removeOnFail: JobsOptions["removeOnFail"];
-  /** 記憶體佇列上限（Redis 不可用時的 fallback）。 */
+  /** 記憶體佇列上限（未設或無效 REDIS_URL 時的 fallback）。 */
   memoryMaxQueueSize: number;
   /** BullMQ backlog 上限，超過拒絕入列（回 null）。 */
   maxQueuedJobs: number;
@@ -417,8 +417,9 @@ export class BullMQQueueAdapter<T> implements QueueAdapter<T> {
 }
 
 /**
- * 依 Redis 是否可用建立佇列 adapter：有 REDIS_URL 用 BullMQ，
- * 否則退回記憶體佇列。兩種 adapter 的入列失敗行為一致
+ * 依 REDIS_URL 是否設定建立佇列 adapter：有設定且 URL 有效用
+ * BullMQ（連不上時入列失敗，不退回記憶體），未設或無效才用記憶體
+ * 佇列。兩種 adapter 的入列失敗行為一致
  * （backlog 滿回 null、連線錯誤 throw）。
  */
 export function createQueueAdapter<T>(config: QueueAdapterConfig<T>): QueueAdapter<T> {

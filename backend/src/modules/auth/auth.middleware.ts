@@ -46,7 +46,7 @@ async function requireAuthHandler(
     // 驗證 tokenVersion（只對 Viewer 進行驗證）
     if (decoded.viewerId && decoded.tokenVersion !== undefined) {
       // numeric key 直接查 DB tokenVersion、只存本機 60 秒，
-      // 不再巢狀讀 600 秒 snapshot；登出 delete 會讓登出前 fill 失效，登出後
+      // 不再巢狀讀 snapshot（兩層 TTL 會相加）；登出 delete 會讓登出前 fill 失效，登出後
       // 的新請求不會合併到舊 fill。
       const currentVersion = await getViewerTokenVersion(decoded.viewerId);
 

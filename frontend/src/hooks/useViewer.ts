@@ -200,8 +200,9 @@ function getRateLimitedUntil(error: unknown, errorUpdatedAt: number): number | n
 
 /**
  * 取得追蹤的頻道列表
- * Optimization: 使用 refetchInterval 自動更新觀眾數
- * 取代原本的 WebSocket channel.update 和 stats-update 事件
+ * 輪詢與 WebSocket 推播並存：channel.update / stats-update 事件
+ * 即時更新已加入房間的頻道，refetchInterval 輪詢涵蓋房間外頻道
+ * 與 totalWatchMinutes 等推播不帶的欄位。
  *
  * 遇 429 暫停輪詢，依 Retry-After 退避後再恢復輪詢（連線 60 秒／斷線 20 秒）；
  * 退避期間頁面的可見性 / socket 重連手動 refetch 也不打網路（直接沿用 429 錯誤），

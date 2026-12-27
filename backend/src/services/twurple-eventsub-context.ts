@@ -155,8 +155,9 @@ export class EventSubContext {
   // 被撤銷的單一 topic 待重建（只重建該 topic，不要
   // 四個全重建，否則還活著的訂閱回 409 又觸發建立失敗、每輪迴圈）。
   pendingTopicResubscribe = new Map<string, Set<string>>();
-  // cheer 403（缺 bits:read）時間，1 小時後 reconcile 再試，
-  // 實況主之後授權不必等重啟；pending 保留不丟
+  // cheer 403（授權已撤銷但 DB 未更新）時間，節流期滿後 reconcile
+  // 再試，實況主之後授權不必等重啟；DB 已無 bits:read 證據時
+  // reconcile 丟棄該 pending，不無限保留
   cheerForbiddenAt = new Map<string, number>();
   // 建立失敗補訂次數上限，避免無限迴圈
   createFailureRetries = new Map<string, { count: number; lastAt: number }>();

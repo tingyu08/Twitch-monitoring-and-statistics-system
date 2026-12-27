@@ -152,7 +152,7 @@ export async function processRevenueSyncJob(
  * 每日同步訂閱快照
  * 頻率: 每天 UTC 00:20 (台灣時間 08:20)
  *
- * 使用 revenue-sync 佇列（BullMQ，Redis 不可用時 MemoryQueue fallback）：
+ * 使用 revenue-sync 佇列（BullMQ；未設或無效 REDIS_URL 時 MemoryQueue）：
  * - 併發控制（2 個同時處理）
  * - 重試機制（共 12 次嘗試含首次，30 秒起指數退避）
  */

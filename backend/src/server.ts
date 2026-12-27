@@ -234,7 +234,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
         );
       }
 
-      // 0.05 嘗試連線 Redis（連不上則自動 fallback 到 In-Memory 模式）
+      // 0.05 嘗試連線 Redis（快取連不上則降級本機並背景重連；佇列不退回記憶體）
       // initRedis 已加 30 秒總時限（見 redis-client）——Redis
       // 卡 LOADING 時 ready check 原本無總時限、connect() 不返回
       // 會擋住下方 jobs／Twitch／EventSub 排程且 health 看不到；

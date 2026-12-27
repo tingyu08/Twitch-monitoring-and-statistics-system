@@ -72,8 +72,9 @@ COPY --from=build /src/frontend ./frontend
 COPY --from=build /src/extension ./extension
 COPY --from=build /src/backend ./backend
 
-# deploy 健康檢查寫死 8080，程式預設 PORT=4000；
-# 映像內固定 8080，VPS compose 仍可覆蓋。
+# 映像固定 PORT=8080（程式預設 4000）。deploy_entry.sh 在容器內讀
+# PORT 做健康檢查，會跟著 compose 覆蓋值走；compose 的 ports 對應與
+# 反向代理不會，改 PORT 時須一起改。EXPOSE 僅文件性質。
 ENV PORT=8080
 # 正式映像固定 production，避免 compose 未設時 secure cookie/trust
 # proxy/env 必填檢查被跳過（compose 仍可覆蓋）。

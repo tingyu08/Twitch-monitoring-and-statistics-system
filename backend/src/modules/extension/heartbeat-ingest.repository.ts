@@ -83,10 +83,12 @@ export async function flushEntries(
       );
       const acceptedKeys = await insertDedupRows(tx, eligible);
       const aggregated = aggregateCountableHeartbeats(eligible, acceptedKeys, existingIntervals);
-      // aggregated 為空也要 return []（不是 throw）：dedup key 已寫入，
-      // rollback 會讓它們被消耗掉又沒計入秒數。
+      // aggregated 為空也要 return []（不是 throw）：可計秒數為 0
+      //（key 已存在或區間已計入），commit 保留 dedup key；改成 throw
+      // 會 rollback 使 key 未被消耗、整批重排，下次重算仍是 0。
       if (aggregated.length === 0) return [];
       const clamped = await clampToDailyCap(tx, aggregated);
+      // 當日實測已達上限：超額秒數捨棄，dedup key 同樣保留，重送也不補。
       if (clamped.length === 0) return [];
       await writeDailyAndLifetime(tx, clamped);
       return clamped;

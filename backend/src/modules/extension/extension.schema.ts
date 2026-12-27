@@ -14,7 +14,7 @@ const TWITCH_LOGIN_REGEX = /^[A-Za-z0-9_]+$/;
 
 // POST /api/extension/heartbeat - 擴充功能心跳
 // 刻意不加 strict query（與 client-error 同類豁免）。
-// 必填欄位放錯到 query 本來就因 body 缺欄位 400；extension 把 4xx 當
+// 必填欄位放錯到 query 本來就因 body 缺欄位 400；extension 把 400 當
 // 永久失敗刪 pending，未來版本多帶 query 參數會靜默遺失觀看時數。
 export const heartbeatSchema = {
   body: z.object({
