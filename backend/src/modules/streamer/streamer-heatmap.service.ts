@@ -6,7 +6,7 @@ import { parseRawRows } from "../../db/raw-rows";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { HourlyStatRange } from "../../types/db-values";
-import { rangeCutoffDate } from "./streamer.helpers";
+import { rangeCutoffDate, resolveRangeDays } from "./streamer.helpers";
 import type { HeatmapCell, HeatmapResponse } from "./streamer.types";
 
 type HeatmapAggregateRow = Pick<
@@ -315,11 +315,7 @@ export async function getStreamerHeatmap(
   range: string = HourlyStatRange.DAYS_30
 ): Promise<HeatmapResponse> {
   const now = new Date();
-  let days = 30;
-  if (range === HourlyStatRange.DAYS_7) days = 7;
-  if (range === HourlyStatRange.DAYS_90) days = 90;
-
-  const cutoffDate = rangeCutoffDate(now, days);
+  const cutoffDate = rangeCutoffDate(now, resolveRangeDays(range));
 
   const channel = await prisma.channel.findFirst({
     where: { streamerId },

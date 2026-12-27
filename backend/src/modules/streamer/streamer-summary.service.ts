@@ -5,7 +5,7 @@ import { parseRawRows, rawAggregateNumber, rawBigIntToNumber } from "../../db/ra
 import { prisma } from "../../db/prisma";
 import { cacheManager } from "../../utils/cache-manager";
 import { startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
-import { rangeCutoffDate, resolveRangeDays, toNumber } from "./streamer.helpers";
+import { rangeCutoffDate, resolveRangeDays } from "./streamer.helpers";
 import { z } from "zod";
 
 import {
@@ -131,8 +131,8 @@ export async function getStreamerSummary(
       `)
       );
 
-      const totalSeconds = toNumber(rows[0]?.totalSeconds);
-      const totalStreamSessions = toNumber(rows[0]?.sessionCount);
+      const totalSeconds = rows[0]?.totalSeconds ?? 0;
+      const totalStreamSessions = rows[0]?.sessionCount ?? 0;
       const totalStreamHours = Math.round((totalSeconds / 3600) * 10) / 10;
       const avgStreamDurationMinutes =
         totalStreamSessions > 0 ? Math.round(totalSeconds / 60 / totalStreamSessions) : 0;
@@ -255,8 +255,8 @@ function buildDailyTimeSeries(
     const dateKey = toDateKey(row.bucketDate);
     if (!dataMap.has(dateKey)) continue;
     dataMap.set(dateKey, {
-      totalSeconds: toNumber(row.totalSeconds),
-      count: toNumber(row.sessionCount),
+      totalSeconds: row.totalSeconds ?? 0,
+      count: row.sessionCount,
     });
   }
 
@@ -306,8 +306,8 @@ function buildWeeklyTimeSeries(
     const weekKey = toDateKey(row.bucketDate);
     const existing = dataMap.get(weekKey);
     if (!existing) continue;
-    existing.totalSeconds = toNumber(row.totalSeconds);
-    existing.count = toNumber(row.sessionCount);
+    existing.totalSeconds = row.totalSeconds ?? 0;
+    existing.count = row.sessionCount;
     dataMap.set(weekKey, existing);
   }
 

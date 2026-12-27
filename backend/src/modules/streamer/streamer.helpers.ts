@@ -1,5 +1,5 @@
-// 跨 streamer 子模組共用的純函式（range 定義與
-// 數值正規化）。不 import prisma，lint 自動把關。
+// 跨 streamer 子模組共用的純函式（range 定義）。
+// 不 import prisma，lint 自動把關。
 import { addUtcDays, startOfUtcDay } from "../../utils/iso-date";
 import { HourlyStatRange } from "../../types/db-values";
 
@@ -22,21 +22,4 @@ export function resolveRangeDays(range: string): number {
  */
 export function rangeCutoffDate(now: Date, days: number): Date {
   return startOfUtcDay(addUtcDays(now, -(days - 1)));
-}
-
-export function toNumber(
-  value: number | bigint | string | { toNumber?: () => number } | null | undefined
-): number {
-  // SUM(bigint) 回 numeric，Prisma 轉 Decimal 物件
-  if (value && typeof value === "object" && typeof value.toNumber === "function") {
-    const parsed = value.toNumber();
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "bigint") return Number(value);
-  if (typeof value === "string") {
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-  return 0;
 }

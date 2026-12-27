@@ -5,8 +5,7 @@ import { Prisma } from "@prisma/client";
 import { parseRawRows, rawAggregateNumber } from "../../db/raw-rows";
 import { prisma } from "../../db/prisma";
 import { cacheManager } from "../../utils/cache-manager";
-import { HourlyStatRange } from "../../types/db-values";
-import { rangeCutoffDate, toNumber } from "./streamer.helpers";
+import { rangeCutoffDate, resolveRangeDays } from "./streamer.helpers";
 import { z } from "zod";
 
 import {
@@ -67,10 +66,10 @@ async function getGameStatsByChannelId(
 
   const normalizedRows = rows.map((row) => ({
     gameName: row.gameName,
-    totalSeconds: toNumber(row.totalSeconds),
-    weightedViewersSum: toNumber(row.weightedViewersSum),
-    peakViewers: toNumber(row.peakViewers),
-    streamCount: toNumber(row.streamCount),
+    totalSeconds: row.totalSeconds ?? 0,
+    weightedViewersSum: row.weightedViewersSum ?? 0,
+    peakViewers: row.peakViewers ?? 0,
+    streamCount: row.streamCount ?? 0,
   }));
 
   const totalAllSeconds = normalizedRows.reduce((sum, row) => sum + row.totalSeconds, 0);
@@ -110,10 +109,7 @@ export async function getStreamerGameStats(
     cacheKey,
     async () => {
       const now = new Date();
-      let days = 30;
-      if (range === HourlyStatRange.DAYS_7) days = 7;
-      if (range === HourlyStatRange.DAYS_90) days = 90;
-      const cutoffDate = rangeCutoffDate(now, days);
+      const cutoffDate = rangeCutoffDate(now, resolveRangeDays(range));
 
       const channel = await prisma.channel.findFirst({ where: { streamerId } });
       if (!channel) {
@@ -142,10 +138,7 @@ export async function getChannelGameStats(
     cacheKey,
     async () => {
       const now = new Date();
-      let days = 30;
-      if (range === HourlyStatRange.DAYS_7) days = 7;
-      if (range === HourlyStatRange.DAYS_90) days = 90;
-      const cutoffDate = rangeCutoffDate(now, days);
+      const cutoffDate = rangeCutoffDate(now, resolveRangeDays(range));
 
       return getGameStatsByChannelId(channelId, cutoffDate);
     },
