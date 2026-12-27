@@ -121,7 +121,7 @@ export class ChatEventHandlers {
       })().catch((err) => logger.error("Twurple Chat", "驗證成功後重新加入頻道失敗", err));
     });
 
-    // 監聽驗證失敗（5：`connect` 在驗證完成前就回傳，IRC
+    // 監聽驗證失敗（`connect` 在驗證完成前就回傳，IRC
     // 驗證失敗不會 reject，要靠這個事件；Twurple 自己也會用 backoff 重試，
     // handler 必須先 quit 停掉它，否則會和我方的重選 timer 打架）。
     client.onAuthenticationFailure((text, retryCount) => {

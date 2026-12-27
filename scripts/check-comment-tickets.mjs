@@ -8,8 +8,9 @@
  * Round N review、SEC-n 類）掃全文，含字串與測試名稱；裸代號只掃
  * 註解段（行首 //、#、區塊 *、JSX、SQL --、行尾註解）。
  * 排除：已套用的 migration.sql（改了 checksum 不符）、
- * deploy_entry.sh（改註解會改 sha256、部署 log 誤報舊版，
- * 需人工重裝才生效，已知殘餘）、產生的 openapi-types.ts。
+ * 產生的 openapi-types.ts。deploy_entry.sh 納入檢查（改註解
+ * 會改 sha256，需人工重裝才與 repo 版一致，見 deploy README
+ * 的版本比對段）。
  * openapi.yaml 是合約文件，整檔掃描（description 也不得帶票號）。
  *
  * 裸代號規則：階段代號已用盡幾乎所有兩字母組合與 A 開頭三字母，
@@ -69,8 +70,6 @@ const ALLOW_TWO_LETTER = new Set([
 const ALLOW_A_THREE = new Set([
   "API",
   "ALS",
-  "ACL",
-  "ACK",
   "ADD",
   "AST",
   "ASC",
@@ -108,11 +107,14 @@ const RESIDUE_PATTERNS = [
   /、：/, // 頓號後直接冒號
   /[：；][：；]/, // 連續標點
   /（\d+）：/, // （4）：式殘留標籤
+  /（\d[：；]/, // （2：式殘留標籤
+  /（\d）。/, // （5）。式殘留標籤
+  /\bL[12]：/, // L1：/L2：式殘留標籤（快取層級寫法不帶全形冒號）
   /[（(]:\d+/, // （:633 式行號引用
   /\b[\w.-]+\.(?:ts|tsx|js|mjs|cjs):\d+\b/, // 檔名.ts:123 行號引用
 ];
 
-const EXCLUDED = /migration\.sql$|deploy_entry\.sh$|openapi-types\.ts$|package-lock\.json$/;
+const EXCLUDED = /migration\.sql$|openapi-types\.ts$|package-lock\.json$/;
 const SCANNED_EXT = /\.(ts|tsx|js|mjs|cjs|yml|yaml|sh|prisma|css|sql|json)$/;
 
 /** 取出一行的註解段（可能多段）；回傳字串陣列。 */

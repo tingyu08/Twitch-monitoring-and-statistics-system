@@ -151,7 +151,7 @@ async function collectTargetsFromMessageAgg(
 }
 
 /**
- * AA +：增量更新只挑 26 小時內有變動的配對，
+ * 增量更新只挑 26 小時內有變動的配對，
  * 但 currentStreakDays / activeDaysLast30 / activeDaysLast90 是「相對於現在」
  * 的欄位：viewer 停看之後沒有新資料，這些值永遠不會下降。
  * - streak 將斷：currentStreakDays > 0 且最後活動日（daily_stats ∪ message_daily_aggs

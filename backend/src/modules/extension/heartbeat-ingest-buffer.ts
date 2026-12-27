@@ -142,7 +142,7 @@ async function attemptFlushWithBisect(
 }
 
 /**
- * 把 flush 失敗的項目排回 buffer（5）。
+ * 把 flush 失敗的項目排回 buffer。
  * Backstop：receivedAt 超過 24 小時（HEARTBEAT_RETRY_WINDOW_MS）的項目
  * 直接丟棄——server 本來就拒收這麼舊的 session。receivedAt 是 server
  * 收到請求的時間（不是區段時間），所以語意是「在 buffer 裡待超過 24h」；

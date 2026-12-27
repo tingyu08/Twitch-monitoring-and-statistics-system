@@ -243,7 +243,7 @@ httpServer.listen(PORT, "0.0.0.0", () => {
       // （快取降級是既有模式，公開 health 不因此 degraded；
       // admin performance 的 circuit breaker stats 含 ready 旗標
       // 可分辨 LOADING 卡住）。啟動看門狗另覆蓋三元件慢/
-      // 卡的可見性。後殘餘：IRC socket 已開但一直未註冊
+      // 卡的可見性。殘餘：IRC socket 已開但一直未註冊
       // （驗證成功事件不來）無自動恢復，靠 isUnavailable 可見；
       // 分散式單邊連不到 DB 時雙監聽持續到恢復後約 30 秒心跳
       // 判定遺失，訊息靠唯一鍵去重、heat/raid 推播不去重。

@@ -12,7 +12,7 @@ cron 表達式，未特別註明者以 UTC 解讀；標 Asia/Taipei 者在
 
 後端只跑單一實例：多數 job 只靠程序內 `isRunning` 防重入，
 無跨實例 leader lock；宣告 `BACKEND_INSTANCE_COUNT > 1` 時
-`startAllJobs` 拒絕排程（auto-join 例外，health degraded），
+`startAllJobs` 拒絕排程（auto-join 與告警評估例外，health degraded），
 沒宣告的第二個實例偵測不到（見
 [`../adr/0001-single-instance-manual-migration-deployment.md`](../adr/0001-single-instance-manual-migration-deployment.md)）。
 
@@ -27,7 +27,8 @@ production 的 `startAllJobs` 在程序啟動約 60 秒後才跑
 | 1 | 立即 | stream-status、update-live-status、validate-tokens |
 | 2 | 延遲 5 分鐘 | aggregate-daily-messages、update-lifetime-stats、channel-stats-sync（另有記憶體守衛延遲） |
 | 3 | 延遲 10 分鐘 | data-retention、sync-user-follows、sync-videos、sync-subscriptions、cleanup-extension-heartbeat-dedup、watch-time-reconciliation |
-| 其他 | server.ts 在 Twitch 初始化後 | auto-join-live-channels（不經 `startAllJobs` 啟動、task 有登記，`stopAllJobs` 另外 `stop()` 清 handle）；alert-evaluation（setInterval 非 cron，`ALERT_ENABLED` 預設啟用、明寫 false 才關；webhook 未設只寫 log） |
+| 其他 | `startAllJobs` 開頭（cron 預檢後、多實例拒絕 cron 之前） | alert-evaluation（setInterval 非 cron，`ALERT_ENABLED` 預設啟用、明寫 false 才關；webhook 未設只寫 log；首次評估在一個間隔後，預設 5 分鐘） |
+| 其他 | server.ts 在 Twitch 初始化後 | auto-join-live-channels（不經 `startAllJobs` 啟動、task 有登記，`stopAllJobs` 另外 `stop()` 清 handle） |
 
 ## Job 清單
 

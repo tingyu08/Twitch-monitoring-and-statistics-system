@@ -137,7 +137,7 @@ export function shouldSkipApiRateLimit(path: string): boolean {
   if (path === "/") {
     return true;
   }
-  // L1：/health/detailed、/listeners、/distributed 已加 auth，
+  // /health/detailed、/listeners、/distributed 已加 auth，
   // 不再無條件跳過限流；只有公開的 /health 與 /health/ping 跳過（deploy.sh
   // 每 5 秒 poll，429 會觸發假 rollback；uptime monitor 也打這裡）。
   if (path === "/health" || path === "/health/ping") {

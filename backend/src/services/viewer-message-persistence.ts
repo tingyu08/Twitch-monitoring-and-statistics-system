@@ -137,7 +137,7 @@ function buildIncrements(persistedBatch: FlushMessage[]): BatchIncrements {
 }
 
 // tx 內編排。子方法一律 await、不可吞錯，任一失敗
-// 往上拋給 flushBatch 的單一 catch 重排原始 batch（/L2）。
+// 往上拋給 flushBatch 的單一 catch 重排原始 batch。
 export async function persistBatch(
   tx: Prisma.TransactionClient,
   dedupedBatch: FlushMessage[]

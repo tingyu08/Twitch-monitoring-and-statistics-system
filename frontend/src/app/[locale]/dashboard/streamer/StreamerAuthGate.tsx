@@ -7,7 +7,7 @@ import { useStreamerAuthGate } from "./useStreamerAuthGate";
 
 // revenue/videos 原本完全不讀 auth，
 // authUnknown 期間就用當下 cookie 抓資料（可能是前一位使用者），
-// videos 資料存 useState、ACL 的 invalidate 清不到，延遲解析成
+// videos 資料存 useState、快取 invalidate 清不到，延遲解析成
 // 另一人也續顯舊清單；未登入/viewer 直接進頁也照抓、sync/export
 // 照按。改比照 streamer 主頁 gate：auth 確認是 streamer 前內容
 // 元件不掛載（不抓、不顯示、按鈕不存在），通過後才掛載；gate

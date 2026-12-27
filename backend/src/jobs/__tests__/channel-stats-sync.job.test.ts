@@ -220,7 +220,7 @@ describe("ChannelStatsSyncJob", () => {
         new Error("Twitch API error")
       );
 
-      // 一批失敗不中止整輪：整批計 failed、不 throw；後不再查 sessions 寫 daily
+      // 一批失敗不中止整輪：整批計 failed、不 throw；不再查 sessions 寫 daily
       const result = await job.execute();
       expect(result.synced).toBe(0);
       expect(result.failed).toBe(2);

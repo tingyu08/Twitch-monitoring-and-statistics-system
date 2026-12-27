@@ -478,7 +478,8 @@ phase 1 穩定，第二段才套第 9 支 phase 2（見上方
    確認備份 cron 不在套用窗口內執行。
 4. **入口腳本版本**：比對 VPS `~/bin/twitch-deploy-entry`
    的 sha256 與 repo `deploy/vps/deploy_entry.sh`，舊入口
-   沒有換版前中止檢查，先依 deploy README 人工重裝。
+   沒有換版前中止檢查，先依 deploy README 人工重裝
+   （`21eb13d8daee` 與 repo 版僅註解不同、行為等價，任一皆可）。
 5. **公告**：第 3 支套用後、**新碼上線時**舊格式 refresh
    token 一律拒絕，全員需重新登入一次（不是套用當下）。
 

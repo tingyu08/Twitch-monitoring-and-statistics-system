@@ -16,7 +16,6 @@ jest.mock("../../../services/privacy-consent.service", () => ({
   privacyConsentService: {
     getAllConsentStatus: jest.fn(),
     updateConsent: jest.fn(),
-    createDefaultConsent: jest.fn(),
   },
 }));
 
@@ -400,9 +399,6 @@ describe("ViewerPrivacyController – full coverage", () => {
   // ============================================================
   describe("POST /api/viewer/pref/opt-all", () => {
     it("accepts all consents (happy path)", async () => {
-      (privacyConsentService.createDefaultConsent as jest.Mock).mockResolvedValue({
-        consentVersion: 2,
-      });
       (mockPrisma.viewer.update as jest.Mock).mockResolvedValue({});
       (mockPrisma.privacyAuditLog.create as jest.Mock).mockResolvedValue({});
 

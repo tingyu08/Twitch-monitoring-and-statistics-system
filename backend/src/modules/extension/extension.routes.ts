@@ -23,7 +23,7 @@ const router = Router();
 // pending 重送爆量很容易撞到；而且 429 在舊版 extension 會直接丟資料。
 // 所以 extension 路由跳過共用 apiLimiter（見 utils/rate-limit-store.ts 的
 // shouldSkipApiRateLimit），改用以下三層。store 共用 Redis（無 Redis 時退回
-// 內建 MemoryStore）。後只掛 /api/extension 一個掛載點。
+// 內建 MemoryStore）。只掛 /api/extension 一個掛載點。
 const EXTENSION_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 
 // 未驗證流量總開關：擋住沒帶 token 的灌流量，額度給寬。

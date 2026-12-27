@@ -24,6 +24,9 @@ test("正當縮寫與技術名詞放行", () => {
   assert.deepEqual(checkCommentSegment("* CSS 檔聯集（gzip KB），約 37KB"), []);
   assert.ok(checkCommentSegment("// KB 守衛").length > 0);
   assert.ok(checkCommentSegment("// TC 守衛").length > 0);
+  // 曾被列為正當縮寫的階段代號不得放行
+  assert.ok(checkCommentSegment("// ACK 結論不做寬限").length > 0);
+  assert.ok(checkCommentSegment("// ACL 快取清理").length > 0);
   assert.deepEqual(checkCommentSegment("// 日期帶 locale（de-DE）"), []);
 });
 
@@ -33,6 +36,10 @@ test("殘片被擋", () => {
   assert.ok(checkCommentSegment("// 失敗（:633 之前已移除）").length > 0);
   assert.ok(checkCommentSegment("// 見 viewer.controller.ts:21").length > 0);
   assert.ok(checkCommentSegment("// 密鑰（；須與前端相同").length > 0);
+  assert.ok(checkCommentSegment("// 共用 helper（2：避免各寫一份").length > 0);
+  assert.ok(checkCommentSegment("* 排背景重試（5）。只排一個").length > 0);
+  assert.ok(checkCommentSegment("// L1：已加 auth").length > 0);
+  assert.deepEqual(checkCommentSegment("// 本機 L1 快取、Redis L2"), []);
 });
 
 test("明確票號型態掃全文含測試名稱", () => {

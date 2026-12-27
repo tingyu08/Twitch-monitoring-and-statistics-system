@@ -198,6 +198,9 @@ CI docker-build 驗預設映像 uid=1000、可寫目錄可寫、程式碼不可�
 有任何變更都要重複人工更新，否則新行為（例如 migration 中止檢查）
 不會生效。
 
+例外：`21eb13d8daee` 與目前 repo 版僅註解不同（註解代號清理）、
+行為等價，VPS 上是任一版皆可，不必為此重裝；其他值一律重裝。
+
 ## 後端單實例（cron 無 leader lock）
 
 後端目前僅支援**單一實例**：多數 cron job 只靠程序內 `isRunning`
@@ -207,7 +210,8 @@ CI docker-build 驗預設映像 uid=1000、可寫目錄可寫、程式碼不可�
 `startAllJobs` 明確拒絕啟動 cron（不排任何排程、API 照常服務、
 `/api/health` 回 `degraded: true`），不再只寫 log 照常啟動；
 例外是 auto-join-live-channels（維護各程序自己的監聽、不經
-`startAllJobs`）。開了分散式模式只寫 warn。此守衛只靠宣告：
+`startAllJobs`）與告警評估（在 `startAllJobs` 開頭、拒絕判斷
+之前啟動）。開了分散式模式只寫 warn。此守衛只靠宣告：
 沒宣告的第二個實例偵測不到。要水平擴充前必須先為 cron 加
 leader lock。
 

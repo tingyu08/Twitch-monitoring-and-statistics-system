@@ -241,7 +241,7 @@ export class StreamerSettingsService {
   }
 
   /**
-   * 內部方法：刷新 Token 並更新資料庫（2：共用 helper，
+   * 內部方法：刷新 Token 並更新資料庫（共用 helper，
    * 避免兩邊各寫一份、其中一份漏寫 expiresAt）。
    */
   private async refreshAndSaveToken(

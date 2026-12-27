@@ -168,7 +168,7 @@ describe("ViewerChannelStatsPage auth-unknown background retry (ACI)", () => {
     days30.focus();
     expect(document.activeElement).toBe(days30);
 
-    // 15 秒後背景重試：getMe 第五次 pending；ACL 後 loading 只代表
+    // 15 秒後背景重試：getMe 第五次 pending；延遲解析後 loading 只代表
     // 初載、背景重試不再翻 true（根治整頁載入中卸載內容）
     await act(async () => {
       jest.advanceTimersByTime(15000);

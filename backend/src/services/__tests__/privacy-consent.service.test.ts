@@ -37,26 +37,6 @@ describe("PrivacyConsentService", () => {
     service = new PrivacyConsentService();
   });
 
-  it("createDefaultConsent upserts without overwriting existing settings", async () => {
-    (prisma.viewerPrivacyConsent.upsert as jest.Mock).mockResolvedValueOnce(consentRow);
-
-    const result = await service.createDefaultConsent(viewerId);
-
-    expect(result).toEqual(consentRow);
-    expect(prisma.viewerPrivacyConsent.upsert).toHaveBeenCalledWith({
-      where: { viewerId },
-      create: { viewerId, consentVersion: "v1.0" },
-      update: {},
-    });
-  });
-
-  it("createDefaultConsent re-reads existing row on P2002 race", async () => {
-    (prisma.viewerPrivacyConsent.upsert as jest.Mock).mockRejectedValueOnce({ code: "P2002" });
-    (prisma.viewerPrivacyConsent.findUnique as jest.Mock).mockResolvedValueOnce(consentRow);
-
-    await expect(service.createDefaultConsent(viewerId)).resolves.toEqual(consentRow);
-  });
-
   // tx 內撞 P2002 直接拋出（交易已中止，同 tx 後備必 25P02），外層重跑整個 tx
   it("rethrows P2002 when called with a transaction client", async () => {
     const tx = {
@@ -66,11 +46,9 @@ describe("PrivacyConsentService", () => {
         update: jest.fn(),
       },
     } as any;
-    await expect(service.createDefaultConsent(viewerId, tx)).rejects.toEqual({ code: "P2002" });
     await expect(service.updateConsent(viewerId, { collectRankings: false }, tx)).rejects.toEqual({
       code: "P2002",
     });
-    expect(tx.viewerPrivacyConsent.findUnique).not.toHaveBeenCalled();
     expect(tx.viewerPrivacyConsent.update).not.toHaveBeenCalled();
   });
 

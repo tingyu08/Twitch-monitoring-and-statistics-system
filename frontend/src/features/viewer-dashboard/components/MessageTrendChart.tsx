@@ -46,7 +46,7 @@ export function MessageTrendChart({ data, height = 350 }: MessageTrendChartProps
               tickLine={false}
               axisLine={false}
               tickFormatter={(value) => {
-                // L1：後端給的是 UTC 的 YYYY-MM-DD；以前用 new Date()
+                // 後端給的是 UTC 的 YYYY-MM-DD；以前用 new Date()
                 // 再取本地 getMonth()/getDate()，UTC 以西的時區會少一天。
                 return formatMonthDay(value);
               }}

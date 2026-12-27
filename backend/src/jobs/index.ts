@@ -90,7 +90,9 @@ function startChannelStatsSyncWithMemoryGuard(attempt: number = 1): void {
  * 快照/聚合/清理的傷害大於停擺，且 health 會 degraded 可見。
  * 例外：auto-join-live-channels 不經 startAllJobs 啟動，由
  * server.ts 在 Twitch 初始化後呼叫 startAutoJoinLiveChannelsJob，
- * 維護各程序自己的監聽（分散式模式有鎖協調），不在拒絕範圍。
+ * 維護各程序自己的監聽（分散式模式有鎖協調），不在拒絕範圍；
+ * 告警評估在 startAllJobs 開頭、拒絕判斷之前啟動，多實例
+ * 宣告時也照跑（正是需要告警的時候）。
  * 本守衛只靠宣告：沒宣告的第二個實例偵測不到，部署仍須只跑一個。
  * ENABLE_DISTRIBUTED_MODE 單獨開啟維持 warn（誤開的單實例不該
  * 失去全部 cron）；count=0 視同 1（提高 schema 下限會讓已設 0 的
@@ -125,8 +127,8 @@ function shouldRefuseCronForMultiInstance(): boolean {
  * 清單靜態列出（防退化測試禁止動態 key 讀取），新增 cron env
  * 必須同步加進來。cron 字串已收進 env-schema 統一
  * readEnv 讀法（語法仍由此處預檢，schema 只 import zod 驗不了）；
- * 空/純空白視同未設用各 job 預設（刻意反轉 空白擋啟動，
- * 與其他欄位一致），預檢與使用端同走 readEnv、語意一致。
+ * 空/純空白視同未設用各 job 預設（不擋啟動，與其他欄位一致），
+ * 預檢與使用端同走 readEnv、語意一致。
  */
 function validateCronExpressions(): void {
   const configured: Array<[string, string | undefined]> = [

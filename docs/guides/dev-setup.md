@@ -65,7 +65,7 @@ CI 實際跑什麼以 `.github/workflows/ci.yml` 為準，見
   `frontend/src/lib/api/openapi-types.ts` 由它產生，改 schema 後跑
   `npm --workspace frontend run generate:api-types`）
 - 部署與維運：`deploy/vps/README.md`（含回滾、還原、輪換、事故處理）
-- 決策紀錄：`docs/adr/`（含待決策事項）；資料模型：`docs/technical/data-model.md`；
+- 決策紀錄：`docs/adr/`；資料模型：`docs/technical/data-model.md`；
   排程總表：`docs/technical/scheduled-jobs.md`；變更紀錄：根目錄 `CHANGELOG.md`
 - 歷史文件（不代表現況）：`docs/planning/`、`docs/epics/`，以及
   `docs/technical/front-end-spec.md`、`twitch-api-gap-analysis.md`、

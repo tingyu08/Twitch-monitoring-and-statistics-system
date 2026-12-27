@@ -96,7 +96,7 @@ export function reportClientError(
     // 部署後大量舊分頁也會搶後端全站限流額度；只送第一筆。
     const isChunkLoad = isChunkLoadError(error);
     // production 的 server 錯誤 message 多為同一句通用文字，
-    // 去重鍵優先用 digest，否則不同錯誤會被併掉。ACK：key 含
+    // 去重鍵優先用 digest，否則不同錯誤會被併掉。key 含
     // section（不同區段同一句錯誤如 value.slice 要各報一筆
     // 才知道哪幾區段壞），digest 與 chunk 維持全域合併。
     const dedupeKey = isChunkLoad

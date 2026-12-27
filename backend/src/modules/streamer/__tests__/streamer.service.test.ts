@@ -89,7 +89,7 @@ describe("StreamerService", () => {
       });
     });
 
-    // LF 零值不快取——頻道接回後第二次呼叫須拿到真資料
+    // 零值不快取——頻道接回後第二次呼叫須拿到真資料
     it("does not cache zero summary when channel missing (LF)", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce(null);
       const first = await getStreamerSummary("s_lf_summary", "7d");
@@ -259,7 +259,7 @@ describe("StreamerService", () => {
       expect(res).toEqual({ range: "30d", granularity: "day", data: [] });
     });
 
-    // LF 空值不快取——頻道接回後第二次呼叫須查 DB
+    // 空值不快取——頻道接回後第二次呼叫須查 DB
     it("does not cache empty time series when channel missing (LF)", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce(null);
       const first = await getStreamerTimeSeries("s_lf_ts", "30d");
@@ -864,7 +864,7 @@ describe("StreamerService", () => {
       expect(res).toEqual([]);
     });
 
-    // LF 空陣列不快取——頻道接回後第二次呼叫須拿到真資料
+    // 空陣列不快取——頻道接回後第二次呼叫須拿到真資料
     it("does not cache empty game stats when channel missing (LF)", async () => {
       (prisma.channel.findFirst as jest.Mock).mockResolvedValueOnce(null);
       expect(await getStreamerGameStats("s_lf_game", "30d")).toEqual([]);

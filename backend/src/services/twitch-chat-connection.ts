@@ -338,7 +338,7 @@ export class ChatConnectionManager {
   }
 
   /**
-   * 排背景重試（5）。只排一個；`unref` 避免擋住行程退出；
+   * 排背景重試。只排一個；`unref` 避免擋住行程退出；
    * `disconnect` 時清除。
    */
   scheduleRetry(delayMs = CHAT_RETRY_DELAY_MS): void {
@@ -355,7 +355,7 @@ export class ChatConnectionManager {
   }
 
   /**
-   * 把一筆 token 標成 INVALID（5）。只改 status，不動
+   * 把一筆 token 標成 INVALID。只改 status，不動
    * failureCount（那是驗證排程的計數）。
    */
   async markTokenInvalid(

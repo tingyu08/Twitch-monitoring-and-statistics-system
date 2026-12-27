@@ -22,7 +22,7 @@ const router = Router();
  * GET /eventsub/status
  * 檢查 EventSub 服務狀態
  *
- * L2：以前匿名就能看 EventSub 狀態與 EVENTSUB_CALLBACK_URL。
+ * 以前匿名就能看 EventSub 狀態與 EVENTSUB_CALLBACK_URL。
  * 與 /api/health/detailed 相同模式：必須登入且為管理員。
  */
 // 管理資料不進瀏覽器快取

@@ -52,32 +52,6 @@ export const DEFAULT_COLLECT_SETTINGS: CollectSettings = {
 
 export class PrivacyConsentService {
   /**
-   * 為觀眾建立預設的隱私同意設定（目前無正式程式呼叫，保留給
-   * 需要預建同意列的路徑）；既有列不動（update:{}）
-   */
-  async createDefaultConsent(
-    viewerId: string,
-    client: Prisma.TransactionClient | typeof prisma = prisma
-  ): Promise<ViewerPrivacyConsent> {
-    // upsert 避免兩個並行首次登入/設定請求撞 unique 變 500；
-    // update:{} 不動既有 collect* 設定。
-    try {
-      return await client.viewerPrivacyConsent.upsert({
-        where: { viewerId },
-        create: { viewerId, consentVersion: "v1.0" },
-        update: {},
-      });
-    } catch (error) {
-      // tx 內撞 P2002 後交易已中止（25P02），同 tx 後備查詢必失敗；
-      // 直接拋出讓外層 runConsentTx 重跑整個 tx。非 tx 才走後備。
-      if ((error as { code?: unknown } | null)?.code !== "P2002" || client !== prisma) throw error;
-      const existing = await client.viewerPrivacyConsent.findUnique({ where: { viewerId } });
-      if (!existing) throw error;
-      return existing;
-    }
-  }
-
-  /**
    * 獲取觀眾的隱私同意設定
    */
   async getConsent(viewerId: string): Promise<ViewerPrivacyConsent | null> {
@@ -101,7 +75,8 @@ export class PrivacyConsentService {
         update: settings,
       });
     } catch (error) {
-      // 同 createDefaultConsent，tx 內直接拋 P2002 讓外層重跑整個 tx
+      // tx 內撞 P2002 後交易已中止（25P02），同 tx 後備查詢必失敗；
+      // 直接拋出讓外層 runConsentTx 重跑整個 tx。非 tx 才走後備。
       if ((error as { code?: unknown } | null)?.code !== "P2002" || client !== prisma) throw error;
       return client.viewerPrivacyConsent.update({
         where: { viewerId },

@@ -161,7 +161,7 @@ check "斷線不健康還原 src" '[ "$(cat "$HOME/twitch/src/VERSION")" = old ]
 check "斷線不健康回滾後再 compose up" '[ "$(grep -c "^compose up" "$FAKE_LOG")" = 2 ]'
 check "斷線不健康 log 檔記錄回滾" 'grep -q "回滾到上一版" "$HOME/twitch-deploy.log"'
 
-# 8.：缺 REVISION（tar 截斷）拒絕部署、src 不變
+# 缺 REVISION（tar 截斷）拒絕部署、src 不變
 setup no-revision
 rm "$PAYLOAD/REVISION"
 run_entry

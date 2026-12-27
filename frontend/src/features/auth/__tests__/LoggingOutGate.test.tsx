@@ -38,7 +38,7 @@ afterAll(() => {
 const mockPushHome = jest.fn();
 
 // 模擬 viewer/settings/consent 等頁：!user 時 effect 先 push("/")，
-// 首頁再露出登入鈕。ADD 後登出期間 children 卸載，push 不應觸發。
+// 首頁再露出登入鈕。登出期間 children 卸載，push 不應觸發。
 function PageChild() {
   const { user, loading, logout } = useAuthSession();
   useEffect(() => {

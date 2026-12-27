@@ -1018,7 +1018,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       },
     ];
 
-    // L2：resolve 階段拋錯時 batch 已從 buffer 移除，舊寫法直接
+    // resolve 階段拋錯時 batch 已從 buffer 移除，舊寫法直接
     // 丟失；現在 catch 重排原始 batch（dedupedBatch 這時還沒產生）。
     (prisma.channel.findMany as jest.Mock).mockRejectedValueOnce(new Error("resolve failed"));
 

@@ -168,7 +168,7 @@ async function readPendingSessions(): Promise<{ sessions: PendingSession[]; rawC
 let currentSession: WatchSession | null = null;
 let authToken: string | null = null;
 /**
- * 目前使用者的 viewerId（2）。
+ * 目前使用者的 viewerId。
  * SYNC_TOKEN 時從 token 解碼後持久化；401 只清 token、不清它，新 session
  * 繼續用它蓋章（7 天 token 過期後、使用者還沒回 dashboard 之前的觀看紀錄
  * 才不會遺失）；只有 BMAD_LOGOUT 或 SYNC 進來另一個人時才清掉。
@@ -289,7 +289,7 @@ async function loadState(): Promise<void> {
 }
 
 /**
- * ready 只 gate loadState（3）。所有訊息 / alarm handler 都先
+ * ready 只 gate loadState。所有訊息 / alarm handler 都先
  * await ready，冷啟動時不會在讀取完成前用舊狀態覆寫剛處理完的登出 / 換人。
  * loadState 失敗時 ready 也不會一直 rejected（catch 後 resolve），handler
  * 仍能跑，只是用空狀態開始。
@@ -403,7 +403,7 @@ async function persistCurrentSession() {
 }
 
 /**
- * 換人時丟棄不屬於新使用者的 session（2）。
+ * 換人時丟棄不屬於新使用者的 session。
  * 只保留蓋著新 viewerId 章的 pending；currentSession 若是別人的章也清掉。
  * 這只是清潔，不能當成保證——真正的防線是送出前的歸屬檢查。
  */
@@ -741,7 +741,7 @@ async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
 
     // 區分 HTTP 錯誤類型
     if (response.status === 401 || response.status === 403) {
-      // 認證失敗。只在 token 沒被換過時才清除（2：飛行中的請求
+      // 認證失敗。只在 token 沒被換過時才清除（飛行中的請求
       // 回 401 時，SYNC_TOKEN 可能已換成新使用者的 token，不能誤清）。
       // bmadViewerId 不清（401 只是過期，不是登出），新 session 繼續用它蓋章。
       // 401 不消耗重試次數：本人重新同步後就能上傳，比照 429 保留。
@@ -814,7 +814,7 @@ async function submitWithBackoff(session: WatchSession): Promise<SubmitStatus> {
 async function savePendingSession(session: WatchSession): Promise<string | null> {
   // 讀-改-寫走共用鎖；歸屬檢查在鎖「裡面」重做一次——
   // 檢查與 get 之間若登出發生，鎖外的檢查擋不住，鎖內的才擋得住。
-  // （2：只保留屬於目前 bmadViewerId 的 session。已登出
+  // 只保留屬於目前 bmadViewerId 的 session。已登出
   // 或已換人時，in-flight 提交在這裡被丟棄，不會把 LOGOUT 剛清掉的
   // pending 又寫回來。）
   let savedId: string | null = null;
@@ -855,7 +855,7 @@ async function removePendingSession(id: string): Promise<void> {
 }
 
 /**
- * 刪掉過期的 pending（2）。retryPendingSessions 在 !authToken
+ * 刪掉過期的 pending。retryPendingSessions 在 !authToken
  * 提早返回之前先跑它，所以登出期間的 401 pending 也會被清掉，不會無限留著。
  */
 async function pruneExpiredPendingSessions(): Promise<void> {

@@ -22,7 +22,7 @@ import { VideoCards } from "./VideoCards";
 import { VideosPagination } from "./VideosPagination";
 
 // 內容抽成 VideosContent 由 StreamerAuthGate 包住，auth 確認
-// 是 streamer 前不掛載不抓（資料存 useState，ACL invalidate 清不到
+// 是 streamer 前不掛載不抓（資料存 useState，快取 invalidate 清不到
 // 舊身分清單，見 gate 註解）。
 function VideosContent() {
   const t = useTranslations("streamer");

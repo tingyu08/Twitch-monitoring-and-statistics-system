@@ -62,7 +62,7 @@ function isTransientAuthError(err: unknown): boolean {
   return err instanceof HttpClientError
     ? err.status >= 500 || err.status === 429
     : err instanceof TypeError ||
-        // /逾時只認 code，不再比對 message 文案
+        // 逾時只認 code，不再比對 message 文案
         // （不用 instanceof：多支測試 automock httpClient 未匯出該類別）。
         (err as { code?: unknown })?.code === "REQUEST_TIMEOUT";
 }
@@ -214,7 +214,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // 或待觸發計時器支撐，失效時三旗標一併清，勿殘留「重試中」
       // 卻無重試的矛盾組合（成功路徑先前漏清、catch 只清 authUnknown
       // 殘留 authRateLimited/error）。集中 finally 免再漏分支；清旗標
-      // 後同文件若再 fetch 成功會跳過 ACL 快取清理，但失效後無計時器、
+      // 後同文件若再 fetch 成功會跳過延遲解析的快取清理，但失效後無計時器、
       // refresh 無正式呼叫端、登出整頁跳轉，原本即同性質。
       if (!isAuthStillCurrent(authEpochAtFetchStart)) {
         setAuthUnknown(false);
@@ -241,7 +241,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // 中」文案；目前 authUnknown 時無登出鈕可點，屬防禦性對齊
     // 不變量），背景重抓計時器一併停（登出途中觸發會打 getMe 見
     // logout_pending 再補送一次登出；已在退避中的 getMeWithRetry
-    // 停不掉，該補送無害）。清旗標不影響 ACL 快取清理：apiLogout
+    // 停不掉，該補送無害）。清旗標不影響延遲解析的快取清理：apiLogout
     // 同步遞增 epoch，進行中 fetch 在讀 authUnknownRef 前即失效返回。
     setUser(null);
     setError(null);

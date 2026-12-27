@@ -584,7 +584,7 @@ chore: 建置/工具相關
 | 進度追蹤     | `PROJECT-STATUS.md`   | 專案狀態報告      |
 | 架構文件     | `/docs/technical/architecture/` | 系統架構說明      |
 | 技術文件     | `/docs/technical/`    | 技術與除錯紀錄    |
-| 架構決策     | `/docs/adr/`          | ADR（含待決策事項） |
+| 架構決策     | `/docs/adr/`          | ADR（架構決策紀錄） |
 | 變更紀錄     | `CHANGELOG.md`        | 使用者可見變更    |
 | 維運步驟     | `/deploy/vps/README.md` | 回滾、還原、輪換、事故處理 |
 

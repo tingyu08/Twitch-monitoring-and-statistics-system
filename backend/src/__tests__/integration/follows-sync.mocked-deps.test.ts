@@ -198,7 +198,7 @@ describe("Story 3.6: Sync User Follows Job", () => {
         })
       );
 
-      // Mock: UserFollow creation（後在 tx 內執行；
+      // Mock: UserFollow creation（在 tx 內執行；
       // 前兩次 $executeRaw 是 streamer/channel batch upsert，第三次是 follow INSERT）
       (mockPrismaTransaction.$executeRaw as jest.Mock)
         .mockResolvedValueOnce(1)

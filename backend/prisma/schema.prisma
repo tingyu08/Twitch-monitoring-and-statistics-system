@@ -95,8 +95,9 @@ model ViewerMessageClearMarker {
 // 每次登入建一個 family，refresh JWT 帶 fid + gen（代次，等同 jti 的唯一性，
 // 由 JWT 簽章保護不可偽造，不需另存 jti hash）。換發時 generation 原子 +1；
 // 呈現舊代次在寬限外視為重用（cookie 外洩），依代次差分級撤銷。
-// 列不存在即已撤銷（登出/重用/過期清理都刪列）。createdAt 預留給未來
-// 登入絕對上限（待使用者決策，本批不加）。
+// 列不存在即已撤銷（登出/重用/過期清理都刪列）。createdAt 是登入
+// 絕對上限的起算基準（SESSION_ABSOLUTE_MAX_DAYS，未設預設 30 天、
+// 設 0 停用）。
 model RefreshTokenFamily {
   id         String   @id // fid，登入時產生的 uuid
   viewerId   String

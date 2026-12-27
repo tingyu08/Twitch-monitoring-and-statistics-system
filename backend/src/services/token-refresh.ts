@@ -244,7 +244,7 @@ async function runRefreshAndPersistToken(
   if (supersededHit) {
     logger.info(
       "Token Refresh",
-      `Token ${tokenId} caller generation superseded, returning fresh row access (ACG)`
+      `Token ${tokenId} caller generation superseded, returning fresh row access`
     );
     return supersededHit;
   }
@@ -262,7 +262,7 @@ async function runRefreshAndPersistToken(
     // invalid 重讀：世代已換新且 access 新鮮回列上 access，
     // 不誤回 reauth；期間被 REVOKED 改拋型別化錯誤。重讀失敗
     // （含 LONG 逾時）往外拋不吞成 invalid——recover 不標記，
-    // 吞掉會掩蓋 DB 故障繼續整批（Claude 辯論必改）；死掉的
+    // 吞掉會掩蓋 DB 故障繼續整批；死掉的
     // refresh 下次仍回 400，往外拋安全。
     const reread = await withTimeout(
       prisma.twitchToken.findUnique({
@@ -279,7 +279,7 @@ async function runRefreshAndPersistToken(
     if (hit) {
       logger.info(
         "Token Refresh",
-        `Token ${tokenId} refresh invalid but generation superseded, returning fresh row access (ACG)`
+        `Token ${tokenId} refresh invalid but generation superseded, returning fresh row access`
       );
       return hit;
     }

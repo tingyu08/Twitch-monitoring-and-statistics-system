@@ -41,7 +41,7 @@ jest.mock("../../../utils/cache-manager", () => ({
   },
 }));
 
-// L1：/detailed、/listeners、/distributed 已加 auth；既有功能測試
+// /detailed、/listeners、/distributed 已加 auth；既有功能測試
 // 把兩個 middleware mock 成直接放行，接線（401/403/200）另見 health.routes.auth.test.ts。
 jest.mock("../../auth/auth.middleware", () => ({
   requireAuth: () => (_req: Request, _res: Response, next: NextFunction) => next(),
@@ -253,7 +253,7 @@ describe("health.routes", () => {
       jest.useRealTimers();
 
       expect(res.status as jest.Mock).toHaveBeenCalledWith(503);
-      // L1：不回傳 error.message，固定回 Database connection failed。
+      // 不回傳 error.message，固定回 Database connection failed。
       expect(res.json as jest.Mock).toHaveBeenCalledWith(
         expect.objectContaining({
           status: "unhealthy",

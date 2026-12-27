@@ -6,7 +6,7 @@ import RevenuePage from "../page";
 import { HttpClientError } from "@/lib/api/httpClient";
 
 /**
- * revenue 延遲重播真路徑（ACK 交接殘餘）。
+ * revenue 延遲重播真路徑。
  *
  * 與 page.test.tsx 不同，本檔不 mock recharts 與
  * SafeResponsiveContainer：jsdom 無版面，stub ResizeObserver 手動
@@ -18,7 +18,7 @@ import { HttpClientError } from "@/lib/api/httpClient";
  * - 產線路徑：mock httpClient 套用 options.validate（比照真
  *   httpClient finalizeResult，失敗丟 INVALID_RESPONSE），數字
  * date 被守衛擋下走 RevenueErrorState；切 days 先 spinner
- *   收卡、再壞卡重掛重播（使用者觸發、ACK 結論不做寬限）。
+ *   收卡、再壞卡重掛重播（使用者觸發、不做寬限）。
  * - 機制段：mock 不套 validate 讓數字 date 直達元件，模擬守衛
  *   未預見的未來 render throw；尺寸到達前無錯誤卡（延遲）、
  *   尺寸到達後 tickFormatter 裸 slice throw 出 boundary 卡，

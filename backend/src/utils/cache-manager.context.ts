@@ -254,7 +254,7 @@ export class CacheManagerContext {
     const keysSnapshot = Array.from(this.cache.keys());
     this.registry.invalidateFillsMatching(() => true);
     // 全面清除也要推進 lookup epoch，進行中的 lookup 不得把清除前
-    // 查到的值寫回（PR 防護；含已不在 L1 但有 epoch 記錄的 key）
+    // 查到的值寫回（防護含已不在 L1 但有 epoch 記錄的 key）
     // epochFloor 取代逐 key 寫入，避免 keyEpochs 無界累積
     this.epochFloor = ++this.epochSeq;
     this.keyEpochs.clear();

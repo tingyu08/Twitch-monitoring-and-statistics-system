@@ -27,7 +27,6 @@ jest.mock("../../../services/privacy-consent.service", () => ({
   },
   privacyConsentService: {
     updateConsent: jest.fn(),
-    createDefaultConsent: jest.fn(),
   },
 }));
 

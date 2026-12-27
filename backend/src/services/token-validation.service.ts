@@ -643,7 +643,7 @@ class TokenValidationService {
     // 晚到窗口有界但仍存在，故仍不包 app 逾時；若要更短上限
     // 應在交易內 SET LOCAL statement_timeout 讓 DB 真的取消。
     // validateAndUpdateToken 內三處寫入同理不動，
-    // validate 路徑不宣稱完全有界（後 refresh owner 純讀已
+    // validate 路徑不宣稱完全有界（refresh owner 純讀已
     // 包 LONG 且失敗在旋轉前拋出）。
     await prisma.twitchToken.update({
       where: { id: tokenId },
