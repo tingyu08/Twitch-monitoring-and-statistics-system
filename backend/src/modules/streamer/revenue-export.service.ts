@@ -157,8 +157,32 @@ export function buildRevenueCsv(data: RevenueCsvExportData): string {
   return csv;
 }
 
+// 訂閱快照存的是月費率（當日訂閱數 × 每月分成），期間收益以
+// 30 天為一個月折算：30 天係數剛好 1，90 天即 3 個月。
+const DAYS_PER_REVENUE_MONTH = 30;
+
 /**
- * PDF 版面（自 revenue.controller 移入，逐字搬移不改版面）。
+ * 期間訂閱收益估計：快照月費率平均 × days/30。快照是月費率取樣
+ * 不是日收益（直接加總放大約 30 倍）；缺同步日不當 0 收益
+ * （逐日加總/30 會把同步中斷算成沒收入），改以平均外推並在
+ * 報表印覆蓋率——資料分不出「沒同步」與「還沒開通訂閱」。
+ * 期間內無快照回 null（未知、不是 0）：overview 的最新快照此時
+ * 必早於整個期間，拿它外推會把過期費率放大成頭條數字。
+ * 先進位到分，印出的分項相加才等於總額。
+ */
+function estimatePeriodSubscriptionRevenue(
+  subscriptionStats: SubscriptionStats[],
+  days: number
+): number | null {
+  if (subscriptionStats.length === 0) return null;
+  const averageMonthlyRate =
+    subscriptionStats.reduce((sum, stat) => sum + stat.estimatedRevenue, 0) /
+    subscriptionStats.length;
+  return Math.round(((averageMonthlyRate * days) / DAYS_PER_REVENUE_MONTH) * 100) / 100;
+}
+
+/**
+ * PDF 版面（自 revenue.controller 移入）。
  * controller 只負責 headers、建 doc、pipe 與錯誤清理。
  */
 export function renderRevenuePdf(
@@ -188,8 +212,10 @@ export function renderRevenuePdf(
     }),
     { totalBits: 0, eventCount: 0, estimatedRevenue: 0 }
   );
-  const periodTotalRevenue =
-    overview.subscriptions.estimatedMonthlyRevenue + periodBits.estimatedRevenue;
+  // 訂閱同理：overview 是整月費率，須以期間快照折算成 N 天，
+  // 否則 7/90 天總額都只算一個月訂閱
+  const periodSubscriptionRevenue = estimatePeriodSubscriptionRevenue(subscriptionStats, days);
+  const periodTotalRevenue = (periodSubscriptionRevenue ?? 0) + periodBits.estimatedRevenue;
   // 表格列：共用同一 y，避免表頭階梯錯位；列跨頁前先換頁，避免每格各自換頁
   const writeRow = (cells: string[], widths: number[]): void => {
     const rowHeight = 14;
@@ -209,23 +235,34 @@ export function renderRevenuePdf(
   doc.fontSize(14).font("Helvetica-Bold").text("REVENUE OVERVIEW");
   doc.moveDown(0.5);
   doc.fontSize(11).font("Helvetica");
-  doc.text(`Total Estimated Revenue: $${periodTotalRevenue.toFixed(2)}`);
-  // overview 逾時回的是標記過的舊值，報表上註明
-  if (overview.stale) {
-    doc.fontSize(9).font("Helvetica-Oblique");
-    doc.text("(Overview data may be outdated: latest query timed out)");
-    doc.fontSize(11).font("Helvetica");
-  }
+  doc.text(
+    periodSubscriptionRevenue === null
+      ? `Total Estimated Revenue: $${periodTotalRevenue.toFixed(2)} (Bits only)`
+      : `Total Estimated Revenue: $${periodTotalRevenue.toFixed(2)}`
+  );
   doc.moveDown(0.5);
 
   // 訂閱統計
   doc.fontSize(12).font("Helvetica-Bold").text("Subscriptions:");
+  // overview 逾時回的是標記過的舊值，報表上註明。總額已不依賴
+  // overview，註記貼在訂閱區才不會誤指總額過期
+  if (overview.stale) {
+    doc.fontSize(9).font("Helvetica-Oblique");
+    doc.text("(Overview data may be outdated: latest query timed out)");
+  }
   doc.fontSize(10).font("Helvetica");
   doc.text(`  Total Subscribers: ${overview.subscriptions.current}`);
   doc.text(`  Tier 1: ${overview.subscriptions.tier1}`);
   doc.text(`  Tier 2: ${overview.subscriptions.tier2}`);
   doc.text(`  Tier 3: ${overview.subscriptions.tier3}`);
   doc.text(`  Monthly Revenue: $${overview.subscriptions.estimatedMonthlyRevenue.toFixed(2)}`);
+  // 期間訂閱收益與覆蓋率：快照每日至多一列，列數即涵蓋天數
+  doc.text(
+    periodSubscriptionRevenue === null
+      ? `  Estimated Revenue (Last ${days} Days): N/A (no snapshots in this period)`
+      : `  Estimated Revenue (Last ${days} Days): $${periodSubscriptionRevenue.toFixed(2)}` +
+          ` (from ${subscriptionStats.length} of ${days} daily snapshots)`
+  );
   doc.moveDown(0.5);
 
   // Bits 統計
@@ -251,7 +288,8 @@ export function renderRevenuePdf(
 
     doc.fontSize(9).font("Helvetica-Bold");
     const subWidths = [80, 40, 40, 40, 50, 70];
-    writeRow(["Date", "T1", "T2", "T3", "Total", "Revenue"], subWidths);
+    // 每列是當日月費率不是日收益，欄名明示免得讀者直接加總
+    writeRow(["Date", "T1", "T2", "T3", "Total", "Monthly Rate"], subWidths);
     doc.fontSize(9).font("Helvetica");
     for (const stat of subscriptionStats.slice(-PDF_EXPORT.MAX_RECORDS_PER_TABLE)) {
       writeRow(
@@ -303,5 +341,6 @@ export function renderRevenuePdf(
   doc.moveDown(0.5);
   doc.fontSize(9).font("Helvetica-Oblique");
   doc.text("Note: Revenue estimates are based on standard 50% revenue share.");
+  doc.text("Subscription estimate = average monthly rate from daily snapshots x (days / 30).");
   doc.text("Actual earnings may vary based on your contract with Twitch.");
 }

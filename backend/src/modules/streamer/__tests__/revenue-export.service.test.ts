@@ -123,15 +123,18 @@ describe("renderRevenuePdf（AEP #55）", () => {
         "Period: Last 30 Days",
         "Generated: 2026-02-03",
         "REVENUE OVERVIEW",
-        // 50 + 期間 bits 2.50（非 overview.bits 本月值）
-        "Total Estimated Revenue: $52.50",
-        "(Overview data may be outdated: latest query timed out)",
+        // 快照月費率 20 折算 30 天 = 20 + 期間 bits 2.50；
+        // 不用 overview 整月 50，bits 非本月值
+        "Total Estimated Revenue: $22.50",
         "Subscriptions:",
+        // stale 註記貼訂閱區：總額已不依賴 overview
+        "(Overview data may be outdated: latest query timed out)",
         "  Total Subscribers: 10",
         "  Tier 1: 8",
         "  Tier 2: 2",
         "  Tier 3: 0",
         "  Monthly Revenue: $50.00",
+        "  Estimated Revenue (Last 30 Days): $20.00 (from 1 of 30 daily snapshots)",
         "Bits:",
         "  Total Bits: 250",
         "  Cheer Events: 2",
@@ -143,7 +146,7 @@ describe("renderRevenuePdf（AEP #55）", () => {
         "T2",
         "T3",
         "Total",
-        "Revenue",
+        "Monthly Rate",
         "2026-02-01",
         "3",
         "1",
@@ -161,6 +164,7 @@ describe("renderRevenuePdf（AEP #55）", () => {
         "2",
         "$2.50",
         "Note: Revenue estimates are based on standard 50% revenue share.",
+        "Subscription estimate = average monthly rate from daily snapshots x (days / 30).",
         "Actual earnings may vary based on your contract with Twitch.",
       ]);
       // 表格列座標：表頭列 y 由 doc.y 起、x 依寬度累進
@@ -170,6 +174,76 @@ describe("renderRevenuePdf（AEP #55）", () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  // 總額混用期間。夾具刻意讓 overview 月費率 50、
+  // 快照平均 60、最後一列 100、加總/30=4 全不相同，分辨公式來源
+  function renderTexts(
+    subscriptionStats: Array<{ estimatedRevenue: number }>,
+    bitsRevenue: number,
+    days: number
+  ): string[] {
+    const { doc, calls } = makeDoc(100);
+    renderRevenuePdf(
+      doc as never,
+      omitUndefined<RevenueOverview>({ ...overview, stale: undefined }),
+      subscriptionStats.map((stat, i) => ({
+        date: `2026-02-0${i + 1}`,
+        tier1Count: 1,
+        tier2Count: 0,
+        tier3Count: 0,
+        totalSubscribers: 1,
+        estimatedRevenue: stat.estimatedRevenue,
+      })),
+      bitsRevenue > 0
+        ? [
+            {
+              date: "2026-02-01",
+              totalBits: bitsRevenue * 100,
+              estimatedRevenue: bitsRevenue,
+              eventCount: 1,
+            },
+          ]
+        : [],
+      days
+    );
+    return calls.filter((c) => c[0] === "text").map((c) => c[1] as string);
+  }
+
+  it.each([
+    [7, "14.00", "16.50"],
+    [30, "60.00", "62.50"],
+    [90, "180.00", "182.50"],
+  ])("訂閱月費率平均 60 折算 %i 天（bits 2.50）", (days, subRevenue, total) => {
+    const texts = renderTexts([{ estimatedRevenue: 20 }, { estimatedRevenue: 100 }], 2.5, days);
+    expect(texts).toContain(`Total Estimated Revenue: $${total}`);
+    expect(texts).toContain(
+      `  Estimated Revenue (Last ${days} Days): $${subRevenue} (from 2 of ${days} daily snapshots)`
+    );
+  });
+
+  it("期間無快照印 N/A、總額只含 Bits，不拿 overview 過期費率外推", () => {
+    const texts = renderTexts([], 2.5, 90);
+    expect(texts).toContain("Total Estimated Revenue: $2.50 (Bits only)");
+    expect(texts).toContain(
+      "  Estimated Revenue (Last 90 Days): N/A (no snapshots in this period)"
+    );
+  });
+
+  it("單列月費率 50 選 7 天折算除不盡進位到分", () => {
+    const texts = renderTexts([{ estimatedRevenue: 50 }], 2.5, 7);
+    expect(texts).toContain("Total Estimated Revenue: $14.17");
+    expect(texts).toContain(
+      "  Estimated Revenue (Last 7 Days): $11.67 (from 1 of 7 daily snapshots)"
+    );
+  });
+
+  it("分項先進位到分：Tier1 2.495 加 bits 30 總額 32.50 而非 32.49", () => {
+    const texts = renderTexts([{ estimatedRevenue: 2.495 }], 30, 30);
+    expect(texts).toContain("Total Estimated Revenue: $32.50");
+    expect(texts).toContain(
+      "  Estimated Revenue (Last 30 Days): $2.50 (from 1 of 30 daily snapshots)"
+    );
   });
 
   it("列跨頁底時先 addPage（writeRow 換頁守衛）", () => {
