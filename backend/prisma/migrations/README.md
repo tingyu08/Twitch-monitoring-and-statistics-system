@@ -531,32 +531,53 @@ cd ~/twitch && docker compose run --rm --no-deps \
 CI 全綠），再備份、套 migration，最後才合併／部署新碼；
 不要「先 push 讓部署中止」——Vercel 不等 CI，新前端會先
 上線配舊後端。每一段的 `<sha>` 推之前先在分支或 PR 上
-確認 CI 全綠（`deploy-backend` 等 backend 綠燈，紅燈就
-部署不了）。只推第一段的寫法：phase 2 commit 之後若已
-疊了其他 commit，推它之前那顆：
-`git push origin <phase 2 commit 的父 commit>:main`；
-含 phase 2 與拆欄的 commit 留在本地，等第一段部署穩定後
-再依序推第二、三段。注意 phase 2 的父 commit
-（`19eafcc7`）backend 有一支過期 wiring 測試
-（`viewer.routes.wiring.test.ts` 未跟上 `channelsQuerySchema`，
-修正只在含 phase 2 的 commit 之後），直接推會 CI 紅、
-第一段部署不了：第一段 `<sha>` 須先在該 commit 之上補
-一顆只修該測試的 commit（cherry-pick 後續修正的測試檔
-即可，不含 phase 2/拆欄 migration），確認 CI 全綠再推；
-第二、三段屆時以 rebase 或 merge 接上，避免非
-fast-forward。
+確認 CI 全綠（`deploy-backend` 等 backend 與 frontend 綠燈，
+紅燈就部署不了）。注意 phase 2 的父 commit（`19eafcc7`）
+直接推有兩個已知必紅原因，缺一不可同時修：
+(1) backend 過期 wiring 測試（`viewer.routes.wiring.test.ts`
+未跟上 `channelsQuerySchema`，修正只在含 phase 2 的 commit
+`e9f1088c` 之後）；(2) `frontend/src/lib/noto-sans-tc-font.ts`
+在該樹已存在但沒有測試真的載入它，frontend 逐檔覆蓋門檻
+必紅且 frontend 是 deploy 的 needs，只補 (1) 仍部署不了。
+第一段 commit 做法（只取兩支測試檔，不要 cherry-pick 整顆
+commit，會帶進 phase 2 migration 或新版 visual baseline；
+第一、二段樹上沒有 baseline 檔，visual 必紅屬預期且不擋
+deploy，當時首頁單顆登入鈕，帶新圖也沒用）：
+
+```sh
+git switch -c stage1 19eafcc7
+git checkout e9f1088c -- \
+  backend/src/modules/viewer/__tests__/viewer.routes.wiring.test.ts
+git checkout <含字型覆蓋測試的整合分支> -- \
+  frontend/src/lib/__tests__/noto-sans-tc-font.test.ts
+git diff --cached --name-only   # 必須恰為上面兩檔
+ls -d backend/prisma/migrations/2*/ | tail -1
+# 上一行必須是 20261227010000_fix_message_text_default_and_fk_guards
+git commit
+# 開 PR 確認 CI 全綠（只推分支不觸發 ci.yml）；已知必紅只有
+# 上面兩處，但該批 commit 從未跑過 CI，以 stage1 的 CI
+# 全綠為準，不要假設補完兩檔就必綠
+# CI 全綠、備份並套完前 8 支後（不用 squash/rebase 合併鈕）：
+git push origin <stage1 的 SHA>:main
+```
 
 第二段（第 9 支）套用同第一段的專用目錄做法，差別只在
-`<sha>` 換成含 phase 2 不含拆欄的 commit、檢查改為目錄
-必須含 `20261227020000_dead_fields_phase2` 且不含
+`<sha>` 換成含 phase 2 不含拆欄、且已 merge 第一段的
+commit、檢查改為目錄必須含
+`20261227020000_dead_fields_phase2` 且不含
 `20261227030000_watch_time_measured_estimated_split`
 （看到 OK 才 deploy）、`migrate status` 待套清單必須只剩
 第 9 支；不要用 `~/twitch-release`（第一段部署後它也只有
-前 8 支，照套會誤報 up to date）。只推第二段的寫法同理：
-`git push origin <拆欄 commit 的父 commit>:main`。
+前 8 支，照套會誤報 up to date）。第二段分支做法：
+`git switch -c stage2 e9f1088c && git merge stage1`
+（不 merge 第一段會非 fast-forward 被拒，且該樹同樣缺
+字型覆蓋測試、frontend 必紅）；CI 全綠、套完第 9 支後
+`git push origin <stage2 的 SHA>:main`。
 
-第三段（第 10 支）同樣用專用目錄，`<sha>` 換成含拆欄的
-commit、檢查目錄必須含
+第三段（第 10 支）同樣用專用目錄，`<sha>` 換成含拆欄、
+且已 merge 第二段的 commit（`git switch -c stage3
+<整合分支> && git merge stage2`，與整合分支的 diff 應為
+空）、檢查目錄必須含
 `20261227030000_watch_time_measured_estimated_split`、
 `migrate status` 待套清單必須只剩第 10 支；套用後盡快
 換版並跑「觀看時數拆欄」節的補修 UPDATE。
@@ -569,7 +590,11 @@ commit、檢查目錄必須含
 （或停在 preview），後端部署確認後再 promote，或先推只含
 後端的 commit。窗口期新前端配舊後端登入會縮減既有寬 token
 （收益/設定權限與 bot 的 `chat:read`），見 pending-decisions
-#24。
+#24。另外第三段 push 前須先驗 bundle 預算：2026-12-27 本機
+隔離副本 Turbopack 正式建置實測 chunks 總量 683.9KB，超過
+675KB 預算（`frontend/scripts/check-bundle-budget.js`），
+frontend job 會紅、擋 deploy；預算只降不升，先懶載入或刪
+chunk 降到預算內再推，不要調高數字求綠。
 
 ### 套後驗證
 

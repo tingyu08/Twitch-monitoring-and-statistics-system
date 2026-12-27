@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths:
       - "frontend/src/**"
+      - "frontend/messages/**"
       - "frontend/visual/**"
       - "frontend/playwright.visual.config.ts"
       - "backend/src/utils/crypto.utils.ts"

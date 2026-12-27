@@ -8,8 +8,9 @@ import { defineConfig, devices } from "@playwright/test";
  * （next build + next start）而非 dev server（辯論共識：dev 的字型/
  * HMR 注入會讓截圖不穩，且 Next 16 同目錄不能開第二個 dev server）。
  * CI 設 updateSnapshots: "none"，禁止 CI 自動洗基準。現行 baseline
- * 為本機 Linux 以 Playwright 1.66.1（與 CI 同版）正式建置產生並
- * 人工看圖確認，CI 首次比對結果待確認；之後更新優先經
+ * 為現行首頁（觀眾/實況主兩顆登入鈕），本機 Linux 隔離副本以
+ * Playwright 1.66.1（與 CI 同版）Turbopack 正式建置重產並人工
+ * 看圖確認，CI 容器首次比對結果待確認；之後更新優先經
  * workflow_dispatch 產生 artifact、人工看過再提交，以 CI 容器
  * 字型環境為準（程序見 docs/guides/ci-and-deployment-notes.md）。
  * maxDiffPixelRatio 0.01 在 1280x720 約 9216 像素，較小的文字

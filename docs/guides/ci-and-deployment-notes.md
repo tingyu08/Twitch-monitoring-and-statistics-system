@@ -43,20 +43,26 @@ testing（push main 且相關路徑變更時 visual 與 mutation 都跑，排程
 各一次，backend 相關路徑 push main/PR、每週排程與手動觸發，
 錯誤率非零或報告不是真 PostgreSQL 才紅，p95 只記錄不設門檻、
 不擋 deploy，判讀見 `docs/guides/load-testing.md`）。`frontend/visual` 的 baseline 已提交
-（2026-12-27 本機 Linux 以 Playwright 1.66.1、與 CI 同版，正式
-建置產生並人工看圖確認；spec 會等中文字型切片 loaded 才截圖，
-本機連跑 5 次全綠），但 CI 容器首次比對結果待確認：本機系統
-字型與 CI 容器備援字型不同，若首次比對因字型環境紅燈，照下方
-dispatch 程序以 CI 容器重產 baseline，不要在本機反覆洗圖。
+且為現行首頁（觀眾/實況主兩顆登入鈕；2026-12-27 本機 Linux
+隔離副本以 Playwright 1.66.1、與 CI 同版，Turbopack 正式建置
+重產並人工看圖確認，spec 會等中文字型切片 loaded 才截圖，
+重產後以 `updateSnapshots: none` 重跑正/負案例皆綠）。先前
+提交的 baseline 拍的是改版前單顆登入鈕的舊首頁，CI 首次比對
+必紅，紅因是首頁內容已改、不是字型環境。CI 容器首次比對新圖
+的結果仍待確認：本機系統字型與 CI 容器備援字型不同，若比對
+因字型環境紅燈，照下方 dispatch 程序以 CI 容器重產 baseline，
+不要在本機反覆洗圖。分段部署的第一、二段樹上沒有 baseline
+檔，visual 在該兩段必紅屬預期且不擋 deploy，不要把新圖帶進
+該兩段（當時首頁仍是單顆登入鈕）。
 設定 `updateSnapshots: none` 禁止 CI 自動洗基準；門檻
-`maxDiffPixelRatio` 0.01 在 1280x720 約 9216 像素，實測隱藏
-首頁標題的差異為 11657 像素（1.26%）會被抓到，但更小的文字
+`maxDiffPixelRatio` 0.01 在 1280x720 約 9216 像素，更小的文字
 回歸可能仍在門檻內，CI 基準穩定後再收緊。
 baseline 更新程序（以 CI 容器結果為準，dispatch 會一併跑
-mutation job）：
+mutation job；`--ref` 必須指向含目標首頁的分支，分段部署
+第三段上 main 前不要用 `--ref main`，會產出舊首頁的圖）：
 
 ```sh
-gh workflow run quality-extras.yml --ref main -f update_snapshots=true
+gh workflow run quality-extras.yml --ref <含目標首頁的分支> -f update_snapshots=true
 gh run list --workflow quality-extras.yml --event workflow_dispatch --limit 1
 d=$(mktemp -d); gh run download <run-id> -n visual-baselines -D "$d"
 find "$d" -name '*.png'   # 人工看圖後覆蓋 frontend/visual/ 下同名檔並提交
