@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { getStreamSettings, saveStreamSettings } from "@/lib/api/streamer";
 import type {
+  ChannelSettings,
   GameSearchResult,
   SaveStreamSettingsPayload,
   StreamTemplate,
@@ -25,6 +26,22 @@ export function isTwitchReauthRequired(error: unknown): boolean {
 
 const SETTINGS_QUERY_KEY = ["streamer", "settings"] as const;
 
+function toSelectedGame(settings: ChannelSettings): Game | null {
+  return settings.gameId ? { id: settings.gameId, name: settings.gameName, boxArtUrl: "" } : null;
+}
+
+// 授權失效顯示重新登入提示，其餘依 code/status 在地化。
+function formatLoadError(
+  error: Error | null,
+  t: ReturnType<typeof useTranslations>,
+  apiErrorMessage: ReturnType<typeof useApiErrorMessage>
+): string | null {
+  if (!error) return null;
+  return isTwitchReauthRequired(error)
+    ? t("reauthRequired")
+    : `${t("loadError")} (${apiErrorMessage(error)})`;
+}
+
 interface UseStreamSettingsFormOptions {
   isOpen: boolean;
   onClose: () => void;
@@ -32,7 +49,8 @@ interface UseStreamSettingsFormOptions {
 
 /**
  * 串流設定表單狀態、載入與儲存（自 StreamSettingsEditor 拆出）。
- * 重置 effect 必須先於填入 effect，順序與拆分前相同。
+ * 每次開啟只載入並填入一次：loadedSettings 是本次開啟的設定快照，
+ * 非 null 表示表單已填入，儲存比對也以它為基準。
  */
 export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsFormOptions) {
   const t = useTranslations("streamer.settingsEditor");
@@ -43,34 +61,37 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
   const [gameQuery, setGameQuery] = useState("");
+  const [loadedSettings, setLoadedSettings] = useState<ChannelSettings | null>(null);
 
-  // 設定改 useQuery。staleTime 0 +
-  // enabled=isOpen：每次打開都重抓（遷移前行為），retry:false 失敗
-  // 直接顯示錯誤不自動重試。
+  // staleTime 0 每次打開都重抓、retry:false 失敗直接顯示錯誤。
+  // 填入後停用 query：否則全域 refetchOnReconnect 與 bootstrap
+  // 失敗的 invalidateQueries(["streamer"]) 會在編輯中重抓覆寫
+  // 未存內容（失敗時還以錯誤畫面換掉表單）；載入失敗時仍啟用，
+  // 重連可自動回復，故不設 refetchOnReconnect: false。
   const settingsQuery = useQuery({
     queryKey: SETTINGS_QUERY_KEY,
     queryFn: ({ signal }) => getStreamSettings(signal),
-    enabled: isOpen,
+    enabled: isOpen && loadedSettings === null,
     staleTime: 0,
     refetchOnMount: true,
     refetchOnWindowFocus: false,
     retry: false,
   });
 
-  const settings = settingsQuery.data ?? null;
-  const loading = settingsQuery.isPending || settingsQuery.isFetching;
-  // 授權失效顯示重新登入提示，其餘改依 code/status
-  // 在地化（原顯示「Error <status>: <statusText>」或英文 err.message）。
+  const settings = loadedSettings;
+  // 看 fetchStatus 而非 isFetching：離線 paused 時後者為 false。
+  const queryIdle = settingsQuery.fetchStatus === "idle";
+  const loadError = loadedSettings === null && queryIdle ? settingsQuery.error : null;
+  // 表單可見等於已填入：未填入且無錯誤一律載入中，不露空白表單。
+  const loading = isOpen && loadedSettings === null && loadError === null;
   const apiErrorMessage = useApiErrorMessage();
-  const error = settingsQuery.isError
-    ? isTwitchReauthRequired(settingsQuery.error)
-      ? t("reauthRequired")
-      : `${t("loadError")} (${apiErrorMessage(settingsQuery.error)})`
-    : null;
+  const error = formatLoadError(loadError, t, apiErrorMessage);
 
-  // 打開時重置殘留舊值，載入失敗時儲存鈕停用，避免送出空 tags 清空標籤
+  // 關閉時重置：重開首個 render 直接載入中，不閃現舊表單；
+  // 載入失敗 settings 為 null 停用儲存，避免空 tags 清空標籤。
   useEffect(() => {
-    if (!isOpen) return;
+    if (isOpen) return;
+    setLoadedSettings(null);
     setTitle("");
     setSelectedGame(null);
     setGameQuery(""); // 清殘字避免未選分類鎖住儲存
@@ -78,28 +99,25 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
     setTagInput(""); // 清殘字
   }, [isOpen]);
 
-  // 設定載入完成後填入表單（dataUpdatedAt 變化才套用，使用者編輯中
-  // 不會被同一份資料覆蓋）。
+  // 本次抓取成功且 idle 才填入一次：快取舊值在重抓完成前
+  // fetchStatus 非 idle 不誤填，填入後也擋下後續重抓結果。
   const settingsData = settingsQuery.data;
-  const settingsUpdatedAt = settingsQuery.dataUpdatedAt;
+  const settingsStatus = settingsQuery.status;
   useEffect(() => {
-    if (!isOpen || !settingsData) return;
+    if (!isOpen || loadedSettings !== null || settingsStatus !== "success" || !queryIdle) {
+      return;
+    }
+    if (!settingsData) return;
+    setLoadedSettings(settingsData);
     setTitle(settingsData.title || "");
-    setSelectedGame(
-      settingsData.gameId
-        ? { id: settingsData.gameId, name: settingsData.gameName, boxArtUrl: "" }
-        : null
-    );
+    setSelectedGame(toSelectedGame(settingsData));
     setTags(settingsData.tags || []);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, settingsUpdatedAt]);
+  }, [isOpen, loadedSettings, settingsStatus, queryIdle, settingsData]);
 
   // 設定載入失敗留 console.error（遷移前行為）
   const settingsErrorUpdatedAt = settingsQuery.errorUpdatedAt;
   useEffect(() => {
-    if (settingsQuery.isError) {
-      console.error("Failed to load settings:", settingsQuery.error);
-    }
+    if (settingsQuery.isError) console.error("Failed to load settings:", settingsQuery.error);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settingsErrorUpdatedAt]);
 
