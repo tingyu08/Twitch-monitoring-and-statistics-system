@@ -44,6 +44,16 @@ const nextConfig = {
     removeConsole: process.env.NODE_ENV === "production" ? { exclude: ["error", "warn"] } : false,
   },
   experimental: {
+    // Turbopack 預設 minChunkSize 20000：小於門檻的共用模組
+    // （recharts Line/Legend、react-query、next/link 與
+    // next/image 執行期等）不獨立成 chunk，而是被複製進每個
+    // 使用它的 chunk，chunks 總量因此膨脹（實測 683.9KB）。
+    // 降到 12000 讓這些模組獨立共用，總量降至約 643.5KB；
+    // 代價是 chunk 數增加（60→72）、dashboard 路由 first-load
+    // 各增約 3KB（仍在預算內，見 scripts/check-bundle-budget.js
+    // 檔頭實測）。再降（8000）first-load 會超標、升回 13000
+    // 總量跳回約 678KB，調整前須重新實測三個指標。
+    turbopackChunking: { minChunkSize: 12000 },
     serverActions: {
       allowedOrigins: ["localhost:3000", "app.localhost:3000"],
     },

@@ -590,11 +590,17 @@ commit、檢查改為目錄必須含
 （或停在 preview），後端部署確認後再 promote，或先推只含
 後端的 commit。窗口期新前端配舊後端登入會縮減既有寬 token
 （收益/設定權限與 bot 的 `chat:read`），見 pending-decisions
-#24。另外第三段 push 前須先驗 bundle 預算：2026-12-27 本機
-隔離副本 Turbopack 正式建置實測 chunks 總量 683.9KB，超過
-675KB 預算（`frontend/scripts/check-bundle-budget.js`），
-frontend job 會紅、擋 deploy；預算只降不升，先懶載入或刪
-chunk 降到預算內再推，不要調高數字求綠。
+#24。另外第三段 push 前須先驗 bundle 預算：chunks 總量曾
+實測 683.9KB 超過當時 675KB 預算，根因是 Turbopack 預設
+minChunkSize 20000 把小於門檻的共用模組複製進多個 chunk；
+已在 `frontend/next.config.mjs` 降至 12000，2026-12-27
+本機隔離副本（CI 環境變數）Turbopack 正式建置實測總量
+643.5KB，總量預算隨實測收緊至 655KB
+（`frontend/scripts/check-bundle-budget.js`）。push 前仍須
+確認 frontend job 的 Bundle budget step 綠燈（紅燈擋
+deploy）；預算只降不升，超標先查重複模組或刪 chunk 降到
+預算內再推，不要調高數字求綠（改懶載入只降 first-load、
+不降含懶載入 chunk 的總量）。
 
 ### 套後驗證
 

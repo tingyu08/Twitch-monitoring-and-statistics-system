@@ -25,13 +25,17 @@
  *   - build-manifest 無 rootMainFiles 或其 chunk 缺失 → 失敗。
  * 預算以 Turbopack 實測校準（量測定義已變更，舊 webpack 推導
  * 最高 150.6KB、default 預算 175KB 不再適用），之後只降不升；
- * 紅燈先看量測值找可懶載入/可刪的 chunk，不要直接調高數字求綠。
- * 最近實測（socket.io-client 改連線時動態載入、中文字型 CSS
- * 延後載入後）：total 668.0（socket chunk 移到 lazy 仍計入
- * 總量，總量不降、首載下降）/ rootMain 130.3 / 首載 CSS 18.9
- * （字型 CSS 103KB raw 已移出首載）/ viewer/[channelId] 210.5、
- * streamer 210.2、viewer 205.9；各預算隨實測收緊，socket 或
- * 字型退回首載會被擋。
+ * 紅燈先看量測值找重複模組/可刪的 chunk，不要直接調高數字
+ * 求綠。注意總量含懶載入 chunk，改懶載入只降 first-load、
+ * 不降總量（socket chunk 移到 lazy 即如此）。
+ * 最近實測（Turbopack chunking minChunkSize 由預設 20000
+ * 降至 12000 後，見 next.config.mjs 註解）：total 643.5
+ * （調整前 683.9，小於門檻的共用模組被複製進多個 chunk；
+ * 總量預算隨實測由 675 收緊至 655）/ rootMain 130.6 /
+ * 首載 CSS 19.1（字型 CSS 103KB raw 已移出首載）/
+ * viewer/[channelId] 214.3、streamer 214.2、viewer 209.7
+ * （chunk 數增加使 dashboard first-load 各增約 3，仍在
+ * 預算內）；各預算隨實測收緊，socket 或字型退回首載會被擋。
  *
  * 用法：node scripts/check-bundle-budget.js [nextDir]
  * 接線（frontend job Build step 之後）：
@@ -45,7 +49,7 @@ const path = require("node:path");
 const zlib = require("node:zlib");
 
 const BUDGETS = {
-  totalChunksKb: 675,
+  totalChunksKb: 655,
   rootMainKb: 136,
   defaultRouteFirstLoadKb: 212,
   // 首載 CSS（各路由 entryCSSFiles 聯集 gzip）：中文字型

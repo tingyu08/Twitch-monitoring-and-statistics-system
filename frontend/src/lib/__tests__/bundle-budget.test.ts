@@ -45,7 +45,7 @@ const { deriveRoutesFromStats, evaluateBundle, measureBundle } =
   };
 
 const BUDGETS = {
-  totalChunksKb: 675,
+  totalChunksKb: 655,
   rootMainKb: 136,
   defaultRouteFirstLoadKb: 212,
   firstLoadCssKb: 24,
@@ -74,7 +74,7 @@ describe("evaluateBundle", () => {
     expect(
       evaluateBundle(
         {
-          totalChunksKb: 675,
+          totalChunksKb: 655,
           rootMainKb: 136,
           routes: [{ route: "/[locale]", firstLoadKb: 212 }],
           missingRoutes: [],
