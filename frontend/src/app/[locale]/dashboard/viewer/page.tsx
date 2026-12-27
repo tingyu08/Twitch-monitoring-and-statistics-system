@@ -182,7 +182,7 @@ export default function ViewerDashboardPage() {
           announceKey={announceKey}
         />
 
-        {/* 頻道列表；ADC 首載等待且無錯誤時不顯示空狀態，
+        {/* 頻道列表；首載等待且無錯誤時不顯示空狀態，
             等待文案優先於搜尋無結果（資料未到） */}
         {filteredChannels.length === 0 ? (
           waiting && !error ? null : (

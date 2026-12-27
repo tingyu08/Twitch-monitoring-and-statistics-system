@@ -74,3 +74,56 @@ test("JSON 只掃明確型態", () => {
   assert.deepEqual(violations, []);
   assert.ok(findViolations("scripts/x.json", '{"comment": "rescore-2 基準"}').length > 0);
 });
+
+test("多行區塊註解首行與內部行都掃", () => {
+  // 首行未關閉也要擷取（CSS/JSX 同理）
+  assert.deepEqual(commentSegments("/* ZQ 說明", "globals.css"), [" ZQ 說明"]);
+  assert.deepEqual(commentSegments("{/* ZQ 說明", "a.tsx"), [" ZQ 說明"]);
+  const src = ["/* ZQ 首行", "   ABX 內部行", "   結尾 */", "const ok = 1;"].join("\n");
+  assert.deepEqual(
+    findViolations("frontend/src/a.ts", src).map((v) => v.line),
+    [1, 2]
+  );
+  // 乾淨多行註解與關閉後同行程式碼不誤報
+  const clean = ["/* 說明", "   內部 */ const ZQ = 1;", "const y = 2;"].join("\n");
+  assert.deepEqual(findViolations("frontend/src/a.ts", clean), []);
+});
+
+test("路徑 glob 與字串內的 /* 不翻轉區塊狀態", () => {
+  const src = [
+    'describe("routes /me/* private (ZK)", () => {});',
+    "expect(matches).toContain(`${origin}/*`);",
+    'it("next (ZK)", () => {});',
+  ].join("\n");
+  assert.deepEqual(findViolations("backend/src/a.test.ts", src), []);
+  // Dockerfile 的 /* 是 glob 不是註解
+  assert.deepEqual(
+    findViolations("Dockerfile", "RUN rm -rf /var/lib/apt/lists/*\nFROM base AS build"),
+    []
+  );
+});
+
+test("SQL 行尾註解不限語言都掃", () => {
+  assert.deepEqual(commentSegments('  c."isLive", -- TR', "a.ts"), ["TR"]);
+  const src = 'const q = `SELECT 1 AS "x", -- TR\n  2`;';
+  assert.deepEqual(
+    findViolations("backend/src/a.ts", src).map((v) => v.line),
+    [1]
+  );
+  // 遞減運算與 --flag 不是註解
+  assert.deepEqual(commentSegments("let i = 3; i--;", "a.ts"), []);
+  assert.deepEqual(findViolations("backend/src/a.ts", 'const cmd = "node --inspect";'), []);
+});
+
+test("行註解內的 /* 不翻轉區塊狀態，根目錄設定檔也掃", () => {
+  const src = ["// pathname 維持 /**（收緊會重演", "const hosts = { EU: 1 };"].join("\n");
+  assert.deepEqual(findViolations("frontend/image-hosts.js", src), []);
+  assert.ok(findViolations(".gitignore", "# 產物（AEN #43）").length > 0);
+  assert.ok(findViolations(".git-blame-ignore-revs", "# UC 全 repo 格式化").length > 0);
+  // shell 的 set -- 不是 SQL 註解
+  assert.deepEqual(findViolations("deploy/x.sh", 'set -- "$S3"'), []);
+  // 半形括號殘片與緊鄰右括號的區塊註解
+  assert.ok(checkCommentSegment("/** (1：唯一開關) */").length > 0);
+  assert.ok(findViolations("a.ts", "foo()/* ZQ */").length > 0);
+  assert.ok(findViolations("a.ts", "const q = `SELECT 1 --TR`;").length > 0);
+});

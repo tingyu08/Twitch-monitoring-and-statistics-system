@@ -65,7 +65,7 @@ export default function Error({ error }: ErrorProps) {
           </div>
         )}
 
-        {/* DW O4：digest 不含敏感資訊、可對應 server log，production 也要顯示
+        {/* digest 不含敏感資訊、可對應 server log，production 也要顯示
             讓使用者回報；message 仍只在 development 顯示。 */}
         {error.digest && (
           <p className="text-xs theme-text-muted mb-6 break-all">Error ID: {error.digest}</p>

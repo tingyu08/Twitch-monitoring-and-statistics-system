@@ -101,7 +101,7 @@ frontend/public/workbox-*.js
 frontend/public/workbox-*.js.map
 frontend/public/swe-worker-*.js
 
-# Mutation testing 產物（AEN #43）
+# Mutation testing 產物
 .stryker-tmp/
 backend/reports/
 tools/mutation/node_modules/

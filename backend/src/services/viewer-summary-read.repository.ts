@@ -114,7 +114,7 @@ export async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelS
         c."isLive",
         c."currentViewerCount" AS "viewerCount",
         c."currentStreamStartedAt" AS "streamStartedAt",
-        GREATEST(l."lastWatchedAt", vcs."lastWatched", dw."dailyLastWatched") AS "lastWatched", -- TR
+        GREATEST(l."lastWatchedAt", vcs."lastWatched", dw."dailyLastWatched") AS "lastWatched",
         GREATEST(
           COALESCE(l."totalWatchTimeMinutes", 0),
           COALESCE(dw."dailyWatchMin", 0),
@@ -231,7 +231,7 @@ export async function buildFollowedChannelsFromSource(
       s."avatarUrl",
       GREATEST(COALESCE(st."totalWatchTimeMinutes", 0), COALESCE(dw."dailyWatchMin", 0)) AS "totalWatchTimeMinutes",
       st."totalMessages",
-      GREATEST(st."lastWatchedAt", dw."dailyLastWatched") AS "lastWatchedAt", -- TR
+      GREATEST(st."lastWatchedAt", dw."dailyLastWatched") AS "lastWatchedAt",
       f."followedAt"
     FROM merged_channels mc
     JOIN channels c ON c.id = mc."channelId"

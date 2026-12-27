@@ -11,7 +11,7 @@ interface PauseCollectionSectionProps {
   onToggle: () => void;
 }
 
-/** Pause Collection Section (1：唯一全面生效的開關) */
+/** Pause Collection Section（暫停收集開關：等同撤回收集同意，獨立存檔，不隨十項隱私開關變動） */
 export function PauseCollectionSection({
   pauseCollection,
   pauseSaving,

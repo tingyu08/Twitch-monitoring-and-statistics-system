@@ -6,7 +6,8 @@
  * 掃描範圍：backend/frontend/extension/scripts/tools/.github/deploy
  * 與根目錄設定檔。明確票號型態（第 N 輪審查、review-rN、rescore、
  * Round N review、SEC-n 類）掃全文，含字串與測試名稱；裸代號只掃
- * 註解段（行首 //、#、區塊 *、JSX、SQL --、行尾註解）。
+ * 註解段（行首 //、#、區塊 *、JSX、SQL --、行尾註解）；多行
+ * 區塊註解的首行與內部行、SQL 行尾註解（不限語言）都掃。
  * 排除：已套用的 migration.sql（改了 checksum 不符）、
  * 產生的 openapi-types.ts。deploy_entry.sh 納入檢查（改註解
  * 會改 sha256，需人工重裝才與 repo 版一致，見 deploy README
@@ -107,7 +108,7 @@ const RESIDUE_PATTERNS = [
   /、：/, // 頓號後直接冒號
   /[：；][：；]/, // 連續標點
   /（\d+）：/, // （4）：式殘留標籤
-  /（\d[：；]/, // （2：式殘留標籤
+  /[（(]\d[：；]/, // （2：/(1：式殘留標籤
   /（\d）。/, // （5）。式殘留標籤
   /\bL[12]：/, // L1：/L2：式殘留標籤（快取層級寫法不帶全形冒號）
   /[（(]:\d+/, // （:633 式行號引用
@@ -116,6 +117,44 @@ const RESIDUE_PATTERNS = [
 
 const EXCLUDED = /migration\.sql$|openapi-types\.ts$|package-lock\.json$/;
 const SCANNED_EXT = /\.(ts|tsx|js|mjs|cjs|yml|yaml|sh|prisma|css|sql|json)$/;
+// 有 /* */ 區塊註解與 SQL -- 註解的檔案類型；其餘（shell/YAML/
+// Dockerfile/ignore/env 範本）的 /* 與 -- 是 glob/選項，不是註解。
+const BLOCK_COMMENT_EXT = /\.(?:ts|tsx|js|mjs|cjs|css|prisma|sql)$/;
+
+// /* 是否為區塊註解開頭：前一字元須為行首/空白/括號等分隔符。
+// 路徑 glob（/me/*、lists/*）與 regex 跳脫（\/\*）的 /* 前是
+// 英數、. 或 \，不算註解開頭，避免字串內容翻轉區塊狀態。
+function isBlockOpen(line, index) {
+  // 引號內（字串/模板字面量）的 /* 是內容不是註解，如 `${origin}/*`。
+  // 前方引號奇數且後方還有同引號收尾才算在字串內；落單引號
+  // （模板收尾、regex 內的引號）不擋，否則真註解會漏抓。
+  const unescaped = (i) => {
+    let backslashes = 0;
+    for (let j = i - 1; j >= 0 && line[j] === "\\"; j--) backslashes++;
+    return backslashes % 2 === 0;
+  };
+  for (const quote of ['"', "`"]) {
+    let count = 0;
+    for (let i = 0; i < index; i++) {
+      if (line[i] === quote && unescaped(i)) count++;
+    }
+    if (count % 2 === 1) {
+      for (let i = index + 2; i < line.length; i++) {
+        if (line[i] === quote && unescaped(i)) return false;
+      }
+    }
+  }
+  if (index === 0) return true;
+  return /[\s{([;,=:})\]]/.test(line[index - 1]);
+}
+
+// 行註解 // 的起點（CSS 無此形式）；其後的 /* 是註解內容，
+// 不是區塊開頭，不可翻轉多行狀態（如 // pathname 維持 /**）。
+function lineCommentIndex(line, file) {
+  if (file.endsWith(".css")) return -1;
+  const match = line.match(/(?:^|[\s;,)}])\/\/(?!\/)/);
+  return match ? match.index + match[0].length - 2 : -1;
+}
 
 /** 取出一行的註解段（可能多段）；回傳字串陣列。 */
 export function commentSegments(line, file) {
@@ -130,23 +169,42 @@ export function commentSegments(line, file) {
     segments.push(trimmed);
     return segments;
   }
-  // 區塊/JSX 註解同行段
-  for (const match of line.matchAll(/\/\*([\s\S]*?)\*\//g)) {
-    segments.push(match[1]);
+  // 區塊/JSX 註解段：同行關閉取內文；未關閉（多行註解首行）
+  // 取 /* 之後到行尾，後續行由 findViolations 的狀態追蹤續掃。
+  const lineComment = lineCommentIndex(line, file);
+  let cursor = 0;
+  while (BLOCK_COMMENT_EXT.test(file)) {
+    let open = line.indexOf("/*", cursor);
+    while (
+      open !== -1 &&
+      (!isBlockOpen(line, open) || (lineComment !== -1 && lineComment < open))
+    ) {
+      open = line.indexOf("/*", open + 2);
+    }
+    if (open === -1) break;
+    const close = line.indexOf("*/", open + 2);
+    if (close === -1) {
+      segments.push(line.slice(open + 2));
+      break;
+    }
+    segments.push(line.slice(open + 2, close));
+    cursor = close + 2;
   }
   // 行尾 // 註解：前面須有空白或 ;,)} 且不是 URL（CSS 無此註解形式）
   const slash = isCss ? null : line.match(/(?:^|[\s;,)}])\/\/(?!\/)\s?(.*)$/);
   if (slash && !line.slice(0, slash.index).includes("://")) {
     segments.push(slash[1]);
   }
-  // 行尾 # 註解（shell/YAML/env）
-  if (/\.(sh|yml|yaml)$/.test(file) || file.endsWith(".env.example")) {
+  // 行尾 # 註解（shell/YAML/env 範本）
+  if (/\.(sh|yml|yaml)$/.test(file) || file.endsWith(".example")) {
     const hash = line.match(/\s#\s(.*)$/);
     if (hash) segments.push(hash[1]);
   }
-  // SQL/Lua 模板內的 -- 註解段（須含中文，避免誤抓運算式）
-  const dash = isCss ? null : line.match(/(?:^|\s)--\s(.*)$/);
-  if (dash && /[一-鿿]/.test(dash[1])) {
+  // SQL 模板內的 -- 註解段（不限語言、空白可有可無；只掃有
+  // SQL 的檔案類型，shell 的 set -- 與遞減 i-- 不命中）
+  // CSS 的 -- 是自訂屬性不是註解，排除。
+  const dash = !isCss && BLOCK_COMMENT_EXT.test(file) ? line.match(/(?:^|\s)--\s?(.*)$/) : null;
+  if (dash) {
     segments.push(dash[1]);
   }
   return segments;
@@ -198,13 +256,43 @@ export function findViolations(file, content) {
   const violations = [];
   const isOpenApi = file.endsWith("openapi.yaml");
   const isJson = file.endsWith(".json");
+  const trackBlock = BLOCK_COMMENT_EXT.test(file);
+  let inBlock = false;
+  const opensUnclosedBlock = (text) => {
+    const lineComment = lineCommentIndex(text, file);
+    let open = text.lastIndexOf("/*");
+    while (
+      open !== -1 &&
+      (!isBlockOpen(text, open) || (lineComment !== -1 && lineComment < open))
+    ) {
+      open = text.lastIndexOf("/*", open - 1);
+    }
+    return open !== -1 && text.indexOf("*/", open + 2) === -1;
+  };
   content.split("\n").forEach((line, index) => {
     const reasons = [];
     if (EXPLICIT_PATTERNS.some((pattern) => pattern.test(line))) {
       reasons.push("明確票號型態");
     }
     if (!isJson) {
-      const segments = isOpenApi ? [line] : commentSegments(line, file);
+      let segments;
+      if (isOpenApi) {
+        segments = [line];
+      } else if (inBlock) {
+        // 多行區塊註解內部行整行都是註解；關閉後餘段照常擷取，
+        // 餘段若再開未關閉區塊，狀態續留。
+        const close = line.indexOf("*/");
+        if (close === -1) {
+          segments = [line];
+        } else {
+          const rest = line.slice(close + 2);
+          segments = [line.slice(0, close), ...commentSegments(rest, file)];
+          inBlock = trackBlock && opensUnclosedBlock(rest);
+        }
+      } else {
+        segments = commentSegments(line, file);
+        if (trackBlock && opensUnclosedBlock(line)) inBlock = true;
+      }
       for (const segment of segments) {
         reasons.push(...checkCommentSegment(segment));
       }
@@ -229,8 +317,8 @@ function main() {
       (f) =>
         SCANNED_EXT.test(f) ||
         f === "Dockerfile" ||
-        f === ".dockerignore" ||
-        f.endsWith(".env.example")
+        /(^|\/)\.(dockerignore|gitignore|git-blame-ignore-revs|prettierignore)$/.test(f) ||
+        f.endsWith(".example")
     );
 
   const violations = [];

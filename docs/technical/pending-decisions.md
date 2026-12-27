@@ -21,7 +21,7 @@
 | 24  | OAuth scope 拆分                 | 安全/產品  | 已定案 mode 拆分，bot 需重新授權     |
 | 25  | 隱私政策聯絡信箱                 | 法遵       | 定案：用已公開作者信箱（repo 已改）  |
 | 26  | DB 備份機制                      | VPS 操作   | 定案：每日備份腳本已備（待 VPS 啟用）|
-| 27  | 刪帳 channels 殘留               | 產品/隱私  | 已定案：零參照清除預設啟用           |
+| 27  | 刪帳 channels 殘留               | 產品/隱私  | 已定案：零參照清除與匿名化預設啟用   |
 | 28  | GA 同意閘門                      | 法遵/產品  | **已定案預設啟用**（見該節）         |
 | 29  | 隱私開關 10 項語意               | 產品/隱私  | **已定案全生效**（見該節）           |
 | 31  | 贊助者姓名/稽核 IP 保留期限      | 隱私       | 已定案：預設 365/90 天啟用           |
@@ -29,7 +29,7 @@
 | 33  | session 絕對上限                 | 安全       | 已定案：預設 30 天啟用               |
 | 35  | 部署金鑰綁 GitHub Environment    | 安全/操作  | 已定案：換新金鑰遷移，待操作         |
 | 37  | git 歷史中的匯出 zip             | 法遵/操作  | 已定案清除，腳本已備、待執行改寫     |
-| 40  | push 後 CI 與部署確認            | 操作       | 兩次 push 結果已記錄，下次 push 再查 |
+| 40  | push 後 CI 與部署確認            | 操作       | 已 push 至 main，CI 以 Actions 為準  |
 | 42  | 前端/e2e 紅燈擋部署              | CI 政策    | 已定案：三 job 全擋部署              |
 | 52  | 觀看時數單一來源                 | 資料模型   | 已定案：取較大、拆欄已實作（待套 migration） |
 | 63  | 主動告警通道                     | 可觀測性   | 已定案：預設開（log），webhook 待設 URL |
@@ -353,7 +353,8 @@
 - **已定案（2026-12-27）**：預設啟用，cheer 贊助者身分 365 天、
   稽核 IP/User-Agent 90 天。`CHEER_IDENTITY_RETENTION_DAYS` 未設=365、
   `PRIVACY_AUDIT_IP_RETENTION_DAYS` 未設=90（1–36500 整數，設 0 停用，
-  schema 內轉停用）；data-retention 每日步驟三段獨立執行，log 印實際
+  schema 內轉停用）；data-retention 每日步驟四段獨立執行（cheer 身分、稽核
+  IP、孤兒頻道清除、刪帳頻道匿名化），log 印實際
   生效設定與處理筆數。隱私政策頁已同步揭露兩個期限。
 - 清除內容：過期 cheer 明細清 twitchUserId/userName 並標匿名（bits 與
   列保留，Top 贊助者排行變成近 365 天）；過期稽核列清 ipAddress/
@@ -452,10 +453,11 @@
   固定數字；是否 push 依使用者當次指示，不要自行 push。push main
   會觸發 CI，`deploy-backend` 在 needs 全綠時部署後端到 VPS
   （backend/ 文件與 root package.json 變更也會觸發後端重部署）。
-  已知該次 CI 有 8 支 backend pg 測試失敗，修復在未 push 的本地
-  commit；`deploy-backend` needs 含 backend，該次應未部署。
-- 待確認：該次 push 其餘 CI 結果（audit、e2e、deploy-backend 是否
-  如預期被擋下）、
+  先前一次 push 的 CI 有 8 支 backend pg 測試失敗，修復已隨
+  後續 push 進 origin/main（見下方已記錄結果）；最新 push 的
+  CI 與 deploy-backend 結果以 GitHub Actions 當下紀錄為準。
+- 待確認：最新 push 的 CI 結果（audit、e2e、deploy-backend 是否
+  如預期被待套 migration 擋下）、
   VPS `~/twitch/REVISION` 是否已更新為新版、#19 的 10 支 migration（分三段）
   是否已套用、VPS `.env` 與 env-schema 新增 strict 欄位是否相容
   （非法值會 fail-fast 中止部署）、deploy_entry.sh 是否需人工重裝
@@ -477,14 +479,20 @@
   - 修復 `496aae16` push 後：CI run `51978999271` 除 backend
     8 支 pg 測試外全綠，deploy-backend skipped（needs 未滿足）；
     quality-extras mutation 綠、visual 紅（同上，缺 baseline）。
-    8 支 pg 修復在本地 commit `9b43ce3a`，未 push。
+    8 支 pg 修復在本地 commit `9b43ce3a`，當時未 push
+    （其後已隨 push 進 origin/main，見下）。
   - 兩次 push 後端都未部署，但 Vercel 不等 CI，正式站可能是
     新前端配舊後端（新前端回應形狀檢查會拒收不符的舊格式）。
     下次 push 後確認清單第一項：比對 Vercel 部署 commit 與
     VPS `~/twitch/REVISION`；其後依序查 CI 全綠、deploy-backend
     是否被待套 migration 中止（#19）、health 與登入抽測。
   - mutation 兩次綠燈是當時門檻 70、2 個模組；現行門檻已提高
-    （未 push 的本地 commit），不涵蓋現行門檻，待下次 CI 證明。
+    （其後已隨 push 進 origin/main），不涵蓋現行門檻，待 CI
+    證明（以 Actions 當下紀錄為準）。
+  - 其後 2026-12-27 又 push 三次，10 支 migration 與上述修復
+    均已進 origin/main（查證時本地 HEAD 與 origin/main 同步）；
+    該等 push 的 CI/deploy 結果未在此記錄，以 GitHub Actions
+    當下紀錄為準，不要引用上方兩次的結果推論現況。
   - 狀態：紀錄已文件化；VPS 部署與 migration 套用未驗證，
     不宣稱已部署。
 

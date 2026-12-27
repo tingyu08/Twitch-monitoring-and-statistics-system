@@ -816,7 +816,7 @@ async function savePendingSession(session: WatchSession): Promise<string | null>
   // 檢查與 get 之間若登出發生，鎖外的檢查擋不住，鎖內的才擋得住。
   // 只保留屬於目前 bmadViewerId 的 session。已登出
   // 或已換人時，in-flight 提交在這裡被丟棄，不會把 LOGOUT 剛清掉的
-  // pending 又寫回來。）
+  // pending 又寫回來。
   let savedId: string | null = null;
   await withPendingLock(async () => {
     if (!bmadViewerId || session.viewerId !== bmadViewerId) {
