@@ -107,6 +107,10 @@ cd ~/twitch && docker compose run --rm --no-deps \
   -w /src/backend twitch-backend npx prisma migrate status   # 預期 up to date
 ```
 
+注意：上面第 6 步的 `migrate deploy` 會一次套完目錄內所有待套
+migration。待套清單含需分段套用者（見下方 10 支分段流程）時
+不要照跑，改用專用目錄分批套用。
+
 注意：`resolve` 之後不要再修改 `0_init/migration.sql`——checksum 已記錄，
 改了之後 `migrate dev` 會報「modified after applied」。schema 之後的變更
 一律新增 migration。
@@ -158,7 +162,13 @@ migration 的角色，未必是 app 執行時的角色。後端啟動時
    `~/twitch-release` 仍是新版，必須把它的 prisma 目錄掛進容器：
    `cd ~/twitch && docker compose run --rm --no-deps -v "$HOME/twitch-release/backend/prisma:/src/backend/prisma:ro" -w /src/backend twitch-backend npx prisma migrate deploy`。
    不要用舊映像的目錄跑（會誤判無待套用且 exit 0）。套完再重新部署。
-   RN 起 deploy_entry 換版前會先檢查未套用 migration 並中止（需人工重裝入口）。
+   deploy_entry 換版前會先檢查未套用 migration 並中止（需人工重裝入口）。
+   **警告**：`~/twitch-release` 的內容是最後一次送進入入口的 tar，
+   入口在檢查 migration 之前就換掉該目錄；待套清單含需分段套用者
+   （刪欄、刪表等不可逆變更）時，照上面單一指令會一次套完所有
+   待套、跳過觀察期。現行 10 支待套必須分段，照下方
+   「10 支待套 migration 精確套用順序」用專用目錄分批套用，
+   不要照部署 log 印的單一指令執行。
 2. 確認套用完成後再 push／觸發部署。FM/HD/CR/RR（20261224020000_clear_cheer_event_messages）/SM（20261224030000_clear_audit_ip_ua_anonymized）清除型 migration
    若在舊碼仍寫入期間套用，上線後補跑一次其 UPDATE（可重跑）。
 
@@ -390,12 +400,16 @@ DEFAULT，本支才刪該欄；拆欄排在本支之後，套用順序不可顛�
 套用順序（不可跳步）：
 
 1. 確認 phase 1 版已上線穩定（新碼不再讀寫死欄/死表）。
-   注意部署順序：含本支的 release 一旦 `migrate deploy` 就會
-   一次套完所有待套 migration（含本支與拆欄），不套則部署
-   入口中止；所以必須先 push 並部署不含本支與拆欄的版本
-   （phase 1 + fix_guards 共 8 支）確認穩定，再 push 含本支
-   不含拆欄的 commit 套第 9 支，最後才 push 含拆欄的 commit
-   套第 10 支，三段不可一起 push。
+   現況：含本支與拆欄的 commit 都已進 main 並 push，無法再靠
+   分段 push 控制套用範圍（舊文件寫的 `git push origin
+   <stage>:main` 會因非 fast-forward 被拒，不要照做）。
+   改用下方「10 支待套 migration 精確套用順序」的專用目錄
+   分批套用：第一段只套前 8 支並手動部署不含本支的 commit，
+   觀察期過後第二段才用只含本支、不含拆欄的專用目錄套第
+   9 支並手動部署對應 commit，第三段才套拆欄。含本支的
+   release 一旦 `migrate deploy` 就會一次套完所有待套
+   migration（含拆欄），所以分段期間一律不用
+   `~/twitch-release`、不照部署 log 的單一指令套用。
 2. 備份並確認備份可讀（見「既有正式資料庫」第 1 步）。
 3. 跑上方「phase 2 前唯讀盤點」：死欄非空/非預設須全為 0、
    日期須全為 UTC 午夜、`cheer_daily_agg.date` 須全為
@@ -437,7 +451,7 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 （第一個 schema 還在時重放第二個，斷言 FK 齊全且 phase 2
 死欄/死表已刪、日欄位為 date）。
 
-## 10 支待套 migration 精確套用順序（分三段，2026-12-27 定案）
+## 10 支待套 migration 精確套用順序（分三段，2026-12-27 現況版）
 
 待套清單（依序，`prisma migrate deploy` 會照時間戳順序套用，
 不要逐支手動跑 SQL）：
@@ -450,157 +464,217 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 6. `20261226030000_add_numeric_range_check_constraints`（61 個 CHECK）
 7. `20261226120000_aeq_dead_fields_phase1`
 8. `20261227010000_fix_message_text_default_and_fk_guards`
-9. `20261227020000_dead_fields_phase2`（第二段，見下）
+9. `20261227020000_dead_fields_phase2`（第二段，刪欄、刪表、
+   日期轉型，不可逆）
 10. `20261227030000_watch_time_measured_estimated_split`（第三段，
     觀看時數拆欄，見「觀看時數拆欄」節）
 
-定案：分三段——第一段離峰一次依序套完前 8 支並部署確認
-phase 1 穩定，第二段才套第 9 支 phase 2（見上方
-「phase 2 套用順序」與下方門檻），第三段套第 10 支拆欄。
-含 phase 2 或拆欄的 commit 不可與第一段一起 push，含拆欄
-的 commit 也不可與第二段一起 push，否則 `migrate deploy`
-一次套完 10 支跳過觀察期。以下指令是第一段，在 VPS 上
-執行；`<sha>` 是含前 8 支、不含 phase 2 與拆欄的 commit
-（以 push 前確認為準）。
+### 現況（先讀，不要照舊版文件做）
 
-### 前置（缺一不可）
+- 含 phase 2 與拆欄的 commit 已全部進 main 並 push。舊文件寫的
+  分段分支、`git push origin <stage>:main` 已無法執行（非
+  fast-forward 被拒），不要照做，也不需要再推任何分段分支。
+- `deploy-backend` 執行被待套 migration 守衛擋下，後端仍是舊版；
+  Vercel 前端不等 CI，正式站可能已是新前端配舊後端（見前置
+  清單第 3 項，先核對）。
+- 部署中止時 log 印的單一指令掛 `~/twitch-release` 跑
+  `migrate deploy`；該目錄內容是最後一次送進入入口的 tar
+  （入口在檢查 migration 之前就換掉它），現行版本含全部
+  10 支，照跑會一次套完、跳過 phase 1 觀察期，phase 2
+  刪欄刪表不可逆。**不要照 log 的指令套用**，分段期間一律
+  不用 `~/twitch-release`，改用下方專用目錄分批套用。
+  入口腳本 log 文案已改為先警告再給指令，但 VPS 上已安裝的
+  入口要人工重裝才會印新文案（見前置清單第 2 項）；重裝前
+  看到舊指令一樣不要照做。
+- 分段改靠「專用目錄只放該段的 prisma 目錄」控制套用範圍，
+  中間段版本用手動 tar 部署對應 commit（入口照常做
+  migration 檢查與健康檢查，失敗自動回滾）：
 
-1. **備份先行**：依 `deploy/vps/README.md`「DB 備份與還原」
-   跑一次備份並確認可讀；手動備份放 `~/backups/` 根目錄
-   （自動備份的修剪只動 `auto/` 子目錄，不會刪它）。
-2. **CHECK 兩支唯讀盤點**：照上方兩節的盤點查詢跑完（拆欄
-   兩欄在第 10 支套用前不存在，daily 那行用不含兩欄的版本），
-   有非法既有值先由人決定清理，不要自動 UPDATE。
-3. **不要與備份重疊**：前 2 支沒有 lock_timeout，會排在
-   pg_dump 後面並擋住後續查詢；CHECK 兩支與第 8、9、10 支
-   等鎖 5 秒就失敗，第 10 支回填期間擋 daily 寫入（最長
-   30 秒）。
-   確認備份 cron 不在套用窗口內執行。
-4. **入口腳本版本**：比對 VPS `~/bin/twitch-deploy-entry`
-   的 sha256 與 repo `deploy/vps/deploy_entry.sh`，舊入口
-   沒有換版前中止檢查，先依 deploy README 人工重裝
-   （`21eb13d8daee` 與 repo 版僅註解不同、行為等價，任一皆可）。
-5. **公告**：第 3 支套用後、**新碼上線時**舊格式 refresh
-   token 一律拒絕，全員需重新登入一次（不是套用當下）。
+  | 段 | 套用 | 部署的 commit |
+  | --- | --- | --- |
+  | 第一段 | 前 8 支 | `19eafcc709070f652384e001ea5a39124792cd23`（含前 8 支、不含 phase 2 與拆欄） |
+  | 第二段 | 第 9 支 phase 2 | `e9f1088c2c77218aa6456134891bd8737cc8990f`（含第 9 支、不含拆欄） |
+  | 第三段 | 第 10 支拆欄 | main 最新版（同時帶明確同意、OAuth scope 拆分、容器非 root、刪帳匿名化預設啟用；專用目錄與 tar 用同一個 SHA） |
 
-### 套用
+  第一段 commit 的樹有兩支測試檔過期（測試紅、非 runtime
+  問題），且三段 commit 都沒有單獨跑過完整 CI；每段套用前
+  先送一次該段 tar 做預檢（見每段步驟第 2 步），確認映像
+  建得起來、env 合法、待套清單正確，再套 migration。
 
-不要用 `~/twitch-release`：它停在舊版（只含前 2 支），照套
-最多套 2 支還會顯示 up to date，是假成功。改用專用目錄，
-從本機把該 commit 的 prisma 目錄送過去：
+### 前置清單（整合待執行項，標明時機）
+
+1. **備份先行（第一段前，缺一不可）**：依
+   `deploy/vps/README.md`「DB 備份與還原」啟用每日備份並
+   實際還原演練一次，手動備份放 `~/backups/` 根目錄並確認
+   可讀。第一段部署後第一個台北 03:00 就會執行不可逆清除
+   （cheer 身分保留 365 天、稽核 IP 保留 90 天、孤兒頻道
+   清除，第一段版本已預設啟用），不是等到第三段才開始。
+   備份未就緒時，先在 VPS `~/twitch/.env` 設齊四個變數再
+   部署第一段（部署換版時容器重建才生效；已部署才補設要
+   另外重建容器，且趕在 03:00 前）：
+   `CHEER_IDENTITY_RETENTION_DAYS=36500`、
+   `PRIVACY_AUDIT_IP_RETENTION_DAYS=36500`（不要寫 `0`，
+   回滾舊版會起不來）、
+   `ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS=false`、
+   `ACCOUNT_DELETION_ANONYMIZE_CHANNELS=false`（匿名化第三段
+   才生效，先設無妨，舊版不認得此變數會忽略）。備份就緒後
+   移除這四行並重建容器，清除與匿名化才照預設啟用。
+2. **入口腳本重裝（第一段前）**：比對 VPS
+   `~/bin/twitch-deploy-entry` 的 sha256 與 repo
+   `deploy/vps/deploy_entry.sh`，不一致就依 deploy README
+   人工重裝（舊入口 log 會印一次套完的指令）。本次文件
+   commit 本身在 `backend/` 內，push 後會觸發一次部署嘗試
+   並被守衛中止；順序：push 文件 → 等該次 CI 中止 →
+   重裝入口 → 分段期間凍結 main（不再 push，避免每次中止
+   覆寫 `previous` 映像、也避免第三段 SHA 漂移）→ 第一段。
+3. **Vercel 與 token 核對（第一段前）**：確認 Vercel 正式站
+   部署的 commit。若已是新前端配舊後端，這段期間走過一般
+   登入的實況主與 bot 帳號，寬權限 token 可能已被縮減
+   （收益／設定權限、bot 的 `chat:read`）；查聊天監聽是否
+   還在運作（`/api/health` 的 `degraded` 與後端 log）。
+   第一段後端上線時舊 refresh token 一律拒絕、全員需重新
+   登入（先預告），而第一、二段後端沒有不降級保護：一般
+   登入會刪掉並撤銷既有寬 token。所以第一、二段期間，
+   bot 帳號只能用 `/api/auth/login?mode=bot`、實況主只能用
+   `/api/auth/login?mode=streamer` 重新授權，之後不可再走
+   一般登入；網址要手動貼到瀏覽器網址列，從 GitHub 或聊天
+   軟體點連結屬跨站導航、會被降成 viewer 反而縮減 token。
+   登入抽測不要用 bot 或實況主帳號走一般登入。替代方案：
+   第一段前先把 Vercel 退回 scope 拆分前的部署（能否退回
+   先確認），第三段後端確認後再 promote 新前端。
+4. **CHECK 兩支唯讀盤點（第一段前）**：照上方兩節的盤點查詢
+   跑完（拆欄兩欄在第 10 支套用前不存在，daily 那行用不含
+   兩欄的版本），有非法既有值先由人決定清理，不要自動
+   UPDATE。
+5. **避開排程窗口（每段）**：不要與台北 01:45 備份、03:00
+   清理重疊。前 2 支沒有 lock_timeout，會排在 pg_dump 後面
+   並擋住後續查詢；CHECK 兩支與第 8、9、10 支等鎖 5 秒就
+   失敗，第 10 支回填期間擋 daily 寫入（最長 30 秒）。
+   第 9 支套完到換版之間的空窗，刪帳、匯出與孤兒頻道清除
+   都會因死表已刪而失敗，空窗壓到最短。
+6. **告警（第一段前）**：第一、二段版本 `ALERT_ENABLED`
+   預設關閉，要告警先在 `.env` 明寫 `ALERT_ENABLED=true`
+   並設 `ALERT_WEBHOOK_URL`（https，含 token 勿進版控／
+   log）；外部 uptime 檢查打 `/api/health` 且要看
+   `degraded` 內容，只看 200 不夠。未設 webhook 時告警
+   只寫 log、沒有人收到。
+7. **chown（第三段部署前）**：第三段映像預設非 root
+   （uid 1000）。依 `deploy/vps/README.md`「容器非 root」
+   查掛載、`chown -R 1000:1000` 實際掛載點並以 `-u 1000`
+   試寫，盡量在部署前最後一刻再 chown 一次，部署後立刻
+   驗證 `id -u` 為 1000 並再 chown 一次處理空窗期檔案。
+   未 chown 要等舊容器被換掉後才試寫失敗回滾（migration
+   已套、健康檢查等待期停機）。
+8. **同意模式核對（第三段部署前）**：第三段起明確同意為
+   預設。先唯讀查影響人數（查詢見
+   `docs/technical/pending-decisions.md` 同意模式節），並
+   `grep -n CONSENT_MODE ~/twitch/.env` 確認沒設 `login`
+   （有設會維持舊行為）。
+9. **exchange 密鑰（不擋分段，勿在分段窗口翻開關）**：
+   `EXCHANGE_CLIENT_IP_SECRET` 先在 VPS 與 Vercel 設同值、
+   重新部署前端、登入一次確認後端 log 驗簽生效，最後才在
+   VPS 開 `EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true` 並重建
+   容器；順序詳見 deploy README 部署前檢查清單。
+10. **CSP 標頭（第三段後）**：以 curl 確認正式站回應只有
+    一份 `Content-Security-Policy` 且為 nonce 版（Vercel
+    靜態版與後端版何者勝出未驗過）。
+
+### 每段共通步驟
+
+三段都照下面做，差別只在 `SHA`、`NAME` 與目錄檢查的
+「必須含／必須不含」。指令分本機與 VPS 兩邊，整段貼上前
+先停在檢查輸出核對，不要連同套用指令一起貼。
 
 ```sh
-# 本機：送出含前 8 支、不含 phase 2 與拆欄的 prisma 目錄
-git archive <sha> backend/prisma | ssh ubuntu@<VPS> \
-  'mkdir -p ~/twitch-migrate-<sha12> && tar -x -C ~/twitch-migrate-<sha12>'
+# 本機：設定本段參數（第三段 SHA 用凍結後的 main 最新版，
+# 專用目錄與 tar 用同一個 SHA）
+# 第一段：SHA=19eafcc709070f652384e001ea5a39124792cd23 NAME=stage1
+# 第二段：SHA=e9f1088c2c77218aa6456134891bd8737cc8990f NAME=stage2
+# 第三段：SHA=$(git rev-parse origin/main) NAME=stage3
+SHA=<本段 SHA> NAME=<stage1|stage2|stage3>
 
-# VPS：先確認目錄含第 8 支且不含第 9 支 phase 2 與第 10 支拆欄，
-# 不符就停（送錯版本）。必須看到 OK 才可往下；看到 STOP 就不要
-# 執行後面的 deploy
-ls ~/twitch-migrate-<sha12>/backend/prisma/migrations/20261227010000_fix_message_text_default_and_fk_guards \
-  && if [ -d ~/twitch-migrate-<sha12>/backend/prisma/migrations/20261227020000_dead_fields_phase2 ] \
-       || [ -d ~/twitch-migrate-<sha12>/backend/prisma/migrations/20261227030000_watch_time_measured_estimated_split ]; then \
-       echo "STOP: 目錄含 phase 2 或拆欄，送錯版本，不要 deploy"; \
-     else echo "OK: 含第 8 支、不含 phase 2 與拆欄"; fi
+# 1. 本機：送出只含本段 migration 的 prisma 專用目錄，並產生 tar
+git archive "$SHA" backend/prisma | ssh ubuntu@<VPS> \
+  "mkdir -p ~/twitch-migrate-$NAME && tar -x -C ~/twitch-migrate-$NAME"
+git worktree add --detach "/tmp/twitch-$NAME" "$SHA"
+sh "/tmp/twitch-$NAME/deploy/vps/release_tar.sh" > "/tmp/twitch-$NAME.tar"
 
-# VPS：看待套清單——必須是上面前 8 支的尾段（已套幾支就少幾支），
-# 出現清單外的名字或順序不符就停下調查，不要 deploy
-cd ~/twitch && docker compose run --rm --no-deps \
-  -v "$HOME/twitch-migrate-<sha12>/backend/prisma:/src/backend/prisma:ro" \
-  -w /src/backend twitch-backend npx prisma migrate status
-
+# 2. 本機：預檢——先送一次 tar。預期被守衛中止（待套清單見
+#    VPS ~/twitch-deploy.log），但能確認映像建得起來、env
+#    合法、待套清單正是本段要套的；中止會覆寫 previous
+#    映像，先在 VPS 留標籤：docker tag "$(docker inspect -f
+#    '{{.Image}}' twitch-backend)" twitch-backend:before-$NAME
+ssh ubuntu@<VPS> 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-$NAME.tar"
 ```
 
-確認上面輸出 OK、且待套清單是前 8 支尾段後，才執行套用
-（整段貼上前先停在這裡核對，不要連同上面一起貼）：
+```sh
+# VPS：目錄檢查，必須看到 OK 才可往下，看到 STOP 就不要 deploy
+# 第一段：必須含 20261227010000_fix_message_text_default_and_fk_guards，
+#         必須不含 phase2 與拆欄
+# 第二段：必須含 20261227020000_dead_fields_phase2，必須不含拆欄
+# 第三段：必須含 20261227030000_watch_time_measured_estimated_split
+ls ~/twitch-migrate-<NAME>/backend/prisma/migrations/ | tail -3
+
+# VPS：看待套清單——第一段必須是前 8 支的尾段（已套幾支就少
+# 幾支），第二段必須只剩第 9 支，第三段必須只剩第 10 支；
+# 出現清單外的名字或順序不符就停下調查，不要 deploy。
+# 有待套時 migrate status exit 1 屬正常，看輸出內容即可。
+cd ~/twitch && docker compose run --rm --no-deps \
+  -v "$HOME/twitch-migrate-<NAME>/backend/prisma:/src/backend/prisma:ro" \
+  -w /src/backend twitch-backend npx prisma migrate status
+```
+
+確認目錄檢查與待套清單都正確後，才執行套用與部署：
 
 ```sh
-# VPS：套用（一次性容器掛新版目錄；禁止用舊映像的目錄，
-# 會誤報無待套用且 exit 0）
+# VPS：套用（一次性容器掛專用目錄；禁止用舊映像目錄或
+# ~/twitch-release，前者誤報無待套用、後者一次套完 10 支）
 cd ~/twitch && docker compose run --rm --no-deps \
-  -v "$HOME/twitch-migrate-<sha12>/backend/prisma:/src/backend/prisma:ro" \
+  -v "$HOME/twitch-migrate-<NAME>/backend/prisma:/src/backend/prisma:ro" \
   -w /src/backend twitch-backend npx prisma migrate deploy
-
-# VPS：確認 up to date
 cd ~/twitch && docker compose run --rm --no-deps \
-  -v "$HOME/twitch-migrate-<sha12>/backend/prisma:/src/backend/prisma:ro" \
+  -v "$HOME/twitch-migrate-<NAME>/backend/prisma:/src/backend/prisma:ro" \
   -w /src/backend twitch-backend npx prisma migrate status
+# 預期 up to date（以專用目錄為準；第三段後才是全部套完）
 ```
-
-順序總則：先讓含前 8 支、不含 phase 2 與拆欄的 commit 通過 CI（PR 或 push 後看
-CI 全綠），再備份、套 migration，最後才合併／部署新碼；
-不要「先 push 讓部署中止」——Vercel 不等 CI，新前端會先
-上線配舊後端。每一段的 `<sha>` 推之前先在分支或 PR 上
-確認 CI 全綠（`deploy-backend` 等 backend 與 frontend 綠燈，
-紅燈就部署不了）。注意 phase 2 的父 commit（`19eafcc7`）
-直接推有兩個已知必紅原因，缺一不可同時修：
-(1) backend 過期 wiring 測試（`viewer.routes.wiring.test.ts`
-未跟上 `channelsQuerySchema`，修正只在含 phase 2 的 commit
-`e9f1088c` 之後）；(2) `frontend/src/lib/noto-sans-tc-font.ts`
-在該樹已存在但沒有測試真的載入它，frontend 逐檔覆蓋門檻
-必紅且 frontend 是 deploy 的 needs，只補 (1) 仍部署不了。
-第一段 commit 做法（只取兩支測試檔，不要 cherry-pick 整顆
-commit，會帶進 phase 2 migration 或新版 visual baseline；
-第一、二段樹上沒有 baseline 檔，visual 必紅屬預期且不擋
-deploy，當時首頁單顆登入鈕，帶新圖也沒用）：
 
 ```sh
-git switch -c stage1 19eafcc7
-git checkout e9f1088c -- \
-  backend/src/modules/viewer/__tests__/viewer.routes.wiring.test.ts
-git checkout <含字型覆蓋測試的整合分支> -- \
-  frontend/src/lib/__tests__/noto-sans-tc-font.test.ts
-git diff --cached --name-only   # 必須恰為上面兩檔
-ls -d backend/prisma/migrations/2*/ | tail -1
-# 上一行必須是 20261227010000_fix_message_text_default_and_fk_guards
-git commit
-# 開 PR 確認 CI 全綠（只推分支不觸發 ci.yml）；已知必紅只有
-# 上面兩處，但該批 commit 從未跑過 CI，以 stage1 的 CI
-# 全綠為準，不要假設補完兩檔就必綠
-# CI 全綠、備份並套完前 8 支後（不用 squash/rebase 合併鈕）：
-git push origin <stage1 的 SHA>:main
+# 本機：套完立刻部署本段 commit（手動 tar，入口照常檢查；
+# 第三段也優先手動 tar，workflow_dispatch 要等全部 job 綠、
+# 與套完盡快換版衝突；重跑非 main 最新提交的舊 CI run 會被
+# latest-main 守衛略過，不要用那招部署中間段）
+ssh ubuntu@<VPS> 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-<NAME>.tar"
+
+# VPS：部署確認——REVISION 必須等於本段 SHA，health 必須
+# 200 且 degraded 為 false（只看 200 不夠）
+cat ~/twitch/REVISION
+curl -fsS http://127.0.0.1:8080/api/health
 ```
 
-第二段（第 9 支）套用同第一段的專用目錄做法，差別只在
-`<sha>` 換成含 phase 2 不含拆欄、且已 merge 第一段的
-commit、檢查改為目錄必須含
-`20261227020000_dead_fields_phase2` 且不含
-`20261227030000_watch_time_measured_estimated_split`
-（看到 OK 才 deploy）、`migrate status` 待套清單必須只剩
-第 9 支；不要用 `~/twitch-release`（第一段部署後它也只有
-前 8 支，照套會誤報 up to date）。第二段分支做法：
-`git switch -c stage2 e9f1088c && git merge stage1`
-（不 merge 第一段會非 fast-forward 被拒，且該樹同樣缺
-字型覆蓋測試、frontend 必紅）；CI 全綠、套完第 9 支後
-`git push origin <stage2 的 SHA>:main`。
+### 各段額外確認與觀察期
 
-第三段（第 10 支）同樣用專用目錄，`<sha>` 換成含拆欄、
-且已 merge 第二段的 commit（`git switch -c stage3
-<整合分支> && git merge stage2`，與整合分支的 diff 應為
-空）、檢查目錄必須含
-`20261227030000_watch_time_measured_estimated_split`、
-`migrate status` 待套清單必須只剩第 10 支；套用後盡快
-換版並跑「觀看時數拆欄」節的補修 UPDATE。
-第三段同時帶上容器預設非 root 與 OAuth scope 拆分，push 前
-另有兩項前置：(1) 依 `deploy/vps/README.md`「容器非 root」
-先查掛載、`chown -R 1000:1000` 實際掛載點並以 `-u 1000`
-試寫——換版前檢查不會執行可寫目錄試寫，未 chown 要等舊容器
-被換掉後才失敗回滾（migration 已套、健康檢查等待期停機）；
-(2) 前端不得先於後端生效：push 前先關 Vercel 自動升為正式版
-（或停在 preview），後端部署確認後再 promote，或先推只含
-後端的 commit。窗口期新前端配舊後端登入會縮減既有寬 token
-（收益/設定權限與 bot 的 `chat:read`），見 pending-decisions
-#24。另外第三段 push 前須先驗 bundle 預算：chunks 總量曾
-實測 683.9KB 超過當時 675KB 預算，根因是 Turbopack 預設
-minChunkSize 20000 把小於門檻的共用模組複製進多個 chunk；
-已在 `frontend/next.config.mjs` 降至 12000，2026-12-27
-本機隔離副本（CI 環境變數）Turbopack 正式建置實測總量
-643.5KB，總量預算隨實測收緊至 655KB
-（`frontend/scripts/check-bundle-budget.js`）。push 前仍須
-確認 frontend job 的 Bundle budget step 綠燈（紅燈擋
-deploy）；預算只降不升，超標先查重複模組或刪 chunk 降到
-預算內再推，不要調高數字求綠（改懶載入只降 first-load、
-不降含懶載入 chunk 的總量）。
+- **第一段後**：全員重新登入屬預期；bot 以 `mode=bot`、
+  實況主以 `mode=streamer` 重新授權（手動貼網址，見前置
+  第 3 項），確認聊天監聽恢復、`degraded: false`。觀察期
+  至少涵蓋一次台北 03:00 排程（看 data-retention log
+  筆數）、一次聊天寫入、一次開關台、一次匯出，都正常才
+  進第二段。注意第一段起新登入的 token 密文帶 `v1:` 前綴，
+  回滾舊版解不開、該批使用者需重新登入。
+- **第二段前**：照上方「phase 2 門檻」全數滿足（唯讀盤點、
+  歷史訂閱數經使用者確認捨棄、套用前備份可讀、離峰）。
+  套用後確認約束共 64 個、死表死欄不存在、日欄位型別為
+  `date`；套用後不可 rollback 回第一段以前（刪欄刪表
+  不可逆，第一段的匯出／刪帳 raw 路徑在刪表後失效），
+  出問題往前修或以備份還原整庫。
+- **第三段前**：完成前置清單第 7、8 項（chown、同意模式）。
+  部署後確認 `docker exec twitch-backend id -u` 為 `1000`，
+  跑「觀看時數拆欄」節補修 UPDATE（兩句、同一交易），
+  隔天看對帳 log「拆欄不一致列」應歸零，再離峰跑全量
+  重算。bot 與實況主若 token 已被縮減，以 `mode=bot`／
+  `mode=streamer` 重新授權恢復（第三段起有不降級保護，
+  一般登入不再縮減寬 token）。首個 03:00 前再次確認備份
+  就緒，或前置第 1 項的四個變數仍在（匿名化第三段起
+  預設啟用、不可逆）。
 
 ### 套後驗證
 
@@ -611,9 +685,10 @@ deploy）；預算只降不升，超標先查重複模組或刪 chunk 降到
    64 個、第三段拆欄後共 66 個（含拆欄兩欄非負）；缺哪個
    照該節補建。
 2. 部署新碼後：`~/twitch/REVISION` 為新版、
-   `curl -fsS http://127.0.0.1:8080/api/health` 正常、
-   登入抽測（全員重登屬預期）、比對 Vercel 部署 commit
-   與 REVISION 一致。
+   `curl -fsS http://127.0.0.1:8080/api/health` 回 200 且
+   `degraded: false`、登入抽測（全員重登屬預期；bot 與
+   實況主帳號不要走一般登入，見前置清單第 3 項）、第三段
+   後比對 Vercel 部署 commit 與 REVISION 一致。
 3. 套用與換版間隔要短：CHECK 已套、舊碼還在跑的窗口內，
    舊碼未夾負時長的關台寫入可能被 CHECK 擋下。
 4. 第三段換版後跑「觀看時數拆欄」節補修 UPDATE（兩句、同一交易），隔天看
@@ -637,9 +712,10 @@ cd ~/twitch && docker compose run --rm --no-deps \
 
 ### phase 2 門檻（死欄/死表刪除與日期轉型）
 
-phase 2 已實作於未 push 的本地 commit，須另一次部署，
-不可與第一段或第三段拆欄合併 push（一次套完 10 支就
-跳過觀察期）。
+phase 2 已進 main 並 push，靠專用目錄分批套用控制範圍
+（見上方分段流程），不可與第一段或第三段拆欄同批套用
+（一次套完 10 支就跳過觀察期），也不要照部署 log 的
+單一指令套用。
 套用前全數滿足才做：
 
 1. phase 1（第 7、8 支）已套用且新碼上線穩定運行一段

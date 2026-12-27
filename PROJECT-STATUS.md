@@ -55,25 +55,21 @@
   但不比原 30 秒差；viewer 匯出 zip 下載前端上限 180 秒（client
   兜底）同理，Vercel 路由層與 VPS 反向代理會不會提早切斷
   慢速下載待確認（代理先切走既有下載失敗文案、非靜默損壞）。
-- 審查 commit 已 push 至 origin/main 兩次，CI 結果已記錄於
-  `docs/technical/pending-decisions.md` #40（run `51971205890`
-  三 job 失敗、修復後 run `51978999271` 僅 backend 8 支 pg
-  測試失敗、修復在未 push 的本地 commit；兩次 deploy-backend
-  皆 skipped，後端未部署，正式站可能是新前端配舊後端）。
-  本地領先 origin/main 的 commit 數以 `git rev-list --count
-  origin/main..HEAD` 當下結果為準。VPS 部署/migration
-  套用狀態待確認：以 GitHub Actions run 結果、部署 log 的
-  `pending migrations:` 與 VPS `~/twitch/REVISION` 是否為新版
-  為準（health 回 200 只代表執行中映像自洽，部署中止時舊容器
-  照樣回 200，不可單獨當證據）。近期 10 支 migration 是否已在
-  VPS 套用待確認（前 7 支已隨 push 送出、fix_guards、
-  phase 2 與觀看時數拆欄三支只在未 push 的本地 commit；舊映像跑
+- 審查 commit 已全部 push 至 origin/main（含 phase 2 與拆欄），
+  CI 測試 job 全綠、`deploy-backend` 被待套 migration 守衛
+  擋下，後端未部署，正式站可能是新前端配舊後端（Vercel
+  不等 CI，先核對正式站部署 commit）。本地領先 origin/main
+  的 commit 數以 `git rev-list --count origin/main..HEAD`
+  當下結果為準。VPS 部署/migration 套用狀態待確認：以
+  GitHub Actions run 結果、部署 log 的 `pending migrations:`
+  與 VPS `~/twitch/REVISION` 是否為新版為準（health 回 200
+  只代表執行中映像自洽，部署中止時舊容器照樣回 200，不可
+  單獨當證據）。近期 10 支 migration 待套（舊映像跑
   `prisma migrate status` 看不到映像之後新增的 migration、
-  支數依映像版本而定，會誤報無待套用；含 phase 2 或拆欄的
-  commit 不可與第一段一起 push：須先部署不含 phase 2 與拆欄
-  的版本（前 8 支）確認 phase 1 穩定，再 push 含 phase 2
-  不含拆欄的版本套第 9 支，最後 push 含拆欄的版本套第
-  10 支，否則 `migrate deploy` 一次套完跳過觀察期），未套用
+  支數依映像版本而定，會誤報無待套用；分段 push 的舊做法
+  已無法執行，改以專用目錄分批套用前 8 支、phase 2、拆欄，
+  中間段手動 tar 部署對應 commit，不要照部署 log 的單一
+  指令一次套完 10 支跳過觀察期，phase 2 不可逆），未套用
   部署會中止，詳見
   `docs/technical/pending-decisions.md` #19/#40：
   `20261225010000_drop_redundant_indexes`、

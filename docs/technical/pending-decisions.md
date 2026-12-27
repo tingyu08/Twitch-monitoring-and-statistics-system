@@ -43,11 +43,12 @@
 
 ## #19 待套 migration 套用（VPS 操作）
 
-- 現況：`PROJECT-STATUS.md`（2026-12-27）列 10 支近期 migration 是否已在
-  VPS 套用待確認。前 7 支已隨審查 commit push 至 origin/main
-  （#40），但 CI/部署結果未確認前，不可假設已送上 VPS；
-  第 8、9、10 支（`20261227010000`、`20261227020000`、
-  `20261227030000`）只在未 push 的本地 commit 裡。是否已套以
+- 現況：10 支近期 migration 已全部進 main 並 push（含第 8、9、
+  10 支 `20261227010000`、`20261227020000`、
+  `20261227030000`），`deploy-backend` 被待套 migration 守衛
+  擋下、後端仍是舊版；Vercel 前端不等 CI，正式站可能已是新
+  前端配舊後端。分段 push 的舊做法已無法執行（非
+  fast-forward 被拒）。是否已套以
   部署 log 的 `pending migrations:` 與 VPS `~/twitch/REVISION`
   為準；health 回 200 只代表執行中映像自洽，部署中止時舊容器
   照樣回 200。注意：用舊映像跑 `prisma migrate status` 看不到
@@ -77,18 +78,16 @@
   套用/復原步驟見 `backend/prisma/migrations/README.md`（含 CHECK 兩支的
   盤點查詢與 `migrate resolve` 復原、phase 2 前置盤點與套用順序、
   拆欄補修 UPDATE）。
-- 待決選項：(a) 分三段——先 push 並部署不含 phase 2 與拆欄的
-  版本（前 8 支）確認 phase 1 穩定，再 push 含 phase 2 不含
-  拆欄的 commit 離峰套第 9 支，最後 push 含拆欄的 commit 套
-  第 10 支——含 phase 2 或拆欄的 release 一旦 `migrate deploy`
-  就一次套完、不套則部署入口中止，三段不可一起 push；(b) 分批套
-  （先索引/佇列/family，CHECK 兩支另開離峰窗口）；(c) 延後——但
-  延後等於新碼不能部署（新版入口換版前中止；VPS 若還是舊入口
-  則健康檢查擋下並回滾），且 #40 的 commit 繼續累積。套用做法
-  只依 migrations README「10 支待套 migration 精確套用順序」的
-  分段專用目錄流程；不要把未 push 三支綁成一批套，也不要
-  「先 push 讓部署中止」再套（中止訊息印的指令會一次套完
-  10 支）。
+- 待決選項：(a) 分三段——專用目錄分批套用（前 8 支、phase 2、
+  拆欄），中間段手動 tar 部署對應 commit（第一段
+  `19eafcc7`、第二段 `e9f1088c`、第三段 main 最新版）確認
+  穩定後才進下一段；(b) 分批套（先索引/佇列/family，CHECK
+  兩支另開離峰窗口）；(c) 延後——但延後等於新碼不能部署
+  （新版入口換版前中止；VPS 若還是舊入口則健康檢查擋下並
+  回滾），且新前端配舊後端的窗口繼續拉長。套用做法只依
+  migrations README「10 支待套 migration 精確套用順序」；
+  不要照部署 log 的單一指令套用（掛 `~/twitch-release`
+  會一次套完 10 支、跳過觀察期，phase 2 不可逆）。
 - 建議：(a) 或 (b)，套用前先確認 #26 備份可用；CHECK 兩支套用前後依
   migrations README 盤點約束齊全（CHECK 兩支套完共 70 個，phase 2 後共 64 個，拆欄 migration 後共 66 個）。
 - 風險：`20261225120000` 上線後舊版無 fid/gen 的 refresh token 一律
@@ -96,20 +95,23 @@
   負時長的關台寫入可能被 CHECK 擋下，套用與換版間隔要短；回滾只換
   映像、不倒回 schema。
 - 定案（2026-12-27 依使用者「直接修」指示代為定案，使用者未逐項
-  選擇）：選 (a) 分三段——第一段離峰一次依序套完前 8 支並部署
-  確認 phase 1 穩定，第二段另開離峰套第 9 支 phase 2，第三段
-  套第 10 支觀看時數拆欄，三段不可一起 push。精確指令、順序、
+  選擇）：選 (a) 分三段——第一段離峰以專用目錄套完前 8 支並
+  手動 tar 部署 `19eafcc7` 確認 phase 1 穩定，第二段另開
+  離峰套第 9 支 phase 2 並部署 `e9f1088c`，第三段套第
+  10 支觀看時數拆欄並部署 main 最新版。精確指令、順序、
   前置盤點、失敗復原與 phase 2 門檻見
   `backend/prisma/migrations/README.md`
   「10 支待套 migration 精確套用順序」——重點：套用目錄用專用
-  目錄（不要用 `~/twitch-release`，其內容停在舊版、照套會假
-  成功）、第一段套前確認目錄含 `20261227010000` 且不含
-  `20261227020000` 與 `20261227030000`、`migrate status` 列出
-  的必須是前 8 支的尾段、備份先行（#26）、不與備份重疊、
-  第一段套後逐名比對 70 個 CHECK 且 `convalidated` 為 true
-  （phase 2 後共 64 個、拆欄後共 66 個）。狀態：repo 文件已備；
-  套用本身需使用者在 VPS 親手執行，未執行、未驗證。事後改法：
-  套用前可改選 (b) 分批；套用後 schema 不可倒回（回滾只換映像）。
+  目錄（不要用 `~/twitch-release`，其內容是最後一次送入
+  入口的 tar、現行含 10 支，照套一次套完）、每段套前確認
+  目錄含／不含該段 migration、`migrate status` 待套清單
+  必須正是該段範圍、備份先行（#26；第一段後首個台北
+  03:00 就執行不可逆清除，備份未就緒先設四個停用變數）、
+  不與備份及 03:00 清理重疊、第一段套後逐名比對 70 個
+  CHECK 且 `convalidated` 為 true（phase 2 後共 64 個、
+  拆欄後共 66 個）。狀態：repo 文件已備；套用本身需使用者
+  在 VPS 親手執行，未執行、未驗證。事後改法：套用前可改選
+  (b) 分批；套用後 schema 不可倒回（回滾只換映像）。
 
 ## #21 GDPR 同意模式（已定案）
 
@@ -137,8 +139,9 @@
 - 使用者親手：部署前唯讀查影響人數
   `SELECT count(*) FILTER (WHERE "consentedAt" IS NOT NULL AND COALESCE("consentVersion",1) < 2) AS will_stop FROM viewers WHERE "isAnonymized" = false;`
   並在 VPS 確認後端 env 沒設 `CONSENT_MODE`（`grep -n CONSENT_MODE ~/twitch/.env`，路徑不同請替換；有設 login 會維持舊行為）。
-  explicit 隨含本節的版本 push 部署才上線（#19 分三段時為第三段）；
-  前兩段版本預設仍是 login，影響人數查詢應在第三段 push 前跑。
+  explicit 隨含本節的版本部署才上線（#19 分三段時為第三段
+  部署 main 最新版）；前兩段版本預設仍是 login，影響人數
+  查詢應在第三段部署前跑。
 
 ## #22 CSP nonce 強制切換（已定案，2026-12-27 使用者指示直接修）
 
@@ -208,16 +211,20 @@
   升級橫幅導 `mode=streamer`（不清 cookie，取消授權原 session
   還在，成功回實況主頁）。收益同步 job 只入列有訂閱 scope 者，
   手動同步與頻道設定寫入缺 scope 先回重新授權錯誤，不反覆重試。
-- 上線順序：後端相容改動先上線確認，再讓前端預設觀眾登入生效。
-  本項隨第三段（拆欄）同批上線時，前後端在同一 commit，push 後
-  Vercel 會先上線；可執行做法二選一：(a) push 前先在 Vercel 關閉
-  自動升為正式版（或把該 deployment 停在 preview），後端部署與
-  健康檢查確認後再 promote；(b) 先推只含後端相容改動的 commit，
-  確認後再推前端。窗口期（新前端配舊後端）後果不只收益同步：
-  舊後端登入會刪掉既有寬 token、改存觀眾 token，實況主收益/
-  設定權限與釘選 bot 的 `chat:read` 都會被縮減，須重新授權才
-  恢復。第三段前置另含容器非 root 的 volume chown（見 #23 與
-  migrations README 第三段），未做會在換版後試寫失敗回滾。
+- 上線順序：原本要後端相容改動先上線、前端後生效，但含本項
+  的 commit 已 push、Vercel 不等 CI，正式站可能已是新前端配
+  舊後端，順序已無法照原計畫。現況做法見 migrations README
+  前置清單第 3 項：先核對 Vercel 正式站部署 commit 與 bot
+  聊天監聽；窗口期走過一般登入的實況主／bot 寬 token 可能
+  已被縮減（收益／設定權限、bot 的 `chat:read`）。第一段
+  後端上線逼全員重新登入，而第一、二段後端沒有不降級保護，
+  一般登入會刪掉並撤銷寬 token——該期間 bot 只能用
+  `/api/auth/login?mode=bot`、實況主只能用 `?mode=streamer`
+  重新授權（網址手動貼到網址列，跨站點連結會被降成
+  viewer），不可再走一般登入。第三段部署後有不降級保護，
+  已縮減者再以 mode 重新授權恢復。第三段前置另含容器非
+  root 的 volume chown（見 #23 與 migrations README 前置
+  清單），未做會在換版後試寫失敗回滾。
 - 事後可改：mode 對應 scope 在前後端 `twitch-scopes` /
   `twitch-oauth.client` 兩處同步調整。
 

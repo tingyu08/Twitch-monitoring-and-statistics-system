@@ -109,6 +109,12 @@ CI 紅燈一時修不好又必須上線後端時，用個人 SSH 手動餵 tar �
 （入口的 forced command 與部署鎖照常生效）。事後仍要修好 CI 紅燈，
 否則下一次自動部署繼續被擋。
 
+部署不是 main 最新版的中間段 commit（例如 migration 分段套用
+期間，見 `backend/prisma/migrations/README.md`）也走手動 tar：
+`git worktree add --detach /tmp/twitch-<段名> <sha>` 後
+`sh /tmp/twitch-<段名>/deploy/vps/release_tar.sh > /tmp/twitch-<段名>.tar`，
+再以同上 ssh 指令送入。tar 先寫檔再送，不要邊產生邊送。
+
 ## CI 只部署 main 最新提交（第 6 輪審查 CE／CF）
 
 `deploy-backend` job 的「Ensure commit is latest main」步驟會比對遠端 main 與本 run
@@ -177,14 +183,26 @@ CI docker-build 驗預設映像 uid=1000、可寫目錄可寫、程式碼不可�
 
 部署**不會**自動跑 migration。入口腳本在換版前用新映像一次性容器
 檢查未套用 migration（`migration-guard`）：有未套用、或檢查本身失敗，
-就中止部署——舊容器不動、`latest` 標籤與 src 還原舊版，log 會印
-`pending migrations: ...` 與套用指令。處理方式：
+就中止部署——舊容器不動、`latest` 標籤與 src 還原舊版，待套清單
+`pending migrations: ...` 只寫進 VPS 的 `~/twitch-deploy.log`
+（CI log 看不到）。檢查失敗也可能是 env 嚴格欄位設錯，先看
+log 內真正原因。處理方式：
 
 1. 先備份 DB，確認 migration 內容可套用。
-2. 依 log 印的指令套用（掛新 release 的 prisma 目錄，不要用舊目錄，
-   否則誤報無待套用）：
+2. **不要直接照 log 的單一指令一次套完所有待套 migration。**
+   該指令掛 `~/twitch-release`（內容是最後一次送進入入口的
+   tar，入口在檢查前就換掉它），待套含刪欄、刪表等不可逆
+   變更或需分段觀察者時，照跑會跳過觀察期。現行 10 支待套
+   必須依 `backend/prisma/migrations/README.md`
+   「10 支待套 migration 精確套用順序」用專用目錄分批套用，
+   分段期間一律不用 `~/twitch-release`。確認待套清單可一次
+   套完（無分段需求）才可用 log 的指令：
    `docker compose run --rm --no-deps -v <release>/backend/prisma:/src/backend/prisma:ro -w /src/backend <service> npx prisma migrate deploy`
-3. 套完再重新部署（重跑 CI 或手動重新部署）。
+   （掛新 release 的 prisma 目錄，不要用舊目錄，否則誤報
+   無待套用。）
+3. 套完再重新部署（手動 tar，或 main 最新版重跑 CI／
+   `workflow_dispatch`；重跑非最新提交的舊 run 會被
+   latest-main 守衛略過）。
 
 所以 schema 變更的提交推上 main 後、migration 套用前，後續部署都會
 被擋下，這是預期行為，不要繞過檢查直接 `docker compose up` 新映像。
@@ -198,8 +216,9 @@ CI docker-build 驗預設映像 uid=1000、可寫目錄可寫、程式碼不可�
 有任何變更都要重複人工更新，否則新行為（例如 migration 中止檢查）
 不會生效。
 
-例外：`21eb13d8daee` 與目前 repo 版僅註解不同（註解代號清理）、
-行為等價，VPS 上是任一版皆可，不必為此重裝；其他值一律重裝。
+沒有例外：入口 log 文案已改為先警告不要一次套完所有待套
+migration，舊版入口印的單一指令會誤導分段套用；sha256
+不一致一律依上方步驟重裝後再部署。
 
 ## 後端單實例（cron 無 leader lock）
 
@@ -405,7 +424,10 @@ docker compose exec -T db psql -U <user> -d twitch_restore_check \
 # 3.（真還原）對齊 migration：備份比現行映像舊時，
 #    _prisma_migrations 會缺紀錄、health 回 503。切換前先
 #    對還原後的 DB 跑 migrate deploy 補齊（或改用備份當時
-#    的映像版本），不要直接起現行映像硬闖。
+#    的映像版本），不要直接起現行映像硬闖。補齊時掛哪份
+#    prisma 目錄要先決定：分段套用期間用該段的專用目錄
+#    （~/twitch-migrate-<段名>/backend/prisma），不要用
+#    ~/twitch-release 一次把後段 migration 也套回去。
 # 4.（真還原）確認無誤後才切換：改 .env 的 DATABASE_URL
 #    指向還原後的 DB（或改名互換），再啟動後端查 health。
 docker compose up -d twitch-backend
@@ -485,7 +507,7 @@ DB 備份過期為止，不要輪換完成就刪。密鑰不可印出或貼進
 | ---- | ---- | ---- |
 | health 503 | log 是否有未套用 migration | 依「未套用 migration 會中止部署」套用後重新部署；不要繞過守衛直接 up 新映像 |
 | health 200、`degraded: true` | `TWITCH_CHAT_BOT_STREAMER_ID` 是否設定、聊天 bot token 是否有效、EventSub／背景服務是否啟動失敗、`BACKEND_INSTANCE_COUNT` 是否誤宣告 > 1 導致 cron 被拒絕 | 補設定或讓 bot 帳號開 `/api/auth/login?mode=bot` 重新授權後重建容器；背景服務失敗看容器 log |
-| 部署失敗、線上未變 | `~/twitch-deploy.log`、入口 sha256 是否與 repo 版一致 | 入口舊版先人工重裝；migration 中止照 log 指令套用；建置失敗看 log 內 docker 輸出 |
+| 部署失敗、線上未變 | `~/twitch-deploy.log`、入口 sha256 是否與 repo 版一致 | 入口舊版先人工重裝；migration 中止先判斷是否需分段套用（見「未套用 migration 會中止部署」），不要照 log 單一指令一次套完；建置失敗看 log 內 docker 輸出 |
 | 容器反覆重啟 | `docker inspect` 的 ExitCode/RestartCount、容器 log 最後 40 行（自動回滾已寫入部署 log） | env 嚴格欄位設錯會啟動失敗，先核對 `.env`；修不好先人工回滾 |
 | DB 連不上 | `docker compose ps`、db 容器 log、磁碟空間 `df -h` | 磁碟滿先清 build cache／舊映像（`docker image prune`，不要刪 `previous`）；DB 損壞走還原流程 |
 | 磁碟空間不足 | `df -h`、`docker system df` | 清 build cache 與舊備份；部署只做 `docker image prune`，不清 build cache |

@@ -229,7 +229,13 @@ main() {
         log "有未套用 migration 或檢查失敗，中止部署（舊容器未動）"
         # 中止後 latest/src 已還原舊版，套 migration 須掛新 release 的
         # prisma 目錄，否則舊目錄誤報無待套用。套完再重新部署。
-        log "套用方式：cd $APP && docker compose run --rm --no-deps -v $RELEASE/backend/prisma:/src/backend/prisma:ro -w /src/backend $SERVICE npx prisma migrate deploy"
+        # 待套清單只寫進本 log 檔，CI 端看不到；檢查失敗也可能是
+        # env 設錯，先看上面真正原因。release 目錄含本次送入的
+        # 全部 migration，照單一指令套用會一次套完所有待套，
+        # 含刪欄刪表等不可逆變更時會跳過分段觀察期，必須先警告。
+        log "待套清單見本 log 上方的 pending migrations（檢查失敗也可能是 env 設錯，先看真正原因）"
+        log "不要直接一次套完所有待套 migration：含刪欄、刪表等不可逆變更或需分段觀察者，先依 backend/prisma/migrations/README.md 的分段流程用專用目錄分批套用"
+        log "確認可一次套完才用：cd $APP && docker compose run --rm --no-deps -v $RELEASE/backend/prisma:/src/backend/prisma:ro -w /src/backend $SERVICE npx prisma migrate deploy"
         if docker image inspect "$IMAGE:previous" >/dev/null 2>&1; then
             docker tag "$IMAGE:previous" "$IMAGE:latest"
         fi
