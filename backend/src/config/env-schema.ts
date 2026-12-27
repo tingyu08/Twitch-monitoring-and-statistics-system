@@ -782,6 +782,8 @@ const FIELDS = {
   ),
   // 未設預設啟用，false 關閉。
   ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS: strict(booleanField(true), BOOLEAN_HINT),
+  // 未設預設啟用，false 關閉。關閉只停止後續匿名化，不還原已處理者。
+  ACCOUNT_DELETION_ANONYMIZE_CHANNELS: strict(booleanField(true), BOOLEAN_HINT),
 
   // ── Twitch 憑證與 cron 表達式，字串直通 ──────────────
   // 未設/空/純空白回 undefined，預設與必填語意留呼叫端（cron 預設在

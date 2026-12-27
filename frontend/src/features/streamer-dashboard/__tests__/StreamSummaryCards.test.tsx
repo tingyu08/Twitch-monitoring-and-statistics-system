@@ -36,7 +36,7 @@ describe("StreamSummaryCards", () => {
   };
 
   // 用於控制 pending promise 的 resolver
-  let pendingResolvers: Array<(value: any) => void> = [];
+  let pendingResolvers: Array<(value: typeof mockSummary) => void> = [];
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -309,7 +309,7 @@ describe("StreamSummaryCards", () => {
   });
 
   it("應該正確處理載入狀態轉換", async () => {
-    let resolvePromise: (value: any) => void;
+    let resolvePromise!: (value: typeof mockSummary) => void;
     (streamerApi.getStreamerSummary as jest.Mock).mockImplementation(
       () =>
         new Promise((resolve) => {

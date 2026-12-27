@@ -852,7 +852,7 @@ describe("RevenueService", () => {
       | undefined;
 
     class FakeAuth {
-      onRefresh = jest.fn((cb: any) => {
+      onRefresh = jest.fn((cb: NonNullable<typeof refreshCb>) => {
         refreshCb = cb;
       });
       addUserForToken = jest.fn().mockResolvedValue(undefined);
@@ -901,7 +901,7 @@ describe("RevenueService", () => {
         ) => Promise<void>)
       | undefined;
     class FakeAuth {
-      onRefresh = jest.fn((cb: any) => {
+      onRefresh = jest.fn((cb: NonNullable<typeof refreshCb>) => {
         refreshCb = cb;
       });
       addUserForToken = jest.fn().mockResolvedValue(undefined);
@@ -1069,7 +1069,7 @@ describe("RevenueService", () => {
         ) => Promise<void>)
       | undefined;
     class FakeAuth {
-      onRefresh = jest.fn((cb: any) => {
+      onRefresh = jest.fn((cb: NonNullable<typeof refreshCb>) => {
         refreshCb = cb;
       });
       addUserForToken = jest.fn().mockResolvedValue(undefined);
@@ -1377,7 +1377,7 @@ describe("RevenueService", () => {
         ) => Promise<void>)
       | undefined;
     class FakeAuth {
-      onRefresh = jest.fn((cb: any) => {
+      onRefresh = jest.fn((cb: NonNullable<typeof refreshCb>) => {
         refreshCb = cb;
       });
       addUserForToken = jest.fn().mockResolvedValue(undefined);
@@ -1433,7 +1433,7 @@ describe("RevenueService", () => {
         ) => Promise<void>)
       | undefined;
     class FakeAuth {
-      onRefresh = jest.fn((cb: any) => {
+      onRefresh = jest.fn((cb: NonNullable<typeof refreshCb>) => {
         refreshCb = cb;
       });
       addUserForToken = jest.fn().mockResolvedValue(undefined);

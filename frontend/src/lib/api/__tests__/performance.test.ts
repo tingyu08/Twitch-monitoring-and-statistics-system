@@ -8,7 +8,7 @@ import { getStreamerSummary, getStreamerTimeSeries, getStreamerHeatmap } from "@
 // Mock httpClient function
 const mockHttpClient = jest.fn();
 jest.mock("@/lib/api/httpClient", () => ({
-  httpClient: (...args: any[]) => mockHttpClient(...args),
+  httpClient: (...args: unknown[]) => mockHttpClient(...args),
 }));
 
 const PERFORMANCE_THRESHOLDS = {

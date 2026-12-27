@@ -1,3 +1,6 @@
+import type { Response, NextFunction } from "express";
+
+import type { AuthRequest } from "../../auth/auth.middleware";
 import request from "supertest";
 import express from "express";
 import cookieParser from "cookie-parser";
@@ -39,7 +42,7 @@ jest.mock("../../../services/data-export.service", () => ({
 // Mock Prisma
 jest.mock("../../../db/prisma", () => ({
   prisma: {
-    $transaction: jest.fn(async (cb: any) =>
+    $transaction: jest.fn(async (cb: (tx: Record<string, unknown>) => Promise<unknown>) =>
       cb({
         viewer: { update: jest.fn() },
         viewerPrivacyConsent: {
@@ -73,8 +76,10 @@ import { prisma as mockPrismaClient } from "../../../db/prisma";
 
 // Mock Auth Middleware
 jest.mock("../../auth/auth.middleware", () => ({
-  requireAuth: () => (req: any, _res: any, next: any) => {
-    req.user = { twitchUserId: "test-twitch-id", role: "viewer" };
+  requireAuth: () => (req: AuthRequest, _res: Response, next: NextFunction) => {
+    req.user = { twitchUserId: "test-twitch-id", role: "viewer" } as NonNullable<
+      AuthRequest["user"]
+    >;
     next();
   },
 }));

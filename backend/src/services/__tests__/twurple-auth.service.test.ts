@@ -9,12 +9,14 @@ jest.mock("../../utils/esm-import", () => {
 });
 
 describe("TwurpleAuthService", () => {
-  let TwurpleAuthServiceClass: any;
-  let service: any;
+  let TwurpleAuthServiceClass: new () => typeof twurpleAuthService;
+  let service: typeof twurpleAuthService;
 
   beforeAll(() => {
     // 獲取類別構造函數
-    TwurpleAuthServiceClass = twurpleAuthService["constructor"];
+    TwurpleAuthServiceClass = twurpleAuthService[
+      "constructor"
+    ] as new () => typeof twurpleAuthService;
   });
 
   beforeEach(() => {

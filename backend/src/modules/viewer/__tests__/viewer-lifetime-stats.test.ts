@@ -1,3 +1,6 @@
+import type { Response, NextFunction } from "express";
+
+import type { AuthRequest } from "../../auth/auth.middleware";
 import request from "supertest";
 import express from "express";
 import { viewerApiRoutes } from "../viewer.routes";
@@ -6,8 +9,8 @@ import { viewerLifetimeStatsService } from "../viewer-lifetime-stats.service";
 // Mock dependencies
 jest.mock("../viewer-lifetime-stats.service");
 jest.mock("../../auth/auth.middleware", () => ({
-  requireAuth: () => (req: any, _res: any, next: any) => {
-    req.user = { viewerId: "v1", role: "viewer" };
+  requireAuth: () => (req: AuthRequest, _res: Response, next: NextFunction) => {
+    req.user = { viewerId: "v1", role: "viewer" } as NonNullable<AuthRequest["user"]>;
     next();
   },
 }));

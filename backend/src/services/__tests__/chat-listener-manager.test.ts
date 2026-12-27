@@ -33,6 +33,7 @@ jest.mock("../../utils/logger", () => ({
 import { distributedCoordinator } from "../distributed-coordinator";
 import { twurpleChatService } from "../twitch-chat.service";
 import { logger } from "../../utils/logger";
+import { spyOnPrivate } from "../../../test-helpers/private-access";
 import { ChatListenerManager } from "../chat-listener-manager";
 
 describe("ChatListenerManager", () => {
@@ -427,9 +428,10 @@ describe("ChatListenerManager", () => {
   });
 
   it("health check interval callback invokes performHealthCheck", () => {
-    const performHealthCheckSpy = jest
-      .spyOn(manager as any, "performHealthCheck")
-      .mockImplementation(() => undefined);
+    const performHealthCheckSpy = spyOnPrivate<ChatListenerManager["performHealthCheck"]>(
+      manager,
+      "performHealthCheck"
+    ).mockImplementation(() => undefined);
 
     manager["startHealthCheck"]();
     expect(performHealthCheckSpy).toHaveBeenCalledTimes(1);

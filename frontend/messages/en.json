@@ -413,7 +413,7 @@
       "warning": "Are you sure you want to delete your account?",
       "point1": "All your personal data will be deleted",
       "point2": "You can cancel this within 7 days",
-      "point3": "After 7 days, data will be permanently anonymized and unrecoverable",
+      "point3": "After 7 days, data will be permanently anonymized and unrecoverable; if people still follow your public channel, its name stays visible until no active followers remain, and signing in again afterwards will not reconnect your old statistics",
       "confirmButton": "Confirm Deletion"
     },
     "pendingDeletion": {

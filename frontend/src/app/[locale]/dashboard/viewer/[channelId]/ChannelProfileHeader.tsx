@@ -15,6 +15,8 @@ export function ChannelProfileHeader({
   channel: ViewerChannelStats["channel"];
   onViewFootprint: () => void;
 }) {
+  // 已匿名化的刪帳頻道名稱不是 Twitch login，不顯示 @名稱與外連
+  const isDeletedChannel = channel.name === "已刪除頻道";
   return (
     <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
       <div className="flex items-center gap-6">
@@ -40,26 +42,32 @@ export function ChannelProfileHeader({
           <h1 className="text-3xl theme-text-gradient mb-1 flex items-center gap-3">
             {channel.displayName}
 
-            <span className="text-lg font-normal theme-text-muted font-mono">@{channel.name}</span>
+            {!isDeletedChannel && (
+              <span className="text-lg font-normal theme-text-muted font-mono">
+                @{channel.name}
+              </span>
+            )}
           </h1>
 
-          <a
-            href={`https://twitch.tv/${channel.name}`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="theme-text-secondary text-sm flex items-center gap-1 hover:underline hover:text-purple-600 dark:hover:text-purple-300 transition-colors w-fit"
-          >
-            {t("channel.goToWatch")}
+          {!isDeletedChannel && (
+            <a
+              href={`https://twitch.tv/${channel.name}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="theme-text-secondary text-sm flex items-center gap-1 hover:underline hover:text-purple-600 dark:hover:text-purple-300 transition-colors w-fit"
+            >
+              {t("channel.goToWatch")}
 
-            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
-              />
-            </svg>
-          </a>
+              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"
+                />
+              </svg>
+            </a>
+          )}
         </div>
       </div>
 

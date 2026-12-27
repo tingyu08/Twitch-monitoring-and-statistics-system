@@ -27,7 +27,7 @@ jest.mock("../../db/prisma", () => ({
     userFollow: { findMany: jest.fn(), deleteMany: jest.fn() },
     streamer: { findMany: jest.fn() },
     $executeRaw: jest.fn(),
-    $transaction: jest.fn(async (cb: (tx: any) => Promise<unknown>) =>
+    $transaction: jest.fn(async (cb: (tx: Record<string, unknown>) => Promise<unknown>) =>
       cb({
         $executeRaw: jest.fn().mockResolvedValue(1),
         // 資格檢查 FOR SHARE 預設合格
@@ -310,7 +310,11 @@ describe("SyncUserFollowsJob resilience", () => {
 
     expect(tx.channel.updateMany).toHaveBeenCalledWith({
       // 只重設真的停用中的列
-      where: { id: { in: ["ch-1"] }, isMonitored: false },
+      where: {
+        id: { in: ["ch-1"] },
+        isMonitored: false,
+        twitchChannelId: { not: { startsWith: "DELETED_CHANNEL_" } },
+      },
       data: {
         isMonitored: true,
         lastLiveCheckAt: null,
@@ -372,7 +376,7 @@ describe("SyncUserFollowsJob resilience", () => {
     // 前一測試把 $transaction mock 改成匿名化（$queryRaw 回 []），clearAllMocks
     // 不還原 implementation，這裡重置回合格版
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (cb: (tx: any) => Promise<unknown>) =>
+      async (cb: (tx: Record<string, unknown>) => Promise<unknown>) =>
         cb({
           $executeRaw: jest.fn().mockResolvedValue(1),
           $queryRaw: jest.fn().mockResolvedValue([{ id: "eligible" }]),

@@ -8,6 +8,10 @@
  */
 
 // 在 describe 最外層宣告可重新賦值的 mock 引用
+import type { PrismaClient } from "@prisma/client";
+
+import { fake } from "../../../test-helpers/private-access";
+
 let warnMock: jest.Mock;
 let debugMock: jest.Mock;
 let infoMock: jest.Mock;
@@ -15,17 +19,17 @@ let errorMock: jest.Mock;
 let recordQueryDurationMock: jest.Mock;
 
 // 建立一個 mock Prisma，可選擇性地包含 $extends
-function makeMockPrisma(supportsExtend = true) {
+function makeMockPrisma(supportsExtend = true): PrismaClient {
   const prisma: Record<string, unknown> = {};
   if (supportsExtend) {
     prisma.$extends = jest.fn().mockReturnValue(prisma); // returns self for simplicity
   }
-  return prisma;
+  return fake<PrismaClient>(prisma);
 }
 
 // 從 $extends 呼叫中提取 query handler
-function extractQueryHandler(prisma: Record<string, unknown>) {
-  const extendMock = prisma.$extends as jest.Mock;
+function extractQueryHandler(prisma: PrismaClient) {
+  const extendMock = prisma.$extends as unknown as jest.Mock;
   const extension = extendMock.mock.calls[0][0] as {
     query: {
       $allOperations: (opts: {
@@ -72,7 +76,7 @@ async function callHandlerWithDuration(
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("setupSlowQueryLogger – $extends not supported", () => {
-  let setupSlowQueryLogger: (prisma: unknown, thresholdMs?: number) => unknown;
+  let setupSlowQueryLogger: typeof import("../slow-query-logger").setupSlowQueryLogger;
 
   beforeAll(async () => {
     jest.resetModules();
@@ -87,7 +91,7 @@ describe("setupSlowQueryLogger – $extends not supported", () => {
       recordQueryDurationMock = jest.fn();
       return { recordQueryDuration: recordQueryDurationMock };
     });
-    const mod: any = await import("../slow-query-logger");
+    const mod = await import("../slow-query-logger");
     setupSlowQueryLogger = mod.setupSlowQueryLogger;
   });
 
@@ -108,7 +112,7 @@ describe("setupSlowQueryLogger – $extends not supported", () => {
 });
 
 describe("setupSlowQueryLogger – singleton guard", () => {
-  let setupSlowQueryLogger: (prisma: unknown, thresholdMs?: number) => unknown;
+  let setupSlowQueryLogger: typeof import("../slow-query-logger").setupSlowQueryLogger;
 
   beforeAll(async () => {
     jest.resetModules();
@@ -116,7 +120,7 @@ describe("setupSlowQueryLogger – singleton guard", () => {
       logger: { warn: jest.fn(), info: jest.fn(), debug: jest.fn(), error: jest.fn() },
     }));
     jest.doMock("../query-metrics", () => ({ recordQueryDuration: jest.fn() }));
-    const mod: any = await import("../slow-query-logger");
+    const mod = await import("../slow-query-logger");
     setupSlowQueryLogger = mod.setupSlowQueryLogger;
   });
 
@@ -128,7 +132,7 @@ describe("setupSlowQueryLogger – singleton guard", () => {
     const prisma = makeMockPrisma(true);
     setupSlowQueryLogger(prisma, 1000);
     const resultSecond = setupSlowQueryLogger(prisma, 1000);
-    expect(prisma.$extends as jest.Mock).toHaveBeenCalledTimes(1);
+    expect(prisma.$extends as unknown as jest.Mock).toHaveBeenCalledTimes(1);
     // Second call returns prisma directly
     expect(resultSecond).toBe(prisma);
   });
@@ -154,7 +158,7 @@ describe("query extension handler – core behaviour", () => {
     jest.doMock("../query-metrics", () => ({ recordQueryDuration: localRecordDuration }));
     (global as Record<string, unknown>).slowQueryLoggerInitialized = undefined;
 
-    const { setupSlowQueryLogger } = (await import("../slow-query-logger")) as any;
+    const { setupSlowQueryLogger } = await import("../slow-query-logger");
     const prisma = makeMockPrisma(true);
     setupSlowQueryLogger(prisma, 100); // threshold: 100ms
     handler = extractQueryHandler(prisma);
@@ -291,7 +295,7 @@ describe("query extension handler – throttle behavior", () => {
     process.env.SLOW_QUERY_LOG_THROTTLE_MS = "60000"; // 1 min throttle
     (global as Record<string, unknown>).slowQueryLoggerInitialized = undefined;
 
-    const { setupSlowQueryLogger } = (await import("../slow-query-logger")) as any;
+    const { setupSlowQueryLogger } = await import("../slow-query-logger");
     const prisma = makeMockPrisma(true);
     setupSlowQueryLogger(prisma, 100); // threshold: 100ms
     handler = extractQueryHandler(prisma);
@@ -338,7 +342,7 @@ describe("SLOW_QUERY_LOG_IGNORE env variable", () => {
     process.env.SLOW_QUERY_LOG_IGNORE = "User.findMany,Post.findFirst,Raw.$queryRaw";
     (global as Record<string, unknown>).slowQueryLoggerInitialized = undefined;
 
-    const { setupSlowQueryLogger } = (await import("../slow-query-logger")) as any;
+    const { setupSlowQueryLogger } = await import("../slow-query-logger");
     const prisma = makeMockPrisma(true);
     setupSlowQueryLogger(prisma, 10); // very low threshold
     handler = extractQueryHandler(prisma);
@@ -413,7 +417,7 @@ describe("SLOW_QUERY_TOP_N aggregation mode", () => {
     (global as Record<string, unknown>).slowQueryLoggerInitialized = undefined;
 
     jest.useFakeTimers();
-    const { setupSlowQueryLogger } = (await import("../slow-query-logger")) as any;
+    const { setupSlowQueryLogger } = await import("../slow-query-logger");
     const prisma = makeMockPrisma(true);
     setupSlowQueryLogger(prisma, 10); // low threshold
     handler = extractQueryHandler(prisma);

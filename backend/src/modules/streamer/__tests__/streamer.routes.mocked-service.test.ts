@@ -124,9 +124,11 @@ describe("Streamer routes（mocked service，非整合）", () => {
         else process.env.VIEWER_TOKEN_ENCRYPTION_KEY = originalEncKey;
       }
 
-      const registeredPaths = (prodRoutes! as any).stack
-        .filter((layer: any) => layer.route)
-        .map((layer: any) => layer.route.path);
+      const registeredPaths = (
+        prodRoutes! as unknown as { stack: Array<{ route?: { path: string } }> }
+      ).stack
+        .filter((layer) => layer.route)
+        .map((layer) => layer.route!.path);
 
       // The "/:streamerId/summary" route should NOT be present
       expect(registeredPaths).not.toContain("/:streamerId/summary");

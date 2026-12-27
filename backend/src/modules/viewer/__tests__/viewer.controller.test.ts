@@ -2,6 +2,7 @@ import type { PartialWithUndefined } from "../../../utils/omit-undefined";
 import type { Response } from "express";
 
 import type { AuthRequest } from "../../auth/auth.middleware";
+import { fake } from "../../../../test-helpers/private-access";
 import { CacheTags } from "../../../constants";
 import { ViewerController } from "../viewer.controller";
 import { getChannelGameStatsAndViewerTrendsForRange } from "../../streamer/streamer.service";
@@ -381,10 +382,12 @@ describe("ViewerController", () => {
     });
 
     it("returns stats for days-based query", async () => {
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [],
-        timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [],
+          timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
+        })
+      );
 
       const req = makeReq({
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
@@ -433,10 +436,12 @@ describe("ViewerController", () => {
     });
 
     it("returns stats for date-range query", async () => {
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [],
-        timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [],
+          timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
+        })
+      );
 
       const req = makeReq({
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
@@ -474,10 +479,12 @@ describe("ViewerController", () => {
     });
 
     it("accepts a custom range of exactly 365 days", async () => {
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [],
-        timeRange: { startDate: "2025-01-01", endDate: "2026-01-01", days: 365 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [],
+          timeRange: { startDate: "2025-01-01", endDate: "2026-01-01", days: 365 },
+        })
+      );
 
       const req = makeReq({
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
@@ -498,10 +505,12 @@ describe("ViewerController", () => {
 
     it("logs warning for slow queries", async () => {
       const nowSpy = jest.spyOn(Date, "now").mockReturnValueOnce(1000).mockReturnValueOnce(1251);
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [],
-        timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [],
+          timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
+        })
+      );
 
       const req = makeReq({
         user: { viewerId: "viewer-1" } as AuthRequest["user"],
@@ -702,10 +711,12 @@ describe("ViewerController", () => {
     });
 
     it("returns aggregated payload on success and uses cache tags", async () => {
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [{ date: "2026-01-01", watchHours: 1, messageCount: 2, emoteCount: 3 }],
-        timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [{ date: "2026-01-01", watchHours: 1, messageCount: 2, emoteCount: 3 }],
+          timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
+        })
+      );
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 10 },
@@ -769,10 +780,12 @@ describe("ViewerController", () => {
     });
 
     it("passes custom start/end dates through BFF instead of recent days (BE)", async () => {
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [],
-        timeRange: { startDate: "2026-01-01", endDate: "2026-01-10", days: 9 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [],
+          timeRange: { startDate: "2026-01-01", endDate: "2026-01-10", days: 9 },
+        })
+      );
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 0 },
@@ -874,10 +887,12 @@ describe("ViewerController", () => {
     });
 
     it("logs warning and returns null messageStats when message stats source fails", async () => {
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [],
-        timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [],
+          timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
+        })
+      );
       mockedGetViewerMessageStats.mockRejectedValue(new Error("messages-fail"));
       mockedGetChannelGameStatsAndViewerTrendsForRange.mockResolvedValue({
         gameStats: [],
@@ -909,10 +924,12 @@ describe("ViewerController", () => {
     });
 
     it("maps days=7 to a 7-day date range", async () => {
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [],
-        timeRange: { startDate: "2026-01-01", endDate: "2026-01-07", days: 7 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [],
+          timeRange: { startDate: "2026-01-01", endDate: "2026-01-07", days: 7 },
+        })
+      );
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 1 },
@@ -939,10 +956,12 @@ describe("ViewerController", () => {
     });
 
     it("maps days=90 to a 90-day date range", async () => {
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [],
-        timeRange: { startDate: "2026-01-01", endDate: "2026-03-31", days: 90 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [],
+          timeRange: { startDate: "2026-01-01", endDate: "2026-03-31", days: 90 },
+        })
+      );
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 1 },
@@ -971,10 +990,12 @@ describe("ViewerController", () => {
     it("clears timeout in finally block on successful resolution (line 165)", async () => {
       const clearTimeoutSpy = jest.spyOn(global, "clearTimeout");
 
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [],
-        timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [],
+          timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
+        })
+      );
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 5 },
@@ -1008,10 +1029,12 @@ describe("ViewerController", () => {
         return undefined as unknown as NodeJS.Timeout;
       }) as unknown as typeof setTimeout);
 
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [],
-        timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [],
+          timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
+        })
+      );
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 5 },
@@ -1088,10 +1111,12 @@ describe("ViewerController", () => {
     it("logs warning for slow BFF query", async () => {
       const nowSpy = jest.spyOn(Date, "now").mockReturnValueOnce(2000).mockReturnValueOnce(4001); // 超過 BFF_SLOW_QUERY_THRESHOLD_MS (2000ms)
 
-      mockedGetChannelStats.mockResolvedValue({
-        dailyStats: [],
-        timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
-      } as any);
+      mockedGetChannelStats.mockResolvedValue(
+        fake<Awaited<ReturnType<typeof getChannelStats>>>({
+          dailyStats: [],
+          timeRange: { startDate: "2026-01-01", endDate: "2026-01-31", days: 30 },
+        })
+      );
       mockedGetViewerMessageStats.mockResolvedValue({
         channelId: "channel-1",
         summary: { totalMessages: 10 },

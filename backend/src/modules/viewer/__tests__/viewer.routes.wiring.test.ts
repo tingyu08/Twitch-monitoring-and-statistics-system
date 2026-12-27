@@ -335,12 +335,12 @@ describe("viewer.routes wiring", () => {
         (call: unknown[]) => call[0] === "/privacy/settings"
       ) as unknown[];
 
-      expect((getPrivacySettingsRoute[3] as (...args: any[]) => any).name).toBe(
+      expect((getPrivacySettingsRoute[3] as (...args: never[]) => unknown).name).toBe(
         "bound getPrivacySettings"
       );
       expect(getPrivacySettingsRoute[3]).not.toBe(privacyController.getPrivacySettings);
 
-      expect((updatePrivacySettingsRoute[4] as (...args: any[]) => any).name).toBe(
+      expect((updatePrivacySettingsRoute[4] as (...args: never[]) => unknown).name).toBe(
         "bound updatePrivacySettings"
       );
       expect(updatePrivacySettingsRoute[4]).not.toBe(privacyController.updatePrivacySettings);

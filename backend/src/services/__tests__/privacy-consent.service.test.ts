@@ -9,6 +9,9 @@ jest.mock("../../db/prisma", () => ({
   },
 }));
 
+import type { Prisma, ViewerPrivacyConsent } from "@prisma/client";
+
+import { fake } from "../../../test-helpers/private-access";
 import { prisma } from "../../db/prisma";
 import { PrivacyConsentService } from "../privacy-consent.service";
 
@@ -16,7 +19,7 @@ describe("PrivacyConsentService", () => {
   const viewerId = "viewer-1";
   let service: PrivacyConsentService;
 
-  const consentRow = {
+  const consentRow = fake<ViewerPrivacyConsent>({
     viewerId,
     consentVersion: "v1.0",
     collectDailyWatchTime: true,
@@ -30,7 +33,7 @@ describe("PrivacyConsentService", () => {
     collectRankings: true,
     collectRadarAnalysis: false,
     updatedAt: new Date("2026-02-26T10:00:00.000Z"),
-  } as any;
+  });
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -39,13 +42,13 @@ describe("PrivacyConsentService", () => {
 
   // tx 內撞 P2002 直接拋出（交易已中止，同 tx 後備必 25P02），外層重跑整個 tx
   it("rethrows P2002 when called with a transaction client", async () => {
-    const tx = {
+    const tx = fake<Prisma.TransactionClient>({
       viewerPrivacyConsent: {
         upsert: jest.fn().mockRejectedValue({ code: "P2002" }),
         findUnique: jest.fn(),
         update: jest.fn(),
       },
-    } as any;
+    });
     await expect(service.updateConsent(viewerId, { collectRankings: false }, tx)).rejects.toEqual({
       code: "P2002",
     });

@@ -1,3 +1,6 @@
+import type { Response, NextFunction } from "express";
+
+import type { AuthRequest } from "../../auth/auth.middleware";
 import request from "supertest";
 import express from "express";
 import { viewerApiRoutes } from "../viewer.routes";
@@ -5,8 +8,8 @@ import { dashboardLayoutService } from "../dashboard-layout.service";
 
 jest.mock("../dashboard-layout.service");
 jest.mock("../../auth/auth.middleware", () => ({
-  requireAuth: () => (req: any, _res: any, next: any) => {
-    req.user = { viewerId: "v1", role: "viewer" };
+  requireAuth: () => (req: AuthRequest, _res: Response, next: NextFunction) => {
+    req.user = { viewerId: "v1", role: "viewer" } as NonNullable<AuthRequest["user"]>;
     next();
   },
 }));

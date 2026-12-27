@@ -1,5 +1,5 @@
 import type { PartialWithUndefined } from "../../../utils/omit-undefined";
-import { assignPrivate } from "../../../../test-helpers/private-access";
+import { assignPrivate, spyOnPrivate } from "../../../../test-helpers/private-access";
 import type { Response } from "express";
 import type { AuthRequest } from "../../auth/auth.middleware";
 
@@ -85,7 +85,7 @@ jest.mock("../../../utils/logger", () => ({
 }));
 
 // Import after mocks are set up
-import { revenueController } from "../revenue.controller";
+import { revenueController, type RevenueController } from "../revenue.controller";
 import { revenueService } from "../revenue.service";
 import { cacheManager } from "../../../utils/cache-manager";
 import { prisma } from "../../../db/prisma";
@@ -722,9 +722,10 @@ describe("RevenueController", () => {
     });
 
     it("streams csv export when format=csv", async () => {
-      const csvSpy = jest
-        .spyOn(revenueController as any, "streamCsvExport")
-        .mockResolvedValue(undefined);
+      const csvSpy = spyOnPrivate<RevenueController["streamCsvExport"]>(
+        revenueController,
+        "streamCsvExport"
+      ).mockResolvedValue(undefined);
       const req = makeReq({ query: { format: "csv", days: "14" } });
       const res = makeRes();
 
@@ -734,9 +735,10 @@ describe("RevenueController", () => {
     });
 
     it("uses default csv format when format is omitted", async () => {
-      const csvSpy = jest
-        .spyOn(revenueController as any, "streamCsvExport")
-        .mockResolvedValue(undefined);
+      const csvSpy = spyOnPrivate<RevenueController["streamCsvExport"]>(
+        revenueController,
+        "streamCsvExport"
+      ).mockResolvedValue(undefined);
       const req = makeReq({ query: { days: "20" } });
       const res = makeRes();
 
@@ -759,9 +761,10 @@ describe("RevenueController", () => {
         bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
         totalEstimatedRevenue: 0,
       });
-      const pdfSpy = jest
-        .spyOn(revenueController as any, "streamPdfExport")
-        .mockImplementation(() => undefined);
+      const pdfSpy = spyOnPrivate<RevenueController["streamPdfExport"]>(
+        revenueController,
+        "streamPdfExport"
+      ).mockImplementation(() => undefined);
       const req = makeReq({ query: { format: "pdf", days: "30" } });
       const res = makeRes();
 
@@ -815,7 +818,10 @@ describe("RevenueController", () => {
         new TimeoutError("QUERY_TIMEOUT", 20000, "QUERY_TIMEOUT")
       );
       (revenueService.getRevenueOverview as jest.Mock).mockResolvedValue({});
-      const pdfSpy = jest.spyOn(revenueController as any, "streamPdfExport");
+      const pdfSpy = spyOnPrivate<RevenueController["streamPdfExport"]>(
+        revenueController,
+        "streamPdfExport"
+      );
       const req = makeReq({ query: { format: "pdf", days: "30" } });
       const res = makeRes();
 
@@ -842,7 +848,10 @@ describe("RevenueController", () => {
           (revenueService.getSubscriptionStats as jest.Mock).mockResolvedValue([]);
           (revenueService.getBitsStats as jest.Mock).mockReturnValue(bitsDeferred);
           (revenueService.getRevenueOverview as jest.Mock).mockResolvedValue({});
-          const pdfSpy = jest.spyOn(revenueController as any, "streamPdfExport");
+          const pdfSpy = spyOnPrivate<RevenueController["streamPdfExport"]>(
+            revenueController,
+            "streamPdfExport"
+          );
           const req = makeReq({ query: { format: "pdf", days: "30" } });
           const res = makeRes();
 

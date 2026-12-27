@@ -14,12 +14,36 @@ const mockLeaveChannel = jest.fn();
 const mockLogout = jest.fn();
 const mockUseChannels = jest.fn();
 
-const socketHandlers = new Map<string, (...args: any[]) => void>();
+const socketHandlers = new Map<string, (...args: unknown[]) => void>();
 
 let mockAuthLoading = false;
 let mockAuthUnknown = false;
-let mockAuthUser: any = null;
-let mockChannels: any[] = [];
+interface MockAuthUser {
+  role: string;
+  displayName: string;
+  twitchUserId: string;
+  viewerId?: string;
+  avatarUrl?: string;
+}
+
+interface MockChannel {
+  id: string;
+  channelName: string;
+  displayName: string;
+  avatarUrl: string;
+  category: string;
+  isLive: boolean;
+  viewerCount: number | null;
+  streamStartedAt: string | null;
+  followedAt: string | null;
+  tags: string[];
+  lastWatched: string | null;
+  totalWatchMinutes: number;
+  messageCount: number;
+}
+
+let mockAuthUser: MockAuthUser | null = null;
+let mockChannels: MockChannel[] | null | undefined = [];
 let mockChannelsLoading = false;
 let mockChannelsError: Error | null = null;
 // fetchStatus/failureReason 供背景失敗 polite 與首載等待判定
@@ -297,7 +321,7 @@ describe("ViewerDashboardPage", () => {
   });
 
   it("renders query errors and safely handles undefined channel data", async () => {
-    mockChannels = undefined as unknown as any[];
+    mockChannels = undefined;
     mockChannelsError = new Error("channels failed");
 
     render(<ViewerDashboardPage />);
@@ -468,7 +492,7 @@ describe("ViewerDashboardPage", () => {
 
     expect(mockChannels.find((channel) => channel.id === "live-b")?.viewerCount).toBe(88);
 
-    mockChannels = null as unknown as any[];
+    mockChannels = null;
     rerender(<ViewerDashboardPage />);
 
     expect(screen.getByText("viewer.noFollowedChannels")).toBeInTheDocument();
@@ -651,7 +675,7 @@ describe("ViewerDashboardPage", () => {
   // aria-disabled 載入回饋且不失焦，再失敗 banner 重掛重播。
   it("手動重試再失敗重掛 banner 播報且按鈕不失焦 (ACT)", async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    mockChannels = undefined as unknown as any[];
+    mockChannels = undefined;
     mockChannelsError = new Error("channels failed");
     let resolveRefetch: ((v: { isError: boolean }) => void) | null = null;
     mockRefetchChannels.mockImplementation(
@@ -696,7 +720,7 @@ describe("ViewerDashboardPage", () => {
   it("登入恢復時不播 authUnknown 期間的舊錯誤 (ACT)", () => {
     mockAuthUser = null;
     mockAuthUnknown = true;
-    mockChannels = undefined as unknown as any[];
+    mockChannels = undefined;
     mockChannelsError = new Error("channels failed");
     const { container, rerender } = render(<ViewerDashboardPage />);
     expect(screen.getByText("common.authUnknownRetry")).toBeInTheDocument();
@@ -855,7 +879,7 @@ describe("ViewerDashboardPage", () => {
   // 拿掉 waiting 或 spinner 抑制即紅。
   it("首載 paused 顯示等待文案、恢復不翻 spinner (ADC)", async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    mockChannels = undefined as unknown as any[];
+    mockChannels = undefined;
     mockFetchStatus = "paused";
     const { container, rerender } = render(<ViewerDashboardPage />);
     expect(screen.getByRole("status")).toHaveTextContent("viewer.loadWaiting");
@@ -890,7 +914,7 @@ describe("ViewerDashboardPage", () => {
   // 保留，status 另顯示等待文案說明重試卡住原因。拿掉
   // waiting 與 error 並存即紅。
   it("retained error 且 paused 時 alert 與等待文案並存 (ADC)", () => {
-    mockChannels = undefined as unknown as any[];
+    mockChannels = undefined;
     mockChannelsError = new Error("down");
     mockFailureReason = mockChannelsError;
     mockFetchStatus = "paused";
@@ -934,7 +958,7 @@ describe("ViewerDashboardPage", () => {
   // 有 LIVE 卡片時 stale banner 與清單並存（清單照常
   // 顯示、banner 說明可能不是最新）。
   it("有 LIVE 卡片 paused 時清單與 refreshWaiting 並存 (ADK)", () => {
-    mockChannels = [buildChannels()[0]];
+    mockChannels = [buildChannels()[0]!];
     mockFetchStatus = "paused";
     render(<ViewerDashboardPage />);
     expect(screen.getByRole("status")).toHaveTextContent("viewer.refreshWaiting");
@@ -1043,7 +1067,7 @@ function buildChannels() {
   return [...base, ...paged];
 }
 
-function makeChannel(overrides: Partial<any>) {
+function makeChannel(overrides: Partial<MockChannel>): MockChannel {
   return {
     id: "channel-1",
     channelName: "channel1",

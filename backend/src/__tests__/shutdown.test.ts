@@ -35,7 +35,7 @@ function createDeps(overrides: Partial<ShutdownDeps> = {}): ShutdownDeps & {
     close: jest.fn((callback: () => void) => callback()),
     closeAllConnections: jest.fn(),
   };
-  return {
+  const deps = {
     stopAcceptingHeartbeats: jest.fn(),
     stopAllJobs: jest.fn(),
     shutdownChat: jest.fn().mockResolvedValue(undefined),
@@ -45,8 +45,9 @@ function createDeps(overrides: Partial<ShutdownDeps> = {}): ShutdownDeps & {
     drainHeartbeats: jest.fn().mockResolvedValue({ dropped: 0 }),
     shutdownQueues: jest.fn().mockResolvedValue(undefined),
     disconnectPrisma: jest.fn().mockResolvedValue(undefined),
-    ...overrides,
-  } as any;
+  };
+  Object.assign(deps, overrides);
+  return deps as typeof deps & { httpServer: typeof httpServer };
 }
 
 describe("runGracefulShutdown (H4)", () => {

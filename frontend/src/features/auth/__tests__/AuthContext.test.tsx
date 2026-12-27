@@ -814,11 +814,19 @@ describe("AuthContext / AuthProvider", () => {
 
   it("resolveViewerId returns expected values for user variants", () => {
     expect(resolveViewerId(null)).toBeNull();
-    expect(resolveViewerId({ viewerId: "viewer-1", role: "viewer" } as any)).toBe("viewer-1");
-    expect(resolveViewerId({ streamerId: "streamer-1", role: "streamer" } as any)).toBe(
-      "streamer-1"
-    );
-    expect(resolveViewerId({ role: "guest" } as any)).toBeNull();
+    // 部分欄位 fixture：resolveViewerId 只讀 viewerId/streamerId/role
+    expect(
+      // @ts-expect-error 部分 UserInfo fixture
+      resolveViewerId({ viewerId: "viewer-1", role: "viewer" })
+    ).toBe("viewer-1");
+    expect(
+      // @ts-expect-error 部分 UserInfo fixture
+      resolveViewerId({ streamerId: "streamer-1", role: "streamer" })
+    ).toBe("streamer-1");
+    expect(
+      // @ts-expect-error 非法 role 刻意餵入，驗證回 null
+      resolveViewerId({ role: "guest" })
+    ).toBeNull();
   });
 
   // 拆 AuthContext 前補特徵測試，鎖住 429/epoch/

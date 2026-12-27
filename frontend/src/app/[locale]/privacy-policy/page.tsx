@@ -76,6 +76,14 @@ export default function PrivacyPolicyPage() {
                     位址與 User-Agent 保留 90 天，逾期後清除，操作類型與時間的稽核記錄本身保留。
                   </p>
                 </div>
+                <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
+                  <h3 className="font-semibold text-purple-300 mb-2">刪除帳號後的頻道</h3>
+                  <p className="text-sm text-gray-300">
+                    刪除帳號後，若仍有活躍追蹤者，您的公開頻道名稱會比照一般外部頻道繼續顯示與監控；待無活躍追蹤者（追蹤者失聯逾
+                    90 天不計）後，系統會移除頻道識別欄位（名稱、Twitch
+                    ID、網址、場次標題與觀眾側影片/剪輯），統計數字以匿名形式保留。此移除不可逆，之後重新登入不會接回舊統計。
+                  </p>
+                </div>
                 {/* 揭露瀏覽器擴充功能的收集（先前政策未提及） */}
                 <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
                   <h3 className="font-semibold text-purple-300 mb-2">瀏覽器擴充功能</h3>

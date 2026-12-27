@@ -5,9 +5,52 @@ import { FootprintDashboard, toMobileLayout } from "../FootprintDashboard";
 import { resetDashboardLayout, saveDashboardLayout } from "@/lib/api/dashboard-layout";
 import type { LifetimeStatsResponse } from "@/lib/api/lifetime-stats";
 
-const gridLayoutPropsRef: { current: any } = { current: null };
+interface LayoutItem {
+  i: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  minW?: number;
+  minH?: number;
+}
+
+interface GridLayoutProps {
+  children: React.ReactNode;
+  layout: LayoutItem[];
+  width: number;
+  cols: number;
+  rowHeight: number;
+  margin: [number, number];
+  compactType: string;
+  draggableHandle: string;
+  className: string;
+  isDraggable: boolean;
+  isResizable: boolean;
+  onLayoutChange: (layout: unknown) => void;
+}
+
+function emptyGridLayoutProps(): GridLayoutProps {
+  return {
+    children: null,
+    layout: [],
+    width: 0,
+    cols: 0,
+    rowHeight: 0,
+    margin: [0, 0],
+    compactType: "",
+    draggableHandle: "",
+    className: "",
+    isDraggable: false,
+    isResizable: false,
+    onLayoutChange: () => undefined,
+  };
+}
+const gridLayoutPropsRef: { current: GridLayoutProps } = {
+  current: emptyGridLayoutProps(),
+};
 const gridRenderCountRef = { current: 0 };
-const cardPropsRef: { current: Record<string, any> } = { current: {} };
+const cardPropsRef: { current: Record<string, Record<string, unknown>> } = { current: {} };
 const resizeObserverState = {
   instances: 0,
   observed: [] as unknown[],
@@ -42,8 +85,8 @@ const mockDebounceCancel = jest.fn();
 const mockDebounceFlush = jest.fn().mockResolvedValue(undefined);
 
 jest.mock("lodash.debounce", () => {
-  return (fn: (...args: any[]) => any) => {
-    const debounced = (...args: any[]) => fn(...args);
+  return <A extends unknown[], R>(fn: (...args: A) => R) => {
+    const debounced = (...args: A) => fn(...args);
     debounced.cancel = mockDebounceCancel;
     debounced.flush = mockDebounceFlush;
     return debounced;
@@ -62,7 +105,7 @@ jest.mock("@/lib/api/dashboard-layout", () => ({
 
 jest.mock("react-grid-layout/legacy", () => ({
   __esModule: true,
-  default: (props: any) => {
+  default: (props: GridLayoutProps) => {
     gridLayoutPropsRef.current = props;
     gridRenderCountRef.current += 1;
     return (
@@ -85,55 +128,55 @@ jest.mock("react-grid-layout/legacy", () => ({
 }));
 
 jest.mock("../cards/TotalWatchTimeCard", () => ({
-  TotalWatchTimeCard: (props: any) => {
+  TotalWatchTimeCard: (props: Record<string, unknown>) => {
     cardPropsRef.current.TotalWatchTimeCard = props;
     return <div>WatchTimeCard</div>;
   },
 }));
 jest.mock("../cards/TotalMessagesCard", () => ({
-  TotalMessagesCard: (props: any) => {
+  TotalMessagesCard: (props: Record<string, unknown>) => {
     cardPropsRef.current.TotalMessagesCard = props;
     return <div>MessagesCard</div>;
   },
 }));
 jest.mock("../cards/TrackingDaysCard", () => ({
-  TrackingDaysCard: (props: any) => {
+  TrackingDaysCard: (props: Record<string, unknown>) => {
     cardPropsRef.current.TrackingDaysCard = props;
     return <div>TrackingDaysCard</div>;
   },
 }));
 jest.mock("../cards/StreakCard", () => ({
-  StreakCard: (props: any) => {
+  StreakCard: (props: Record<string, unknown>) => {
     cardPropsRef.current.StreakCard = props;
     return <div>StreakCard</div>;
   },
 }));
 jest.mock("../cards/RadarChartCard", () => ({
-  RadarChartCard: (props: any) => {
+  RadarChartCard: (props: Record<string, unknown>) => {
     cardPropsRef.current.RadarChartCard = props;
     return <div>RadarChartCard</div>;
   },
 }));
 jest.mock("../cards/BadgesCard", () => ({
-  BadgesCard: (props: any) => {
+  BadgesCard: (props: Record<string, unknown>) => {
     cardPropsRef.current.BadgesCard = props;
     return <div>BadgesCard</div>;
   },
 }));
 jest.mock("../cards/MostActiveMonthCard", () => ({
-  MostActiveMonthCard: (props: any) => {
+  MostActiveMonthCard: (props: Record<string, unknown>) => {
     cardPropsRef.current.MostActiveMonthCard = props;
     return <div>MostActiveMonthCard</div>;
   },
 }));
 jest.mock("../cards/RankingCard", () => ({
-  RankingCard: (props: any) => {
+  RankingCard: (props: Record<string, unknown>) => {
     cardPropsRef.current.RankingCard = props;
     return <div>RankingCard</div>;
   },
 }));
 jest.mock("../cards/AvgSessionCard", () => ({
-  AvgSessionCard: (props: any) => {
+  AvgSessionCard: (props: Record<string, unknown>) => {
     cardPropsRef.current.AvgSessionCard = props;
     return <div>AvgSessionCard</div>;
   },
@@ -187,7 +230,7 @@ describe("FootprintDashboard", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    gridLayoutPropsRef.current = null;
+    gridLayoutPropsRef.current = emptyGridLayoutProps();
     gridRenderCountRef.current = 0;
     cardPropsRef.current = {};
     resizeObserverCallback = null;
@@ -201,8 +244,8 @@ describe("FootprintDashboard", () => {
     window.confirm = jest.fn(() => true);
 
     global.ResizeObserver = class ResizeObserver {
-      constructor(callback: any) {
-        resizeObserverCallback = callback as any;
+      constructor(callback: ResizeObserverCallback) {
+        resizeObserverCallback = callback as unknown as typeof resizeObserverCallback;
         resizeObserverState.instances += 1;
       }
       observe(target: unknown) {
@@ -212,7 +255,7 @@ describe("FootprintDashboard", () => {
       disconnect() {
         resizeObserverState.disconnects += 1;
       }
-    } as any;
+    } as unknown as typeof ResizeObserver;
 
     const originalGetElementById = document.getElementById.bind(document);
     jest.spyOn(document, "getElementById").mockImplementation((id: string) => {
@@ -296,10 +339,10 @@ describe("FootprintDashboard", () => {
     expect(gridLayoutPropsRef.current.cols).toBe(1);
     const mobileLayout = gridLayoutPropsRef.current.layout;
     expect(mobileLayout).toHaveLength(9);
-    expect(mobileLayout.every((item: any) => item.x === 0 && item.w === 1)).toBe(true);
-    expect(mobileLayout.every((item: any) => item.minW === undefined)).toBe(true);
+    expect(mobileLayout.every((item) => item.x === 0 && item.w === 1)).toBe(true);
+    expect(mobileLayout.every((item) => item.minW === undefined)).toBe(true);
     // 依桌機 y、x 順序堆疊，y 累加高度不重疊
-    expect(mobileLayout.map((item: any) => item.i)).toEqual([
+    expect(mobileLayout.map((item) => item.i)).toEqual([
       "total-watch-time",
       "total-messages",
       "tracking-days",
@@ -310,7 +353,7 @@ describe("FootprintDashboard", () => {
       "ranking",
       "avg-session",
     ]);
-    expect(mobileLayout.map((item: any) => item.y)).toEqual([0, 1, 2, 3, 4, 7, 10, 11, 12]);
+    expect(mobileLayout.map((item) => item.y)).toEqual([0, 1, 2, 3, 4, 7, 10, 11, 12]);
 
     act(() => {
       gridLayoutPropsRef.current.onLayoutChange(mobileLayout);
@@ -503,8 +546,11 @@ describe("FootprintDashboard", () => {
     expect(props.margin).toEqual([16, 16]);
     expect(props.compactType).toBe("vertical");
     expect(props.draggableHandle).toBe(".drag-handle");
-    const childKeys = React.Children.map(props.children, (child: any) => child.key);
-    expect(childKeys).toEqual(props.layout.map((item: any) => item.i));
+    const childKeys = React.Children.map(
+      props.children,
+      (child) => (child as React.ReactElement).key
+    );
+    expect(childKeys).toEqual(props.layout.map((item) => item.i));
   });
 
   it("observes the dashboard container element", () => {

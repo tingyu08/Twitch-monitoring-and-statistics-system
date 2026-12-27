@@ -1,3 +1,4 @@
+import { spyOnPrivate } from "../../../test-helpers/private-access";
 import { MemoryMonitor, resolveHeapThresholdsMB } from "../memory-monitor";
 import { cacheManager } from "../cache-manager";
 
@@ -86,7 +87,7 @@ describe("MemoryMonitor", () => {
     it("should call handleWarning when heapUsed >= warningThresholdMB", () => {
       mockMemoryUsage(410);
       const monitor = new MemoryMonitor(400, 480);
-      const spy = jest.spyOn(monitor as any, "handleWarning");
+      const spy = spyOnPrivate<MemoryMonitor["handleWarning"]>(monitor, "handleWarning");
       monitor.check();
       expect(spy).toHaveBeenCalled();
     });
@@ -94,7 +95,7 @@ describe("MemoryMonitor", () => {
     it("should call handleCritical when heapUsed >= criticalThresholdMB", () => {
       mockMemoryUsage(490);
       const monitor = new MemoryMonitor(400, 480);
-      const spy = jest.spyOn(monitor as any, "handleCritical");
+      const spy = spyOnPrivate<MemoryMonitor["handleCritical"]>(monitor, "handleCritical");
       monitor.check();
       expect(spy).toHaveBeenCalled();
     });
@@ -102,8 +103,8 @@ describe("MemoryMonitor", () => {
     it("should not call warnings when heapUsed is below thresholds (even with high RSS)", () => {
       mockMemoryUsage(100);
       const monitor = new MemoryMonitor(400, 480);
-      const warnSpy = jest.spyOn(monitor as any, "handleWarning");
-      const critSpy = jest.spyOn(monitor as any, "handleCritical");
+      const warnSpy = spyOnPrivate<MemoryMonitor["handleWarning"]>(monitor, "handleWarning");
+      const critSpy = spyOnPrivate<MemoryMonitor["handleCritical"]>(monitor, "handleCritical");
       monitor.check();
       expect(warnSpy).not.toHaveBeenCalled();
       expect(critSpy).not.toHaveBeenCalled();
@@ -125,7 +126,7 @@ describe("MemoryMonitor", () => {
     it("should not repeat warning within cooldown period", () => {
       mockMemoryUsage(450);
       const monitor = new MemoryMonitor(400, 480);
-      const gcSpy = jest.spyOn(monitor as any, "tryGC");
+      const gcSpy = spyOnPrivate<MemoryMonitor["tryGC"]>(monitor, "tryGC");
       monitor.check();
       monitor.check(); // second call within 60s cooldown
       expect(gcSpy).toHaveBeenCalledTimes(1);
@@ -134,7 +135,7 @@ describe("MemoryMonitor", () => {
     it("should warn again after cooldown expires", () => {
       mockMemoryUsage(450);
       const monitor = new MemoryMonitor(400, 480);
-      const gcSpy = jest.spyOn(monitor as any, "tryGC");
+      const gcSpy = spyOnPrivate<MemoryMonitor["tryGC"]>(monitor, "tryGC");
       monitor.check();
       jest.advanceTimersByTime(61000);
       monitor.check();
@@ -144,38 +145,38 @@ describe("MemoryMonitor", () => {
 
   describe("tryGC", () => {
     it("should call global.gc when available", () => {
-      const originalGc = (global as any).gc;
+      const originalGc = global.gc;
       const mockGc = jest.fn();
-      (global as any).gc = mockGc;
+      global.gc = mockGc;
       mockMemoryUsage(100);
 
       const monitor = new MemoryMonitor(400, 480);
       monitor["tryGC"]();
 
       expect(mockGc).toHaveBeenCalled();
-      (global as any).gc = originalGc;
+      global.gc = originalGc;
     });
 
     it("should not throw when global.gc is undefined", () => {
-      const originalGc = (global as any).gc;
-      delete (global as any).gc;
+      const originalGc = global.gc;
+      global.gc = undefined;
 
       const monitor = new MemoryMonitor(400, 480);
       expect(() => monitor["tryGC"]()).not.toThrow();
 
-      (global as any).gc = originalGc;
+      global.gc = originalGc;
     });
 
     it("should not throw when global.gc throws", () => {
-      const originalGc = (global as any).gc;
-      (global as any).gc = () => {
+      const originalGc = global.gc;
+      global.gc = () => {
         throw new Error("GC failed");
       };
 
       const monitor = new MemoryMonitor(400, 480);
       expect(() => monitor["tryGC"]()).not.toThrow();
 
-      (global as any).gc = originalGc;
+      global.gc = originalGc;
     });
   });
 
@@ -250,7 +251,7 @@ describe("MemoryMonitor", () => {
         criticalConfirmChecks: 2,
         criticalCooldownMs: 60000,
       });
-      const gcSpy = jest.spyOn(monitor as any, "tryGC");
+      const gcSpy = spyOnPrivate<MemoryMonitor["tryGC"]>(monitor, "tryGC");
 
       monitor.check();
       expect(gcSpy).not.toHaveBeenCalled();

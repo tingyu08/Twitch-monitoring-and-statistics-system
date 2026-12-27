@@ -466,7 +466,12 @@ async function writeChannelsAndStreamers(params: {
         // 只重設真的停用中的列，避免清掉剛被別的路徑
         // 啟用、正在開台的頻道直播快取（先讀後寫競態）。
         await tx.channel.updateMany({
-          where: { id: { in: Array.from(channelIdsToEnable) }, isMonitored: false },
+          where: {
+            id: { in: Array.from(channelIdsToEnable) },
+            isMonitored: false,
+            // 已匿名化的刪帳頻道不可重新啟用監控（假 ID 進 Helix 批次會整批失敗）
+            twitchChannelId: { not: { startsWith: "DELETED_CHANNEL_" } },
+          },
           data: {
             isMonitored: true,
             lastLiveCheckAt: null,

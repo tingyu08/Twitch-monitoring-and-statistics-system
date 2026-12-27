@@ -1,5 +1,7 @@
 import type { PartialWithUndefined } from "../../../utils/omit-undefined";
 import type { Request, Response, NextFunction } from "express";
+
+import { fake } from "../../../../test-helpers/private-access";
 import {
   requireAuth,
   requireAdmin,
@@ -170,18 +172,18 @@ describe("auth.middleware", () => {
 });
 
 describe("auth.middleware - factory pattern & tokenVersion", () => {
-  let mockReq: any;
-  let mockRes: any;
+  let mockReq: AuthRequest;
+  let mockRes: Response & { status: jest.Mock; json: jest.Mock };
   let mockNext: jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
     mockNext = jest.fn();
-    mockReq = { cookies: {} };
+    mockReq = fake<AuthRequest>({ cookies: {} });
     mockRes = {
       status: jest.fn().mockReturnThis(),
       json: jest.fn().mockReturnThis(),
-    };
+    } as Response & { status: jest.Mock; json: jest.Mock };
   });
 
   it("requireAuth() factory pattern should return a middleware function", () => {
@@ -221,18 +223,18 @@ describe("auth.middleware - factory pattern & tokenVersion", () => {
 });
 
 describe("auth.middleware - tokenVersion checks", () => {
-  let mockReq: any;
-  let mockRes: any;
+  let mockReq: AuthRequest;
+  let mockRes: Response & { status: jest.Mock; json: jest.Mock };
   let mockNext: jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
     mockNext = jest.fn();
-    mockReq = { cookies: { auth_token: "valid" } };
+    mockReq = fake<AuthRequest>({ cookies: { auth_token: "valid" } });
     mockRes = {
       status: jest.fn().mockReturnThis(),
       json: jest.fn().mockReturnThis(),
-    };
+    } as Response & { status: jest.Mock; json: jest.Mock };
   });
 
   it("should return 401 Token expired when currentVersion is null", async () => {
@@ -352,7 +354,7 @@ describe("auth.middleware - requireAdmin", () => {
     mockRes = {
       status: jest.fn().mockReturnThis(),
       json: jest.fn().mockReturnThis(),
-    };
+    } as Response & { status: jest.Mock; json: jest.Mock };
   });
 
   afterEach(() => {
@@ -433,7 +435,7 @@ describe("resolveLogoutUser", () => {
   beforeEach(() => {
     jsonMock = jest.fn();
     statusMock = jest.fn().mockReturnValue({ json: jsonMock });
-    mockReq = { cookies: {} };
+    mockReq = fake<AuthRequest>({ cookies: {} });
     mockRes = { status: statusMock, json: jsonMock };
     mockNext = jest.fn();
     jest.clearAllMocks();

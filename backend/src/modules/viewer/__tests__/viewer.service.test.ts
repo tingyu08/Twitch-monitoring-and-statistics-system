@@ -1597,7 +1597,7 @@ describe("viewer.service", () => {
       expect(result).toHaveLength(1);
       // 只允許 advisory lock，無寫入
       expect(
-        prisma.$executeRaw.mock.calls.every(([q]: any[]) =>
+        prisma.$executeRaw.mock.calls.every(([q]: [{ strings: readonly string[] }]) =>
           q.strings.join(" ").includes("pg_advisory_xact_lock")
         )
       ).toBe(true);
@@ -1830,7 +1830,9 @@ describe("viewer.service", () => {
       );
 
       const insertSql: string = prisma.$executeRaw.mock.calls
-        .find(([q]: any[]) => q.strings.join(" ").includes("INSERT INTO viewer_channel_summary"))[0]
+        .find(([q]: [{ strings: readonly string[] }]) =>
+          q.strings.join(" ").includes("INSERT INTO viewer_channel_summary")
+        )[0]
         .strings.join(" ");
       expect(insertSql).toContain("INSERT INTO viewer_channel_summary");
       expect(insertSql).not.toContain("::float8");
@@ -1960,7 +1962,9 @@ describe("viewer.service", () => {
       await refreshViewerChannelSummaryForViewer("viewer-upsert");
 
       const insertSql: string = prisma.$executeRaw.mock.calls
-        .find(([q]: any[]) => q.strings.join(" ").includes("INSERT INTO viewer_channel_summary"))[0]
+        .find(([q]: [{ strings: readonly string[] }]) =>
+          q.strings.join(" ").includes("INSERT INTO viewer_channel_summary")
+        )[0]
         .strings.join(" ");
       expect(insertSql).toContain("INSERT INTO viewer_channel_summary");
       expect(insertSql).toContain('ON CONFLICT ("viewerId", "channelId") DO UPDATE SET');

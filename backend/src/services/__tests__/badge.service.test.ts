@@ -1,4 +1,4 @@
-import { assignPrivate } from "../../../test-helpers/private-access";
+import { assignPrivate, fake } from "../../../test-helpers/private-access";
 import { BadgeService } from "../badge.service";
 
 describe("BadgeService", () => {
@@ -8,13 +8,13 @@ describe("BadgeService", () => {
     badgeService = new BadgeService();
   });
 
-  const mockStats = {
+  const mockStats = fake<Parameters<BadgeService["checkBadges"]>[0]>({
     totalWatchTimeMinutes: 0,
     totalMessages: 0,
     trackingDays: 0,
     longestStreakDays: 0,
     updatedAt: new Date("2025-01-01"),
-  } as any;
+  });
 
   it("should return empty badges for zero stats", () => {
     const badges = badgeService.checkBadges(mockStats);

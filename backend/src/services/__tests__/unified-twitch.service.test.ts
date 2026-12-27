@@ -36,6 +36,7 @@ import { autoJoinLiveChannelsJob } from "../../jobs/auto-join-live-channels.job"
 import { logger } from "../../utils/logger";
 import { twurpleChatService } from "../twitch-chat.service";
 import { twurpleHelixService } from "../twitch-helix.service";
+import { assignPrivate, fake } from "../../../test-helpers/private-access";
 import { UnifiedTwitchService } from "../unified-twitch.service";
 
 describe("UnifiedTwitchService", () => {
@@ -244,10 +245,9 @@ describe("UnifiedTwitchService", () => {
 
     it("forced cleanup trims oversized cache and handles empty-key edge branch", () => {
       const localService = new UnifiedTwitchService();
-      const anyService = localService as any;
-      const realCache = anyService.channelInfoByIdCache;
+      const realCache = localService["channelInfoByIdCache"];
 
-      anyService.channelInfoByIdCache = {
+      localService["channelInfoByIdCache"] = fake<typeof realCache>({
         size: 1,
         set: jest.fn(),
         get: jest.fn(),
@@ -257,46 +257,44 @@ describe("UnifiedTwitchService", () => {
         [Symbol.iterator]: function* () {
           yield* [];
         },
-      };
-      anyService.channelInfoByIdMaxEntries = 0;
+      });
+      assignPrivate(localService, "channelInfoByIdMaxEntries", 0);
 
-      anyService.cleanupChannelInfoCacheIfNeeded(true);
+      localService["cleanupChannelInfoCacheIfNeeded"](true);
 
-      expect(anyService.channelInfoByIdCache.delete).not.toHaveBeenCalled();
+      expect(localService["channelInfoByIdCache"].delete).not.toHaveBeenCalled();
 
-      anyService.channelInfoByIdCache = realCache;
+      localService["channelInfoByIdCache"] = realCache;
     });
 
     it("cleanup returns early when under limits and within interval", () => {
       const localService = new UnifiedTwitchService();
-      const anyService = localService as any;
 
-      anyService.channelInfoByIdCache.set("soon-expired", {
+      localService["channelInfoByIdCache"].set("soon-expired", {
         value: null,
         expiresAt: Date.now() - 1,
       });
-      anyService.lastChannelInfoCleanupAt = Date.now();
-      anyService.channelInfoByIdMaxEntries = 2000;
+      localService["lastChannelInfoCleanupAt"] = Date.now();
+      assignPrivate(localService, "channelInfoByIdMaxEntries", 2000);
 
-      anyService.cleanupChannelInfoCacheIfNeeded(false);
+      localService["cleanupChannelInfoCacheIfNeeded"](false);
 
-      expect(anyService.channelInfoByIdCache.has("soon-expired")).toBe(true);
+      expect(localService["channelInfoByIdCache"].has("soon-expired")).toBe(true);
     });
 
     it("forced cleanup removes expired entries and oldest overflow entry", () => {
       const localService = new UnifiedTwitchService();
-      const anyService = localService as any;
       const now = Date.now();
 
-      anyService.channelInfoByIdCache.set("expired-key", {
+      localService["channelInfoByIdCache"].set("expired-key", {
         value: null,
         expiresAt: now - 1,
       });
-      anyService.cleanupChannelInfoCacheIfNeeded(true);
-      expect(anyService.channelInfoByIdCache.has("expired-key")).toBe(false);
+      localService["cleanupChannelInfoCacheIfNeeded"](true);
+      expect(localService["channelInfoByIdCache"].has("expired-key")).toBe(false);
 
-      anyService.channelInfoByIdMaxEntries = 0;
-      anyService.channelInfoByIdCache.set("oldest-key", {
+      assignPrivate(localService, "channelInfoByIdMaxEntries", 0);
+      localService["channelInfoByIdCache"].set("oldest-key", {
         value: {
           id: "oldest-key",
           login: "oldest",
@@ -308,8 +306,8 @@ describe("UnifiedTwitchService", () => {
         expiresAt: now + 30_000,
       });
 
-      anyService.cleanupChannelInfoCacheIfNeeded(true);
-      expect(anyService.channelInfoByIdCache.has("oldest-key")).toBe(false);
+      localService["cleanupChannelInfoCacheIfNeeded"](true);
+      expect(localService["channelInfoByIdCache"].has("oldest-key")).toBe(false);
     });
   });
 });

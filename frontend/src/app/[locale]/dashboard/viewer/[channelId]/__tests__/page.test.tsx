@@ -154,8 +154,36 @@ function dayButton(container: HTMLElement, date: Date): HTMLButtonElement {
   return button;
 }
 
-function makeDetail(totalWatchHours: number, patch?: (detail: any) => void) {
-  const detail: any = {
+interface MockChannelDetail {
+  channelStats: {
+    channel: { id: string; name: string; displayName: string; avatarUrl: string; isLive: boolean };
+    dailyStats: Array<{
+      date: string;
+      watchHours: number;
+      messageCount: number;
+      emoteCount: number;
+    }>;
+    summary: {
+      totalWatchHours: number;
+      sessionCount: number;
+      totalMessages: number;
+      totalEmotes: number;
+      averageWatchMinutesPerDay: number;
+      firstWatchDate: string | null;
+      lastWatchDate: string | null;
+    };
+  };
+  messageStats: {
+    summary: Record<string, unknown>;
+    dailyBreakdown: Array<{ date: string }>;
+    interactionBreakdown: unknown[];
+  } | null;
+  gameStats: Array<{ gameName: string }> | null;
+  viewerTrends: Array<{ date: string; sessionId: string; title: string }> | null;
+}
+
+function makeDetail(totalWatchHours: number, patch?: (detail: MockChannelDetail) => void) {
+  const detail: MockChannelDetail = {
     channelStats: {
       channel: {
         id: "ch1",

@@ -1,3 +1,7 @@
+import type { Response, NextFunction } from "express";
+
+import { fake } from "../../../../test-helpers/private-access";
+import type { AuthRequest } from "../../auth/auth.middleware";
 /**
  * viewer-privacy.controller.ts 完整測試
  * 覆蓋所有方法的 happy path、error path、auth failure 分支
@@ -50,7 +54,7 @@ jest.mock("../../../utils/data-export-queue", () => ({
 }));
 
 jest.mock("../../../db/prisma", () => {
-  const prisma: any = {
+  const prisma: Record<string, unknown> = {
     viewer: {
       findUnique: jest.fn(),
       update: jest.fn(),
@@ -92,7 +96,9 @@ jest.mock("../../../db/prisma", () => {
     // tx 外分批預刪訊息 + 每配對碰最新 daily 列
     $executeRaw: jest.fn().mockResolvedValue(0),
   };
-  prisma.$transaction = jest.fn(async (cb: any) => cb(prisma));
+  prisma.$transaction = jest.fn(async (cb: (tx: Record<string, unknown>) => Promise<unknown>) =>
+    cb(prisma)
+  );
   return { prisma };
 });
 
@@ -145,16 +151,18 @@ jest.mock("../viewer-lifetime-stats.controller", () => ({
   },
 }));
 jest.mock("../../auth/auth.middleware", () => ({
-  requireAuth: () => (req: any, _res: any, next: any) => {
-    req.user = { twitchUserId: "test-twitch-id", role: "viewer" };
+  requireAuth: () => (req: AuthRequest, _res: Response, next: NextFunction) => {
+    req.user = { twitchUserId: "test-twitch-id", role: "viewer" } as NonNullable<
+      AuthRequest["user"]
+    >;
     next();
   },
 }));
 jest.mock("../../../middlewares/validate.middleware", () => ({
-  validateRequest: () => (_req: any, _res: any, next: any) => next(),
+  validateRequest: () => (_req: AuthRequest, _res: Response, next: NextFunction) => next(),
 }));
 jest.mock("../../../middlewares/cache-control.middleware", () => ({
-  noCache: (_req: any, _res: any, next: any) => next(),
+  noCache: (_req: AuthRequest, _res: Response, next: NextFunction) => next(),
 }));
 jest.mock("../../../services/chat-listener-manager", () => ({
   chatListenerManager: { requestListen: jest.fn().mockResolvedValue(true) },
@@ -221,15 +229,17 @@ describe("ViewerPrivacyController – getViewerFromRequest null path (line 28)",
     testApp.use(cookieParser());
 
     // Create a middleware that sets req.user WITHOUT twitchUserId
-    testApp.use((req: any, _res: any, next: any) => {
-      req.user = { role: "viewer" }; // no twitchUserId
+    testApp.use((req: AuthRequest, _res: Response, next: NextFunction) => {
+      req.user = { role: "viewer" } as NonNullable<AuthRequest["user"]>; // no twitchUserId
       next();
     });
 
     // Mount only the privacy routes directly
     const { ViewerPrivacyController } = await import("../viewer-privacy.controller");
     const privacyCtrl = new ViewerPrivacyController();
-    testApp.get("/test-consent", (req: any, res: any) => privacyCtrl.getConsentSettings(req, res));
+    testApp.get("/test-consent", (req: AuthRequest, res: Response) =>
+      privacyCtrl.getConsentSettings(req, res)
+    );
 
     const res = await request(testApp).get("/test-consent");
     expect(res.status).toBe(401);
@@ -255,14 +265,8 @@ describe("ViewerPrivacyController – clearChannelMessages missing channelId (li
     const { ViewerPrivacyController } = await import("../viewer-privacy.controller");
     const ctrl = new ViewerPrivacyController();
 
-    const req = {
-      user: { twitchUserId: "test-twitch-id" },
-      params: {},
-    } as any;
-    const res = {
-      status: jest.fn().mockReturnThis(),
-      json: jest.fn(),
-    } as any;
+    const req = fake<AuthRequest>({ user: { twitchUserId: "test-twitch-id" }, params: {} });
+    const res = fake<Response>({ status: jest.fn().mockReturnThis(), json: jest.fn() });
 
     await ctrl.clearChannelMessages(req, res);
     expect(res.status).toHaveBeenCalledWith(400);
@@ -279,14 +283,8 @@ describe("ViewerPrivacyController – getExportStatus missing jobId (lines 258-2
     const { ViewerPrivacyController } = await import("../viewer-privacy.controller");
     const ctrl = new ViewerPrivacyController();
 
-    const req = {
-      user: { twitchUserId: "test-twitch-id" },
-      params: {},
-    } as any;
-    const res = {
-      status: jest.fn().mockReturnThis(),
-      json: jest.fn(),
-    } as any;
+    const req = fake<AuthRequest>({ user: { twitchUserId: "test-twitch-id" }, params: {} });
+    const res = fake<Response>({ status: jest.fn().mockReturnThis(), json: jest.fn() });
 
     await ctrl.getExportStatus(req, res);
     expect(res.status).toHaveBeenCalledWith(400);
@@ -303,14 +301,8 @@ describe("ViewerPrivacyController – downloadExport missing jobId (lines 307-30
     const { ViewerPrivacyController } = await import("../viewer-privacy.controller");
     const ctrl = new ViewerPrivacyController();
 
-    const req = {
-      user: { twitchUserId: "test-twitch-id" },
-      params: {},
-    } as any;
-    const res = {
-      status: jest.fn().mockReturnThis(),
-      json: jest.fn(),
-    } as any;
+    const req = fake<AuthRequest>({ user: { twitchUserId: "test-twitch-id" }, params: {} });
+    const res = fake<Response>({ status: jest.fn().mockReturnThis(), json: jest.fn() });
 
     await ctrl.downloadExport(req, res);
     expect(res.status).toHaveBeenCalledWith(400);

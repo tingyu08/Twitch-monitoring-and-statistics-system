@@ -416,8 +416,9 @@ describe("syncVideosJob", () => {
     const systemSetting = () => prisma["systemSetting"];
 
     it("resumes streamer phase from saved cursor and clears it on completion", async () => {
-      (systemSetting().findUnique as jest.Mock).mockImplementation(async ({ where }: any) =>
-        where.key === "sync_videos_streamer_cursor" ? { value: "s50" } : null
+      (systemSetting().findUnique as jest.Mock).mockImplementation(
+        async ({ where }: { where: { key: string } }) =>
+          where.key === "sync_videos_streamer_cursor" ? { value: "s50" } : null
       );
       (prisma.streamer.findMany as jest.Mock).mockResolvedValueOnce([makeStreamer("s51")]);
 
@@ -436,8 +437,9 @@ describe("syncVideosJob", () => {
     });
 
     it("wraps to the beginning in the same run when resume cursor is past the end", async () => {
-      (systemSetting().findUnique as jest.Mock).mockImplementation(async ({ where }: any) =>
-        where.key === "sync_videos_streamer_cursor" ? { value: "zzz" } : null
+      (systemSetting().findUnique as jest.Mock).mockImplementation(
+        async ({ where }: { where: { key: string } }) =>
+          where.key === "sync_videos_streamer_cursor" ? { value: "zzz" } : null
       );
       (prisma.streamer.findMany as jest.Mock)
         .mockResolvedValueOnce([])

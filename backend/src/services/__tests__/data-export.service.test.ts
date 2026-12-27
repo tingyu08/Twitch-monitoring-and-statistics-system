@@ -1,3 +1,5 @@
+import type { ExportJob } from "@prisma/client";
+
 import { fake, spyOnPrivate } from "../../../test-helpers/private-access";
 jest.mock("../../db/prisma", () => ({
   prisma: {
@@ -189,12 +191,12 @@ describe("DataExportService", () => {
     });
 
     it("returns existing active job instead of creating a new one", async () => {
-      const existingJob = {
+      const existingJob = fake<ExportJob>({
         id: "job-existing",
         viewerId: "viewer-1",
         status: "completed",
         downloadPath: "/tmp/exports/existing.zip",
-      } as any;
+      });
 
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
       jest.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
@@ -216,13 +218,17 @@ describe("DataExportService", () => {
     });
 
     it("expires completed job with missing file and creates a new one", async () => {
-      const existingJob = {
+      const existingJob = fake<ExportJob>({
         id: "job-missing-file",
         viewerId: "viewer-1",
         status: "completed",
         downloadPath: "/tmp/exports/gone.zip",
-      } as any;
-      const createdJob = { id: "job-new", viewerId: "viewer-1", status: "processing" } as any;
+      });
+      const createdJob = fake<ExportJob>({
+        id: "job-new",
+        viewerId: "viewer-1",
+        status: "processing",
+      });
       jest.spyOn(fs.promises, "access").mockRejectedValue(new Error("missing"));
       jest.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
       (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({ id: "viewer-1" });
@@ -239,11 +245,11 @@ describe("DataExportService", () => {
     });
 
     it("creates a new processing job when no reusable job exists", async () => {
-      const createdJob = {
+      const createdJob = fake<ExportJob>({
         id: "job-new",
         viewerId: "viewer-1",
         status: "processing",
-      } as any;
+      });
 
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
       jest.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
@@ -274,11 +280,11 @@ describe("DataExportService", () => {
       // 次要項目：重啟後卡住的匯出（memory-adapter 模式下舊 job
       // 列還留在 processing、沒有 worker 會再碰它）。建立前先把逾時的
       // processing job 標成 failed，讓出位置。
-      const createdJob = {
+      const createdJob = fake<ExportJob>({
         id: "job-new",
         viewerId: "viewer-1",
         status: "processing",
-      } as any;
+      });
 
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
       jest.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
@@ -347,9 +353,10 @@ describe("DataExportService", () => {
         .mockResolvedValueOnce({ id: "job-1", status: "completed" })
         .mockResolvedValueOnce({ id: "job-2", status: "expired" })
         .mockResolvedValueOnce({ id: "job-3", status: "failed" });
-      const generateSpy = jest
-        .spyOn(service as any, "generateExport")
-        .mockResolvedValue("/tmp/should-not-exist.zip");
+      const generateSpy = spyOnPrivate<DataExportService["generateExport"]>(
+        service,
+        "generateExport"
+      ).mockResolvedValue("/tmp/should-not-exist.zip");
 
       await service.processExportJob("job-1");
       await service.processExportJob("job-2");
@@ -363,17 +370,18 @@ describe("DataExportService", () => {
     });
 
     it("marks job completed and writes audit log on successful export", async () => {
-      const job = {
+      const job = fake<ExportJob>({
         id: "job-1",
         viewerId: "viewer-1",
         status: "processing",
         expiresAt: new Date("2026-02-26T00:00:00.000Z"),
-      } as any;
+      });
 
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValueOnce(job);
-      jest
-        .spyOn(service as any, "generateExport")
-        .mockResolvedValueOnce("./exports/viewer-data-export-viewer-1.zip");
+      spyOnPrivate<DataExportService["generateExport"]>(
+        service,
+        "generateExport"
+      ).mockResolvedValueOnce("./exports/viewer-data-export-viewer-1.zip");
 
       await service.processExportJob("job-1");
 
@@ -395,24 +403,27 @@ describe("DataExportService", () => {
           action: "data_exported",
           details: JSON.stringify({
             jobId: "job-1",
-            expiresAt: job.expiresAt.toISOString(),
+            expiresAt: job.expiresAt!.toISOString(),
           }),
         },
       });
     });
 
     it("marks job failed and rethrows errors from export generation", async () => {
-      const job = {
+      const job = fake<ExportJob>({
         id: "job-1",
         viewerId: "viewer-1",
         status: "processing",
         expiresAt: new Date("2026-02-26T00:00:00.000Z"),
-      } as any;
+      });
 
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
 
       const standardError = new Error("zip failed");
-      jest.spyOn(service as any, "generateExport").mockRejectedValueOnce(standardError);
+      spyOnPrivate<DataExportService["generateExport"]>(
+        service,
+        "generateExport"
+      ).mockRejectedValueOnce(standardError);
 
       await expect(service.processExportJob("job-1")).rejects.toThrow("zip failed");
 
@@ -431,15 +442,18 @@ describe("DataExportService", () => {
     });
 
     it("stores the fixed user message for non-Error throw values", async () => {
-      const job = {
+      const job = fake<ExportJob>({
         id: "job-1",
         viewerId: "viewer-1",
         status: "processing",
         expiresAt: new Date("2026-02-26T00:00:00.000Z"),
-      } as any;
+      });
 
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
-      jest.spyOn(service as any, "generateExport").mockRejectedValueOnce("boom");
+      spyOnPrivate<DataExportService["generateExport"]>(
+        service,
+        "generateExport"
+      ).mockRejectedValueOnce("boom");
 
       await expect(service.processExportJob("job-1")).rejects.toBe("boom");
 
@@ -456,17 +470,18 @@ describe("DataExportService", () => {
 
     // 佇列會重試，非最後一次嘗試不可標 failed。
     it("keeps the job processing on a non-final attempt and only records the retry message", async () => {
-      const job = {
+      const job = fake<ExportJob>({
         id: "job-1",
         viewerId: "viewer-1",
         status: "processing",
         expiresAt: new Date("2026-02-26T00:00:00.000Z"),
-      } as any;
+      });
 
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
-      jest
-        .spyOn(service as any, "generateExport")
-        .mockRejectedValueOnce(new Error("ENOSPC: /srv/exports/secret-path"));
+      spyOnPrivate<DataExportService["generateExport"]>(
+        service,
+        "generateExport"
+      ).mockRejectedValueOnce(new Error("ENOSPC: /srv/exports/secret-path"));
 
       await expect(service.processExportJob("job-1", { isFinalAttempt: false })).rejects.toThrow(
         "ENOSPC"
@@ -485,16 +500,19 @@ describe("DataExportService", () => {
     });
 
     it("never persists the raw error message and logs it instead", async () => {
-      const job = {
+      const job = fake<ExportJob>({
         id: "job-1",
         viewerId: "viewer-1",
         status: "processing",
         expiresAt: new Date("2026-02-26T00:00:00.000Z"),
-      } as any;
+      });
       const rawError = new Error("connect ECONNREFUSED db.internal:5432");
 
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
-      jest.spyOn(service as any, "generateExport").mockRejectedValueOnce(rawError);
+      spyOnPrivate<DataExportService["generateExport"]>(
+        service,
+        "generateExport"
+      ).mockRejectedValueOnce(rawError);
 
       await expect(service.processExportJob("job-1", { isFinalAttempt: true })).rejects.toBe(
         rawError
@@ -516,19 +534,22 @@ describe("DataExportService", () => {
     });
 
     it("unlinks the generated ZIP and marks failed when completing the job fails with a non-P2025 error", async () => {
-      const job = {
+      const job = fake<ExportJob>({
         id: "job-1",
         viewerId: "viewer-1",
         status: "processing",
         expiresAt: new Date("2026-02-26T00:00:00.000Z"),
-      } as any;
+      });
       const zipPath = "./exports/viewer-data-export-viewer-1.zip";
 
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
-      jest.spyOn(service as any, "generateExport").mockResolvedValueOnce(zipPath);
+      spyOnPrivate<DataExportService["generateExport"]>(
+        service,
+        "generateExport"
+      ).mockResolvedValueOnce(zipPath);
       // unlinkBestEffort only unlinks when the file exists (pathExists -> fs.promises.access).
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
-      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
+      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined);
       // 缺口 (b)：完成更新失敗（非 P2025，例如 DB 斷線）時，
       // downloadPath 沒寫進 row，ZIP 會變孤兒；catch 必須先清檔再標 failed。
       (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("db down"));
@@ -548,19 +569,22 @@ describe("DataExportService", () => {
     });
 
     it("rethrows the original error when marking failed also fails", async () => {
-      const job = {
+      const job = fake<ExportJob>({
         id: "job-1",
         viewerId: "viewer-1",
         status: "processing",
         expiresAt: new Date("2026-02-26T00:00:00.000Z"),
-      } as any;
+      });
       const zipPath = "./exports/viewer-data-export-viewer-1.zip";
 
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
-      jest.spyOn(service as any, "generateExport").mockResolvedValueOnce(zipPath);
+      spyOnPrivate<DataExportService["generateExport"]>(
+        service,
+        "generateExport"
+      ).mockResolvedValueOnce(zipPath);
       // unlinkBestEffort only unlinks when the file exists (pathExists -> fs.promises.access).
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
-      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
+      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined);
       (prisma.$transaction as jest.Mock).mockRejectedValueOnce(new Error("db down"));
       // 第一次呼叫是組 batch transaction array 時的 update（mock 回 resolve，
       // 否則 array 裡會出現一個沒人處理的 rejected promise）；第二次才是
@@ -580,19 +604,22 @@ describe("DataExportService", () => {
     });
 
     it("unlinks the generated ZIP and returns when the job row was deleted mid-generation (P2025)", async () => {
-      const job = {
+      const job = fake<ExportJob>({
         id: "job-1",
         viewerId: "viewer-1",
         status: "processing",
         expiresAt: new Date("2026-02-26T00:00:00.000Z"),
-      } as any;
+      });
       const zipPath = "./exports/viewer-data-export-viewer-1.zip";
 
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValue(job);
-      jest.spyOn(service as any, "generateExport").mockResolvedValueOnce(zipPath);
+      spyOnPrivate<DataExportService["generateExport"]>(
+        service,
+        "generateExport"
+      ).mockResolvedValueOnce(zipPath);
       // unlinkBestEffort only unlinks when the file exists (pathExists -> fs.promises.access).
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
-      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
+      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined);
       const p2025 = Object.assign(new Error("Record to update not found."), { code: "P2025" });
       // 完成更新與 audit log 在同一個 batch transaction 裡，
       // P2025 現在是從 $transaction 丟出來；組 array 時 update 與 audit create
@@ -615,7 +642,7 @@ describe("DataExportService", () => {
     it("returns 0 when there are no expired completed exports", async () => {
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
       jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined);
-      jest.spyOn(fs.promises, "readdir").mockResolvedValue([] as any);
+      (jest.spyOn(fs.promises, "readdir") as jest.Mock).mockResolvedValue([]);
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([]);
 
       const result = await service.cleanupExpiredExports();
@@ -626,15 +653,15 @@ describe("DataExportService", () => {
     });
 
     it("cleans existing files, handles missing/delete failures, and expires all jobs", async () => {
-      const expiredJobs = [
+      const expiredJobs = fake<ExportJob[]>([
         { id: "job-a", downloadPath: "/tmp/a.zip" },
         { id: "job-b", downloadPath: "/tmp/b.zip" },
         { id: "job-c", downloadPath: "/tmp/c.zip" },
-      ] as any;
+      ]);
 
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce(expiredJobs);
       (prisma.exportJob.updateMany as jest.Mock).mockResolvedValueOnce({ count: 3 });
-      jest.spyOn(fs.promises, "readdir").mockResolvedValue([] as any);
+      (jest.spyOn(fs.promises, "readdir") as jest.Mock).mockResolvedValue([]);
 
       // 直接 unlink，ENOENT 算不存在、EACCES 計 failed
       const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockImplementation(async (targetPath) => {
@@ -669,15 +696,15 @@ describe("DataExportService", () => {
     it("cleans expired exports regardless of status", async () => {
       // cleanup 不再只看 completed——歷史上 failed 卻仍有
       // downloadPath 的 row 也要能被清掉。
-      const expiredJobs = [
+      const expiredJobs = fake<ExportJob[]>([
         { id: "job-failed", status: "failed", downloadPath: "/tmp/f.zip" },
-      ] as any;
+      ]);
 
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce(expiredJobs);
       (prisma.exportJob.updateMany as jest.Mock).mockResolvedValueOnce({ count: 1 });
-      jest.spyOn(fs.promises, "readdir").mockResolvedValue([] as any);
+      (jest.spyOn(fs.promises, "readdir") as jest.Mock).mockResolvedValue([]);
       jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
-      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
+      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined);
 
       const result = await service.cleanupExpiredExports();
 
@@ -697,14 +724,12 @@ describe("DataExportService", () => {
       //（例如 process 在 processing 期間被 kill）也要被清掉；只清超過
       //「有效期 + 1 小時」的，不碰新檔案與非匯出檔。
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([]);
-      jest
-        .spyOn(fs.promises, "readdir")
-        .mockResolvedValue([
-          "viewer-data-export-abcd1234-2026-01-01T00-00-00-000Z.zip",
-          "viewer-data-export-abcd1234-2026-12-11T04-00-00-000Z.zip",
-          "random.txt",
-          "viewer-data-export-abcd1234-2026-01-01T00-00-00-000Z",
-        ] as any);
+      (jest.spyOn(fs.promises, "readdir") as jest.Mock).mockResolvedValue([
+        "viewer-data-export-abcd1234-2026-01-01T00-00-00-000Z.zip",
+        "viewer-data-export-abcd1234-2026-12-11T04-00-00-000Z.zip",
+        "random.txt",
+        "viewer-data-export-abcd1234-2026-01-01T00-00-00-000Z",
+      ]);
       const nowMs = Date.now();
       jest.spyOn(fs.promises, "stat").mockImplementation(async (targetPath) => {
         const fileName = String(targetPath).split("/").pop() ?? "";
@@ -713,9 +738,9 @@ describe("DataExportService", () => {
           : nowMs - 60 * 60 * 1000;
         // 無 .zip 的同名項目視為暫存目錄；這裡回報非目錄，
         // 只驗證 ZIP 掃描本身（暫存目錄掃描另有測試）。
-        return { mtimeMs, isDirectory: () => false } as any;
+        return fake<fs.Stats>({ mtimeMs, isDirectory: () => false });
       });
-      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
+      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined);
 
       const result = await service.cleanupExpiredExports();
 
@@ -731,21 +756,19 @@ describe("DataExportService", () => {
       // 匯出中途被 kill 留下含個資明文的暫存目錄，mtime 超過
       // STALE_PROCESSING_JOB_TTL_MS（2h）就遞迴刪除；ZIP 與非匯出項目不碰。
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce([]);
-      jest
-        .spyOn(fs.promises, "readdir")
-        .mockResolvedValue([
-          "viewer-data-export-abcd1234-job-old-2026-12-11T00-00-00-000Z",
-          "viewer-data-export-abcd1234-job-new-2026-12-11T05-00-00-000Z",
-          "viewer-data-export-abcd1234-2026-12-11T05-00-00-000Z.zip",
-          "other-dir",
-        ] as any);
+      (jest.spyOn(fs.promises, "readdir") as jest.Mock).mockResolvedValue([
+        "viewer-data-export-abcd1234-job-old-2026-12-11T00-00-00-000Z",
+        "viewer-data-export-abcd1234-job-new-2026-12-11T05-00-00-000Z",
+        "viewer-data-export-abcd1234-2026-12-11T05-00-00-000Z.zip",
+        "other-dir",
+      ]);
       const nowMs = Date.now();
       jest.spyOn(fs.promises, "stat").mockImplementation(async (targetPath) => {
         const name = String(targetPath);
         const mtimeMs = name.includes("job-old") ? nowMs - 3 * 60 * 60 * 1000 : nowMs - 60 * 1000;
-        return { mtimeMs, isDirectory: () => !name.endsWith(".zip") } as any;
+        return fake<fs.Stats>({ mtimeMs, isDirectory: () => !name.endsWith(".zip") });
       });
-      jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
+      jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined);
       const rmSpy = jest.spyOn(fs.promises, "rm").mockResolvedValue(undefined);
 
       const result = await service.cleanupExpiredExports();
@@ -769,16 +792,14 @@ describe("DataExportService", () => {
     it("removeExportTempDirsForJobs only removes directories of the given job ids", async () => {
       // 帳號刪除時依 jobId 精確刪掉暫存目錄，不誤刪他人（viewerId
       // 前 8 碼相同）的目錄，也不碰 ZIP。
-      jest
-        .spyOn(fs.promises, "readdir")
-        .mockResolvedValue([
-          "viewer-data-export-abcd1234-job-1-2026-12-11T05-00-00-000Z",
-          "viewer-data-export-abcd1234-job-2-2026-12-11T05-00-00-000Z",
-          "viewer-data-export-abcd1234-job-1-2026-12-11T05-00-00-000Z.zip",
-        ] as any);
+      (jest.spyOn(fs.promises, "readdir") as jest.Mock).mockResolvedValue([
+        "viewer-data-export-abcd1234-job-1-2026-12-11T05-00-00-000Z",
+        "viewer-data-export-abcd1234-job-2-2026-12-11T05-00-00-000Z",
+        "viewer-data-export-abcd1234-job-1-2026-12-11T05-00-00-000Z.zip",
+      ]);
       jest
         .spyOn(fs.promises, "stat")
-        .mockResolvedValue({ mtimeMs: Date.now(), isDirectory: () => true } as any);
+        .mockResolvedValue(fake<fs.Stats>({ mtimeMs: Date.now(), isDirectory: () => true }));
       const rmSpy = jest.spyOn(fs.promises, "rm").mockResolvedValue(undefined);
 
       const removed = await service.removeExportTempDirsForJobs(["job-1"]);
@@ -1050,46 +1071,70 @@ describe("DataExportService", () => {
         privacyConsent: null,
       });
 
-      const jsonSpy = jest.spyOn(service as any, "generateJsonFiles").mockResolvedValue(undefined);
-      const auditSpy = jest
-        .spyOn(service as any, "generateAuditLogJson")
-        .mockResolvedValue(undefined);
-      const lifetimeSpy = jest
-        .spyOn(service as any, "generateLifetimeStatsJson")
-        .mockResolvedValue(undefined);
-      const followsSpy = jest
-        .spyOn(service as any, "generateFollowsJson")
-        .mockResolvedValue(undefined);
-      jest.spyOn(service as any, "generateCheerEventsJson").mockResolvedValue(undefined);
-      const dailySpy = jest
-        .spyOn(service as any, "generateDailyStatsFiles")
-        .mockResolvedValue(undefined);
-      const messageSpy = jest
-        .spyOn(service as any, "generateMessageAggFiles")
-        .mockResolvedValue(undefined);
-      const layoutsSpy = jest
-        .spyOn(service as any, "generateDashboardLayoutsJson")
-        .mockResolvedValue(undefined);
-      const summariesSpy = jest
-        .spyOn(service as any, "generateChannelSummariesJson")
-        .mockResolvedValue(undefined);
-      const accountSpy = jest
-        .spyOn(service as any, "generateAccountRecordsJson")
-        .mockResolvedValue(undefined);
-      const streamerSpy = jest
-        .spyOn(service as any, "generateStreamerJson")
-        .mockResolvedValue(undefined);
-      const sessionsSpy = jest
-        .spyOn(service as any, "generateStreamSessionsJson")
-        .mockResolvedValue(undefined);
-      const eventsSpy = jest
-        .spyOn(service as any, "generateMessageEventsJson")
-        .mockResolvedValue(undefined);
-      const heartbeatsSpy = jest
-        .spyOn(service as any, "generateExtensionHeartbeatsJson")
-        .mockResolvedValue(undefined);
-      const readmeSpy = jest.spyOn(service as any, "generateReadme").mockResolvedValue(undefined);
-      const zipSpy = jest.spyOn(service as any, "createZipArchive").mockResolvedValue(undefined);
+      const jsonSpy = spyOnPrivate<DataExportService["generateJsonFiles"]>(
+        service,
+        "generateJsonFiles"
+      ).mockResolvedValue(undefined);
+      const auditSpy = spyOnPrivate<DataExportService["generateAuditLogJson"]>(
+        service,
+        "generateAuditLogJson"
+      ).mockResolvedValue(undefined);
+      const lifetimeSpy = spyOnPrivate<DataExportService["generateLifetimeStatsJson"]>(
+        service,
+        "generateLifetimeStatsJson"
+      ).mockResolvedValue(undefined);
+      const followsSpy = spyOnPrivate<DataExportService["generateFollowsJson"]>(
+        service,
+        "generateFollowsJson"
+      ).mockResolvedValue(undefined);
+      spyOnPrivate<DataExportService["generateCheerEventsJson"]>(
+        service,
+        "generateCheerEventsJson"
+      ).mockResolvedValue(undefined);
+      const dailySpy = spyOnPrivate<DataExportService["generateDailyStatsFiles"]>(
+        service,
+        "generateDailyStatsFiles"
+      ).mockResolvedValue(undefined);
+      const messageSpy = spyOnPrivate<DataExportService["generateMessageAggFiles"]>(
+        service,
+        "generateMessageAggFiles"
+      ).mockResolvedValue(undefined);
+      const layoutsSpy = spyOnPrivate<DataExportService["generateDashboardLayoutsJson"]>(
+        service,
+        "generateDashboardLayoutsJson"
+      ).mockResolvedValue(undefined);
+      const summariesSpy = spyOnPrivate<DataExportService["generateChannelSummariesJson"]>(
+        service,
+        "generateChannelSummariesJson"
+      ).mockResolvedValue(undefined);
+      const accountSpy = spyOnPrivate<DataExportService["generateAccountRecordsJson"]>(
+        service,
+        "generateAccountRecordsJson"
+      ).mockResolvedValue(undefined);
+      const streamerSpy = spyOnPrivate<DataExportService["generateStreamerJson"]>(
+        service,
+        "generateStreamerJson"
+      ).mockResolvedValue(undefined);
+      const sessionsSpy = spyOnPrivate<DataExportService["generateStreamSessionsJson"]>(
+        service,
+        "generateStreamSessionsJson"
+      ).mockResolvedValue(undefined);
+      const eventsSpy = spyOnPrivate<DataExportService["generateMessageEventsJson"]>(
+        service,
+        "generateMessageEventsJson"
+      ).mockResolvedValue(undefined);
+      const heartbeatsSpy = spyOnPrivate<DataExportService["generateExtensionHeartbeatsJson"]>(
+        service,
+        "generateExtensionHeartbeatsJson"
+      ).mockResolvedValue(undefined);
+      const readmeSpy = spyOnPrivate<DataExportService["generateReadme"]>(
+        service,
+        "generateReadme"
+      ).mockResolvedValue(undefined);
+      const zipSpy = spyOnPrivate<DataExportService["createZipArchive"]>(
+        service,
+        "createZipArchive"
+      ).mockResolvedValue(undefined);
 
       const zipPath = await service["generateExport"]("viewer-12345678", "job-1");
 
@@ -1120,7 +1165,7 @@ describe("DataExportService", () => {
       jest.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
       const rmSpy = jest.spyOn(fs.promises, "rm").mockResolvedValue(undefined);
       const accessSpy = jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
-      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined as any);
+      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined);
 
       (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce(null);
 
@@ -1203,7 +1248,7 @@ describe("DataExportService", () => {
 
   describe("query helpers", () => {
     it("returns export job by id", async () => {
-      const job = { id: "job-1" } as any;
+      const job = fake<ExportJob>({ id: "job-1" });
       (prisma.exportJob.findUnique as jest.Mock).mockResolvedValueOnce(job);
 
       const result = await service.getExportJob("job-1");
@@ -1296,7 +1341,7 @@ describe("DataExportService", () => {
     });
 
     it("returns recent export jobs with fixed ordering and limit", async () => {
-      const jobs = [{ id: "job-2" }, { id: "job-1" }] as any;
+      const jobs = fake<ExportJob[]>([{ id: "job-2" }, { id: "job-1" }]);
       (prisma.exportJob.findMany as jest.Mock).mockResolvedValueOnce(jobs);
 
       const result = await service.getRecentExportJobs("viewer-1");

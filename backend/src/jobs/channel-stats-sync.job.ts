@@ -266,8 +266,10 @@ export class ChannelStatsSyncJob {
         `頻道名稱已更新：${channel.channelName} -> ${channelInfo.login}`
       );
       await runWithWriteGuard(WriteGuardKeys.CHANNEL_STATS_RENAME, () =>
-        prisma.channel.update({
-          where: { id: channel.id },
+        prisma.channel.updateMany({
+          // 匿名化或停監控後不可把舊名寫回：只改仍監控中、
+          // 且 twitchChannelId 未被匿名化改寫的列
+          where: { id: channel.id, isMonitored: true, twitchChannelId: channel.twitchChannelId },
           data: { channelName: channelInfo.login },
         })
       );

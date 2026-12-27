@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import request from "supertest";
 import { z } from "zod";
 
+import { fake, mockRes } from "../../../test-helpers/private-access";
 import { logger } from "../../utils/logger";
 import { validateRequest } from "../validate.middleware";
 
@@ -10,16 +11,11 @@ jest.mock("../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
 
-const makeRes = () => {
-  const res: any = {};
-  res.status = jest.fn().mockReturnValue(res);
-  res.json = jest.fn().mockReturnValue(res);
-  return res;
-};
+const makeRes = () => mockRes();
 
 describe("validateRequest", () => {
   it("should call next() when no schema provided", async () => {
-    const req: any = { body: {}, query: {}, params: {} };
+    const req = fake<Request>({ body: {}, query: {}, params: {} });
     const res = makeRes();
     const next = jest.fn();
     await validateRequest({})(req, res, next);
@@ -28,7 +24,7 @@ describe("validateRequest", () => {
 
   it("should validate body and call next on success", async () => {
     const schema = { body: z.object({ name: z.string() }) };
-    const req: any = { body: { name: "Alice" }, query: {}, params: {} };
+    const req = fake<Request>({ body: { name: "Alice" }, query: {}, params: {} });
     const res = makeRes();
     const next = jest.fn();
     await validateRequest(schema)(req, res, next);
@@ -38,7 +34,7 @@ describe("validateRequest", () => {
 
   it("should return 400 on body ZodError", async () => {
     const schema = { body: z.object({ age: z.number() }) };
-    const req: any = { body: { age: "not-a-number" }, query: {}, params: {} };
+    const req = fake<Request>({ body: { age: "not-a-number" }, query: {}, params: {} });
     const res = makeRes();
     const next = jest.fn();
     await validateRequest(schema)(req, res, next);
@@ -55,7 +51,7 @@ describe("validateRequest", () => {
 
   it("should validate query and call next on success", async () => {
     const schema = { query: z.object({ page: z.string() }) };
-    const req: any = { body: {}, query: { page: "1" }, params: {} };
+    const req = fake<Request>({ body: {}, query: { page: "1" }, params: {} });
     const res = makeRes();
     const next = jest.fn();
     await validateRequest(schema)(req, res, next);
@@ -64,7 +60,7 @@ describe("validateRequest", () => {
 
   it("should return 400 on query ZodError", async () => {
     const schema = { query: z.object({ limit: z.number() }) };
-    const req: any = { body: {}, query: { limit: "bad" }, params: {} };
+    const req = fake<Request>({ body: {}, query: { limit: "bad" }, params: {} });
     const res = makeRes();
     const next = jest.fn();
     await validateRequest(schema)(req, res, next);
@@ -74,7 +70,7 @@ describe("validateRequest", () => {
 
   it("should validate params and call next on success", async () => {
     const schema = { params: z.object({ id: z.string() }) };
-    const req: any = { body: {}, query: {}, params: { id: "abc" } };
+    const req = fake<Request>({ body: {}, query: {}, params: { id: "abc" } });
     const res = makeRes();
     const next = jest.fn();
     await validateRequest(schema)(req, res, next);
@@ -83,7 +79,7 @@ describe("validateRequest", () => {
 
   it("should return 400 on params ZodError", async () => {
     const schema = { params: z.object({ id: z.number() }) };
-    const req: any = { body: {}, query: {}, params: { id: "not-number" } };
+    const req = fake<Request>({ body: {}, query: {}, params: { id: "not-number" } });
     const res = makeRes();
     const next = jest.fn();
     await validateRequest(schema)(req, res, next);
@@ -97,7 +93,11 @@ describe("validateRequest", () => {
       query: z.object({ page: z.string() }),
       params: z.object({ id: z.string() }),
     };
-    const req: any = { body: { name: "Bob" }, query: { page: "2" }, params: { id: "xyz" } };
+    const req = fake<Request>({
+      body: { name: "Bob" },
+      query: { page: "2" },
+      params: { id: "xyz" },
+    });
     const res = makeRes();
     const next = jest.fn();
     await validateRequest(schema)(req, res, next);
@@ -106,11 +106,13 @@ describe("validateRequest", () => {
 
   it("should include path and message in ZodError details", async () => {
     const schema = { body: z.object({ email: z.string().email() }) };
-    const req: any = { body: { email: "not-email" }, query: {}, params: {} };
+    const req = fake<Request>({ body: { email: "not-email" }, query: {}, params: {} });
     const res = makeRes();
     const next = jest.fn();
     await validateRequest(schema)(req, res, next);
-    const jsonArg = res.json.mock.calls[0][0];
+    const jsonArg = res.json.mock.calls[0]![0] as {
+      details: Array<{ path: unknown; message: unknown }>;
+    };
     expect(jsonArg.details[0]).toHaveProperty("path");
     expect(jsonArg.details[0]).toHaveProperty("message");
   });
@@ -119,9 +121,9 @@ describe("validateRequest", () => {
     const schema = {
       body: {
         parseAsync: jest.fn().mockRejectedValue(new Error("Unexpected error")),
-      } as any,
+      } as unknown as z.ZodTypeAny,
     };
-    const req: any = { body: {}, query: {}, params: {} };
+    const req = fake<Request>({ body: {}, query: {}, params: {} });
     const res = makeRes();
     const next = jest.fn();
     await validateRequest(schema)(req, res, next);

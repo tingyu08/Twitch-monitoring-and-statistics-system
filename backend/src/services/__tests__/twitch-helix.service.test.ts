@@ -651,12 +651,10 @@ describe("TwurpleHelixService", () => {
     });
 
     it("handles missing oldest key during cache eviction defensively", async () => {
-      const service = twurpleHelixService as any;
-      const rememberUserApiClient = service.rememberUserApiClient.bind(service) as (
-        key: string,
-        client: unknown
-      ) => unknown;
-      const cache = service.userApiClients as Map<
+      const rememberUserApiClient = twurpleHelixService["rememberUserApiClient"].bind(
+        twurpleHelixService
+      ) as (key: string, client: unknown) => unknown;
+      const cache = twurpleHelixService["userApiClients"] as Map<
         string,
         { apiClient: unknown; lastUsedAt: number }
       >;
@@ -667,7 +665,9 @@ describe("TwurpleHelixService", () => {
 
       const keysSpy = jest
         .spyOn(cache, "keys")
-        .mockReturnValue({ next: () => ({ value: undefined }) } as any);
+        .mockReturnValue({ next: () => ({ value: undefined, done: true }) } as ReturnType<
+          Map<string, unknown>["keys"]
+        >);
 
       expect(() => rememberUserApiClient("k-51", { id: 51 })).not.toThrow();
       expect(cache.size).toBeGreaterThan(50);

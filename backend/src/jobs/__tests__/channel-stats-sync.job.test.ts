@@ -12,6 +12,7 @@ jest.mock("../../db/prisma", () => ({
     channel: {
       findMany: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
     streamSession: {
       findMany: jest.fn(),
@@ -244,8 +245,8 @@ describe("ChannelStatsSyncJob", () => {
       const infoMap = new Map([["twitch-1", { login: "streamer1", isLive: false }]]);
       (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(infoMap);
 
-      // Force prisma.channel.update (rename path) to throw
-      (prisma.channel.update as jest.Mock).mockRejectedValue(new Error("DB write error"));
+      // Force prisma.channel.updateMany (rename path) to throw
+      (prisma.channel.updateMany as jest.Mock).mockRejectedValue(new Error("DB write error"));
 
       // The channel login does NOT match so rename is triggered, which throws
       const infoMapRenamed = new Map([["twitch-1", { login: "renamed-streamer", isLive: false }]]);
@@ -261,7 +262,7 @@ describe("ChannelStatsSyncJob", () => {
   // ── Channel rename path ───────────────────────────────────────────────
 
   describe("syncChannelStats - channel rename", () => {
-    it("should call channel.update when login differs from channelName", async () => {
+    it("should call channel.updateMany with monitored guard when login differs from channelName", async () => {
       const channels = [
         makeChannel({ id: "ch1", channelName: "old-name", twitchChannelId: "twitch-1" }),
       ];
@@ -269,16 +270,14 @@ describe("ChannelStatsSyncJob", () => {
 
       const infoMap = new Map([["twitch-1", { login: "new-name", isLive: false }]]);
       (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(infoMap);
-      (prisma.channel.update as jest.Mock).mockResolvedValue({});
+      (prisma.channel.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
 
       const result = await job.execute();
 
-      expect(prisma.channel.update).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: { id: "ch1" },
-          data: { channelName: "new-name" },
-        })
-      );
+      expect(prisma.channel.updateMany).toHaveBeenCalledWith({
+        where: { id: "ch1", isMonitored: true, twitchChannelId: "twitch-1" },
+        data: { channelName: "new-name" },
+      });
       expect(result.synced).toBe(1);
     });
 
@@ -290,7 +289,7 @@ describe("ChannelStatsSyncJob", () => {
       (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(
         new Map([["twitch-1", { login: "new-name", isLive: false }]])
       );
-      (prisma.channel.update as jest.Mock).mockResolvedValue({});
+      (prisma.channel.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
 
       await job.execute();
 
@@ -298,7 +297,7 @@ describe("ChannelStatsSyncJob", () => {
       expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channel:ch1");
     });
 
-    it("should NOT call channel.update when login matches channelName", async () => {
+    it("should NOT call channel.updateMany when login matches channelName", async () => {
       const channels = [
         makeChannel({ id: "ch1", channelName: "streamer1", twitchChannelId: "twitch-1" }),
       ];
@@ -309,7 +308,7 @@ describe("ChannelStatsSyncJob", () => {
 
       await job.execute();
 
-      expect(prisma.channel.update).not.toHaveBeenCalled();
+      expect(prisma.channel.updateMany).not.toHaveBeenCalled();
       expect(chatListenerManager.stopListening).not.toHaveBeenCalled();
     });
 
@@ -321,7 +320,7 @@ describe("ChannelStatsSyncJob", () => {
       (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(
         new Map([["twitch-1", { login: "new-name", isLive: true }]])
       );
-      (prisma.channel.update as jest.Mock).mockResolvedValue({});
+      (prisma.channel.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
 
       const result = await job.execute();
 
@@ -337,7 +336,7 @@ describe("ChannelStatsSyncJob", () => {
       (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(
         new Map([["twitch-1", { login: "new-name", isLive: true }]])
       );
-      (prisma.channel.update as jest.Mock).mockRejectedValue(new Error("DB write error"));
+      (prisma.channel.updateMany as jest.Mock).mockRejectedValue(new Error("DB write error"));
 
       const result = await job.execute();
 
@@ -352,7 +351,7 @@ describe("ChannelStatsSyncJob", () => {
       (unifiedTwitchService.getChannelInfoByIds as jest.Mock).mockResolvedValue(
         new Map([["twitch-1", { login: "new-name", isLive: true }]])
       );
-      (prisma.channel.update as jest.Mock).mockResolvedValue({});
+      (prisma.channel.updateMany as jest.Mock).mockResolvedValue({ count: 1 });
       (chatListenerManager.stopListening as jest.Mock).mockRejectedValueOnce(new Error("leave"));
 
       const result = await job.execute();

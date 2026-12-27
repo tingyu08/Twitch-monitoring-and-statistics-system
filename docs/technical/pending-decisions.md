@@ -274,12 +274,30 @@
   `ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS` 未設即啟用，設 `false` 關閉；
   data-retention 每日只刪 streamerId IS NULL、external、已停用、且全部
   關聯零參照的 channel 列（不 cascade 刪任何歷史）。
-- 殘留明示：開過台的刪帳頻道必有 stream_sessions 等參照，有參照列
-  不動，頻道名仍會留存——本項只清零參照列，不宣稱刪帳殘留結案。
-  選項 (3) 匿名化識別欄位（影響其他觀眾看到的歷史名稱）未採用，
-  日後要做再議；直接刪有參照列會連帶刪其他觀眾統計/訊息，不採用。
+- **追加定案（2026-12-27 依使用者「直接修」指示）**：選項 (3)
+  匿名化識別欄位採納，`ACCOUNT_DELETION_ANONYMIZE_CHANNELS`
+  未設即啟用、設 `false` 關閉（只停止後續處理，不還原已匿名化
+  者）。streamerId IS NULL + external 即刪帳標記（頻道建立路徑
+  都必帶 streamerId、只有刪帳設 null），不加欄位、既有殘留列
+  自動涵蓋。仍有活躍追蹤者時比照公開外部頻道顯示與監控（立刻
+  切斷會被下一輪追蹤同步重建、個資反而更多）；追蹤者失聯（無
+  active token 且帳號逾 90 天未更新）不計、刪其追蹤列。無追蹤
+  後停監控關場次，逐頻道鎖列重驗後匿名化：頻道名與摘要名改
+  「已刪除頻道」、twitchChannelId 改 `DELETED_CHANNEL_<id>`、
+  清網址/直播快取、場次 title/twitchStreamId 清 null、刪觀眾
+  側影片/剪輯列；統計以 channel id 連結保留。**不可逆**：重新
+  登入建新頻道列、不接回舊統計；其他觀眾歷史名稱一併變佔位。
+  刪帳當晚頻道通常還在監控中，最遲約 2 天內處理（失聯追蹤者
+  須滿 90 天才釋放）。殘餘：開台時間/觀眾數仍可與公開追蹤網站
+  比對；他人聊天內容、備份、log、已產生的匯出檔可能含舊名；
+  新追蹤者仍可以公開資料重建頻道列。部署前請先啟用 DB 備份
+  （見 #26），或先在 VPS 設 `false` 待備份就緒再開啟；上線前
+  唯讀核對 `SELECT source, "isMonitored", count(*) FROM channels
+  WHERE "streamerId" IS NULL GROUP BY 1, 2;` 總數應與已匿名化
+  帳號數同量級，差距明顯先不要啟用。
 - 改回：VPS `.env` 設 `ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS=false`
-  並重建容器。
+  並重建容器；匿名化同理設 `ACCOUNT_DELETION_ANONYMIZE_CHANNELS=false`
+  （已匿名化者無法還原）。
 
 ## #28 GA 同意閘門（已定案）
 

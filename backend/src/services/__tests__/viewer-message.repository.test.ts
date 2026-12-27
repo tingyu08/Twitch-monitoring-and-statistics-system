@@ -131,7 +131,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
       return [];
     });
     (prisma.$transaction as jest.Mock).mockImplementation(
-      async (callback: (tx: any) => Promise<unknown>) =>
+      async (callback: (tx: Record<string, unknown>) => Promise<unknown>) =>
         callback({
           $executeRaw: txExecuteRaw,
           $queryRaw: txQueryRaw,

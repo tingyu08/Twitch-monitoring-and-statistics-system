@@ -21,7 +21,10 @@ jest.mock("../../utils/logger", () => ({
 
 import { createAdapter } from "@socket.io/redis-adapter";
 import { assignPrivate, fake, spyOnPrivate } from "../../../test-helpers/private-access";
-import { Server } from "socket.io";
+import type { Server as HttpServer, IncomingMessage } from "http";
+
+import type Redis from "ioredis";
+import { Server, type Socket } from "socket.io";
 import { env } from "../../config/env";
 import * as redisClient from "../../utils/redis-client";
 import { logger } from "../../utils/logger";
@@ -58,20 +61,20 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
       "handleConnection"
     );
 
-    gateway.initialize({} as any);
+    gateway.initialize(fake<HttpServer>({}));
 
     expect(Server).toHaveBeenCalledTimes(1);
     expect(io.on).toHaveBeenCalledWith("connection", expect.any(Function));
     expect(setupSpy).toHaveBeenCalledTimes(1);
 
-    const fakeSocket = {
+    const fakeSocket = fake<Socket>({
       id: "sock-1",
       data: {},
       on: jest.fn(),
       join: jest.fn(),
       leave: jest.fn(),
       emit: jest.fn(),
-    } as any;
+    });
     const connectionHandler = io.on.mock.calls[0][1] as (socket: unknown) => void;
     connectionHandler(fakeSocket);
     expect(handleSpy).toHaveBeenCalledWith(fakeSocket);
@@ -101,7 +104,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
         gateway,
         "setupRedisAdapter"
       ).mockResolvedValueOnce(undefined);
-      gateway.initialize({} as any);
+      gateway.initialize(fake<HttpServer>({}));
 
       expect(Server).toHaveBeenCalledWith(
         expect.anything(),
@@ -124,7 +127,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
       gateway,
       "setupRedisAdapter"
     ).mockResolvedValueOnce(undefined);
-    gateway.initialize({} as any);
+    gateway.initialize(fake<HttpServer>({}));
 
     const options = (Server as unknown as jest.Mock).mock.calls[0][1];
     expect(options.connectTimeout).toBe(10_000);
@@ -160,7 +163,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
       init: jest.fn(),
       increment: jest.fn().mockRejectedValue(new Error("store down")),
     });
-    gateway.initialize({} as any);
+    gateway.initialize(fake<HttpServer>({}));
 
     const options = (Server as unknown as jest.Mock).mock.calls[0][1];
     const result = await new Promise<{ err: string | null; success: boolean }>((resolve) => {
@@ -174,7 +177,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
 
   it("socketHandshakeIp trusts only the nearest proxy hop in production (VR)", () => {
     const req = (headers: Record<string, string>, remoteAddress: string) =>
-      ({ headers, socket: { remoteAddress } }) as any;
+      fake<IncomingMessage>({ headers, socket: { remoteAddress } });
     const original = process.env.NODE_ENV;
     try {
       process.env.NODE_ENV = "production";
@@ -219,7 +222,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     };
 
     jest.spyOn(redisClient, "initRedis").mockResolvedValueOnce(true);
-    jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(baseClient as any);
+    jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(fake<Redis>(baseClient));
     (createAdapter as jest.Mock).mockReturnValueOnce("adapter-instance");
 
     await gateway["setupRedisAdapter"]();
@@ -279,7 +282,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     };
 
     jest.spyOn(redisClient, "initRedis").mockResolvedValueOnce(true);
-    jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(baseClient as any);
+    jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(fake<Redis>(baseClient));
 
     await gateway["setupRedisAdapter"]();
 
@@ -310,7 +313,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     gateway["io"] = fake(io);
 
     jest.spyOn(redisClient, "initRedis").mockResolvedValueOnce(true);
-    jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(null as any);
+    jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(null);
 
     await gateway["setupRedisAdapter"]();
 
@@ -348,7 +351,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     };
 
     jest.spyOn(redisClient, "initRedis").mockResolvedValueOnce(true);
-    jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(baseClient as any);
+    jest.spyOn(redisClient, "getRedisClient").mockReturnValueOnce(fake<Redis>(baseClient));
     (createAdapter as jest.Mock).mockReturnValueOnce("adapter-instance");
 
     await gateway["setupRedisAdapter"]();
@@ -372,7 +375,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
     };
     const nowSpy = jest.spyOn(Date, "now").mockReturnValue(1_000_000);
 
-    attachRedisStateLogging(client as any, "發送端", 60_000);
+    attachRedisStateLogging(fake<Pick<Redis, "on">>(client), "發送端", 60_000);
 
     // 模擬斷線期間重試 3 輪（每輪 close + error）
     for (let i = 0; i < 3; i += 1) {

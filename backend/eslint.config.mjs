@@ -114,7 +114,7 @@ export default [
     },
     rules: {
       ...tseslint.configs.recommended.rules,
-      // 正式碼不准 any（測試檔在下方豁免）
+      // 不准 any（含測試檔，無豁免清單）
       "@typescript-eslint/no-explicit-any": "error",
       "@typescript-eslint/no-unused-vars": [
         "warn",
@@ -151,61 +151,6 @@ export default [
       "@typescript-eslint/no-non-null-assertion": "off",
       complexity: "off",
       "max-lines-per-function": "off",
-    },
-  },
-  {
-    // 測試 any 凍結清單（只減不增）：下列檔案仍有手寫 any，
-    // 其餘測試檔 no-explicit-any 一律 error（上方 base 規則）。
-    // 修好一檔就從清單移除；新測試檔不得加入清單，
-    // mock 型別用 test-helpers/private-access 的 mockedFn/fake/mockReq/mockRes。
-    files: [
-      "src/__tests__/integration/follows-sync.mocked-deps.test.ts",
-      "src/__tests__/shutdown.test.ts",
-      "src/config/__tests__/env.test.ts",
-      "src/db/__tests__/slow-query-logger.test.ts",
-      "src/jobs/__tests__/sync-user-follows.job.test.ts",
-      "src/jobs/__tests__/sync-videos.job.test.ts",
-      "src/jobs/__tests__/update-lifetime-stats.job.test.ts",
-      "src/middlewares/__tests__/cache-control.middleware.test.ts",
-      "src/middlewares/__tests__/validate.middleware.test.ts",
-      "src/modules/admin/__tests__/health.routes.test.ts",
-      "src/modules/auth/__tests__/auth.middleware.test.ts",
-      "src/modules/streamer/__tests__/revenue.controller.test.ts",
-      "src/modules/streamer/__tests__/revenue.service.test.ts",
-      "src/modules/streamer/__tests__/streamer.routes.mocked-service.test.ts",
-      "src/modules/viewer/__tests__/dashboard-layout.controller.test.ts",
-      "src/modules/viewer/__tests__/dashboard-layout.test.ts",
-      "src/modules/viewer/__tests__/viewer-lifetime-stats.test.ts",
-      "src/modules/viewer/__tests__/viewer-message-stats.controller.test.ts",
-      "src/modules/viewer/__tests__/viewer-privacy-full.test.ts",
-      "src/modules/viewer/__tests__/viewer-privacy.test.ts",
-      "src/modules/viewer/__tests__/viewer.controller.test.ts",
-      "src/modules/viewer/__tests__/viewer.routes.wiring.test.ts",
-      "src/modules/viewer/__tests__/viewer.service.test.ts",
-      "src/services/__tests__/account-deletion.service.test.ts",
-      "src/services/__tests__/badge.service.test.ts",
-      "src/services/__tests__/chat-listener-manager.test.ts",
-      "src/services/__tests__/data-export.service.test.ts",
-      "src/services/__tests__/distributed-coordinator.test.ts",
-      "src/services/__tests__/privacy-consent.service.test.ts",
-      "src/services/__tests__/token-validation.service.test.ts",
-      "src/services/__tests__/twitch-chat.service.test.ts",
-      "src/services/__tests__/twitch-helix.service.test.ts",
-      "src/services/__tests__/twurple-auth.service.test.ts",
-      "src/services/__tests__/twurple-eventsub.channel-update.test.ts",
-      "src/services/__tests__/twurple-eventsub.service.test.ts",
-      "src/services/__tests__/unified-twitch.service.test.ts",
-      "src/services/__tests__/viewer-message.repository.config.test.ts",
-      "src/services/__tests__/viewer-message.repository.test.ts",
-      "src/services/__tests__/websocket.gateway.initialize.test.ts",
-      "src/services/__tests__/websocket.gateway.test.ts",
-      "src/utils/__tests__/memory-monitor.test.ts",
-      "src/utils/__tests__/memory-queue.test.ts",
-      "src/utils/__tests__/performance-monitor.test.ts",
-      "src/utils/__tests__/redis-client.test.ts",
-    ],
-    rules: {
-      "@typescript-eslint/no-explicit-any": "off",
     },
   },
   {

@@ -233,7 +233,7 @@ describe("health.routes", () => {
       const rootLayer = (
         healthRoutes as unknown as {
           stack: Array<{
-            route?: { path?: string; stack?: Array<{ handle: (...args: any[]) => any }> };
+            route?: { path?: string; stack?: Array<{ handle: (...args: never[]) => unknown }> };
           }>;
         }
       ).stack.find((layer) => layer.route?.path === "/");
@@ -272,7 +272,7 @@ describe("health.routes", () => {
       const rootLayer = (
         healthRoutes as unknown as {
           stack: Array<{
-            route?: { path?: string; stack?: Array<{ handle: (...args: any[]) => any }> };
+            route?: { path?: string; stack?: Array<{ handle: (...args: never[]) => unknown }> };
           }>;
         }
       ).stack.find((layer) => layer.route?.path === "/");
@@ -317,7 +317,7 @@ describe("health.routes", () => {
       const rootLayer = (
         healthRoutes as unknown as {
           stack: Array<{
-            route?: { path?: string; stack?: Array<{ handle: (...args: any[]) => any }> };
+            route?: { path?: string; stack?: Array<{ handle: (...args: never[]) => unknown }> };
           }>;
         }
       ).stack.find((layer) => layer.route?.path === "/");
@@ -508,7 +508,7 @@ describe("health.routes", () => {
         const layer = (
           healthRoutes as unknown as {
             stack: Array<{
-              route?: { path?: string; stack?: Array<{ handle: (...args: any[]) => any }> };
+              route?: { path?: string; stack?: Array<{ handle: (...args: never[]) => unknown }> };
             }>;
           }
         ).stack.find((l) => l.route?.path === "/detailed");

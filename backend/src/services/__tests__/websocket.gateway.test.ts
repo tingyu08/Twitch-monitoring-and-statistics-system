@@ -64,9 +64,14 @@ describe("WebSocketGateway", () => {
   });
 
   it("broadcasts stream status to both room keys", () => {
-    const events: Array<{ room: string; event: string; data: unknown }> = [];
+    const events: Array<{
+      room: string;
+      event: string;
+      data: { startedAt: unknown; channelId?: string };
+    }> = [];
     const to = jest.fn().mockImplementation((room: string) => ({
-      emit: (event: string, data: unknown) => events.push({ room, event, data }),
+      emit: (event: string, data: { startedAt: unknown; channelId?: string }) =>
+        events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
     gateway["io"] = fake({ to });
@@ -109,9 +114,14 @@ describe("WebSocketGateway", () => {
   it("debounces channel.update and keeps latest payload per channel", () => {
     jest.useFakeTimers();
 
-    const events: Array<{ room: string; event: string; data: unknown }> = [];
+    const events: Array<{
+      room: string;
+      event: string;
+      data: { startedAt: unknown; channelId?: string };
+    }> = [];
     const to = jest.fn().mockImplementation((room: string) => ({
-      emit: (event: string, data: unknown) => events.push({ room, event, data }),
+      emit: (event: string, data: { startedAt: unknown; channelId?: string }) =>
+        events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
     gateway["io"] = fake({ to });
@@ -133,9 +143,14 @@ describe("WebSocketGateway", () => {
   });
 
   it("broadcasts chat heat and raid to channel room", () => {
-    const events: Array<{ room: string; event: string; data: unknown }> = [];
+    const events: Array<{
+      room: string;
+      event: string;
+      data: { startedAt: unknown; channelId?: string };
+    }> = [];
     const to = jest.fn().mockImplementation((room: string) => ({
-      emit: (event: string, data: unknown) => events.push({ room, event, data }),
+      emit: (event: string, data: { startedAt: unknown; channelId?: string }) =>
+        events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
     gateway["io"] = fake({ to });
@@ -224,9 +239,14 @@ describe("WebSocketGateway", () => {
   });
 
   it("normalizes startedAt null and Invalid Date to null on stream.online (ADS)", () => {
-    const events: Array<{ room: string; event: string; data: any }> = [];
+    const events: Array<{
+      room: string;
+      event: string;
+      data: { startedAt: unknown; channelId?: string };
+    }> = [];
     const to = jest.fn().mockImplementation((room: string) => ({
-      emit: (event: string, data: unknown) => events.push({ room, event, data }),
+      emit: (event: string, data: { startedAt: unknown; channelId?: string }) =>
+        events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
     gateway["io"] = fake({ to });
@@ -264,9 +284,14 @@ describe("WebSocketGateway", () => {
   it("drops oldest pending channel updates when queue exceeds max", () => {
     jest.useFakeTimers();
 
-    const events: Array<{ room: string; event: string; data: unknown }> = [];
+    const events: Array<{
+      room: string;
+      event: string;
+      data: { startedAt: unknown; channelId?: string };
+    }> = [];
     const to = jest.fn().mockImplementation((room: string) => ({
-      emit: (event: string, data: unknown) => events.push({ room, event, data }),
+      emit: (event: string, data: { startedAt: unknown; channelId?: string }) =>
+        events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
 
@@ -372,9 +397,14 @@ describe("WebSocketGateway", () => {
   it("flushes channel.update to both channelId and twitchChannelId rooms", () => {
     jest.useFakeTimers();
 
-    const events: Array<{ room: string; event: string; data: unknown }> = [];
+    const events: Array<{
+      room: string;
+      event: string;
+      data: { startedAt: unknown; channelId?: string };
+    }> = [];
     const to = jest.fn().mockImplementation((room: string) => ({
-      emit: (event: string, data: unknown) => events.push({ room, event, data }),
+      emit: (event: string, data: { startedAt: unknown; channelId?: string }) =>
+        events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
     gateway["io"] = fake({ to });
@@ -492,9 +522,14 @@ describe("WebSocketGateway", () => {
   it("flushes channel.update to twitchChannelId room when channelId is absent", () => {
     jest.useFakeTimers();
 
-    const events: Array<{ room: string; event: string; data: unknown }> = [];
+    const events: Array<{
+      room: string;
+      event: string;
+      data: { startedAt: unknown; channelId?: string };
+    }> = [];
     const to = jest.fn().mockImplementation((room: string) => ({
-      emit: (event: string, data: unknown) => events.push({ room, event, data }),
+      emit: (event: string, data: { startedAt: unknown; channelId?: string }) =>
+        events.push({ room, event, data }),
     }));
     const gateway = new WebSocketGateway();
     gateway["io"] = fake({ to });

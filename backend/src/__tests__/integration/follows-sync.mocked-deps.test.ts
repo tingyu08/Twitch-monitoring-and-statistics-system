@@ -89,9 +89,6 @@ jest.mock("../../utils/logger", () => ({
   },
 }));
 
-// Type assertion for mocked prisma (prefixed with _ to avoid unused var warning)
-const _mockPrisma = prisma as any;
-
 // execute 會 scheduleSummaryRefresh 排 debounce timer 並
 // 持久化待刷新狀態；補 mock 與 afterAll flush，避免寫真實
 // backend/tmp 狀態檔跨次污染、timer 環境拆掉後 import p-limit
@@ -414,7 +411,11 @@ describe("Story 3.6: Sync User Follows Job", () => {
 
       expect(mockPrismaTransaction.channel.updateMany).toHaveBeenCalledWith({
         // 只重設真的停用中的列
-        where: { id: { in: ["inactive-ch1"] }, isMonitored: false },
+        where: {
+          id: { in: ["inactive-ch1"] },
+          isMonitored: false,
+          twitchChannelId: { not: { startsWith: "DELETED_CHANNEL_" } },
+        },
         // 重新啟用時清空 lastLiveCheckAt，讓直播狀態 job 本輪必查
         // 重新啟用一併重設直播快取
         data: {

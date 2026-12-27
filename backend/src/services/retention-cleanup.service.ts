@@ -14,17 +14,19 @@
  *   單句 DELETE 的 NOT EXISTS 與刪除同 statement；但 statement
  *   開始後才插入的子列不在檢查範圍，仍可能被外鍵 cascade 連帶
  *   刪除，這是已知殘餘（要根治須先鎖候選列再複查）。有參照的
- *   殘留列不動：開過台的刪帳頻道必有 stream_sessions 等參照，
- *   頻道名仍會留存，不宣稱刪帳殘留已結案（見文件）。
+ *   殘留列不刪，改由下方匿名化移除識別欄位。
  * 分批更新的 WHERE 含「欄位仍非 null」，每批必收斂、不無限迴圈。
  * 定案記錄與改回方式見 docs/technical/pending-decisions.md。
  */
 import { Prisma } from "@prisma/client";
+import type { Channel } from "@prisma/client";
 
 import { prisma } from "../db/prisma";
 import { readEnv } from "../config/env-schema";
 import { runWithWriteGuard } from "../utils/job-write-guard";
-import { WriteGuardKeys } from "../constants";
+import { CacheTags, WriteGuardKeys } from "../constants";
+import { cacheManager } from "../utils/cache-manager";
+import { endOpenSessionsForDisabledChannels } from "./stream-session.service";
 import { logger } from "../utils/logger";
 
 const BATCH_SIZE = 3000;
@@ -133,4 +135,210 @@ export async function purgeOrphanChannels(): Promise<number> {
     `),
     ORPHAN_CHANNEL_BATCH_SIZE
   );
+}
+
+/**
+ * 刪帳頻道匿名化（預設啟用，false 關）。
+ *
+ * streamerId IS NULL 且 source='external' 是刪帳標記：頻道列只有
+ * 登入與追蹤同步兩條建立路徑、都必帶 streamerId（從未註冊的
+ * 外部頻道也有佔位 streamer 列），只有刪帳會把 streamerId 設
+ * null。仍有活躍追蹤者時頻道是公開外部頻道、照常監控顯示；
+ * 追蹤者失聯（無 active token 且帳號 90 天未更新，登出會刪
+ * token、追蹤同步永遠等不到其離開）不再算數，刪其追蹤列。
+ * 無追蹤後停監控、關場次，再逐頻道匿名化識別欄位：頻道名與
+ * 摘要名改佔位、twitchChannelId 改 DELETED_CHANNEL_<id>（不可
+ * 逆，重新登入建新列、舊統計以 channel id 連結保留但不接回）、
+ * 清頻道網址與直播快取、場次標題與 twitchStreamId 清 null、
+ * 刪觀眾側影片/剪輯列（網址與標題可反查且公開端點會回傳）。
+ * 摘要名每日重掃收斂（並行刷新可能寫回舊名）；只比對名稱，
+ * avatarUrl 刷新會填 ui-avatars 網址、比對會每天來回改寫。
+ */
+export const DELETED_CHANNEL_ID_PREFIX = "DELETED_CHANNEL_";
+export const DELETED_CHANNEL_NAME = "已刪除頻道";
+const STALE_FOLLOWER_DAYS = 90;
+const ANONYMIZE_BATCH_SIZE = 200;
+
+async function deleteStaleFollowsOfDeletedChannels(now: Date): Promise<number> {
+  const staleBefore = new Date(now.getTime() - STALE_FOLLOWER_DAYS * DAY_MS);
+  return runBatches("刪帳頻道失聯追蹤清除", () =>
+    prisma.$executeRaw(Prisma.sql`
+      DELETE FROM user_follows uf
+      WHERE uf.id IN (
+        SELECT f.id FROM user_follows f
+        JOIN channels dc ON dc.id = f."channelId"
+        WHERE dc."streamerId" IS NULL
+          AND dc.source = 'external'
+          AND dc."twitchChannelId" NOT LIKE 'DELETED\_CHANNEL\_%'
+          AND NOT EXISTS (
+            SELECT 1 FROM viewers v
+            WHERE v.id = f."userId"
+              AND v."updatedAt" >= ${staleBefore}
+              AND EXISTS (
+                SELECT 1 FROM twitch_tokens t
+                WHERE t."viewerId" = v.id AND t.status = 'active'
+              )
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM streamers s
+            WHERE s.id = f."userId"
+              AND s."updatedAt" >= ${staleBefore}
+              AND EXISTS (
+                SELECT 1 FROM twitch_tokens t
+                WHERE t."streamerId" = s.id AND t.status = 'active'
+              )
+          )
+        LIMIT ${BATCH_SIZE}
+      )
+    `)
+  );
+}
+
+async function deactivateUnfollowedDeletedChannels(): Promise<string[]> {
+  const candidates = await prisma.channel.findMany({
+    where: {
+      streamerId: null,
+      source: "external",
+      isMonitored: true,
+      twitchChannelId: { not: { startsWith: DELETED_CHANNEL_ID_PREFIX } },
+      userFollows: { none: {} },
+    },
+    select: { id: true },
+    take: ANONYMIZE_BATCH_SIZE,
+  });
+  if (candidates.length === 0) return [];
+  const ids = candidates.map((c) => c.id);
+  const updated = await runWithWriteGuard(WriteGuardKeys.DATA_RETENTION_DELETE, () =>
+    prisma.$transaction(async (tx) => {
+      const result = await tx.channel.updateMany({
+        where: {
+          id: { in: ids },
+          streamerId: null,
+          source: "external",
+          isMonitored: true,
+          userFollows: { none: {} },
+        },
+        data: {
+          isMonitored: false,
+          isLive: false,
+          currentViewerCount: 0,
+          currentStreamStartedAt: null,
+          lastLiveCheckAt: null,
+        },
+      });
+      if (result.count > 0) {
+        await endOpenSessionsForDisabledChannels(tx, ids);
+      }
+      return result.count;
+    })
+  );
+  return updated > 0 ? ids : [];
+}
+
+async function anonymizeOneDeletedChannel(channelId: string): Promise<boolean> {
+  return runWithWriteGuard(WriteGuardKeys.DATA_RETENTION_DELETE, () =>
+    prisma.$transaction(async (tx) => {
+      // 先鎖候選列：未提交的新追蹤會被外鍵檢查擋在列鎖外，
+      // 下一句 UPDATE 以新快照重驗全部條件，不會匿名化剛被
+      // 追蹤或剛被重新登入認領的頻道。
+      const locked = await tx.$queryRaw<Array<Pick<Channel, "id">>>(Prisma.sql`
+        SELECT id FROM channels WHERE id = ${channelId} FOR UPDATE SKIP LOCKED
+      `);
+      if (locked.length === 0) return false;
+      const updated = await tx.$executeRaw(Prisma.sql`
+        UPDATE channels
+        SET "channelName" = ${DELETED_CHANNEL_NAME},
+            "twitchChannelId" = ${DELETED_CHANNEL_ID_PREFIX} || id,
+            "channelUrl" = NULL,
+            "currentTitle" = NULL,
+            "currentGameName" = NULL,
+            "currentViewerCount" = 0,
+            "isLive" = false,
+            "currentStreamStartedAt" = NULL,
+            "lastLiveCheckAt" = NULL,
+            "updatedAt" = NOW()
+        WHERE id = ${channelId}
+          AND "streamerId" IS NULL
+          AND source = 'external'
+          AND "isMonitored" = false
+          AND "twitchChannelId" NOT LIKE 'DELETED\_CHANNEL\_%'
+          AND NOT EXISTS (SELECT 1 FROM user_follows WHERE "channelId" = ${channelId})
+      `);
+      if (updated === 0) return false;
+      await tx.$executeRaw(Prisma.sql`
+        UPDATE stream_sessions
+        SET title = NULL, "twitchStreamId" = NULL, "updatedAt" = NOW()
+        WHERE "channelId" = ${channelId}
+          AND (title IS NOT NULL OR "twitchStreamId" IS NOT NULL)
+      `);
+      await tx.viewerChannelVideo.deleteMany({ where: { channelId } });
+      await tx.viewerChannelClip.deleteMany({ where: { channelId } });
+      return true;
+    })
+  );
+}
+
+async function rescanAnonymizedSummaries(): Promise<number> {
+  return runBatches("已匿名化頻道摘要名收斂", () =>
+    prisma.$executeRaw(Prisma.sql`
+      UPDATE viewer_channel_summary vcs
+      SET "channelName" = ${DELETED_CHANNEL_NAME},
+          "displayName" = ${DELETED_CHANNEL_NAME},
+          "avatarUrl" = ''
+      WHERE vcs."channelId" IN (
+        SELECT id FROM channels
+        WHERE "twitchChannelId" LIKE 'DELETED\_CHANNEL\_%'
+      )
+        AND (vcs."channelName" <> ${DELETED_CHANNEL_NAME}
+          OR vcs."displayName" <> ${DELETED_CHANNEL_NAME})
+    `)
+  );
+}
+
+export async function anonymizeDeletedChannels(now = new Date()): Promise<number> {
+  if (!readEnv("ACCOUNT_DELETION_ANONYMIZE_CHANNELS")) return 0;
+  await deleteStaleFollowsOfDeletedChannels(now);
+  const deactivatedIds = await deactivateUnfollowedDeletedChannels();
+
+  let anonymized = 0;
+  const anonymizedIds: string[] = [];
+  let cursor = "";
+  for (;;) {
+    const candidates = await prisma.channel.findMany({
+      where: {
+        streamerId: null,
+        source: "external",
+        isMonitored: false,
+        twitchChannelId: { not: { startsWith: DELETED_CHANNEL_ID_PREFIX } },
+        userFollows: { none: {} },
+        id: { gt: cursor },
+      },
+      select: { id: true },
+      orderBy: { id: "asc" },
+      take: ANONYMIZE_BATCH_SIZE,
+    });
+    const lastCandidate = candidates[candidates.length - 1];
+    if (!lastCandidate) break;
+    // 以 id 游標推進：重驗跳過的列不會被無限重選
+    cursor = lastCandidate.id;
+    for (const candidate of candidates) {
+      if (await anonymizeOneDeletedChannel(candidate.id)) {
+        anonymized += 1;
+        anonymizedIds.push(candidate.id);
+      }
+    }
+    if (candidates.length < ANONYMIZE_BATCH_SIZE) break;
+  }
+
+  const rescanned = await rescanAnonymizedSummaries();
+  if (anonymized > 0) {
+    logger.info("DataRetention", `刪帳頻道匿名化：處理 ${anonymized} 筆`);
+  }
+  if (anonymized > 0 || deactivatedIds.length > 0 || rescanned > 0) {
+    await cacheManager.invalidateTag(CacheTags.VIEWER_CHANNELS).catch((): undefined => undefined);
+    for (const id of [...anonymizedIds, ...deactivatedIds]) {
+      await cacheManager.invalidateTag(`channel:${id}`).catch((): undefined => undefined);
+    }
+  }
+  return anonymized;
 }

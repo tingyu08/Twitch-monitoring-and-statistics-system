@@ -11,8 +11,29 @@ jest.mock("../logger", () => ({
 
 import { z } from "zod";
 
+import { fake } from "../../../test-helpers/private-access";
+
 // Create a full mock for ioredis Redis class
-const mockRedisInstance = {
+interface MockRedisInstance {
+  on: jest.Mock;
+  connect: jest.Mock;
+  get: jest.Mock;
+  set: jest.Mock;
+  del: jest.Mock;
+  scan: jest.Mock;
+  sadd: jest.Mock;
+  smembers: jest.Mock;
+  srem?: jest.Mock;
+  zrange: jest.Mock;
+  zrem?: jest.Mock;
+  eval: jest.Mock;
+  incr: jest.Mock;
+  incrby: jest.Mock;
+  pipeline?: jest.Mock;
+  status?: string;
+}
+
+const mockRedisInstance: MockRedisInstance = {
   on: jest.fn().mockReturnThis(),
   connect: jest.fn().mockResolvedValue(undefined),
   get: jest.fn(),
@@ -23,6 +44,8 @@ const mockRedisInstance = {
   smembers: jest.fn(),
   zrange: jest.fn(),
   eval: jest.fn(),
+  incr: jest.fn(),
+  incrby: jest.fn(),
 };
 
 const MockRedis = jest.fn().mockImplementation(() => mockRedisInstance);
@@ -129,6 +152,8 @@ describe("redis-client – no REDIS_URL (graceful fallback)", () => {
 
 describe("redis-client – with REDIS_URL (successful connection)", () => {
   let rc: typeof import("../redis-client");
+  const currentClient = (): MockRedisInstance =>
+    fake<MockRedisInstance>(rc.getRedisClient() ?? undefined);
 
   beforeEach(async () => {
     jest.resetModules();
@@ -196,14 +221,14 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   });
 
   it("redisGetJsonRaw returns null for missing key", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     client.get.mockResolvedValueOnce(null);
     const result = await rc.redisGetJsonRaw("missing", z.unknown());
     expect(result).toBeNull();
   });
 
   it("redisGetJsonRaw 形狀不符視為 miss 並計數，不觸發熔斷", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     client.get.mockResolvedValueOnce(JSON.stringify({ data: 123 }));
     const before = rc.getRedisCacheParseFailureCount();
     const result = await rc.redisGetJsonRaw("badshape", z.object({ data: z.string() }));
@@ -221,7 +246,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   });
 
   it("redisDeleteKeys with multiple keys", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     client.del.mockResolvedValueOnce(2);
     const count = await rc.redisDeleteKeys(["k1", "k2"]);
     expect(count).toBe(2);
@@ -229,7 +254,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
 
   // tag 索引改為有 TTL 的 ZSET，寫入時清掉過期成員
   it("redisTagAddKeys adds to a TTL-bounded zset via one Lua script", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     await expect(rc.redisTagAddKeys("tag1", ["key1"], 180)).resolves.toBeUndefined();
 
     expect(client.sadd).not.toHaveBeenCalled();
@@ -251,7 +276,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   });
 
   it("redisTagAddKeys clamps non-positive / invalid TTL to 1 second", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     await rc.redisTagAddKeys("tag1", ["key1"], 0);
     await rc.redisTagAddKeys("tag1", ["key1"], Number.NaN);
     expect(client.eval.mock.calls[0][4]).toBe(1000);
@@ -261,7 +286,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   // pipeline 單指令失敗（results[i][0]）必須回 null，
   // 不能當 version 0 放行
   it("redisGetTagVersions returns null when a pipeline command fails (OH)", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     client.pipeline = jest.fn(() => ({
       get: jest.fn().mockReturnThis(),
       zcount: jest.fn().mockReturnThis(),
@@ -283,7 +308,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
 
   // tag 失效進行中（計數 >0）時 version 回 null fail-closed
   it("redisGetTagVersions returns null while invalidation in progress (PF)", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     client.pipeline = jest.fn(() => ({
       get: jest.fn().mockReturnThis(),
       zcount: jest.fn().mockReturnThis(),
@@ -298,12 +323,12 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   // redisSetJsonForFill 本體測試（行為：寫回失敗
   // 不切世代）。eval 回 1=true、0=false；eval 拒絕回 false 且世代不變。
   it("redisSetJsonForFill passes version-checked Lua args and maps result (OI)", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     client.eval.mockResolvedValueOnce(1);
     await expect(
       rc.redisSetJsonForFill("fill-key", { v: 1 }, 60, ["viewer:v1"], [3])
     ).resolves.toBe("written");
-    const call = client.eval.mock.calls.at(-1);
+    const call = client.eval.mock.calls[client.eval.mock.calls.length - 1];
     expect(call[1]).toBe(5); // 1 + 4n keys（含失效進行中計數）
     expect(call[2]).toContain("fill-key");
     expect(call.slice(3, 7)).toEqual([
@@ -321,7 +346,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   });
 
   it("redisSetJsonForFill failure does not bump cache generation (OE/OI)", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     client.eval.mockRejectedValueOnce(new Error("write timeout"));
     await expect(
       rc.redisSetJsonForFill("fill-key", { v: 1 }, 60, ["viewer:v1"], [0])
@@ -329,11 +354,13 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     // 世代未切：之後 tag 寫入仍在 g7（前會 bump 到 g8 清全叢集 L1）
     client.eval.mockResolvedValue(1);
     await rc.redisTagAddKeys("viewer:v1", ["fill-key"], 60);
-    expect(client.eval.mock.calls.at(-1)[2]).toBe("bmad:cache-tagz:g7:viewer:v1");
+    expect(client.eval.mock.calls[client.eval.mock.calls.length - 1][2]).toBe(
+      "bmad:cache-tagz:g7:viewer:v1"
+    );
   });
 
   it("redisTagGetKeys returns stripped keys from zset and legacy set (deduped)", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     const keys = await rc.redisTagGetKeys("tag1");
     expect(client.zrange).toHaveBeenCalledWith("bmad:cache-tagz:g7:tag1", 0, -1);
     expect(client.smembers).toHaveBeenCalledWith("bmad:cache-tag:tag1");
@@ -341,14 +368,14 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   });
 
   it("redisTagDelete deletes both zset and legacy set keys", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     await expect(rc.redisTagDelete("tag1")).resolves.toBeUndefined();
     expect(client.del).toHaveBeenCalledWith("bmad:cache-tagz:g7:tag1", "bmad:cache-tag:tag1");
   });
 
   // members 路徑只 ZREM/SREM 快照成員，不 DEL 整組
   it("redisTagDelete with members removes only those members (HG)", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     await expect(rc.redisTagDelete("tag1", ["k1", "k2"])).resolves.toBeUndefined();
     expect(client.zrem).toHaveBeenCalledWith(
       "bmad:cache-tagz:g7:tag1",
@@ -364,7 +391,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   });
 
   it("redisTagDelete with empty members is a no-op (HG)", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     await expect(rc.redisTagDelete("tag1", [])).resolves.toBeUndefined();
     expect(client.zrem).not.toHaveBeenCalled();
     expect(client.srem).not.toHaveBeenCalled();
@@ -372,7 +399,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   });
 
   it("redisAcquireLock returns acquired on OK", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     client.set.mockResolvedValueOnce("OK");
     const result = await rc.redisAcquireLock("lock-key", "tok", 5000);
     // 回傳實際 lockKey，解鎖用同一字串
@@ -382,7 +409,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   });
 
   it("redisAcquireLock returns held on null (already locked)", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     client.set.mockResolvedValueOnce(null);
     const result = await rc.redisAcquireLock("lock-key", "tok", 5000);
     expect(result).toEqual({ state: "held", lockKey: null });
@@ -393,14 +420,14 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
   });
 
   it("redisDeleteByPrefix with no matching keys (scan returns empty)", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     client.scan.mockResolvedValueOnce(["0", []]);
     const count = await rc.redisDeleteByPrefix("pref");
     expect(count).toBe(0);
   });
 
   it("redisDeleteByPrefix with matching keys", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     client.scan
       .mockResolvedValueOnce(["1", ["bmad:cache:pref:key1"]])
       .mockResolvedValueOnce(["0", []]);
@@ -411,13 +438,13 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
 
   // ready 時 INCR 採用世代、close 後 bump、raw key 不帶世代
   it("adopts generation on ready, bumps on close, raw keys bypass generation", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     const handlers = Object.fromEntries(
       client.on.mock.calls.map(([event, fn]: [string, () => void]) => [event, fn])
     );
     client.incr.mockClear();
     client.get.mockResolvedValueOnce("7");
-    handlers.ready();
+    handlers.ready!();
     await Promise.resolve();
     await Promise.resolve();
     // 乾淨 ready 只 GET 採用，不 INCR（避免全叢集清快取）
@@ -425,10 +452,10 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     await rc.redisSetJson("k", { v: 1 }, 30);
     expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g7:k", expect.any(String), "EX", 30);
 
-    handlers.close();
+    handlers.close!();
     // close 後 redisReady=false，set 為 no-op；ready 回來世代再 INCR 採用
     client.incr.mockResolvedValueOnce(9);
-    handlers.ready();
+    handlers.ready!();
     await new Promise((r) => setImmediate(r));
     await rc.redisSetJson("k", { v: 2 }, 30);
     expect(client.set).toHaveBeenLastCalledWith("bmad:cache:g9:k", expect.any(String), "EX", 30);
@@ -439,13 +466,13 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
 
   // INCR 值不比本機世代大時 incrby 補推
   it("incrby pushes generation above local when redis value lags", async () => {
-    const client = rc.getRedisClient() as any;
+    const client = currentClient();
     const handlers = Object.fromEntries(
       client.on.mock.calls.map(([event, fn]: [string, () => void]) => [event, fn])
     );
-    handlers.close(); // 髒世代才走 INCR 路徑
+    handlers.close!(); // 髒世代才走 INCR 路徑
     client.incr.mockResolvedValueOnce(0);
-    handlers.ready();
+    handlers.ready!();
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -527,7 +554,7 @@ describe("redis-client – error handling paths", () => {
     jest.resetModules();
     process.env.REDIS_URL = "redis://localhost:6379";
 
-    const errorInstance = {
+    const errorInstance = fake<MockRedisInstance>({
       on: jest.fn().mockReturnThis(),
       connect: jest.fn().mockResolvedValue(undefined),
       get: jest.fn().mockRejectedValue(new Error("Redis get error")),
@@ -540,7 +567,7 @@ describe("redis-client – error handling paths", () => {
       eval: jest.fn().mockRejectedValue(new Error("Redis eval error")),
       incr: jest.fn().mockResolvedValue(7),
       incrby: jest.fn().mockResolvedValue(8),
-    };
+    });
     const mockErrorRedis = jest.fn().mockImplementation(() => errorInstance);
 
     jest.mock("ioredis", () => ({ __esModule: true, default: mockErrorRedis }));
@@ -625,7 +652,7 @@ describe("redis-client – error handling paths", () => {
 
 describe("redis-client – circuit breaker open/half-open transitions", () => {
   let rc: typeof import("../redis-client");
-  let mockInstance: any;
+  let mockInstance: MockRedisInstance;
 
   beforeEach(async () => {
     jest.resetModules();
@@ -633,14 +660,14 @@ describe("redis-client – circuit breaker open/half-open transitions", () => {
     process.env.REDIS_FAILURE_THRESHOLD = "2";
     process.env.REDIS_CIRCUIT_BREAKER_MS = "100";
 
-    mockInstance = {
+    mockInstance = fake<MockRedisInstance>({
       on: jest.fn().mockReturnThis(),
       connect: jest.fn().mockResolvedValue(undefined),
       get: jest.fn().mockRejectedValue(new Error("fail")),
       set: jest.fn().mockResolvedValue("OK"),
       incr: jest.fn().mockResolvedValue(7),
       incrby: jest.fn().mockResolvedValue(8),
-    };
+    });
     const mockCBRedis = jest.fn().mockImplementation(() => mockInstance);
 
     jest.mock("ioredis", () => ({ __esModule: true, default: mockCBRedis }));
@@ -843,13 +870,13 @@ describe("redis-client – generation adopt gate", () => {
     jest.resetModules();
     process.env.REDIS_URL = "redis://localhost:6379";
     process.env.REDIS_CIRCUIT_BREAKER_MS = "0"; // adopt 重試節流歸零
-    const mockGateInstance = {
+    const mockGateInstance = fake<MockRedisInstance>({
       on: jest.fn().mockReturnThis(),
       connect: jest.fn().mockResolvedValue(undefined),
       get: jest.fn().mockResolvedValue(JSON.stringify({ data: "test" })),
       incr: jest.fn().mockRejectedValueOnce(new Error("READONLY")).mockResolvedValue(7),
       incrby: jest.fn().mockResolvedValue(8),
-    };
+    });
     jest.mock("ioredis", () => ({
       __esModule: true,
       default: jest.fn().mockImplementation(() => mockGateInstance),
@@ -874,21 +901,14 @@ describe("redis-client – generation adopt gate", () => {
 // 總時限降級續行；晚到 ready 恢復且世代只 INCR 一次。
 describe("redis-client – init total timeout (ZE)", () => {
   let rc: typeof import("../redis-client");
-  let mockInstance: {
-    on: jest.Mock;
-    connect: jest.Mock;
-    incr: jest.Mock;
-    incrby: jest.Mock;
-    get: jest.Mock;
-    status: string;
-  };
+  let mockInstance: MockRedisInstance;
   let handlers: Record<string, () => void>;
 
   async function setup(connect: jest.Mock, incr?: jest.Mock): Promise<void> {
     jest.resetModules();
     process.env.REDIS_URL = "redis://localhost:6379";
     handlers = {};
-    mockInstance = {
+    mockInstance = fake<MockRedisInstance>({
       on: jest.fn((name: string, cb: () => void) => {
         handlers[name] = cb;
         return mockInstance;
@@ -898,7 +918,7 @@ describe("redis-client – init total timeout (ZE)", () => {
       incrby: jest.fn().mockResolvedValue(8),
       get: jest.fn().mockResolvedValue(null),
       status: "connecting",
-    };
+    });
     jest.mock("ioredis", () => ({
       __esModule: true,
       default: jest.fn().mockImplementation(() => mockInstance),

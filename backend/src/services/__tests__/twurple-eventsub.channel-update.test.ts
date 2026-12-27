@@ -64,7 +64,7 @@ import { eventSubServiceAccess } from "../../../test-helpers/eventsub-service-ac
 import { prisma } from "../../db/prisma";
 import { webSocketGateway } from "../websocket.gateway";
 
-const service = eventSubServiceAccess(twurpleEventSubService) as any;
+const service = eventSubServiceAccess(twurpleEventSubService);
 const db = prisma as unknown as { channel: { findMany: jest.Mock } };
 
 describe("TwurpleEventSubService channel.update in eventsub mode (WL)", () => {
@@ -137,7 +137,7 @@ describe("TwurpleEventSubService channel.update in eventsub mode (WL)", () => {
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
     ]);
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.createdAt = Date.now() - 11 * 60 * 1000;
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
     }

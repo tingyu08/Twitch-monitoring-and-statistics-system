@@ -11,6 +11,9 @@ jest.mock("../../db/query-metrics", () => ({
   getQueryStats: jest.fn(() => null),
 }));
 
+import type { Request, Response } from "express";
+
+import { fake } from "../../../test-helpers/private-access";
 import { logger } from "../logger";
 import { getQueryStats } from "../../db/query-metrics";
 import { PerformanceMonitor, performanceLogger } from "../performance-monitor";
@@ -24,8 +27,8 @@ describe("PerformanceMonitor", () => {
   });
 
   it("should record metrics via middleware", (done) => {
-    const req = { path: "/test", method: "GET" } as any;
-    const res = {
+    const req = fake<Request>({ path: "/test", method: "GET" });
+    const res = fake<Response>({
       statusCode: 200,
       on: jest.fn((event, callback) => {
         if (event === "finish") {
@@ -33,7 +36,7 @@ describe("PerformanceMonitor", () => {
           setTimeout(callback, 10);
         }
       }),
-    } as any;
+    });
     const next = jest.fn();
 
     const mw = monitor.middleware();
@@ -209,19 +212,19 @@ describe("PerformanceMonitor", () => {
   });
 
   it("normalizes route path ids and strips query string via middleware", (done) => {
-    const req = {
+    const req = fake<Request>({
       originalUrl: "/users/123/orders/550e8400-e29b-41d4-a716-446655440000?foo=bar",
       path: "/ignored",
       method: "GET",
-    } as any;
-    const res = {
+    });
+    const res = fake<Response>({
       statusCode: 200,
       on: jest.fn((event, callback) => {
         if (event === "finish") {
           setTimeout(callback, 10);
         }
       }),
-    } as any;
+    });
 
     const mw = monitor.middleware();
     mw(req, res, jest.fn());
@@ -234,19 +237,19 @@ describe("PerformanceMonitor", () => {
   });
 
   it("normalizes 24-char hex ids via middleware", (done) => {
-    const req = {
+    const req = fake<Request>({
       originalUrl: "/items/507f1f77bcf86cd799439011/details",
       path: "/ignored",
       method: "GET",
-    } as any;
-    const res = {
+    });
+    const res = fake<Response>({
       statusCode: 200,
       on: jest.fn((event, callback) => {
         if (event === "finish") {
           setTimeout(callback, 10);
         }
       }),
-    } as any;
+    });
 
     monitor.middleware()(req, res, jest.fn());
 
@@ -382,15 +385,19 @@ describe("PerformanceMonitor", () => {
   it("records aborted requests on close and skips OPTIONS", () => {
     const m = new PerformanceMonitor({ enableLogging: false });
     const handlers: Record<string, () => void> = {};
-    const res = {
+    const res = fake<Response>({
       statusCode: 200,
       writableEnded: false,
       on: jest.fn((event: string, cb: () => void) => {
         handlers[event] = cb;
       }),
-    } as any;
+    });
     const next = jest.fn();
-    m.middleware()({ path: "/slow", method: "GET", requestId: "req-9" } as any, res, next);
+    m.middleware()(
+      fake<Request & { requestId: string }>({ path: "/slow", method: "GET", requestId: "req-9" }),
+      res,
+      next
+    );
     expect(next).toHaveBeenCalled();
     handlers.close!();
     handlers.finish!(); // 中斷後 finish 不應重複記錄
@@ -402,7 +409,7 @@ describe("PerformanceMonitor", () => {
     expect(m.getMetrics()[0]!.requestId).toBe("req-9");
 
     const optionsNext = jest.fn();
-    m.middleware()({ path: "/a", method: "OPTIONS" } as any, res, optionsNext);
+    m.middleware()(fake<Request>({ path: "/a", method: "OPTIONS" }), res, optionsNext);
     expect(optionsNext).toHaveBeenCalled();
     expect(m.getStats().totalRequests).toBe(1);
   });

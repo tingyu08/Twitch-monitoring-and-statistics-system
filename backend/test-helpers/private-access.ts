@@ -76,6 +76,7 @@ export function mockedFn<F extends (...args: never[]) => unknown>(fn: F): jest.M
 import type { Response } from "express";
 
 import type { AuthRequest } from "../src/modules/auth/auth.middleware";
+import type { JWTPayload } from "../src/utils/jwt.utils";
 
 export interface MockResponse {
   statusCode: number;
@@ -115,7 +116,11 @@ export function mockRes(): MockResponse & Response {
   return res as MockResponse & Response;
 }
 
-export function mockReq(overrides: Record<string, unknown> = {}): AuthRequest {
+export type MockReqOverrides = Partial<Omit<AuthRequest, "user">> & {
+  user?: Partial<JWTPayload>;
+};
+
+export function mockReq(overrides: MockReqOverrides = {}): AuthRequest {
   return {
     headers: {},
     cookies: {},

@@ -1,3 +1,6 @@
+import type { Response, NextFunction } from "express";
+
+import type { AuthRequest } from "../../auth/auth.middleware";
 // Mock 需在 import 前聲明
 jest.mock("../viewer-message-stats.service");
 jest.mock("../../../db/prisma", () => ({
@@ -8,15 +11,15 @@ jest.mock("../../../db/prisma", () => ({
 }));
 
 jest.mock("../../auth/auth.middleware", () => ({
-  requireAuth: () => (req: any, _res: any, next: any) => {
-    req.user = { viewerId: "viewer1", role: "viewer" };
+  requireAuth: () => (req: AuthRequest, _res: Response, next: NextFunction) => {
+    req.user = { viewerId: "viewer1", role: "viewer" } as NonNullable<AuthRequest["user"]>;
     next();
   },
 }));
 
 // 讓 cache-control middleware 直接 pass-through
 jest.mock("../../../middlewares/cache-control.middleware", () => ({
-  noCache: (_req: any, _res: any, next: any) => next(),
+  noCache: (_req: AuthRequest, _res: Response, next: NextFunction) => next(),
 }));
 
 jest.mock("../../../utils/logger", () => ({

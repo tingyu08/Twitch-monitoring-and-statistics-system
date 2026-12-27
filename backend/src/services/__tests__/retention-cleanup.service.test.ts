@@ -1,12 +1,20 @@
 import { prisma } from "../../db/prisma";
 import {
+  anonymizeDeletedChannels,
   cleanupCheerIdentityRetention,
   cleanupPrivacyAuditIpRetention,
   purgeOrphanChannels,
 } from "../retention-cleanup.service";
 
 jest.mock("../../db/prisma", () => ({
-  prisma: { $executeRaw: jest.fn() },
+  prisma: {
+    $executeRaw: jest.fn(),
+    $transaction: jest.fn(),
+    channel: { findMany: jest.fn() },
+  },
+}));
+jest.mock("../../utils/cache-manager", () => ({
+  cacheManager: { invalidateTag: jest.fn().mockResolvedValue(undefined) },
 }));
 jest.mock("../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -24,6 +32,7 @@ describe("retention cleanup", () => {
     delete process.env.CHEER_IDENTITY_RETENTION_DAYS;
     delete process.env.PRIVACY_AUDIT_IP_RETENTION_DAYS;
     delete process.env.ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS;
+    delete process.env.ACCOUNT_DELETION_ANONYMIZE_CHANNELS;
   });
   afterAll(() => {
     process.env = saved;
@@ -82,5 +91,26 @@ describe("retention cleanup", () => {
     expect(sql.match(/"isMonitored" = false/g)).toHaveLength(2);
     // 小批次（部分關聯表無 channelId 索引，cascade 成本高）
     expect(executeRaw.mock.calls[0][0].values).toContain(200);
+  });
+  it("匿名化關閉時不發任何 SQL", async () => {
+    process.env.ACCOUNT_DELETION_ANONYMIZE_CHANNELS = "false";
+    expect(await anonymizeDeletedChannels()).toBe(0);
+    expect(executeRaw).not.toHaveBeenCalled();
+    expect(prisma.channel.findMany).not.toHaveBeenCalled();
+  });
+
+  it("匿名化：失聯追蹤 SQL 含刪帳標記與 active token 條件，摘要只比對名稱", async () => {
+    executeRaw.mockResolvedValue(0);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+    expect(await anonymizeDeletedChannels(new Date("2026-12-27T00:00:00Z"))).toBe(0);
+    const sqls = executeRaw.mock.calls.map((call) => call[0].strings.join("?"));
+    const staleSql = sqls.find((sql) => sql.includes("DELETE FROM user_follows"));
+    expect(staleSql).toContain('"streamerId" IS NULL');
+    expect(staleSql).toContain("t.status = 'active'");
+    expect(staleSql).toContain('v."updatedAt" >=');
+    const summarySql = sqls.find((sql) => sql.includes("viewer_channel_summary"));
+    expect(summarySql).toContain('"channelName" <>');
+    // 只比對名稱不比對 avatarUrl，避免與刷新來回改寫
+    expect(summarySql).not.toContain('"avatarUrl" <>');
   });
 });

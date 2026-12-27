@@ -78,6 +78,7 @@ jest.mock("../../utils/cache-manager", () => ({
 }));
 
 import * as fs from "fs";
+import { fake } from "../../../test-helpers/private-access";
 import { prisma } from "../../db/prisma";
 import { hashLogId } from "../../utils/log-hash";
 import { logger } from "../../utils/logger";
@@ -962,7 +963,11 @@ describe("AccountDeletionService", () => {
         { id: "dr-3", viewerId: "viewer-3" },
       ];
 
-      jest.spyOn(service, "getPendingDeletions").mockResolvedValueOnce(pending as any);
+      jest
+        .spyOn(service, "getPendingDeletions")
+        .mockResolvedValueOnce(
+          fake<Awaited<ReturnType<typeof service.getPendingDeletions>>>(pending)
+        );
       jest
         .spyOn(service, "executeAnonymization")
         .mockResolvedValueOnce({ success: true, message: "ok" })

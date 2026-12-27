@@ -19,13 +19,54 @@ const mockTogglePreference = jest.fn();
 
 let mockAuthLoading = false;
 let mockAuthUnknown = false;
-let displayPreferencesProps: any = null;
-let subscriptionChartProps: any = null;
-let mockAuthUser: any = null;
-let mockUiPreferences: any;
-let mockTimeSeries: any;
-let mockHeatmap: any;
-let mockSubscriptionTrend: any;
+interface DisplayPreferencesProps {
+  preferences: Record<string, boolean>;
+  onToggle: (key: string) => void;
+}
+
+interface SubscriptionChartProps {
+  range: string;
+  currentDataDays: number;
+  minDataDays: number;
+}
+
+interface MockAuthUser {
+  role: string;
+  displayName: string;
+  avatarUrl?: string;
+  twitchUserId?: string;
+  streamerId?: string;
+  viewerId?: string;
+  channelUrl?: string;
+}
+
+interface MockUiPreferences {
+  preferences: Record<string, boolean>;
+  togglePreference: jest.Mock;
+  isLoaded: boolean;
+  visibleCount: number;
+}
+
+interface MockChartData {
+  data: Array<{ x: number }>;
+  isLoading: boolean;
+  error: string | null;
+  refresh: jest.Mock;
+}
+
+interface MockSubscriptionTrend extends MockChartData {
+  currentDataDays: number;
+  minDataDays: number;
+  isEstimated: boolean;
+}
+
+let displayPreferencesProps: DisplayPreferencesProps | null = null;
+let subscriptionChartProps: SubscriptionChartProps | null = null;
+let mockAuthUser: MockAuthUser | null = null;
+let mockUiPreferences: MockUiPreferences;
+let mockTimeSeries: MockChartData;
+let mockHeatmap: MockChartData;
+let mockSubscriptionTrend: MockSubscriptionTrend;
 let quickActionsOnManageSettings: (() => void) | null = null;
 let streamSettingsEditorProps: { isOpen: boolean; onClose: () => void } | null = null;
 let chartEnabledCalls: boolean[] = [];
@@ -98,7 +139,15 @@ jest.mock("@/components", () => ({
 }));
 
 jest.mock("@/features/streamer-dashboard/components/StreamSummaryCards", () => ({
-  StreamSummaryCards: ({ selectedRange, onRangeChange, enabled }: any) => (
+  StreamSummaryCards: ({
+    selectedRange,
+    onRangeChange,
+    enabled,
+  }: {
+    selectedRange: string;
+    onRangeChange: (range: string) => void;
+    enabled: boolean;
+  }) => (
     <div data-testid="summary-cards">
       <span>{selectedRange}</span>
       <span>{enabled ? "summary-enabled" : "summary-disabled"}</span>
@@ -110,7 +159,7 @@ jest.mock("@/features/streamer-dashboard/components/StreamSummaryCards", () => (
 }));
 
 jest.mock("@/features/streamer-dashboard/components/DisplayPreferences", () => ({
-  DisplayPreferences: (props: any) => {
+  DisplayPreferences: (props: DisplayPreferencesProps) => {
     displayPreferencesProps = props;
     return (
       <button type="button" onClick={() => props.onToggle("showSummaryCards")}>
@@ -121,7 +170,7 @@ jest.mock("@/features/streamer-dashboard/components/DisplayPreferences", () => (
 }));
 
 jest.mock("@/features/streamer-dashboard/components/QuickActionsPanel", () => ({
-  QuickActionsPanel: ({ onManageSettings }: any) => {
+  QuickActionsPanel: ({ onManageSettings }: { onManageSettings: () => void }) => {
     quickActionsOnManageSettings = onManageSettings;
     return (
       <button type="button" onClick={onManageSettings}>
@@ -132,7 +181,7 @@ jest.mock("@/features/streamer-dashboard/components/QuickActionsPanel", () => ({
 }));
 
 jest.mock("@/features/streamer-dashboard/components/StreamSettingsEditor", () => ({
-  StreamSettingsEditor: (props: any) => {
+  StreamSettingsEditor: (props: { isOpen: boolean; onClose: () => void }) => {
     streamSettingsEditorProps = props;
     return props.isOpen ? (
       <button type="button" onClick={props.onClose}>
@@ -145,32 +194,34 @@ jest.mock("@/features/streamer-dashboard/components/StreamSettingsEditor", () =>
 }));
 
 jest.mock("@/features/streamer-dashboard/charts/ChartStates", () => ({
-  ChartLoading: ({ message }: any) => <div>{message}</div>,
-  ChartError: ({ error, onRetry }: any) => (
+  ChartLoading: ({ message }: { message: string }) => <div>{message}</div>,
+  ChartError: ({ error, onRetry }: { error: string; onRetry: () => void }) => (
     <button type="button" onClick={onRetry}>
       {error}
     </button>
   ),
-  ChartEmpty: ({ title }: any) => <div>{title}</div>,
-  ChartDataLimitedBanner: ({ currentDays, minDays }: any) => (
+  ChartEmpty: ({ title }: { title: string }) => <div>{title}</div>,
+  ChartDataLimitedBanner: ({ currentDays, minDays }: { currentDays: number; minDays: number }) => (
     <div>{`limited:${currentDays}/${minDays}`}</div>
   ),
 }));
 
 jest.mock("@/features/streamer-dashboard/charts/TimeSeriesChart", () => ({
-  TimeSeriesChart: ({ granularity }: any) => <div>{`timeseries:${granularity}`}</div>,
+  TimeSeriesChart: ({ granularity }: { granularity: string }) => (
+    <div>{`timeseries:${granularity}`}</div>
+  ),
 }));
 jest.mock("@/features/streamer-dashboard/charts/HeatmapChart", () => ({
-  HeatmapChart: ({ range }: any) => <div>{`heatmap:${range}`}</div>,
+  HeatmapChart: ({ range }: { range: string }) => <div>{`heatmap:${range}`}</div>,
 }));
 jest.mock("@/features/streamer-dashboard/charts/SubscriptionTrendChart", () => ({
-  SubscriptionTrendChart: (props: any) => {
+  SubscriptionTrendChart: (props: SubscriptionChartProps) => {
     subscriptionChartProps = props;
     return <div>{`subs:${props.range}`}</div>;
   },
 }));
 jest.mock("@/features/streamer-dashboard/charts/GameStatsChart", () => ({
-  GameStatsChart: ({ range }: any) => <div>{`games:${range}`}</div>,
+  GameStatsChart: ({ range }: { range: string }) => <div>{`games:${range}`}</div>,
 }));
 
 describe("StreamerDashboardPage", () => {
@@ -381,7 +432,7 @@ describe("StreamerDashboardPage", () => {
     expect(screen.getByText("timeseries:day")).toBeInTheDocument();
     expect(screen.getByText("heatmap:30d")).toBeInTheDocument();
     expect(screen.getByText("subs:30d")).toBeInTheDocument();
-    expect(subscriptionChartProps.currentDataDays).toBe(30);
+    expect(subscriptionChartProps!.currentDataDays).toBe(30);
     expect(screen.getByText("games:30d")).toBeInTheDocument();
     expect(screen.getByText("accountInfo")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "https://twitch.tv/test" })).toHaveAttribute(
@@ -403,7 +454,7 @@ describe("StreamerDashboardPage", () => {
     expect(screen.getByTestId("user-avatar")).toHaveAttribute("alt", "Profile");
     expect(screen.getByText('welcome:{"name":"Test Streamer"}')).toBeInTheDocument();
     // 特徵：DisplayPreferences 收到 uiPrefs、toggle 傳遞（compact prop 已刪）
-    expect(displayPreferencesProps.preferences).toEqual({
+    expect(displayPreferencesProps!.preferences).toEqual({
       showSummaryCards: true,
       showTimeSeriesChart: true,
       showHeatmapChart: true,

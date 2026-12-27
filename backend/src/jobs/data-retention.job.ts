@@ -22,6 +22,7 @@ import { runWithWriteGuard } from "../utils/job-write-guard";
 import { buildStreamMetricDownsampleSql } from "./stream-metric-retention";
 import { deleteExpiredRefreshTokenFamilies } from "../services/refresh-token-family.service";
 import {
+  anonymizeDeletedChannels,
   cleanupCheerIdentityRetention,
   cleanupPrivacyAuditIpRetention,
   purgeOrphanChannels,
@@ -361,7 +362,8 @@ export class DataRetentionJob {
         "DataRetention",
         `保留清理設定：cheer 身分 ${readEnv("CHEER_IDENTITY_RETENTION_DAYS") ?? "停用"} 天、` +
           `稽核 IP ${readEnv("PRIVACY_AUDIT_IP_RETENTION_DAYS") ?? "停用"} 天、` +
-          `孤兒頻道清除 ${readEnv("ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS") ? "啟用" : "停用"}`
+          `孤兒頻道清除 ${readEnv("ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS") ? "啟用" : "停用"}、` +
+          `刪帳頻道匿名化 ${readEnv("ACCOUNT_DELETION_ANONYMIZE_CHANNELS") ? "啟用" : "停用"}`
       );
       await runStep("cheer 身分保留清理", async () => {
         await cleanupCheerIdentityRetention();
@@ -371,6 +373,9 @@ export class DataRetentionJob {
       });
       await runStep("孤兒頻道清除", async () => {
         await purgeOrphanChannels();
+      });
+      await runStep("刪帳頻道匿名化", async () => {
+        await anonymizeDeletedChannels();
       });
 
       // stream_metrics 超過保留天數的合併為每場每小時一筆

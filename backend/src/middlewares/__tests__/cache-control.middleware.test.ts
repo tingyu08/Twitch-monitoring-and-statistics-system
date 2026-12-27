@@ -1,15 +1,18 @@
+import type { Request, Response } from "express";
+
+import { fake } from "../../../test-helpers/private-access";
 import { staticDataCache, dynamicCache, noCache } from "../cache-control.middleware";
 
 const makeReqResNext = () => {
-  const req: any = {};
+  const req = fake<Request>({});
   const headers: Record<string, string> = {};
-  const res: any = {
+  const res = fake<Response>({
     statusCode: 200,
     setHeader: jest.fn((k: string, v: string) => {
       headers[k] = v;
     }),
     json: jest.fn((body: unknown) => body),
-  };
+  });
   const next = jest.fn();
   return { req, res, next, headers };
 };

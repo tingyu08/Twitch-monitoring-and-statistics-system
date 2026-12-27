@@ -85,7 +85,7 @@ jest.mock("../../utils/cache-manager", () => ({
   },
 }));
 
-const service = eventSubServiceAccess(twurpleEventSubService) as any;
+const service = eventSubServiceAccess(twurpleEventSubService);
 
 // cheer 成功記錄不得以 info 帶出觀眾名稱與頻道
 describe("TwurpleEventSubService handleChannelCheer logging (CU)", () => {
@@ -368,7 +368,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
   });
 
   afterEach(() => {
-    if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer);
+    if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer ?? undefined);
     service.revokeReconcileTimer = null;
     service.middleware = null;
     service.isInitialized = false;
@@ -436,14 +436,14 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
     ]);
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.createdAt = Date.now() - 11 * 60 * 1000;
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
     }
     const prefix = "https://example.com/api/eventsub/event/";
     service.callbackUrlPrefix = prefix;
     const dropTwitch = jest.fn();
-    service.middleware._dropTwitchSubscription = dropTwitch;
+    service.middleware!._dropTwitchSubscription = dropTwitch;
     const remoteSub = (id: string) => ({
       id: `remote-${id}`,
       type: id,
@@ -472,7 +472,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       expect(dropTwitch).toHaveBeenCalledWith("channel.cheer.b1");
 
       // 遠端抓取失敗：跳過比對，不可把存活訂閱全判遺失重建
-      service.apiClient.eventSub.getSubscriptionsPaginated = jest.fn(() => ({
+      service.apiClient!.eventSub.getSubscriptionsPaginated = jest.fn(() => ({
         getAll: jest.fn().mockRejectedValue(new Error("helix 503")),
       }));
       created = [];
@@ -490,7 +490,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
     ]);
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.createdAt = Date.now() - 11 * 60 * 1000;
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
     }
@@ -526,11 +526,11 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       expect(created.map((c) => c.topic)).toEqual(["channel.cheer"]);
 
       // 建立未滿 10 分鐘：遠端還看不到也不可刪/重建（建立中競態保護）
-      for (const entry of service.subscriptionObjects.get("b1")) {
+      for (const entry of service.subscriptionObjects.get("b1")!) {
         entry.createdAt = Date.now();
         entry.subscription._twitchSubscriptionData = { id: "tw-y" };
       }
-      service.apiClient.eventSub.getSubscriptionsPaginated = jest.fn(() => ({
+      service.apiClient!.eventSub.getSubscriptionsPaginated = jest.fn(() => ({
         getAll: jest.fn().mockResolvedValue([]),
       }));
       deleteSubscription.mockClear();
@@ -593,19 +593,16 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     await service.subscribeToChannel("b1", "b1");
     const oldOnline = created.find((c) => c.topic === "stream.online")!.sub;
     const oldOffline = created.find((c) => c.topic === "stream.offline")!.sub;
-    expect(service.subscriptionObjects.get("b1")).toHaveLength(3); // job 模式不訂 channel.update
+    expect(service.subscriptionObjects.get("b1")!).toHaveLength(3); // job 模式不訂 channel.update
 
     await service.subscribeToChannel("b1", undefined, new Set(["stream.online"]));
 
     expect(oldOnline.stop).toHaveBeenCalledTimes(1);
     expect(oldOffline.stop).not.toHaveBeenCalled();
-    const entries = service.subscriptionObjects.get("b1") as Array<{
-      topic: string;
-      subscription: Stoppable;
-    }>;
+    const entries = service.subscriptionObjects.get("b1")!;
     expect(entries).toHaveLength(3);
     expect(entries.filter((e) => e.topic === "stream.online")).toHaveLength(1);
-    expect(entries.some((e) => e.subscription === oldOnline)).toBe(false);
+    expect(entries.some((e) => e.subscription.stop === oldOnline.stop)).toBe(false);
   });
 
   // job 模式不訂 channel.update，連 onlyTopics 明確指定也擋；
@@ -746,7 +743,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
     ]);
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.createdAt = Date.now() - 11 * 60 * 1000;
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
     }
@@ -767,7 +764,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
         "stream.offline",
         "stream.online",
       ]);
-      expect(service.subscriptionObjects.get("b1")).toHaveLength(3);
+      expect(service.subscriptionObjects.get("b1")!).toHaveLength(3);
       expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
     } finally {
       service.apiClient = null;
@@ -804,7 +801,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
 
   // 核心 topic 建立拋錯，pending 放回全部 effective topic 且不標已訂閱
   it("queues all effective topics when a core subscription throws (XF)", async () => {
-    service.middleware.onStreamOffline = jest.fn().mockRejectedValue(new Error("boom"));
+    service.middleware!.onStreamOffline = jest.fn().mockRejectedValue(new Error("boom"));
     await service.subscribeToChannel("b1", "b1");
     expect(service.subscribedChannels.has("b1")).toBe(false);
     expect(service.pendingTopicResubscribe.get("b1")).toEqual(
@@ -814,7 +811,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
 
   // cheer 建立拋錯被內層吞掉，仍標已訂閱且不排 pending
   it("marks subscribed when only cheer subscription throws (XF)", async () => {
-    service.middleware.onChannelCheer = jest.fn().mockRejectedValue(new Error("no bits:read"));
+    service.middleware!.onChannelCheer = jest.fn().mockRejectedValue(new Error("no bits:read"));
     await service.subscribeToChannel("b1", "b1");
     expect(service.subscribedChannels.has("b1")).toBe(true);
     expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
@@ -823,7 +820,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
   // requested topic 全都還活著（effective 為空）標已訂閱、不重建
   it("marks subscribed without recreating when topics are alive (XF)", async () => {
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
     }
     service.subscribedChannels.delete("b1");
@@ -841,7 +838,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
         Object.assign(new Error("boom"), { statusCode: 503 })
       );
       expect(service.revokeReconcileTimer).not.toBeNull();
-      clearTimeout(service.revokeReconcileTimer);
+      clearTimeout(service.revokeReconcileTimer ?? undefined);
       service.revokeReconcileTimer = null;
     }
     createFailureHandler(
@@ -890,7 +887,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { twitchChannelId: "b2", channelName: "b2", streamer: null },
     ]);
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.createdAt = Date.now() - 11 * 60 * 1000;
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
     }
@@ -921,7 +918,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
         "b2:stream.online",
         "b2:stream.offline",
       ]);
-      expect(service.subscriptionObjects.get("b1")).toHaveLength(3);
+      expect(service.subscriptionObjects.get("b1")!).toHaveLength(3);
       expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
       expect(service.reconcilePromise).toBeNull();
     } finally {
@@ -998,18 +995,18 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     await service.subscribeToChannel("b1", "b1");
     await service.subscribeToChannel("b2", "b2");
     for (const channelId of ["b1", "b2"]) {
-      for (const entry of service.subscriptionObjects.get(channelId)) {
+      for (const entry of service.subscriptionObjects.get(channelId)!) {
         entry.createdAt = Date.now() - 11 * 60 * 1000;
         entry.subscription._twitchSubscriptionData = { id: "tw-x" };
       }
     }
     const oldB1Online = service.subscriptionObjects
-      .get("b1")
-      .find((e: { topic: string }) => e.topic === "stream.online").subscription;
+      .get("b1")!
+      .find((e) => e.topic === "stream.online")!.subscription;
     const prefix = "https://example.com/api/eventsub/event/";
     service.callbackUrlPrefix = prefix;
     const dropTwitch = jest.fn();
-    service.middleware._dropTwitchSubscription = dropTwitch;
+    service.middleware!._dropTwitchSubscription = dropTwitch;
     const remoteSub = (topic: string, channelId: string, status = "enabled") => ({
       id: `remote-${topic}.${channelId}`,
       type: topic,
@@ -1053,9 +1050,8 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       expect(dropTwitch).not.toHaveBeenCalledWith("stream.online.b1");
       expect(dropTwitch).toHaveBeenCalledWith("channel.cheer.b2");
       expect(
-        service.subscriptionObjects
-          .get("b1")
-          .find((e: { topic: string }) => e.topic === "stream.online").subscription
+        service.subscriptionObjects.get("b1")!.find((e) => e.topic === "stream.online")!
+          .subscription
       ).toBe(oldB1Online);
       expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
       // sweep 為唯一刪壞列點，同輪只刪一次（queueMissing 不再刪）
@@ -1091,7 +1087,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
     ]);
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.createdAt = Date.now() - 11 * 60 * 1000;
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
     }
@@ -1241,17 +1237,17 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
         { id: "stream.online.b9" },
         Object.assign(new Error("boom"), { statusCode: 503 })
       );
-      if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer);
+      if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer ?? undefined);
       service.revokeReconcileTimer = null;
     }
-    expect(service.createFailureRetries.get("b9:stream.online").count).toBe(6);
+    expect(service.createFailureRetries.get("b9:stream.online")!.count).toBe(6);
 
     jest.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
     createFailureHandler(
       { id: "stream.online.b9" },
       Object.assign(new Error("boom"), { statusCode: 503 })
     );
-    expect(service.createFailureRetries.get("b9:stream.online").count).toBe(1);
+    expect(service.createFailureRetries.get("b9:stream.online")!.count).toBe(1);
     expect(service.revokeReconcileTimer).not.toBeNull();
   });
 
@@ -1262,7 +1258,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { twitchChannelId: "b1", channelName: "b1", streamer: null },
       { twitchChannelId: "b2", channelName: "b2", streamer: null },
     ]);
-    service.middleware.onStreamOffline = jest.fn(async (channelId: string) => {
+    service.middleware!.onStreamOffline = jest.fn(async (channelId: string) => {
       if (channelId === "b1") throw new Error("boom");
       const sub = { stop: jest.fn() };
       created.push({ topic: "stream.offline", channelId, sub });
@@ -1282,10 +1278,10 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     );
 
     // 下輪 b1 online 已存活，只補 offline
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
     }
-    service.middleware.onStreamOffline = makeSubscriber("stream.offline");
+    service.middleware!.onStreamOffline = makeSubscriber("stream.offline");
     created = [];
     await service.reconcileSubscriptions();
     expect(created.map((c) => `${c.channelId}:${c.topic}`)).toEqual(["b1:stream.offline"]);
@@ -1301,7 +1297,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
     ]);
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.createdAt = Date.now() - 11 * 60 * 1000;
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
     }
@@ -1334,7 +1330,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     try {
       revokeHandler({ id: "stream.online.b1" }, "notification_failures_exceeded");
       // entry 已被 onRevoke 移除，只剩 offline/cheer
-      expect(service.subscriptionObjects.get("b1").map((e: { topic: string }) => e.topic)).toEqual([
+      expect(service.subscriptionObjects.get("b1")!.map((e) => e.topic)).toEqual([
         "stream.offline",
         "channel.cheer",
       ]);
@@ -1357,14 +1353,14 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
     ]);
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.createdAt = Date.now() - 11 * 60 * 1000;
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
     }
     const prefix = "https://example.com/api/eventsub/event/";
     service.callbackUrlPrefix = prefix;
     const dropTwitch = jest.fn();
-    service.middleware._dropTwitchSubscription = dropTwitch;
+    service.middleware!._dropTwitchSubscription = dropTwitch;
     const row = (id: string, topic: string, status = "enabled") => ({
       id,
       type: topic,
@@ -1507,8 +1503,8 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
   it("rebuilds unverified topic only after five minutes (YH)", async () => {
     await service.subscribeToChannel("b1", "b1");
     const entryOf = (topic: string) =>
-      service.subscriptionObjects.get("b1").find((e: { topic: string }) => e.topic === topic);
-    for (const entry of service.subscriptionObjects.get("b1")) {
+      service.subscriptionObjects.get("b1")!.find((e) => e.topic === topic);
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
       entry.subscription.verified = true;
       entry.createdAt = Date.now() - 60 * 60 * 1000;
@@ -1519,7 +1515,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     expect(created).toHaveLength(0);
 
     // verified=false 未滿 5 分鐘視存活
-    const online = entryOf("stream.online");
+    const online = entryOf("stream.online")!;
     online.subscription.verified = false;
     online.createdAt = Date.now() - (5 * 60 * 1000 - 1000);
     await service.subscribeToChannel("b1", undefined, new Set(["stream.online"]));
@@ -1528,7 +1524,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
 
     // verified=false 超過 5 分鐘視失效，只重建該 topic
     online.createdAt = Date.now() - (5 * 60 * 1000 + 1000);
-    const offlineStop = entryOf("stream.offline").subscription.stop;
+    const offlineStop = entryOf("stream.offline")!.subscription.stop;
     await service.subscribeToChannel("b1", undefined, new Set(["stream.online"]));
     expect(created.map((c) => c.topic)).toEqual(["stream.online"]);
     expect(online.subscription.stop).toHaveBeenCalledTimes(1);
@@ -1544,7 +1540,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { twitchChannelId: "b1", channelName: "b1", streamer: { twitchTokens: [{ id: "t1" }] } },
     ]);
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.createdAt = Date.now() - 60_000;
       if (entry.topic !== "stream.online") {
         entry.subscription._twitchSubscriptionData = { id: "tw-x" };
@@ -1571,7 +1567,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
         { id: "dead-stream.online.b1", status: "notification_failures_exceeded" },
       ],
     ]);
-    service.middleware._twitchSubscriptions = cache;
+    service.middleware!._twitchSubscriptions = cache;
     const deleteSubscription = jest.fn().mockResolvedValue(undefined);
     service.apiClient = {
       eventSub: {
@@ -1593,10 +1589,10 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       expect(deleteSubscription).not.toHaveBeenCalled();
       expect(service.pendingTopicResubscribe.has("b1")).toBe(false);
       // adopt 當下不重置建立失敗計數
-      expect(service.createFailureRetries.get("b1:stream.online").count).toBe(6);
+      expect(service.createFailureRetries.get("b1:stream.online")!.count).toBe(6);
 
       // 下輪 entry 有 data 且遠端健康：清計數、不重建
-      for (const entry of service.subscriptionObjects.get("b1")) {
+      for (const entry of service.subscriptionObjects.get("b1")!) {
         entry.subscription._twitchSubscriptionData = { id: "tw-y" };
       }
       created = [];
@@ -1620,7 +1616,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     await service.subscribeToChannel("b1", "b1");
     await service.subscribeToChannel("b2", "b2");
     for (const channelId of ["b1", "b2"]) {
-      for (const entry of service.subscriptionObjects.get(channelId)) {
+      for (const entry of service.subscriptionObjects.get(channelId)!) {
         entry.createdAt = Date.now() - 60_000;
       }
     }
@@ -1641,7 +1637,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     });
     const enabledB2Offline = row("enabled-b2-offline", "stream.offline", "b2");
     const cache = new Map<string, unknown>();
-    service.middleware._twitchSubscriptions = cache;
+    service.middleware!._twitchSubscriptions = cache;
     const deleteSubscription = jest.fn().mockResolvedValue(undefined);
     service.apiClient = {
       eventSub: {
@@ -1686,7 +1682,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       expect(cache.get("stream.offline.b2")).toBe(enabledB2Offline);
       expect(cache.has("stream.online.b2")).toBe(true);
       // b1 entry 全保留不重建；b2 兩 topic adopt 重建
-      expect(service.subscriptionObjects.get("b1")).toHaveLength(3);
+      expect(service.subscriptionObjects.get("b1")!).toHaveLength(3);
       expect(created.map((c) => `${c.channelId}:${c.topic}`).sort()).toEqual([
         "b2:stream.offline",
         "b2:stream.online",
@@ -1705,7 +1701,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { twitchChannelId: "b1", channelName: "b1", streamer: null },
     ]);
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       if (entry.topic !== "stream.online") {
         entry.subscription._twitchSubscriptionData = { id: "tw-x" };
       }
@@ -1720,7 +1716,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       _transport: { method: "webhook", callback: `${prefix}${topic}.b1` },
     });
     const cache = new Map<string, unknown>();
-    service.middleware._twitchSubscriptions = cache;
+    service.middleware!._twitchSubscriptions = cache;
     service.apiClient = {
       eventSub: {
         getSubscriptionsPaginated: jest.fn(() => ({
@@ -1750,7 +1746,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       { twitchChannelId: "b1", channelName: "b1", streamer: null },
     ]);
     await service.subscribeToChannel("b1", "b1");
-    for (const entry of service.subscriptionObjects.get("b1")) {
+    for (const entry of service.subscriptionObjects.get("b1")!) {
       entry.createdAt = Date.now() - 11 * 60 * 1000;
       entry.subscription._twitchSubscriptionData = { id: "tw-x" };
     }
@@ -1793,7 +1789,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       expect(done).toBe(true);
       // 刪除逾時保留 entry、不補訂，刪除仍標記進行中
       expect(created).toHaveLength(0);
-      expect(service.subscriptionObjects.get("b1")).toHaveLength(2);
+      expect(service.subscriptionObjects.get("b1")!).toHaveLength(2);
       expect(service.inFlightDeleteIds.has("remote-stream.online.b1")).toBe(true);
 
       hangDelete = false;
@@ -1816,7 +1812,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     await service.subscribeToChannel("b1", "b1");
     await service.subscribeToChannel("b2", "b2");
     for (const channelId of ["b1", "b2"]) {
-      for (const entry of service.subscriptionObjects.get(channelId)) {
+      for (const entry of service.subscriptionObjects.get(channelId)!) {
         entry.createdAt = Date.now() - 11 * 60 * 1000;
         entry.subscription._twitchSubscriptionData = { id: "tw-x" };
       }
@@ -1858,8 +1854,8 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
       // 只實際打 3 次刪除，其餘熔斷；entry 全保留不補訂
       expect(deleteSubscription).toHaveBeenCalledTimes(3);
       expect(created).toHaveLength(0);
-      expect(service.subscriptionObjects.get("b1")).toHaveLength(3);
-      expect(service.subscriptionObjects.get("b2")).toHaveLength(2);
+      expect(service.subscriptionObjects.get("b1")!).toHaveLength(3);
+      expect(service.subscriptionObjects.get("b2")!).toHaveLength(2);
 
       // 下輪計數重置，刪除恢復並補訂
       hangDelete = false;
@@ -1885,7 +1881,7 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
         { id: "stream.online.b1" },
         Object.assign(new Error("boom"), { statusCode: 503 })
       );
-      if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer);
+      if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer ?? undefined);
       service.revokeReconcileTimer = null;
     }
     const capLogs = (logger.error as jest.Mock).mock.calls.filter(([, msg]) =>
@@ -1985,7 +1981,7 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
   // 前綴、別頻道後綴、無 callback、condition 不符者一律不刪
   it("deletes only own-prefix rows for the channel (YH)", async () => {
     deleteSubscription.mockResolvedValue(undefined);
-    service.apiClient.eventSub.getSubscriptionsForUserPaginated = jest.fn(() => ({
+    service.apiClient!.eventSub.getSubscriptionsForUserPaginated = jest.fn(() => ({
       getAll: jest.fn().mockResolvedValue([
         ownRow("own", "stream.online"),
         {
@@ -2051,7 +2047,7 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
     jest.useFakeTimers();
     try {
       // 列表查詢 hang
-      service.apiClient.eventSub.getSubscriptionsForUserPaginated = jest.fn(() => ({
+      service.apiClient!.eventSub.getSubscriptionsForUserPaginated = jest.fn(() => ({
         getAll: jest.fn(() => new Promise(() => {})),
       }));
       let done = false;
@@ -2066,7 +2062,7 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
 
       // 逐列刪除 hang：逾時計失敗、記待退訂
       service.pendingUnsubscribeChannels.clear();
-      service.apiClient.eventSub.getSubscriptionsForUserPaginated = jest.fn(() => ({
+      service.apiClient!.eventSub.getSubscriptionsForUserPaginated = jest.fn(() => ({
         getAll: jest.fn().mockResolvedValue([ownRow("s1", "stream.online")]),
       }));
       deleteSubscription.mockImplementation(() => new Promise(() => {}));
@@ -2079,7 +2075,7 @@ describe("TwurpleEventSubService unsubscribeFromChannel delete errors (DJ N3)", 
       // 刪除成功與 404 都清快取後綴
       const dropTwitch = jest.fn();
       service.middleware = { _dropTwitchSubscription: dropTwitch };
-      service.apiClient.eventSub.getSubscriptionsForUserPaginated = jest.fn(() => ({
+      service.apiClient!.eventSub.getSubscriptionsForUserPaginated = jest.fn(() => ({
         getAll: jest
           .fn()
           .mockResolvedValue([ownRow("s1", "stream.online"), ownRow("s2", "stream.offline")]),
@@ -2130,7 +2126,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
     const config = { secret: "test-secret-1234567890", hostName: "https://example.com" };
     jest.useFakeTimers();
     try {
-      const first = service.initialize({ post: jest.fn(), use: jest.fn() }, config);
+      const first = service.initialize(express(), config);
       const firstAssertion = expect(first).rejects.toThrow("network down");
       await jest.advanceTimersByTimeAsync(60_000);
       await firstAssertion;
@@ -2139,7 +2135,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
       expect(apply).toHaveBeenCalledTimes(1);
 
       markAsReady.mockResolvedValue(undefined);
-      await service.initialize({ post: jest.fn(), use: jest.fn() }, config);
+      await service.initialize(express(), config);
       expect(service.getStatus().initialized).toBe(true);
       // 重試沿用已 apply 的 middleware：不重建、不重複掛路由
       expect(middlewareCtor).toHaveBeenCalledTimes(1);
@@ -2184,13 +2180,13 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
     service.middlewareApplied = false;
     if (service.reconcileTimer) clearInterval(service.reconcileTimer);
     service.reconcileTimer = null;
-    if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer);
+    if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer ?? undefined);
     service.revokeReconcileTimer = null;
 
     const config = { secret: "test-secret-1234567890", hostName: "https://example.com" };
     jest.useFakeTimers();
     try {
-      const initializing = service.initialize({ post: jest.fn(), use: jest.fn() }, config);
+      const initializing = service.initialize(express(), config);
       await jest.advanceTimersByTimeAsync(30_000);
       await initializing;
       expect(service.getStatus().initialized).toBe(true);
@@ -2211,7 +2207,7 @@ describe("TwurpleEventSubService initialize retry (KG)", () => {
       jest.useRealTimers();
       if (service.reconcileTimer) clearInterval(service.reconcileTimer);
       service.reconcileTimer = null;
-      if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer);
+      if (service.revokeReconcileTimer) clearTimeout(service.revokeReconcileTimer ?? undefined);
       service.revokeReconcileTimer = null;
       service.isInitialized = false;
       service.middleware = null;

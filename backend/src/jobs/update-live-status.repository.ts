@@ -28,6 +28,7 @@ export async function fetchMonitoredChannelBatch(
       prisma.channel.findMany({
         where: {
           twitchChannelId: { not: "" },
+          NOT: { twitchChannelId: { startsWith: "DELETED_CHANNEL_" } },
           isMonitored: true,
           ...(cursorId ? { id: { gt: cursorId } } : {}),
         },
@@ -336,6 +337,7 @@ export async function fetchMonitoredCounts(): Promise<{
         by: ["isLive"],
         where: {
           twitchChannelId: { not: "" },
+          NOT: { twitchChannelId: { startsWith: "DELETED_CHANNEL_" } },
           isMonitored: true,
         },
         _count: { id: true },

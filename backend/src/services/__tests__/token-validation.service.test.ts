@@ -1114,7 +1114,8 @@ describe("validateAllActiveTokens", () => {
         status: TokenStatus.INVALID,
         message: "bad token",
         shouldRetry: false,
-      } as any);
+        transient: false,
+      });
 
     try {
       const result = await tokenValidationService.validateAllActiveTokens();

@@ -105,8 +105,8 @@ describe("update-lifetime-stats.job", () => {
     // Default: both findMany return empty arrays (no targets)
     (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValue([]);
     (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock).mockResolvedValue([]);
-    ((prisma.viewerChannelDailyStat as any).groupBy as jest.Mock).mockResolvedValue([]);
-    ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
+    (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([]);
+    (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([]);
     (prisma["viewerChannelLifetimeStats"].findMany as jest.Mock).mockResolvedValue([]);
     (prisma["$queryRaw"] as jest.Mock).mockResolvedValue([]);
     // 預設檢查點在 24 小時前（正常日，不觸發 backfill 查詢）。
@@ -293,8 +293,8 @@ describe("update-lifetime-stats.job", () => {
       // activeDays stale 檢查改為 mismatch 查詢，不再用
       // 加寬邊界窗口 groupBy（同一配對會連續多天重算且可能 starvation）。
       expect(prisma["$queryRaw"]).toHaveBeenCalledTimes(1);
-      expect((prisma.viewerChannelDailyStat as any).groupBy).not.toHaveBeenCalled();
-      expect((prisma.viewerChannelMessageDailyAgg as any).groupBy).not.toHaveBeenCalled();
+      expect(prisma.viewerChannelDailyStat.groupBy).not.toHaveBeenCalled();
+      expect(prisma.viewerChannelMessageDailyAgg.groupBy).not.toHaveBeenCalled();
     });
 
     // streak 將斷改看最後活動日（daily_stats ∪ message_daily_aggs），
@@ -576,8 +576,8 @@ describe("update-lifetime-stats.job", () => {
       jest.clearAllMocks();
       (prisma.viewerChannelDailyStat.findMany as jest.Mock).mockResolvedValue([]);
       (prisma.viewerChannelMessageDailyAgg.findMany as jest.Mock).mockResolvedValue([]);
-      ((prisma.viewerChannelDailyStat as any).groupBy as jest.Mock).mockResolvedValue([]);
-      ((prisma.viewerChannelMessageDailyAgg as any).groupBy as jest.Mock).mockResolvedValue([]);
+      (prisma.viewerChannelDailyStat.groupBy as jest.Mock).mockResolvedValue([]);
+      (prisma.viewerChannelMessageDailyAgg.groupBy as jest.Mock).mockResolvedValue([]);
       (prisma["viewerChannelLifetimeStats"].findMany as jest.Mock).mockResolvedValue([]);
       (prisma["$queryRaw"] as jest.Mock).mockResolvedValue([]);
 

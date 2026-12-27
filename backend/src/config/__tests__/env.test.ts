@@ -48,7 +48,7 @@ function loadEnvModule(envOverrides: Record<string, string | undefined>) {
       process.env[key] = value;
     }
   }
-  let envModule: any;
+  let envModule!: typeof import("../env");
   jest.isolateModules(() => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     envModule = require("../env");

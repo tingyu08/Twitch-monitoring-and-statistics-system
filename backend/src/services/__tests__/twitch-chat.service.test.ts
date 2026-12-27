@@ -2192,24 +2192,27 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
     const service = new TwurpleChatService();
     const channelName = "zero-overflow";
     let lengthRead = 0;
-    const fakeTimestamps: any = {
-      0: Date.now(),
-      push: jest.fn(),
-      splice: jest.fn(),
-      get length() {
-        lengthRead += 1;
-        if (lengthRead === 1) return 1001;
-        if (lengthRead === 2) return 1000;
-        return 1;
+    const spliceMock = jest.fn();
+    const fakeTimestamps: number[] = new Proxy([Date.now()], {
+      get(target, prop, receiver) {
+        if (prop === "length") {
+          lengthRead += 1;
+          if (lengthRead === 1) return 1001;
+          if (lengthRead === 2) return 1000;
+          return 1;
+        }
+        if (prop === "splice") return spliceMock;
+        if (prop === "push") return jest.fn();
+        return Reflect.get(target, prop, receiver);
       },
-    };
+    });
 
     service["heat"].messageTimestamps.set(channelName, fakeTimestamps);
     service["heat"].heatWindowStartIndex.set(channelName, 0);
 
     await service["heat"].checkChatHeat(channelName, "x");
 
-    expect(fakeTimestamps.splice).not.toHaveBeenCalled();
+    expect(spliceMock).not.toHaveBeenCalled();
     await service.disconnect();
   });
 

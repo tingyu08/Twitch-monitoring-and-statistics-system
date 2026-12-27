@@ -153,6 +153,7 @@ describe("env-schema defaults (WA/WM/XX/YF)", () => {
     CHEER_IDENTITY_RETENTION_DAYS: 365,
     PRIVACY_AUDIT_IP_RETENTION_DAYS: 90,
     ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS: true,
+    ACCOUNT_DELETION_ANONYMIZE_CHANNELS: true,
     TWITCH_CLIENT_ID: undefined,
     TWITCH_CLIENT_SECRET: undefined,
     AGGREGATE_DAILY_MESSAGES_CRON: undefined,
@@ -634,6 +635,7 @@ describe("AEX #32 EXCHANGE_CLIENT_IP_SECRET_REQUIRED", () => {
     expect(readEnv("CHEER_IDENTITY_RETENTION_DAYS", {})).toBe(365);
     expect(readEnv("PRIVACY_AUDIT_IP_RETENTION_DAYS", {})).toBe(90);
     expect(readEnv("ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS", {})).toBe(true);
+    expect(readEnv("ACCOUNT_DELETION_ANONYMIZE_CHANNELS", {})).toBe(true);
     // 0 在 schema 內轉 undefined，消費端不需各自判斷
     expect(
       readEnv("SESSION_ABSOLUTE_MAX_DAYS", { SESSION_ABSOLUTE_MAX_DAYS: "0" })

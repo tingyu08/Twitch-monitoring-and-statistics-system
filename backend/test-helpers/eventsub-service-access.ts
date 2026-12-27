@@ -1,3 +1,75 @@
+import type { EventSubContext } from "../src/services/twurple-eventsub-context";
+import type { EventSubEventHandlers } from "../src/services/twurple-eventsub-handlers";
+import type { EventSubLifecycle } from "../src/services/twurple-eventsub-lifecycle";
+import type { EventSubReconciler } from "../src/services/twurple-eventsub-reconcile";
+import type { EventSubSubscriptions } from "../src/services/twurple-eventsub-subscriptions";
+import type { twurpleEventSubService } from "../src/services/twurple-eventsub.service";
+
+type TwurpleEventSubService = typeof twurpleEventSubService;
+
+/** 以 indexed access 取 private 成員真型別，逐元件列出測試用到的鍵。 */
+type PickPrivate<T, K extends string> = { [P in K]: T[P & keyof T] };
+
+export type EventSubServiceAccess = TwurpleEventSubService &
+  PickPrivate<
+    EventSubContext,
+    | "callbackUrlPrefix"
+    | "cheerForbiddenAt"
+    | "createFailureRetries"
+    | "inFlightDeleteIds"
+    | "isInitialized"
+    | "pendingTopicResubscribe"
+    | "pendingUnsubscribeChannels"
+    | "remoteTimeoutsThisReconcile"
+    | "revokeReconcileTimer"
+    | "revokedChannels"
+    | "revokedRemoteAt"
+    | "subscribedChannels"
+  > &
+  PickPrivate<
+    EventSubEventHandlers,
+    "cheerRetryInFlight" | "handleChannelCheer" | "handleStreamOffline" | "handleStreamOnline"
+  > &
+  PickPrivate<EventSubSubscriptions, "unsubscribeDeleteFailures"> &
+  PickPrivate<EventSubReconciler, "reconcilePromise" | "reconcileRerunRequested"> &
+  PickPrivate<
+    EventSubLifecycle,
+    "middlewareApplied" | "reconcileTimer" | "registerSubscriptionListeners"
+  > & {
+    apiClient: {
+      eventSub: {
+        getSubscriptionsPaginated?: jest.Mock;
+        getSubscriptionsForUserPaginated?: jest.Mock;
+        deleteSubscription: jest.Mock;
+      };
+    } | null;
+    middleware: {
+      _dropTwitchSubscription?: jest.Mock;
+      _twitchSubscriptions?: unknown;
+      onRevoke?: jest.Mock;
+      onSubscriptionCreateFailure?: jest.Mock;
+      onStreamOnline?: jest.Mock;
+      onStreamOffline?: jest.Mock;
+      onChannelUpdate?: jest.Mock;
+      onChannelCheer?: jest.Mock;
+    } | null;
+    subscriptionObjects: Map<
+      string,
+      Array<{
+        topic: string;
+        createdAt: number;
+        subscription: {
+          stop: jest.Mock;
+          verified?: boolean;
+          _twitchSubscriptionData?: { id: string };
+        };
+      }>
+    >;
+    // 已移除的舊方法：型別明寫 undefined，執行期反向斷言守住不被加回
+    incrementCheerDailyAgg: undefined;
+    flushCheerDailyAggBuffer: undefined;
+  };
+
 /**
  * EventSub service 拆分後，測試仍以單一 `service` 物件讀寫 private
  * 欄位/呼叫 private 方法。本 helper 以 Proxy 把屬性路由到實際擁有它的
@@ -11,8 +83,8 @@
  */
 type AnyRecord = Record<string | symbol, unknown>;
 
-export function eventSubServiceAccess<T extends object>(facade: T): AnyRecord {
-  const record = facade as AnyRecord;
+export function eventSubServiceAccess(facade: TwurpleEventSubService): EventSubServiceAccess {
+  const record = facade as unknown as AnyRecord;
   const owners: AnyRecord[] = [
     record,
     record.ctx as AnyRecord,
@@ -42,5 +114,5 @@ export function eventSubServiceAccess<T extends object>(facade: T): AnyRecord {
       owner[prop] = value;
       return true;
     },
-  });
+  }) as unknown as EventSubServiceAccess;
 }
