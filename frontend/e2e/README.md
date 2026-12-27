@@ -16,8 +16,9 @@ This directory contains end-to-end tests for the Twitch Analytics Dashboard.
 | `display-preferences.spec.ts` | Display preferences | 7 |
 | `security-headers.spec.ts` | Security response headers, CSP nonce, browser interception probes | 5 |
 | `cross-browser.spec.ts` | Cross-browser rendering smoke checks | 15 |
+| `locale-switch.spec.ts` | Language switch persistence (NEXT_LOCALE cookie) | 4 |
 
-Total: **10 spec files, 68 tests** (counts are `test(` occurrences; update
+Total: **11 spec files, 72 tests** (counts are `test(` occurrences; update
 this table when adding specs).
 
 CI split:

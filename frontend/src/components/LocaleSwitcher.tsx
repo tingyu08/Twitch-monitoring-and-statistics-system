@@ -1,47 +1,54 @@
-import { useRouter, usePathname, useParams } from "next/navigation";
+import { usePathname, useParams } from "next/navigation";
 import { locales, type Locale } from "@/i18n-locales";
-import { useTransition } from "react";
 import { Globe } from "lucide-react";
 import { useTranslations } from "next-intl";
+
+import { replacePage } from "@/lib/reload-page";
 
 const localeNames: Record<Locale, string> = {
   "zh-TW": "繁體中文",
   en: "English",
 };
 
+/**
+ * 組切換語言的目標網址：一律帶目標語系前綴（含預設語系）。
+ * 預設語系帶前綴時 middleware 會轉址回無前綴路徑，並在該
+ * document 回應寫入 NEXT_LOCALE cookie；若直接導向無前綴
+ * 路徑，middleware 只能依舊 cookie 或 Accept-Language 判定，
+ * 英文瀏覽器選繁中就會被轉回英文。query/hash 保留，避免
+ * 切換語言時登入錯誤訊息之類的參數消失。
+ */
+export function buildLocaleSwitchTarget(
+  pathname: string,
+  nextLocale: Locale,
+  search: string,
+  hash: string
+): string {
+  const prefixPattern = new RegExp(`^/(?:${locales.join("|")})(?=/|$)`);
+  const barePath = pathname.replace(prefixPattern, "") || "/";
+  const path = barePath === "/" ? `/${nextLocale}` : `/${nextLocale}${barePath}`;
+  return `${path}${search}${hash}`;
+}
+
 export default function LocaleSwitcher() {
   const t = useTranslations("common");
-  const router = useRouter();
   const pathname = usePathname();
   const params = useParams();
-  const [isPending, startTransition] = useTransition();
 
   // 取得當前的 locale
   const currentLocale = (params.locale as string) || "zh-TW";
 
   const handleChange = (nextLocale: Locale) => {
-    startTransition(() => {
-      // 替換路徑中的 locale
-      // 例如 /zh-TW/some-page -> /en/some-page
-      // 或者 /some-page (預設) -> /en/some-page
-
-      let newPath = pathname;
-      const segments = pathname.split("/");
-
-      // 檢查第一個 segment 是否為 locale (因為 pathname 開頭是 /所以是 segments[1])
-      const pathLocale = segments[1] as Locale | undefined;
-
-      if (pathLocale && locales.includes(pathLocale)) {
-        // 如果原本路徑有 locale，替換它
-        segments[1] = nextLocale;
-        newPath = segments.join("/");
-      } else {
-        // 如果原本路徑沒有 locale (是預設語言)，加上去
-        newPath = `/${nextLocale}${pathname}`;
-      }
-
-      router.push(newPath);
-    });
+    // 整頁導覽讓 middleware 寫入語言 cookie，選擇才會留存到
+    // 後續無前綴連結；理由見 lib/reload-page 的 replacePage。
+    replacePage(
+      buildLocaleSwitchTarget(
+        pathname ?? "/",
+        nextLocale,
+        window.location.search,
+        window.location.hash
+      )
+    );
   };
 
   return (
@@ -51,7 +58,6 @@ export default function LocaleSwitcher() {
         value={currentLocale}
         onChange={(e) => handleChange(e.target.value as Locale)}
         className="appearance-none bg-white/10 dark:bg-white/5 border border-purple-200 dark:border-white/10 rounded-lg py-1.5 pl-8 pr-8 text-sm theme-text-primary focus:outline-none focus:ring-2 focus:ring-purple-500 cursor-pointer"
-        disabled={isPending}
         aria-label={t("switchLanguage")}
       >
         {locales.map((loc) => (

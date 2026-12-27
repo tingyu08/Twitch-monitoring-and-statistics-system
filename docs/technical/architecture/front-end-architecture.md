@@ -12,7 +12,11 @@
 - Tailwind CSS 4；圖表 Recharts 3
 - 資料取得：TanStack Query（React Query）5 為主，部分舊頁面仍用
   `useEffect` + `fetchWithRefresh`（遷移未完成，不要假設全站統一）
-- i18n：next-intl，路由在 `src/app/[locale]/`
+- i18n：next-intl，路由在 `src/app/[locale]/`，`localePrefix: "as-needed"`
+  （預設 zh-TW 無前綴、en 帶前綴）。語言切換走整頁導覽到一律帶前綴的
+  網址，讓 middleware 在 document 回應寫 `NEXT_LOCALE` cookie；站內
+  軟導覽不寫 cookie，無前綴連結會被 Accept-Language 蓋回瀏覽器語言，
+  選擇無法留存（見 `LocaleSwitcher`、`lib/reload-page.ts`）
 - 測試：Jest（單元）+ Playwright（`frontend/e2e/`）
 
 ## 2. 目錄結構（現況）
