@@ -48,18 +48,21 @@ testing（push main 且相關路徑變更時 visual 與 mutation 都跑，排程
 重產並人工看圖確認，spec 會等中文字型切片 loaded 才截圖，
 重產後以 `updateSnapshots: none` 重跑正/負案例皆綠）。先前
 提交的 baseline 拍的是改版前單顆登入鈕的舊首頁，CI 首次比對
-必紅，紅因是首頁內容已改、不是字型環境。CI 容器首次比對新圖
-的結果仍待確認：本機系統字型與 CI 容器備援字型不同，若比對
-因字型環境紅燈，照下方 dispatch 程序以 CI 容器重產 baseline，
-不要在本機反覆洗圖。分段部署的第一、二段樹上沒有 baseline
-檔，visual 在該兩段必紅屬預期且不擋 deploy，不要把新圖帶進
-該兩段（當時首頁仍是單顆登入鈕）。
+必紅，紅因是首頁內容已改、不是字型環境。新 baseline 已在
+main，CI 容器比對結果以 GitHub Actions 為準、仍待確認：
+本機系統字型與 CI 容器備援字型不同，若比對因字型環境紅燈，
+照下方 dispatch 程序以 CI 容器重產 baseline，不要在本機
+反覆洗圖；重產的 baseline 提交會觸發部署嘗試，分段部署
+凍結期間不要提交，等第三段部署確認、凍結解除後再提交。
+分段部署三段 commit 已全部進 main，第一、二段只手動 tar
+部署、不跑 CI，visual baseline 以 main 現行首頁為準。
 設定 `updateSnapshots: none` 禁止 CI 自動洗基準；門檻
 `maxDiffPixelRatio` 0.01 在 1280x720 約 9216 像素，更小的文字
 回歸可能仍在門檻內，CI 基準穩定後再收緊。
 baseline 更新程序（以 CI 容器結果為準，dispatch 會一併跑
-mutation job；`--ref` 必須指向含目標首頁的分支，分段部署
-第三段上 main 前不要用 `--ref main`，會產出舊首頁的圖）：
+mutation job；`--ref` 必須指向含目標首頁的分支，現行首頁
+已在 main、重產現行 baseline 用 `--ref main`，首頁改版
+尚未進 main 時才指向該改版分支）：
 
 ```sh
 gh workflow run quality-extras.yml --ref <含目標首頁的分支> -f update_snapshots=true

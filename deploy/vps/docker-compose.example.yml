@@ -22,8 +22,10 @@ services:
       # Dockerfile 已固定 PORT=8080 / NODE_ENV=production / TZ=UTC；
       # 這裡明寫 TZ 是防範 compose environment 覆蓋成別的時區
       # （Dockerfile 註解有警告）。不要把 TZ 改成 Asia/Taipei：
-      # cron 表達式與 DB session 都假設程序時區 UTC（token 驗證
-      # job 另明示 Asia/Taipei）。
+      # cron 表達式與 DB session 都假設程序時區 UTC；少數 job
+      # 各自明示 Asia/Taipei（含執行不可逆清除的 data-retention，
+      # 完整清單見 docs/technical/scheduled-jobs.md），改程序
+      # 時區會讓其餘 UTC 排程整批位移。
       TZ: UTC
       PORT: "8080"
       NODE_ENV: production

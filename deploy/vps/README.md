@@ -110,10 +110,9 @@ CI 紅燈一時修不好又必須上線後端時，用個人 SSH 手動餵 tar �
 否則下一次自動部署繼續被擋。
 
 部署不是 main 最新版的中間段 commit（例如 migration 分段套用
-期間，見 `backend/prisma/migrations/README.md`）也走手動 tar：
-`git worktree add --detach /tmp/twitch-<段名> <sha>` 後
-`sh /tmp/twitch-<段名>/deploy/vps/release_tar.sh > /tmp/twitch-<段名>.tar`，
-再以同上 ssh 指令送入。tar 先寫檔再送，不要邊產生邊送。
+期間）也走手動 tar，但不要照上面指令自己組：段名與 SHA 必須
+成對、tar 要驗 `REVISION`，一律照
+`backend/prisma/migrations/README.md`「每段共通步驟」做。
 
 ## CI 只部署 main 最新提交（第 6 輪審查 CE／CF）
 
@@ -426,7 +425,8 @@ docker compose exec -T db psql -U <user> -d twitch_restore_check \
 #    對還原後的 DB 跑 migrate deploy 補齊（或改用備份當時
 #    的映像版本），不要直接起現行映像硬闖。補齊時掛哪份
 #    prisma 目錄要先決定：分段套用期間用該段的專用目錄
-#    （~/twitch-migrate-<段名>/backend/prisma），不要用
+#    （~/twitch-migrate-stage1、stage2 或 stage3 下的
+#    backend/prisma），不要用
 #    ~/twitch-release 一次把後段 migration 也套回去。
 # 4.（真還原）確認無誤後才切換：改 .env 的 DATABASE_URL
 #    指向還原後的 DB（或改名互換），再啟動後端查 health。

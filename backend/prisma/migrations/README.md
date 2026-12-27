@@ -497,9 +497,10 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
   | 第三段 | 第 10 支拆欄 | main 最新版（同時帶明確同意、OAuth scope 拆分、容器非 root、刪帳匿名化預設啟用；專用目錄與 tar 用同一個 SHA） |
 
   第一段 commit 的樹有兩支測試檔過期（測試紅、非 runtime
-  問題），且三段 commit 都沒有單獨跑過完整 CI；每段套用前
-  先送一次該段 tar 做預檢（見每段步驟第 2 步），確認映像
-  建得起來、env 合法、待套清單正確，再套 migration。
+  問題），第一、二段 commit 沒有單獨跑過完整 CI，第三段以
+  凍結後 main 的 GitHub Actions 結果為準；每段套用前先做
+  目錄檢查（看到 OK）再送該段 tar 做預檢，確認映像建得
+  起來、env 合法、待套清單正確，再套 migration。
 
 ### 前置清單（整合待執行項，標明時機）
 
@@ -581,59 +582,104 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 
 ### 每段共通步驟
 
-三段都照下面做，差別只在 `SHA`、`NAME` 與目錄檢查的
-「必須含／必須不含」。指令分本機與 VPS 兩邊，整段貼上前
-先停在檢查輸出核對，不要連同套用指令一起貼。
+三段都照下面做，只改 `NAME` 一個值，`SHA` 由 `NAME` 推出，
+不要分開手填：填錯段時預檢的 tar 沒有待套 migration，入口
+不會中止、會直接把舊版部署上線。順序不可顛倒：本機準備 →
+VPS 目錄檢查看到 OK → VPS 留映像標籤 → 本機預檢 → VPS 看
+待套清單 → 套用 → 部署。本機指令先設 `VPS_HOST` 為實際
+主機（不要留佔位字面，shell 會把 `<...>` 當重導向）；
+整段貼上前先停在檢查輸出核對，不要連同套用指令一起貼。
 
 ```sh
-# 本機：設定本段參數（第三段 SHA 用凍結後的 main 最新版，
-# 專用目錄與 tar 用同一個 SHA）
-# 第一段：SHA=19eafcc709070f652384e001ea5a39124792cd23 NAME=stage1
-# 第二段：SHA=e9f1088c2c77218aa6456134891bd8737cc8990f NAME=stage2
-# 第三段：SHA=$(git rev-parse origin/main) NAME=stage3
-SHA=<本段 SHA> NAME=<stage1|stage2|stage3>
+# 本機：只改 NAME（stage1|stage2|stage3）與 VPS_HOST
+NAME=stage1
+VPS_HOST=在此填VPS主機
+(
+  set -eu
+  case "$NAME" in
+    stage1) SHA=19eafcc709070f652384e001ea5a39124792cd23 ;;
+    stage2) SHA=e9f1088c2c77218aa6456134891bd8737cc8990f ;;
+    stage3) git fetch origin main; SHA=$(git rev-parse origin/main) ;;
+    *) echo "STOP NAME=$NAME"; exit 1 ;;
+  esac
+  wt="/tmp/twitch-$NAME"
+  git worktree remove --force "$wt" 2>/dev/null || true
+  git worktree add --detach "$wt" "$SHA"
+  sh "$wt/deploy/vps/release_tar.sh" > "$wt.tar"
+  test "$(tar -xOf "$wt.tar" REVISION)" = "$SHA"
+  git archive -o "$wt-prisma.tar" "$SHA" backend/prisma
+  ssh "ubuntu@${VPS_HOST:?}" "rm -rf ~/twitch-migrate-$NAME && mkdir -p ~/twitch-migrate-$NAME && tar -x -C ~/twitch-migrate-$NAME" < "$wt-prisma.tar"
+  echo "READY $NAME $SHA"
+)
+```
 
-# 1. 本機：送出只含本段 migration 的 prisma 專用目錄，並產生 tar
-git archive "$SHA" backend/prisma | ssh ubuntu@<VPS> \
-  "mkdir -p ~/twitch-migrate-$NAME && tar -x -C ~/twitch-migrate-$NAME"
-git worktree add --detach "/tmp/twitch-$NAME" "$SHA"
-sh "/tmp/twitch-$NAME/deploy/vps/release_tar.sh" > "/tmp/twitch-$NAME.tar"
+看到 `READY` 才往下（專用目錄每次重建，不會殘留上一段的
+migration；tar 的 `REVISION` 已驗等於本段 SHA）。
 
-# 2. 本機：預檢——先送一次 tar。預期被守衛中止（待套清單見
-#    VPS ~/twitch-deploy.log），但能確認映像建得起來、env
-#    合法、待套清單正是本段要套的；中止會覆寫 previous
-#    映像，先在 VPS 留標籤：docker tag "$(docker inspect -f
-#    '{{.Image}}' twitch-backend)" twitch-backend:before-$NAME
-ssh ubuntu@<VPS> 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-$NAME.tar"
+```sh
+# VPS：目錄檢查，NAME 必須與本機準備那段相同
+NAME=stage1
+(
+  dir="$HOME/twitch-migrate-$NAME/backend/prisma/migrations"
+  case "$NAME" in
+    stage1) want=20261227010000_fix_message_text_default_and_fk_guards; n=24 ;;
+    stage2) want=20261227020000_dead_fields_phase2; n=25 ;;
+    stage3) want=20261227030000_watch_time_measured_estimated_split; n=26 ;;
+    *) want=''; n=0 ;;
+  esac
+  list=$(ls "$dir" | grep -E '^(0_init$|[0-9]{14}_)' || true)
+  printf '%s\n' "$list" | tail -3
+  if [ -n "$want" ] && [ -f "$dir/$want/migration.sql" ] &&
+     [ "$(printf '%s\n' "$list" | tail -1)" = "$want" ] &&
+     [ "$(printf '%s\n' "$list" | wc -l)" -eq "$n" ]; then
+    echo "OK $NAME"
+  else
+    echo "STOP $NAME"
+  fi
+)
+```
+
+只有看到 `OK stage1`（或本段段名）才可往下；看到 STOP、
+錯誤或沒輸出就不要 deploy，先調查（支數 `n` 含 `0_init`，
+最後一支必須是本段的 `want`，多一支或少一支都會 STOP）。
+
+```sh
+# VPS：預檢前留映像標籤（已存在就不覆寫，避免重跑時標籤
+# 指到新版；before-stage2 在 phase 2 套用後不能當安全退路，
+# 第一段的匯出與刪帳路徑在刪表後已失效）
+docker image inspect "twitch-backend:before-${NAME:?}" >/dev/null 2>&1 ||
+  docker tag "$(docker inspect -f '{{.Image}}' twitch-backend)" "twitch-backend:before-${NAME:?}"
 ```
 
 ```sh
-# VPS：目錄檢查，必須看到 OK 才可往下，看到 STOP 就不要 deploy
-# 第一段：必須含 20261227010000_fix_message_text_default_and_fk_guards，
-#         必須不含 phase2 與拆欄
-# 第二段：必須含 20261227020000_dead_fields_phase2，必須不含拆欄
-# 第三段：必須含 20261227030000_watch_time_measured_estimated_split
-ls ~/twitch-migrate-<NAME>/backend/prisma/migrations/ | tail -3
+# 本機：預檢——送一次本段 tar（NAME 與 VPS_HOST 沿用準備
+# 步驟那個 shell，換了 shell 先重設兩者）。預檢不是
+# dry-run：預期被守衛中止（待套清單見 VPS ~/twitch-deploy.log），
+# 但能確認映像建得起來、env 合法、待套清單正是本段要套的；
+# 若沒有中止、直接換版，立刻停下調查，不要套 migration。
+ssh "ubuntu@${VPS_HOST:?}" 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-${NAME:?}.tar"
+```
 
+```sh
 # VPS：看待套清單——第一段必須是前 8 支的尾段（已套幾支就少
 # 幾支），第二段必須只剩第 9 支，第三段必須只剩第 10 支；
 # 出現清單外的名字或順序不符就停下調查，不要 deploy。
 # 有待套時 migrate status exit 1 屬正常，看輸出內容即可。
 cd ~/twitch && docker compose run --rm --no-deps \
-  -v "$HOME/twitch-migrate-<NAME>/backend/prisma:/src/backend/prisma:ro" \
+  -v "$HOME/twitch-migrate-${NAME:?}/backend/prisma:/src/backend/prisma:ro" \
   -w /src/backend twitch-backend npx prisma migrate status
 ```
 
-確認目錄檢查與待套清單都正確後，才執行套用與部署：
+確認目錄檢查 OK 與待套清單都正確後，才執行套用與部署：
 
 ```sh
 # VPS：套用（一次性容器掛專用目錄；禁止用舊映像目錄或
 # ~/twitch-release，前者誤報無待套用、後者一次套完 10 支）
 cd ~/twitch && docker compose run --rm --no-deps \
-  -v "$HOME/twitch-migrate-<NAME>/backend/prisma:/src/backend/prisma:ro" \
+  -v "$HOME/twitch-migrate-${NAME:?}/backend/prisma:/src/backend/prisma:ro" \
   -w /src/backend twitch-backend npx prisma migrate deploy
 cd ~/twitch && docker compose run --rm --no-deps \
-  -v "$HOME/twitch-migrate-<NAME>/backend/prisma:/src/backend/prisma:ro" \
+  -v "$HOME/twitch-migrate-${NAME:?}/backend/prisma:/src/backend/prisma:ro" \
   -w /src/backend twitch-backend npx prisma migrate status
 # 預期 up to date（以專用目錄為準；第三段後才是全部套完）
 ```
@@ -643,10 +689,10 @@ cd ~/twitch && docker compose run --rm --no-deps \
 # 第三段也優先手動 tar，workflow_dispatch 要等全部 job 綠、
 # 與套完盡快換版衝突；重跑非 main 最新提交的舊 CI run 會被
 # latest-main 守衛略過，不要用那招部署中間段）
-ssh ubuntu@<VPS> 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-<NAME>.tar"
+ssh "ubuntu@${VPS_HOST:?}" 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-${NAME:?}.tar"
 
-# VPS：部署確認——REVISION 必須等於本段 SHA，health 必須
-# 200 且 degraded 為 false（只看 200 不夠）
+# VPS：部署確認——REVISION 必須等於準備步驟 READY 印的 SHA，
+# health 必須 200 且 degraded 為 false（只看 200 不夠）
 cat ~/twitch/REVISION
 curl -fsS http://127.0.0.1:8080/api/health
 ```
@@ -698,13 +744,18 @@ curl -fsS http://127.0.0.1:8080/api/health
 
 `migrate deploy` 停在第一支失敗：先看 PostgreSQL log 找
 真正原因（等鎖逾時 55P03、掃描逾時 57014 常被 25P02 蓋掉），
-只對失敗的那一支執行（同樣掛新版目錄）：
+只對失敗的那一支執行，掛失敗那段的專用目錄
+（`~/twitch-migrate-stage1`、`stage2` 或 `stage3`，與上方
+共通步驟建立的目錄相同）：
 
 ```sh
+# VPS：NAME 改成失敗那段，FAILED 填失敗的 migration 名
+NAME=stage1
+FAILED=在此填失敗的migration名
 cd ~/twitch && docker compose run --rm --no-deps \
-  -v "$HOME/twitch-migrate-<sha12>/backend/prisma:/src/backend/prisma:ro" \
+  -v "$HOME/twitch-migrate-${NAME:?}/backend/prisma:/src/backend/prisma:ro" \
   -w /src/backend twitch-backend \
-  npx prisma migrate resolve --rolled-back <失敗的 migration 名>
+  npx prisma migrate resolve --rolled-back "${FAILED:?}"
 ```
 
 修好原因後重跑 `migrate deploy`（區塊冪等）。回滾只換

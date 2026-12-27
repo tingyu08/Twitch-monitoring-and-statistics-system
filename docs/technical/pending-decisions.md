@@ -29,7 +29,7 @@
 | 33  | session 絕對上限                 | 安全       | 已定案：預設 30 天啟用               |
 | 35  | 部署金鑰綁 GitHub Environment    | 安全/操作  | 已定案：換新金鑰遷移，待操作         |
 | 37  | git 歷史中的匯出 zip             | 法遵/操作  | 已定案清除，腳本已備、待執行改寫     |
-| 40  | push 後 CI 與部署確認            | 操作       | 已 push 至 main，CI 以 Actions 為準  |
+| 40  | push 後 CI 與部署確認            | 操作       | `3fa932fe` CI 測試全綠；未 push 者無 CI |
 | 42  | 前端/e2e 紅燈擋部署              | CI 政策    | 已定案：三 job 全擋部署              |
 | 52  | 觀看時數單一來源                 | 資料模型   | 已定案：取較大、拆欄已實作（待套 migration） |
 | 63  | 主動告警通道                     | 可觀測性   | 已定案：預設開（log），webhook 待設 URL |
@@ -373,7 +373,8 @@
   會弄紅 CI 映像 smoke 與全端 e2e（production 且無 secret）、遮住
   migration 預檢診斷、舊入口腳本下可能換版後才崩，且證明不了 Vercel
   端已設同值。新安裝範本 `deploy/vps/.env.example` 已把 secret 與
-  `REQUIRED=true` 成對列出，佔位值含 placeholder 字樣、照抄會被擋。
+  `REQUIRED=true` 成對列出（兩行皆註解，取消註解才生效；
+  secret 佔位值含 placeholder 字樣，取消註解照抄會被擋）。
 - 已備驗證 log：有 secret 時首次驗簽成功記一次 info「驗證已生效」；
   缺 header 或簽章不符節流 warn（每小時至多一筆，附累計數，不印
   IP/簽章）。REQUIRED=true 時 production 未設 secret 啟動 fail-fast
@@ -435,8 +436,9 @@
   （執行前清單、fork/cache 檢查、GitHub Support 申請範本、
   通報評估空白範本）已備；CI format job 已加匯出檔守衛、
   `.gitignore` 已忽略匯出檔名。
-- 待使用者執行：**歷史尚未改寫，檔案仍公開。** #19 三段依序
-  push、套用並部署確認後凍結，依指南執行改寫與 force-push
+- 待使用者執行：**歷史尚未改寫，檔案仍公開。** #19 依專用
+  目錄分三段套用並部署確認後凍結（不再推分段分支），依指南
+  執行改寫與 force-push
   （會再觸發一次部署），並完成 fork/cache 清理與通報
   評估（評估不要等清除完成，知悉時點可能早於執行日；填好的
   評估勿放公開 repo）。
@@ -447,17 +449,20 @@
 
 ## #40 push 後 CI 與部署確認
 
-- 現況：審查 commit 已 push 至 origin/main（2026-12-27 查證時本地
-  HEAD 與 origin/main 同步）。之後本地是否又有未 push commit 以
-  `git rev-list --count origin/main..HEAD` 當下結果為準，不要引用
-  固定數字；是否 push 依使用者當次指示，不要自行 push。push main
-  會觸發 CI，`deploy-backend` 在 needs 全綠時部署後端到 VPS
-  （backend/ 文件與 root package.json 變更也會觸發後端重部署）。
-  先前一次 push 的 CI 有 8 支 backend pg 測試失敗，修復已隨
-  後續 push 進 origin/main（見下方已記錄結果）；最新 push 的
-  CI 與 deploy-backend 結果以 GitHub Actions 當下紀錄為準。
-- 待確認：最新 push 的 CI 結果（audit、e2e、deploy-backend 是否
-  如預期被待套 migration 擋下）、
+- 現況：含 phase 2 與拆欄的審查 commit 已 push 至 origin/main
+  （2026-12-27 記錄至 `3fa932fe`，該版 ci.yml 測試 job 全綠、
+  不含 quality-extras 的 visual，`deploy-backend` 被待套
+  migration 守衛擋下，實際原因以 VPS `~/twitch-deploy.log`
+  的 `pending migrations:` 為準）。其後本地領先 origin/main
+  的 commit 尚未 push、無 CI 結果，支數以
+  `git rev-list --count origin/main..HEAD` 當下結果為準，不要
+  引用固定數字；是否 push 依使用者當次指示，不要自行 push。
+  push main 會觸發 CI，`deploy-backend` 在 needs 全綠時部署
+  後端到 VPS（backend/ 文件與 root package.json 變更也會
+  觸發後端重部署）；下次 push 的 CI 與 deploy-backend 結果
+  以 GitHub Actions 當下紀錄為準。
+- 待確認：下次 push 後的 CI 結果（audit、e2e、deploy-backend
+  是否如預期被待套 migration 擋下）、
   VPS `~/twitch/REVISION` 是否已更新為新版、#19 的 10 支 migration（分三段）
   是否已套用、VPS `.env` 與 env-schema 新增 strict 欄位是否相容
   （非法值會 fail-fast 中止部署）、deploy_entry.sh 是否需人工重裝
@@ -490,9 +495,11 @@
     （其後已隨 push 進 origin/main），不涵蓋現行門檻，待 CI
     證明（以 Actions 當下紀錄為準）。
   - 其後 2026-12-27 又 push 三次，10 支 migration 與上述修復
-    均已進 origin/main（查證時本地 HEAD 與 origin/main 同步）；
-    該等 push 的 CI/deploy 結果未在此記錄，以 GitHub Actions
-    當下紀錄為準，不要引用上方兩次的結果推論現況。
+    均已進 origin/main，記錄至 `3fa932fe` 該版 ci.yml 測試
+    job 全綠、`deploy-backend` 被待套 migration 守衛擋下
+    （與 `PROJECT-STATUS.md` 一致）；其後本地未 push 的
+    commit 無 CI 結果，下次 push 後以 GitHub Actions 為準，
+    不要引用上方兩次的結果推論現況。
   - 狀態：紀錄已文件化；VPS 部署與 migration 套用未驗證，
     不宣稱已部署。
 
@@ -509,8 +516,9 @@
   Build Step / required checks），屬使用者操作，未做。不設 bypass；
   真緊急時走 `deploy/vps/README.md` 手動 tar 路徑。若日後 flaky 常擋
   部署，第一個移出的應是 mock e2e，保留 frontend 與 e2e-fullstack。
-- 首次部署前確認三 job 在 main 上都綠過，否則會與待套 migration
-  一起卡住部署。
+- 三 job 已隨 `3fa932fe` 的 push 在 main 上綠過（deploy needs
+  全綠才跑到 migration 守衛）；之後 push 若紅燈，會與待套
+  migration 一起卡住部署。
 
 ## #52 觀看時數單一來源（已定案 2026-12-27）
 

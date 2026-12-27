@@ -33,11 +33,13 @@ force-push 與 GitHub 端清理由操作者依本清單執行。
 順序不可顛倒。最大的回染來源是本機既有 clone 與 worktree：
 任何一份舊歷史被誤推，匯出檔就會回到遠端。
 
-1. **依三段完成 push 與部署**，然後凍結：待套 migration 分
-   三段，不可一起 push（見 `backend/prisma/migrations/README.md`
+1. **完成 push 後依三段套用與部署**，然後凍結：10 支待套
+   migration 已全部進 main 並 push，不需要再推任何分段分支，
+   套用分三段、不可一次套完（見
+   `backend/prisma/migrations/README.md`
    「10 支待套 migration 精確套用順序」）。第三段部署確認後
-   （10 支全套用、`REVISION` 為新版）才凍結；不可為了改寫把
-   未 push 的 commit 一次推上去。改寫期間不再 push、不再開新
+   （10 支全套用、`REVISION` 為新版）才凍結；凍結後不再
+   push，避免第三段 SHA 漂移。改寫期間不再 push、不再開新
    批次，並暫停會自動 commit/push 的排程與 agent。未整合的
    線性 commit 先用
    `git format-patch` 匯出、改寫後在新 clone 用 `git am`
@@ -54,7 +56,8 @@ force-push 與 GitHub 端清理由操作者依本清單執行。
    的放行方式，push 後還原原設定。
 5. **確認沒有待套 migration**：force-push 後 CI 的後端變更
    偵測找不到舊基準 commit 時會走直接部署分支，Vercel 也
-   可能重新部署。掛第三段的專用目錄跑 `migrate status`
+   可能重新部署。掛第三段專用目錄 `~/twitch-migrate-stage3`
+   跑 `migrate status`
    （不要用舊映像），顯示 up to date 才可 force-push；仍有
    待套就回第 1 項。
 6. **盤點寫死的 commit hash**：`.git-blame-ignore-revs` 與

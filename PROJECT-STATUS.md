@@ -23,8 +23,9 @@
   （舊 `/api/monitoring` 僅轉址）、CSP nonce 強制執行、OAuth scope 依 mode 拆分、容器預設非 root。
 - 待使用者事項（文件不假裝已解決）：git 歷史中的兩個資料匯出 zip
   已定案清除、腳本與指南已備（`docs/guides/export-zip-history-purge.md`），
-  但歷史尚未改寫、檔案仍公開，待全部批次整合、三段 push 與
-  部署確認後，凍結再執行改寫與 force-push；DB 備份腳本已備但 VPS
+  但歷史尚未改寫、檔案仍公開，待全部批次整合並 push、依專用
+  目錄分三段套用與部署確認後，凍結再執行改寫與 force-push
+  （不再推分段分支）；DB 備份腳本已備但 VPS
   是否啟用/演練待確認、LICENSE 已定案 MIT（push 後不可撤回，
   見 pending-decisions #96）、容器非 root 已定案預設 node、
   VPS volume chown 親手清單待執行（見 pending-decisions #23）、
@@ -43,8 +44,8 @@
   確認，見 pending-decisions #69）、
   上述已定案項的部署前確認
   （VPS 後端 env 未設 `CONSENT_MODE=login`、Vercel
-  `NEXT_PUBLIC_GA_REQUIRE_CONSENT` 不是 `false`、部署金鑰遷移與
-  CI 閘門首次全綠）與其餘待拍板項見
+  `NEXT_PUBLIC_GA_REQUIRE_CONSENT` 不是 `false`、部署金鑰遷移）
+  與其餘待拍板項見
   `docs/technical/pending-decisions.md`（共 22 項清單，多數已
   定案，逐項狀態以該文件總覽為準）、收益
   overview／subscriptions／bits／top-supporters／CSV 與 PDF 匯出
@@ -55,12 +56,16 @@
   但不比原 30 秒差；viewer 匯出 zip 下載前端上限 180 秒（client
   兜底）同理，Vercel 路由層與 VPS 反向代理會不會提早切斷
   慢速下載待確認（代理先切走既有下載失敗文案、非靜默損壞）。
-- 審查 commit 已全部 push 至 origin/main（含 phase 2 與拆欄），
-  CI 測試 job 全綠、`deploy-backend` 被待套 migration 守衛
-  擋下，後端未部署，正式站可能是新前端配舊後端（Vercel
-  不等 CI，先核對正式站部署 commit）。本地領先 origin/main
-  的 commit 數以 `git rev-list --count origin/main..HEAD`
-  當下結果為準。VPS 部署/migration 套用狀態待確認：以
+- 含 phase 2 與拆欄的審查 commit 已 push 至 origin/main
+  （2026-12-27 記錄至 `3fa932fe`：該版 ci.yml 測試 job 全綠
+  ——不含 quality-extras 的 visual——`deploy-backend` 被待套
+  migration 守衛擋下，實際原因以 VPS `~/twitch-deploy.log`
+  的 `pending migrations:` 為準），後端未部署，正式站可能
+  是新前端配舊後端（Vercel 不等 CI，先核對正式站部署
+  commit）。其後本地領先 origin/main 的 commit 尚未 push、
+  無 CI 結果，支數以 `git rev-list --count origin/main..HEAD`
+  當下結果為準，下次 push 後以 GitHub Actions 為準。
+  VPS 部署/migration 套用狀態待確認：以
   GitHub Actions run 結果、部署 log 的 `pending migrations:`
   與 VPS `~/twitch/REVISION` 是否為新版為準（health 回 200
   只代表執行中映像自洽，部署中止時舊容器照樣回 200，不可
