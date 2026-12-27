@@ -301,11 +301,14 @@ class TwurpleHelixService {
     for (let i = 0; i < userIds.length; i += HELIX_BATCH_SIZE) {
       const chunk = userIds.slice(i, i + HELIX_BATCH_SIZE);
       // Twurple 無請求逾時，Helix 不回應會卡住
-      // update-live-status 整輪（undici 預設約 300 秒）；逾時當整批失敗
-      const streams = await withTimeout(
-        api.streams.getStreamsByUserIds(chunk),
+      // update-live-status 整輪（undici 預設約 300 秒）；逾時當整批失敗。
+      // 必須自帶頁長：Twurple 的 getStreamsByUserIds 不送 first 且只取第一頁，
+      // 是否回齊取決於 Twitch 對 user_id 查詢怎麼套用預設頁長。每批至多
+      // 100 人、每人至多一場，帶 100 單頁即可容納；漏回的頻道會被當成離線。
+      const { data: streams } = await withTimeout(
+        api.streams.getStreams({ userId: chunk, limit: HELIX_BATCH_SIZE }),
         TWURPLE_REQUEST_TIMEOUT_MS,
-        "Helix getStreamsByUserIds timed out"
+        "Helix getStreams timed out"
       );
       allStreams.push(...streams.map(toTwitchStream));
     }

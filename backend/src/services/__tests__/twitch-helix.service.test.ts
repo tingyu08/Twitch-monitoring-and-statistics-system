@@ -16,6 +16,7 @@ const mockChannelsApi = {
 };
 
 const mockStreamsApi = {
+  getStreams: jest.fn(),
   getStreamsByUserIds: jest.fn(),
 };
 
@@ -102,6 +103,35 @@ describe("TwurpleHelixService", () => {
       StaticAuthProvider: mockStaticAuthProviderCtor,
       RefreshingAuthProvider: mockRefreshingAuthProviderCtor,
     });
+
+    // 假 Helix 模擬最壞情況：first 未帶時只回預設頁長 20 筆、帶了就依
+    // limit 截斷（不假設 Twitch 對 user_id 查詢有頁長例外）。舊方法
+    // getStreamsByUserIds 轉接到同一假 API，讓回歸到舊呼叫時真的被截斷
+    // 而變紅，而不是因 mock 缺方法丟 TypeError。
+    mockStreamsApi.getStreams.mockImplementation(
+      async ({ userId, limit }: { userId: string[]; limit?: number }) => ({
+        data: userId.slice(0, limit ?? 20).map((id) => ({
+          id: `stream-${id}`,
+          userId: id,
+          userName: `user-${id}`,
+          userDisplayName: `User ${id}`,
+          gameId: "1",
+          gameName: "Game",
+          type: "live",
+          title: `Title ${id}`,
+          viewers: 100,
+          startDate: new Date(),
+          language: "en",
+          thumbnailUrl: "",
+          isMature: false,
+        })),
+        // 回完全部仍可能帶 cursor，不可把 cursor 當成結果不完整
+        cursor: "next",
+      })
+    );
+    mockStreamsApi.getStreamsByUserIds.mockImplementation(
+      async (ids: string[]) => (await mockStreamsApi.getStreams({ userId: ids })).data
+    );
 
     // paginator 改手動 getNext 逐頁
     mockChannelsApi.getFollowedChannelsPaginated.mockImplementation(() => ({
@@ -219,23 +249,25 @@ describe("TwurpleHelixService", () => {
 
   describe("channel and stream APIs", () => {
     it("getStreamsByUserIdsStrict clamps negative viewers to 0 (AAD 非負 CHECK 前置防護)", async () => {
-      mockStreamsApi.getStreamsByUserIds.mockResolvedValue([
-        {
-          id: "s-neg",
-          userId: "1",
-          userName: "a",
-          userDisplayName: "A",
-          gameId: "g1",
-          gameName: "G",
-          type: "live",
-          title: "T",
-          viewers: -3,
-          startDate: new Date(),
-          language: "en",
-          thumbnailUrl: "url",
-          isMature: false,
-        },
-      ]);
+      mockStreamsApi.getStreams.mockResolvedValue({
+        data: [
+          {
+            id: "s-neg",
+            userId: "1",
+            userName: "a",
+            userDisplayName: "A",
+            gameId: "g1",
+            gameName: "G",
+            type: "live",
+            title: "T",
+            viewers: -3,
+            startDate: new Date(),
+            language: "en",
+            thumbnailUrl: "url",
+            isMature: false,
+          },
+        ],
+      });
 
       const result = await twurpleHelixService.getStreamsByUserIdsStrict(["1"]);
 
@@ -247,51 +279,52 @@ describe("TwurpleHelixService", () => {
       const result = await twurpleHelixService.getStreamsByUserIds([]);
 
       expect(result).toEqual([]);
-      expect(mockStreamsApi.getStreamsByUserIds).not.toHaveBeenCalled();
+      expect(mockStreamsApi.getStreams).not.toHaveBeenCalled();
     });
 
-    it("getStreamsByUserIds chunks ids > 100", async () => {
-      mockStreamsApi.getStreamsByUserIds.mockImplementation((ids: string[]) =>
-        Promise.resolve(
-          ids.map((id) => ({
-            id: `stream-${id}`,
-            userId: id,
-            userName: `user-${id}`,
-            userDisplayName: `User ${id}`,
-            gameId: "1",
-            gameName: "Game",
-            type: "live",
-            title: `Title ${id}`,
-            viewers: 100,
-            startDate: new Date(),
-            language: "en",
-            thumbnailUrl: "",
-            isMature: false,
-          }))
-        )
-      );
+    it("getStreamsByUserIdsStrict 不依賴 Twitch 對 user_id 查詢的頁長例外：100 人全直播回齊 100 筆", async () => {
+      const ids = Array.from({ length: 100 }, (_, index) => `${index + 1}`);
+      const result = await twurpleHelixService.getStreamsByUserIdsStrict(ids);
 
-      const ids = Array.from({ length: 120 }, (_, index) => `${index + 1}`);
+      expect(result).toHaveLength(100);
+      expect(mockStreamsApi.getStreams).toHaveBeenCalledTimes(1);
+      expect(mockStreamsApi.getStreams).toHaveBeenCalledWith({ userId: ids, limit: 100 });
+    });
+
+    it("getStreamsByUserIds chunks ids > 100，每批都帶頁長 100", async () => {
+      const ids = Array.from({ length: 150 }, (_, index) => `${index + 1}`);
       const result = await twurpleHelixService.getStreamsByUserIds(ids);
 
-      expect(mockStreamsApi.getStreamsByUserIds).toHaveBeenCalledTimes(2);
-      expect(result).toHaveLength(120);
+      expect(mockStreamsApi.getStreams).toHaveBeenCalledTimes(2);
+      expect(mockStreamsApi.getStreams).toHaveBeenNthCalledWith(1, {
+        userId: ids.slice(0, 100),
+        limit: 100,
+      });
+      expect(mockStreamsApi.getStreams).toHaveBeenNthCalledWith(2, {
+        userId: ids.slice(100),
+        limit: 100,
+      });
+      expect(result).toHaveLength(150);
     });
 
     it("getStreamsByUserIds returns empty on exception", async () => {
-      mockStreamsApi.getStreamsByUserIds.mockRejectedValue(new Error("boom"));
+      mockStreamsApi.getStreams.mockRejectedValue(new Error("boom"));
 
       const result = await twurpleHelixService.getStreamsByUserIds(["1"]);
 
       expect(result).toEqual([]);
-      expect(logger.error).toHaveBeenCalled();
+      expect(logger.error).toHaveBeenCalledWith(
+        "Twurple Helix",
+        "批量獲取直播狀態失敗",
+        expect.objectContaining({ message: "boom" })
+      );
     });
 
     // Helix 不回應時 Strict 版 15 秒逾時 reject
     it("getStreamsByUserIdsStrict rejects with timeout when Helix never responds", async () => {
       jest.useFakeTimers();
       try {
-        mockStreamsApi.getStreamsByUserIds.mockReturnValue(new Promise(() => undefined));
+        mockStreamsApi.getStreams.mockReturnValue(new Promise(() => undefined));
         const pending = twurpleHelixService.getStreamsByUserIdsStrict(["1"]);
         const assertion = expect(pending).rejects.toThrow(/timed out/i);
         await jest.advanceTimersByTimeAsync(15000);
@@ -302,7 +335,7 @@ describe("TwurpleHelixService", () => {
     });
 
     it("getStreamsByUserIdsStrict throws on exception instead of returning empty", async () => {
-      mockStreamsApi.getStreamsByUserIds.mockRejectedValue(new Error("boom"));
+      mockStreamsApi.getStreams.mockRejectedValue(new Error("boom"));
 
       await expect(twurpleHelixService.getStreamsByUserIdsStrict(["1"])).rejects.toThrow("boom");
     });
@@ -311,7 +344,7 @@ describe("TwurpleHelixService", () => {
       const result = await twurpleHelixService.getStreamsByUserIdsStrict([]);
 
       expect(result).toEqual([]);
-      expect(mockStreamsApi.getStreamsByUserIds).not.toHaveBeenCalled();
+      expect(mockStreamsApi.getStreams).not.toHaveBeenCalled();
     });
   });
 
@@ -784,7 +817,7 @@ describe("TwurpleHelixService", () => {
 
       expect(result).toEqual([]);
       expect(mockUsersApi.getUsersByIds).not.toHaveBeenCalled();
-      expect(mockStreamsApi.getStreamsByUserIds).not.toHaveBeenCalled();
+      expect(mockStreamsApi.getStreams).not.toHaveBeenCalled();
     });
 
     it("fetches snapshots in chunks when ids exceed 100", async () => {
@@ -804,9 +837,9 @@ describe("TwurpleHelixService", () => {
         )
       );
 
-      mockStreamsApi.getStreamsByUserIds.mockImplementation((ids: string[]) =>
-        Promise.resolve(
-          ids.slice(0, 2).map((id) => ({
+      mockStreamsApi.getStreams.mockImplementation(({ userId }: { userId: string[] }) =>
+        Promise.resolve({
+          data: userId.slice(0, 2).map((id) => ({
             id: `stream-${id}`,
             userId: id,
             userName: `user-${id}`,
@@ -820,17 +853,41 @@ describe("TwurpleHelixService", () => {
             language: "zh",
             thumbnailUrl: "",
             isMature: false,
-          }))
-        )
+          })),
+        })
       );
 
       const ids = [...Array.from({ length: 120 }, (_, index) => `${index + 1}`), "1", "", "2"];
       const result = await twurpleHelixService.getChannelSnapshotsByIds(ids);
 
       expect(mockUsersApi.getUsersByIds).toHaveBeenCalledTimes(2);
-      expect(mockStreamsApi.getStreamsByUserIds).toHaveBeenCalledTimes(2);
+      expect(mockStreamsApi.getStreams).toHaveBeenCalledTimes(2);
       expect(result).toHaveLength(120);
       expect(result[0]!.broadcasterId).toBe("1");
+    });
+
+    it("全員直播時 isLive 全為 true（頁長涵蓋整批）", async () => {
+      mockUsersApi.getUsersByIds.mockImplementation((ids: string[]) =>
+        Promise.resolve(
+          ids.map((id) => ({
+            id,
+            name: `user-${id}`,
+            displayName: `User ${id}`,
+            type: "",
+            broadcasterType: "",
+            description: "",
+            profilePictureUrl: "",
+            offlinePlaceholderUrl: "",
+            creationDate: new Date(),
+          }))
+        )
+      );
+
+      const ids = Array.from({ length: 100 }, (_, index) => `${index + 1}`);
+      const result = await twurpleHelixService.getChannelSnapshotsByIds(ids);
+
+      expect(result).toHaveLength(100);
+      expect(result.every((snapshot) => snapshot.isLive)).toBe(true);
     });
 
     it("rethrows on snapshots exception so callers count failure", async () => {
