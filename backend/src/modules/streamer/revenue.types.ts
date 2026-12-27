@@ -36,6 +36,19 @@ export const revenueOverviewSchema = z.object({
     eventCount: z.number(),
   }),
   totalEstimatedRevenue: z.number(),
+  // 本月至今同期間折算：訂閱以本月快照平均月費率 × 已過天數/30，
+  // 與 bits（本月至今）同期間相加。subscriptionRevenue null =
+  // 本月無快照、無法折算（不拿過期費率外推），totalRevenue 此時
+  // 僅含 Bits。totalEstimatedRevenue 是整月費率加本月至今 Bits
+  // 的舊混用期間總額，保留供舊前端、勿再顯示。
+  monthToDate: z.object({
+    startDate: z.string(),
+    endDate: z.string(),
+    days: z.number(),
+    snapshotDays: z.number(),
+    subscriptionRevenue: z.number().nullable(),
+    totalRevenue: z.number(),
+  }),
   // 查詢逾時時回最後一次成功的舊值並標記 stale；正常回應不帶此欄位
   stale: z.literal(true).exactOptional(),
 });

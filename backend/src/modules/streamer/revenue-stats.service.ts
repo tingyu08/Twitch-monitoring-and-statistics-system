@@ -10,7 +10,11 @@ import { hashLogId } from "../../utils/log-hash"; // streamerId/broadcasterId �
 import { CacheTags } from "../../constants";
 import { addUtcDays, startOfUtcDay, toUtcDateKey } from "../../utils/iso-date";
 import { BITS_TO_USD_RATE, QUERY_LIMITS } from "../../config/revenue.config";
-import { REVENUE_QUERY_TIMEOUT, withRevenueQueryTimeout } from "./revenue.helpers";
+import {
+  REVENUE_QUERY_TIMEOUT,
+  estimatePeriodSubscriptionRevenue,
+  withRevenueQueryTimeout,
+} from "./revenue.helpers";
 import { isTimeoutWithCode } from "../../utils/timeout.utils";
 import {
   bitsStatsSchema,
@@ -238,6 +242,9 @@ export class RevenueStats {
         const now = new Date();
         const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
         const startOfMonthKey = toUtcDateKey(startOfMonth);
+        const todayKey = toUtcDateKey(now);
+        // 本月已過天數含今天（Bits 含今天、PDF 的 N 天亦含今天）
+        const monthToDateDays = now.getUTCDate();
 
         // 重算納入逾時保護（同 getBitsStats）
         await withRevenueQueryTimeout(() =>
@@ -245,11 +252,21 @@ export class RevenueStats {
         );
 
         // 使用 Promise.all 平行查詢（不開 transaction）
-        const [latestSnapshot, bitsRows] = await withRevenueQueryTimeout(() =>
+        const [latestSnapshot, monthSnapshots, bitsRows] = await withRevenueQueryTimeout(() =>
           Promise.all([
             prisma.subscriptionSnapshot.findFirst({
               where: { streamerId },
               orderBy: { snapshotDate: "desc" },
+            }),
+            // 本月快照供折算平均月費率（只用最新快照外推整段，
+            // 費率一變總額就跳；平均與 PDF 同口徑）。不用
+            // aggregate _avg：它略過 NULL，PDF 把 NULL 當 0。
+            prisma.subscriptionSnapshot.findMany({
+              where: {
+                streamerId,
+                snapshotDate: { gte: startOfMonth, lte: startOfUtcDay(now) },
+              },
+              select: { estimatedRevenue: true },
             }),
             prisma.$queryRaw`
               SELECT
@@ -258,6 +275,7 @@ export class RevenueStats {
               FROM cheer_daily_agg
               WHERE "streamerId" = ${streamerId}
                 AND date >= ${startOfMonthKey}
+                AND date <= ${todayKey}
             `,
           ])
         );
@@ -273,6 +291,10 @@ export class RevenueStats {
         const bitsRevenue = totalBits * BITS_TO_USD_RATE;
 
         const subRevenue = latestSnapshot?.estimatedRevenue || 0;
+        const monthToDateSubRevenue = estimatePeriodSubscriptionRevenue(
+          monthSnapshots,
+          monthToDateDays
+        );
 
         const payload = {
           subscriptions: {
@@ -287,7 +309,18 @@ export class RevenueStats {
             estimatedRevenue: bitsRevenue,
             eventCount: bitsEventCount,
           },
+          // 舊混用期間總額（整月費率 + 本月至今 Bits）：保留
+          // 供舊前端佔比計算不爆（新前端改讀 monthToDate），
+          // 勿再顯示，待舊前端退場後移除。
           totalEstimatedRevenue: subRevenue + bitsRevenue,
+          monthToDate: {
+            startDate: startOfMonthKey,
+            endDate: todayKey,
+            days: monthToDateDays,
+            snapshotDays: monthSnapshots.length,
+            subscriptionRevenue: monthToDateSubRevenue,
+            totalRevenue: (monthToDateSubRevenue ?? 0) + bitsRevenue,
+          },
         };
 
         return payload;

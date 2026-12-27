@@ -50,24 +50,37 @@ export interface RevenueSlice {
 }
 
 export interface RevenueBreakdown {
-  /** 餅圖切片（value <= 0 的來源不畫，與遷移前 filter 一致）。 */
+  /** 餅圖切片（value <= 0 的來源不畫；無法折算時為空、不畫餅圖）。 */
   slices: RevenueSlice[];
-  subPercentage: string;
-  bitsPercentage: string;
+  /** 無法折算（monthToDate 缺欄或 subscriptionRevenue null）時為 null，畫面顯示「—」。 */
+  subPercentage: string | null;
+  bitsPercentage: string | null;
 }
 
+/**
+ * 佔比同期間計算：本月至今訂閱折算 vs 本月至今 Bits。
+ * 舊算法拿整月訂閱費率比本月至今 Bits，月初 Bits 佔比偏低。
+ * 缺 monthToDate（舊後端）或本月無快照（null）時不退回舊
+ * 算法——那等於把混用期間帶回來；回 null 佔比、空切片，
+ * 由畫面標示無法折算、總額僅含 Bits。
+ */
 export function revenueBreakdown(data: RevenueOverviewData): RevenueBreakdown {
+  const monthToDate = data.monthToDate;
+  const subRevenue = monthToDate?.subscriptionRevenue;
+  if (!monthToDate || subRevenue === null || subRevenue === undefined) {
+    return { slices: [], subPercentage: null, bitsPercentage: null };
+  }
   const allSlices: RevenueSlice[] = [
-    { key: "subscriptions", value: data.subscriptions.estimatedMonthlyRevenue },
+    { key: "subscriptions", value: subRevenue },
     { key: "bits", value: data.bits.estimatedRevenue },
   ];
   const slices = allSlices.filter((item) => item.value > 0);
 
-  // totalEstimatedRevenue 為 0 時以 1 防除零（百分比顯示 0.0）。
-  const totalRevenue = data.totalEstimatedRevenue || 1;
+  // totalRevenue 為 0 時以 1 防除零（百分比顯示 0.0）。
+  const totalRevenue = monthToDate.totalRevenue || 1;
   return {
     slices,
-    subPercentage: ((data.subscriptions.estimatedMonthlyRevenue / totalRevenue) * 100).toFixed(1),
+    subPercentage: ((subRevenue / totalRevenue) * 100).toFixed(1),
     bitsPercentage: ((data.bits.estimatedRevenue / totalRevenue) * 100).toFixed(1),
   };
 }

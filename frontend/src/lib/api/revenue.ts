@@ -72,7 +72,7 @@ export type TopSupporter = Schemas["TopSupporter"];
  *
  * overview 巢狀欄位分級（探針實測）。UI 裸用 toFixed/
  * toLocaleString 的 subscriptions.estimatedMonthlyRevenue、
- * bits.estimatedRevenue、bits.totalBits、totalEstimatedRevenue
+ * bits.estimatedRevenue、bits.totalBits
  * 必填 number，subscriptions/bits 必填 record（舊守衛錨點任一
  * 即可、{subscriptions:{},bits:{}} 明文放行，render 必 throw）；
  * current/tier1-3/eventCount 是 React child，物件 throw、缺席
@@ -85,6 +85,11 @@ export type TopSupporter = Schemas["TopSupporter"];
  * topSupporters totalBits 的 toLocaleString）；有 fallback 的欄位
  * 存在才驗型別（subs estimatedRevenue 字串會讓 toFixed throw、
  * supporter userName/eventCount 物件會讓 React render throw）；
+ * monthToDate 選填（舊後端缺欄，前後端分開部署/回滾會並存）：
+ * 缺欄走「無法折算」路徑不擋整塊；存在則內層全驗（UI 裸用
+ * toFixed 與期間字串，形狀錯會 throw 或顯示 NaN）。
+ * totalEstimatedRevenue 已 deprecated、UI 不再讀，不再要求
+ * （舊後端仍回、新後端保留相容，驗了只會誤殺未來移除）。
  * UI 未讀的 bits estimatedRevenue 不驗，驗了只會誤殺。date 必填
  * string 是 Bits/Subs tickFormatter 裸 value.slice(5) 的安全前提：
  * 數字 date 尺寸到達後 throw，缺失/null 在重複日期同批時也 throw
@@ -93,6 +98,19 @@ export type TopSupporter = Schemas["TopSupporter"];
  * 錯誤卡，與其他守衛一致。MessageTrend 同查不需比照：
  * formatMonthDay 有 typeof 檢查，壞 date/值探針皆不 throw。
  */
+function isValidMonthToDate(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.startDate === "string" &&
+    typeof value.endDate === "string" &&
+    typeof value.days === "number" &&
+    typeof value.snapshotDays === "number" &&
+    (value.subscriptionRevenue === null || typeof value.subscriptionRevenue === "number") &&
+    typeof value.totalRevenue === "number"
+  );
+}
+
 export function isRevenueOverview(data: unknown): data is RevenueOverviewData {
   if (!isRecord(data)) return false;
   const subs = data.subscriptions;
@@ -108,7 +126,7 @@ export function isRevenueOverview(data: unknown): data is RevenueOverviewData {
     typeof bits.estimatedRevenue === "number" &&
     typeof bits.totalBits === "number" &&
     optionalNumber(bits, "eventCount") &&
-    typeof data.totalEstimatedRevenue === "number" &&
+    isValidMonthToDate(data.monthToDate) &&
     optionalBoolean(data, "stale")
   );
 }

@@ -171,7 +171,7 @@ afterEach(() => {
 describe("RevenuePage 圖表與分頁（真圖表）", () => {
   it("overview 用共用 fixture 渲染總額與百分比", async () => {
     renderPage();
-    expect(await screen.findByText("$700.00")).toBeInTheDocument();
+    expect(await screen.findByText("$387.50")).toBeInTheDocument();
     expect(screen.getByText("87.5%")).toBeInTheDocument();
     expect(screen.getByText("12.5%")).toBeInTheDocument();
     expect(screen.getByTestId("pie-chart")).toBeInTheDocument();
@@ -185,7 +185,7 @@ describe("RevenuePage 圖表與分頁（真圖表）", () => {
   // 天數選單標籤、分頁選取狀態、匯出揭露狀態
   it("labels the days select and exposes tab/export state (AAG)", async () => {
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
 
     expect(screen.getByLabelText("datePicker.select")).toHaveValue("30");
     const overview = screen.getByRole("button", { name: "overview" });
@@ -205,7 +205,7 @@ describe("RevenuePage 圖表與分頁（真圖表）", () => {
 
   it("切到 subscriptions 顯示成長率與最新訂閱數，days 變更帶入請求", async () => {
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
     await userEvent.click(screen.getByRole("button", { name: "subscriptions" }));
     expect(await screen.findByText("+20.0%")).toBeInTheDocument();
     expect(screen.getByText("120")).toBeInTheDocument();
@@ -225,7 +225,7 @@ describe("RevenuePage 圖表與分頁（真圖表）", () => {
 
   it("切到 bits 顯示聚合總計與 top supporters", async () => {
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
     await userEvent.click(screen.getByRole("button", { name: "bits" }));
     expect(await screen.findByText("8,750")).toBeInTheDocument();
     expect(screen.getByText("$87.50")).toBeInTheDocument();
@@ -237,7 +237,7 @@ describe("RevenuePage 圖表與分頁（真圖表）", () => {
 describe("RevenuePage 同步", () => {
   it("同步成功 toast 並失效 revenue query 重抓 overview", async () => {
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
     expect(overviewCallCount()).toBe(1);
 
     await userEvent.click(screen.getByRole("button", { name: "sync" }));
@@ -262,12 +262,12 @@ describe("RevenuePage 同步", () => {
     );
     renderPage();
     expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(screen.queryByText("$700.00")).not.toBeInTheDocument();
+    expect(screen.queryByText("$387.50")).not.toBeInTheDocument();
 
     overviewBad = false;
     await userEvent.click(screen.getByRole("button", { name: "sync" }));
 
-    expect(await screen.findByText("$700.00")).toBeInTheDocument();
+    expect(await screen.findByText("$387.50")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(toastSuccess).toHaveBeenCalledWith("syncSuccess");
   });
@@ -276,7 +276,7 @@ describe("RevenuePage 同步", () => {
     let resolveSync!: (v: unknown) => void;
     syncBehavior = () => new Promise((resolve) => (resolveSync = resolve));
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
 
     const button = screen.getByRole("button", { name: "sync" });
     await userEvent.click(button);
@@ -308,7 +308,7 @@ describe("RevenuePage 同步", () => {
       throw makeError();
     };
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
     expect(overviewCallCount()).toBe(1);
 
     await userEvent.click(screen.getByRole("button", { name: "sync" }));
@@ -344,7 +344,7 @@ describe("RevenuePage 匯出", () => {
   it("匯出 CSV 成功下載 revenue-report-30days.csv 並 toast", async () => {
     const { clicks, revokeObjectURL } = stubDownload();
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
 
     await userEvent.click(screen.getByRole("button", { name: /export/ }));
     await userEvent.click(screen.getByRole("button", { name: /CSV/ }));
@@ -361,7 +361,7 @@ describe("RevenuePage 匯出", () => {
   it("改 days 後匯出 PDF 帶新天數", async () => {
     const { clicks } = stubDownload();
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
 
     await userEvent.selectOptions(screen.getByRole("combobox"), "7");
     await userEvent.click(screen.getByRole("button", { name: /export/ }));
@@ -384,7 +384,7 @@ describe("RevenuePage 匯出", () => {
       () => new Promise((resolve) => (resolveExport = resolve))
     );
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
 
     await userEvent.click(screen.getByRole("button", { name: /export/ }));
     await userEvent.click(screen.getByRole("button", { name: /CSV/ }));
@@ -405,7 +405,7 @@ describe("RevenuePage 匯出", () => {
       json: async () => ({ error: "Revenue query timeout", code: "QUERY_TIMEOUT" }),
     });
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
 
     await userEvent.click(screen.getByRole("button", { name: /export/ }));
     await userEvent.click(screen.getByRole("button", { name: /CSV/ }));
@@ -419,7 +419,7 @@ describe("RevenuePage 匯出", () => {
   it("匯出選單二次點擊關閉且不匯出，選格式後選單關閉", async () => {
     stubDownload();
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
 
     const exportButton = screen.getByRole("button", { name: "export" });
     await userEvent.click(exportButton);
@@ -445,7 +445,7 @@ describe("RevenuePage 匯出", () => {
       () => new Promise((resolve) => (resolveExport = resolve))
     );
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
 
     const exportButton = screen.getByRole("button", { name: "export" });
     await userEvent.click(exportButton);
@@ -462,7 +462,7 @@ describe("RevenuePage 匯出", () => {
   it("選單開著時改 days 再匯出，帶新天數且選單不被重置", async () => {
     const { clicks } = stubDownload();
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
 
     await userEvent.click(screen.getByRole("button", { name: "export" }));
     await userEvent.selectOptions(screen.getByRole("combobox"), "7");
@@ -481,7 +481,7 @@ describe("RevenuePage 匯出", () => {
     let resolveSync!: (v: unknown) => void;
     syncBehavior = () => new Promise((resolve) => (resolveSync = resolve));
     renderPage();
-    await screen.findByText("$700.00");
+    await screen.findByText("$387.50");
 
     await userEvent.click(screen.getByRole("button", { name: "sync" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "sync" })).toBeDisabled());
@@ -506,7 +506,7 @@ describe("RevenuePage auth gate (ACQ)", () => {
 
     mockSession = mockStreamerSession;
     rerenderPage();
-    expect(await screen.findByText("$700.00")).toBeInTheDocument();
+    expect(await screen.findByText("$387.50")).toBeInTheDocument();
     expect(overviewCallCount()).toBeGreaterThan(0);
   });
 

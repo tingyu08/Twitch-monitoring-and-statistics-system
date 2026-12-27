@@ -100,26 +100,38 @@ describe("RevenueOverview", () => {
     mockHttpClient.mockResolvedValue({
       subscriptions: {
         current: 1234,
-        estimatedMonthlyRevenue: 75.5,
+        estimatedMonthlyRevenue: 150,
         tier1: 1000,
         tier2: 200,
         tier3: 34,
       },
       bits: { totalBits: 12345, estimatedRevenue: 24.5, eventCount: 1234 },
-      totalEstimatedRevenue: 100,
+      totalEstimatedRevenue: 174.5,
+      monthToDate: {
+        startDate: "2026-03-01",
+        endDate: "2026-03-15",
+        days: 15,
+        snapshotDays: 14,
+        subscriptionRevenue: 75.5,
+        totalRevenue: 100,
+      },
     });
 
     render(<RevenueOverview />);
 
     // 總額卡漸層最差站 gray-400 小字僅約 4.19，標籤與
     // 免責小字須 gray-300（掃描鎖擋不住退回 gray-400）
-    expect(await screen.findByText("總預估收益")).toHaveClass("text-gray-300");
+    expect(await screen.findByText("本月至今預估收益")).toHaveClass("text-gray-300");
     expect(
       screen.getByText("收益為預估值，基於標準 50% 分潤比例計算，實際收益可能因地區與合約而異。")
     ).toHaveClass("text-gray-300");
     expect(screen.getByText("$100.00")).toBeInTheDocument();
 
     expect(screen.getByText("$75.50")).toBeInTheDocument();
+    // 整月費率退為副列、期間與快照涵蓋取自 payload（不看系統時鐘）
+    expectRow("月費率（最新快照）", "$150.00");
+    expect(screen.getByText("2026-03-01 – 2026-03-15（UTC）")).toBeInTheDocument();
+    expect(screen.getByText("快照涵蓋 14/15 天")).toBeInTheDocument();
     expect(screen.getByText("75.5%")).toBeInTheDocument();
     expectRow("訂閱總數", "1234");
     expectRow("Tier 1", "1000");
@@ -160,11 +172,19 @@ describe("RevenueOverview", () => {
       subscriptions: { current: 0, estimatedMonthlyRevenue: 0, tier1: 0, tier2: 0, tier3: 0 },
       bits: { totalBits: 1000, estimatedRevenue: 10, eventCount: 5 },
       totalEstimatedRevenue: 10,
+      monthToDate: {
+        startDate: "2026-03-01",
+        endDate: "2026-03-15",
+        days: 15,
+        snapshotDays: 15,
+        subscriptionRevenue: 0,
+        totalRevenue: 10,
+      },
     });
 
     render(<RevenueOverview />);
 
-    expect(await screen.findByText("總預估收益")).toBeInTheDocument();
+    expect(await screen.findByText("本月至今預估收益")).toBeInTheDocument();
     expect(screen.getByText("0.0%")).toBeInTheDocument();
     expect(screen.getByText("100.0%")).toBeInTheDocument();
     const pie = screen.getByTestId("pie");
@@ -182,15 +202,51 @@ describe("RevenueOverview", () => {
       subscriptions: { current: 0, estimatedMonthlyRevenue: 0, tier1: 0, tier2: 0, tier3: 0 },
       bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
       totalEstimatedRevenue: 0,
+      monthToDate: {
+        startDate: "2026-03-01",
+        endDate: "2026-03-15",
+        days: 15,
+        snapshotDays: 15,
+        subscriptionRevenue: 0,
+        totalRevenue: 0,
+      },
     });
 
     render(<RevenueOverview />);
 
-    expect(await screen.findByText("總預估收益")).toBeInTheDocument();
-    expect(screen.getAllByText("$0.00")).toHaveLength(3);
+    expect(await screen.findByText("本月至今預估收益")).toBeInTheDocument();
+    // 總額/訂閱本月至今/Bits/月費率副列共 4 處 $0.00
+    expect(screen.getAllByText("$0.00")).toHaveLength(4);
     expect(screen.getAllByText("0.0%")).toHaveLength(2);
     expect(screen.queryByTestId("pie-chart")).not.toBeInTheDocument();
     expect(screen.queryByText("尚無收益數據")).not.toBeInTheDocument();
+  });
+
+  // 本月無快照無法折算：訂閱金額與佔比顯示「—」、無餅圖、
+  // 總額僅 Bits，不拿整月費率冒充
+  it("shows unavailable prorating when subscriptionRevenue is null", async () => {
+    mockHttpClient.mockResolvedValue({
+      subscriptions: { current: 10, estimatedMonthlyRevenue: 50, tier1: 10, tier2: 0, tier3: 0 },
+      bits: { totalBits: 1000, estimatedRevenue: 10, eventCount: 5 },
+      totalEstimatedRevenue: 60,
+      monthToDate: {
+        startDate: "2026-04-01",
+        endDate: "2026-04-01",
+        days: 1,
+        snapshotDays: 0,
+        subscriptionRevenue: null,
+        totalRevenue: 10,
+      },
+    });
+
+    render(<RevenueOverview />);
+
+    expect(await screen.findByText("本月至今預估收益")).toBeInTheDocument();
+    // 總額（僅 Bits）與 Bits 卡同為 $10.00
+    expect(screen.getAllByText("$10.00")).toHaveLength(2);
+    expect(screen.getByText("目前無法折算本月訂閱收益，總額僅含 Bits。")).toBeInTheDocument();
+    expect(screen.getAllByText("—")).toHaveLength(3);
+    expect(screen.queryByTestId("pie-chart")).not.toBeInTheDocument();
   });
 
   // 防禦分支：正式環境 null 會被 isRevenueOverview 擋成 INVALID_RESPONSE，

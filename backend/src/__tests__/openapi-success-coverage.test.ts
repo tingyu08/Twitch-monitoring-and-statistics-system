@@ -1186,6 +1186,8 @@ const CASES: SuccessCase[] = [
     status: 200,
     kind: "json",
     auth: S,
+    // monthToDate 本版選填（舊後端缺欄，前端強制處理缺欄）
+    optionalTopLevel: ["monthToDate"],
   },
   {
     method: "get",

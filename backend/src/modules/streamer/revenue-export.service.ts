@@ -17,6 +17,7 @@ import { z } from "zod";
 import { prisma } from "../../db/prisma";
 import { parseRawRows, rawBigIntToNumber } from "../../db/raw-rows";
 import { BITS_TO_USD_RATE, PDF_EXPORT } from "../../config/revenue.config";
+import { DAYS_PER_REVENUE_MONTH, estimatePeriodSubscriptionRevenue } from "./revenue.helpers";
 import type { BitsStats, RevenueOverview, SubscriptionStats } from "./revenue.types";
 
 export interface RevenueCsvSubscriptionRow {
@@ -136,7 +137,13 @@ async function loadRevenueCsvExportData(
 export function buildRevenueCsv(data: RevenueCsvExportData): string {
   const { bitsByDate: bitsMap, subsByDate } = data;
   let csv = "\ufeff";
-  csv += "Date,Tier1,Tier2,Tier3,Total,SubRevenue,Bits,BitsRevenue\n";
+  // SubMonthlyRate 是當日快照的整月費率、不是日收益（原名
+  // SubRevenue 逐日加總放大約 30 倍，比照 PDF 改名）；要與
+  // 當日 BitsRevenue 同期間加總用末欄 SubDailyEstimate
+  // （費率/30，4 位小數避免小頻道逐日進位誤差累積）。
+  // 欄位位置 1-8 不變、新欄放最後，位置型解析不受影響；
+  // 依欄名讀 SubRevenue 的腳本會直接報錯而非算錯 30 倍。
+  csv += "Date,Tier1,Tier2,Tier3,Total,SubMonthlyRate,Bits,BitsRevenue,SubDailyEstimate\n";
 
   const allDates = Array.from(new Set([...subsByDate.keys(), ...bitsMap.keys()])).sort();
   for (const dateStr of allDates) {
@@ -147,38 +154,23 @@ export function buildRevenueCsv(data: RevenueCsvExportData): string {
     ];
 
     for (const sub of rows) {
+      // 無快照日兩訂閱金額欄留空、不填 0：填 0 會拉低
+      // AVERAGE(SubMonthlyRate)，且「沒同步」不等於沒收入；
+      // 有快照但金額 NULL 仍輸出 0（與 PDF 平均口徑一致）。
+      // 缺快照時 SubDailyEstimate 加總因此低於 PDF 的平均
+      // 外推值，對帳公式見 CHANGELOG。
+      const monthlyRate = sub ? (sub.estimatedRevenue || 0).toFixed(2) : "";
+      const dailyEstimate = sub
+        ? ((sub.estimatedRevenue || 0) / DAYS_PER_REVENUE_MONTH).toFixed(4)
+        : "";
       csv +=
         `${dateStr},${sub?.tier1Count ?? 0},${sub?.tier2Count ?? 0},${sub?.tier3Count ?? 0},` +
-        `${sub?.totalSubscribers ?? 0},${(sub?.estimatedRevenue || 0).toFixed(2)},` +
-        `${bits?.totalBits || 0},${bitsRevenue.toFixed(2)}\n`;
+        `${sub?.totalSubscribers ?? 0},${monthlyRate},` +
+        `${bits?.totalBits || 0},${bitsRevenue.toFixed(2)},${dailyEstimate}\n`;
     }
   }
 
   return csv;
-}
-
-// 訂閱快照存的是月費率（當日訂閱數 × 每月分成），期間收益以
-// 30 天為一個月折算：30 天係數剛好 1，90 天即 3 個月。
-const DAYS_PER_REVENUE_MONTH = 30;
-
-/**
- * 期間訂閱收益估計：快照月費率平均 × days/30。快照是月費率取樣
- * 不是日收益（直接加總放大約 30 倍）；缺同步日不當 0 收益
- * （逐日加總/30 會把同步中斷算成沒收入），改以平均外推並在
- * 報表印覆蓋率——資料分不出「沒同步」與「還沒開通訂閱」。
- * 期間內無快照回 null（未知、不是 0）：overview 的最新快照此時
- * 必早於整個期間，拿它外推會把過期費率放大成頭條數字。
- * 先進位到分，印出的分項相加才等於總額。
- */
-function estimatePeriodSubscriptionRevenue(
-  subscriptionStats: SubscriptionStats[],
-  days: number
-): number | null {
-  if (subscriptionStats.length === 0) return null;
-  const averageMonthlyRate =
-    subscriptionStats.reduce((sum, stat) => sum + stat.estimatedRevenue, 0) /
-    subscriptionStats.length;
-  return Math.round(((averageMonthlyRate * days) / DAYS_PER_REVENUE_MONTH) * 100) / 100;
 }
 
 /**

@@ -34,6 +34,14 @@ function overview(subRevenue: number, bitsRevenue: number, total: number): Reven
     },
     bits: { totalBits: 100, estimatedRevenue: bitsRevenue, eventCount: 2 },
     totalEstimatedRevenue: total,
+    monthToDate: {
+      startDate: "2026-03-01",
+      endDate: "2026-03-15",
+      days: 15,
+      snapshotDays: 15,
+      subscriptionRevenue: subRevenue,
+      totalRevenue: total,
+    },
   };
 }
 
@@ -95,6 +103,23 @@ describe("revenueBreakdown", () => {
     expect(result.slices).toEqual([{ key: "bits", value: 40 }]);
     expect(result.subPercentage).toBe("0.0");
     expect(result.bitsPercentage).toBe("100.0");
+  });
+
+  it("monthToDate 缺欄（舊後端）或 subscriptionRevenue null 時不退回整月費率混算", () => {
+    const missing = overview(75, 25, 100);
+    delete missing.monthToDate;
+    expect(revenueBreakdown(missing)).toEqual({
+      slices: [],
+      subPercentage: null,
+      bitsPercentage: null,
+    });
+    const nulled = overview(75, 25, 25);
+    nulled.monthToDate!.subscriptionRevenue = null;
+    expect(revenueBreakdown(nulled)).toEqual({
+      slices: [],
+      subPercentage: null,
+      bitsPercentage: null,
+    });
   });
 
   it("總額為 0 時不除零、切片為空、百分比 0.0", () => {

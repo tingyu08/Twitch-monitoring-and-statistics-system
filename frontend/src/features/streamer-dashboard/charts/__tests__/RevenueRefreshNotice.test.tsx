@@ -83,6 +83,14 @@ const overviewData = {
   subscriptions: { current: 10, estimatedMonthlyRevenue: 50, tier1: 10, tier2: 0, tier3: 0 },
   bits: { totalBits: 100, estimatedRevenue: 1, eventCount: 2 },
   totalEstimatedRevenue: 51,
+  monthToDate: {
+    startDate: "2026-03-01",
+    endDate: "2026-03-30",
+    days: 30,
+    snapshotDays: 30,
+    subscriptionRevenue: 50,
+    totalRevenue: 51,
+  },
 };
 
 // 有資料時背景重抓失敗續顯舊資料＋status 提示（對齊 summary），

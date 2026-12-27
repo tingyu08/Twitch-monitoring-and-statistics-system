@@ -6,6 +6,18 @@
     "tier2": 15,
     "tier3": 5
   },
-  "bits": { "totalBits": 8750, "estimatedRevenue": 87.5, "eventCount": 42 },
-  "totalEstimatedRevenue": 700
+  "bits": {
+    "totalBits": 8750,
+    "estimatedRevenue": 87.5,
+    "eventCount": 42
+  },
+  "totalEstimatedRevenue": 700,
+  "monthToDate": {
+    "startDate": "2026-03-01",
+    "endDate": "2026-03-15",
+    "days": 15,
+    "snapshotDays": 2,
+    "subscriptionRevenue": 300,
+    "totalRevenue": 387.5
+  }
 }

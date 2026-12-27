@@ -3745,7 +3745,26 @@ components:
             totalBits: { type: integer }
             estimatedRevenue: { type: number }
             eventCount: { type: integer }
-        totalEstimatedRevenue: { type: number }
+        totalEstimatedRevenue:
+          type: number
+          deprecated: true
+          description: 整月訂閱費率加本月至今 Bits，期間不同，勿顯示；改用 monthToDate.totalRevenue
+        monthToDate:
+          type: object
+          description: 本月至今（UTC）同期間折算；舊後端可能缺此欄，前端須處理缺欄
+          required: [startDate, endDate, days, snapshotDays, subscriptionRevenue, totalRevenue]
+          properties:
+            startDate: { type: string, format: date }
+            endDate: { type: string, format: date }
+            days: { type: integer, description: 本月已過天數（含今天） }
+            snapshotDays: { type: integer, description: 本月訂閱快照涵蓋天數 }
+            subscriptionRevenue:
+              type: number
+              nullable: true
+              description: 本月快照平均月費率 × days/30；本月無快照為 null（無法折算）
+            totalRevenue:
+              type: number
+              description: subscriptionRevenue（null 以 0 計）加本月至今 Bits 收益
         stale: { type: boolean, description: 查詢逾時回最後成功舊值時為 true }
     SubscriptionRevenuePoint:
       type: object
@@ -3756,7 +3775,9 @@ components:
         tier2Count: { type: integer }
         tier3Count: { type: integer }
         totalSubscribers: { type: integer }
-        estimatedRevenue: { type: number }
+        estimatedRevenue:
+          type: number
+          description: 當日快照的整月費率，不是日收益，逐日加總會放大約 30 倍
     BitsRevenuePoint:
       type: object
       required: [date, totalBits, estimatedRevenue, eventCount]

@@ -13,6 +13,7 @@ jest.mock("../../../db/prisma", () => {
     $transaction: jest.fn(),
     subscriptionSnapshot: {
       findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
     },
   };
   mockPrisma.$transaction.mockImplementation((fn: (tx: typeof mockPrisma) => unknown) =>

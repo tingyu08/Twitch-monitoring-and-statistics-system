@@ -21,11 +21,14 @@ const COLORS = ["#8B5CF6", "#F97316"]; // Purple for subs, Orange for bits
 // 自呼 useTranslations 同 namespace），主函式降至 150 行基準以下。
 function SubscriptionRevenueCard({
   subscriptions,
+  monthToDate,
   percentage,
 }: {
   subscriptions: RevenueOverviewData["subscriptions"];
-  percentage: string;
+  monthToDate: RevenueOverviewData["monthToDate"];
+  percentage: string | null;
 }) {
+  const monthToDateRevenue = monthToDate?.subscriptionRevenue;
   const t = useTranslations("streamer.revenue");
 
   return (
@@ -37,12 +40,29 @@ function SubscriptionRevenueCard({
           </div>
           <h3 className="text-white font-semibold">{t("subscriptions")}</h3>
         </div>
-        <span className="text-sm text-gray-400">{percentage}%</span>
+        <span className="text-sm text-gray-400">
+          {percentage === null ? "—" : `${percentage}%`}
+        </span>
       </div>
+      {/* 主金額是本月至今折算（與 Bits 同期間）；整月費率退為副列，
+          無法折算時顯示「—」不拿費率冒充期間收益 */}
       <p className="text-3xl font-bold text-purple-400 mb-3">
-        ${subscriptions.estimatedMonthlyRevenue.toFixed(2)}
+        {monthToDateRevenue === null || monthToDateRevenue === undefined
+          ? "—"
+          : `$${monthToDateRevenue.toFixed(2)}`}
       </p>
       <div className="space-y-2 text-sm">
+        <div className="flex justify-between text-gray-400">
+          <span>{t("monthlyRate")}</span>
+          <span className="text-white">${subscriptions.estimatedMonthlyRevenue.toFixed(2)}</span>
+        </div>
+        {monthToDate && (
+          <div className="flex justify-between text-gray-400">
+            <span>
+              {t("snapshotCoverage", { covered: monthToDate.snapshotDays, days: monthToDate.days })}
+            </span>
+          </div>
+        )}
         <div className="flex justify-between text-gray-400">
           <span>{t("totalSubs")}</span>
           <span className="text-white">{subscriptions.current}</span>
@@ -69,7 +89,7 @@ function BitsRevenueCard({
   percentage,
 }: {
   bits: RevenueOverviewData["bits"];
-  percentage: string;
+  percentage: string | null;
 }) {
   const t = useTranslations("streamer.revenue");
 
@@ -81,8 +101,11 @@ function BitsRevenueCard({
             <Zap className="w-5 h-5 text-orange-400" />
           </div>
           <h3 className="text-white font-semibold">{t("bits")}</h3>
+          <span className="text-xs text-gray-400">{t("monthToDateLabel")}</span>
         </div>
-        <span className="text-sm text-gray-400">{percentage}%</span>
+        <span className="text-sm text-gray-400">
+          {percentage === null ? "—" : `${percentage}%`}
+        </span>
       </div>
       <p className="text-3xl font-bold text-orange-400 mb-3">${bits.estimatedRevenue.toFixed(2)}</p>
       <div className="space-y-2 text-sm">
@@ -165,6 +188,11 @@ export function RevenueOverview() {
     color: slice.key === "subscriptions" ? COLORS[0] : COLORS[1],
   }));
   const { subPercentage, bitsPercentage } = breakdown;
+  const monthToDate = data.monthToDate;
+  // 總額同期間：monthToDate.totalRevenue；缺欄（舊後端）只顯示
+  // Bits 本月至今，不退回整月費率混加的舊 totalEstimatedRevenue
+  const totalRevenue = monthToDate?.totalRevenue ?? data.bits.estimatedRevenue;
+  const subUnavailable = !monthToDate || monthToDate.subscriptionRevenue === null;
 
   return (
     <div className="space-y-6">
@@ -176,18 +204,29 @@ export function RevenueOverview() {
           </div>
           <div>
             <p className="text-sm text-gray-300">{t("totalEstRevenue")}</p>
-            <p className="text-4xl font-bold text-white">
-              ${data.totalEstimatedRevenue.toFixed(2)}
-            </p>
+            <p className="text-4xl font-bold text-white">${totalRevenue.toFixed(2)}</p>
+            {monthToDate && (
+              <p className="text-xs text-gray-300 mt-1">
+                {t("monthToDatePeriod", { start: monthToDate.startDate, end: monthToDate.endDate })}
+              </p>
+            )}
           </div>
         </div>
         <RevenueRefreshNotice message={refreshNotice} className="mt-4" />
-        <p className="text-xs text-gray-300 mt-4">{t("revenueDisclaimer")}</p>
+        {subUnavailable && (
+          <p className="text-xs text-gray-300 mt-4">{t("subMonthToDateUnavailable")}</p>
+        )}
+        <p className="text-xs text-gray-300 mt-4">{t("revenueProrateNote")}</p>
+        <p className="text-xs text-gray-300 mt-1">{t("revenueDisclaimer")}</p>
       </div>
 
       {/* 收益來源卡片 */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <SubscriptionRevenueCard subscriptions={data.subscriptions} percentage={subPercentage} />
+        <SubscriptionRevenueCard
+          subscriptions={data.subscriptions}
+          monthToDate={monthToDate}
+          percentage={subPercentage}
+        />
 
         <BitsRevenueCard bits={data.bits} percentage={bitsPercentage} />
       </div>

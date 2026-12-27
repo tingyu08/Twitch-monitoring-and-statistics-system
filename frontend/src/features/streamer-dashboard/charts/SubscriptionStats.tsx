@@ -112,7 +112,7 @@ export function SubscriptionStats({ days = 30 }: SubscriptionStatsProps) {
               <DollarSign className="w-5 h-5 text-yellow-400" />
             </div>
             <div>
-              <p className="text-sm text-gray-400">{t("estRevenue")}</p>
+              <p className="text-sm text-gray-400">{t("latestMonthlyRate")}</p>
               <p className="text-2xl font-bold text-white">
                 ${latestData?.estimatedRevenue?.toFixed(2) || "0.00"}
               </p>

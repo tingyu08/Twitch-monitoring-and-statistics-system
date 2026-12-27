@@ -335,7 +335,26 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isRevenueOverview({ ...good, bits: { ...good.bits, estimatedRevenue: null } })).toBe(
       false
     );
-    expect(isRevenueOverview({ ...good, totalEstimatedRevenue: undefined })).toBe(false);
+    // totalEstimatedRevenue 已 deprecated、UI 不讀，缺欄放行；
+    // monthToDate 缺欄（舊後端）放行、null 放行、內層型別錯擋下
+    expect(isRevenueOverview({ ...good, totalEstimatedRevenue: undefined })).toBe(true);
+    const monthToDate = {
+      startDate: "2026-03-01",
+      endDate: "2026-03-15",
+      days: 15,
+      snapshotDays: 2,
+      subscriptionRevenue: 300,
+      totalRevenue: 387.5,
+    };
+    expect(isRevenueOverview({ ...good, monthToDate })).toBe(true);
+    expect(
+      isRevenueOverview({ ...good, monthToDate: { ...monthToDate, subscriptionRevenue: null } })
+    ).toBe(true);
+    expect(
+      isRevenueOverview({ ...good, monthToDate: { ...monthToDate, totalRevenue: "387.5" } })
+    ).toBe(false);
+    expect(isRevenueOverview({ ...good, monthToDate: { totalRevenue: 1 } })).toBe(false);
+    expect(isRevenueOverview({ ...good, monthToDate: null })).toBe(false);
     expect(
       isRevenueOverview({ ...good, subscriptions: { ...good.subscriptions, tier1: {} } })
     ).toBe(false);

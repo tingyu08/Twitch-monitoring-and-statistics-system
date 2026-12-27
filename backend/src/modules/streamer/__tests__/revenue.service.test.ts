@@ -8,6 +8,7 @@ jest.mock("../../../db/prisma", () => {
     },
     subscriptionSnapshot: {
       findFirst: jest.fn(),
+      findMany: jest.fn(),
       upsert: jest.fn(),
     },
     cheerEvent: {
@@ -135,6 +136,8 @@ describe("RevenueService", () => {
       }
     );
     (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
+    // overview 本月快照預設無（monthToDate 折算 null），各測試可覆寫
+    (prisma.subscriptionSnapshot.findMany as jest.Mock).mockResolvedValue([]);
     // 世代守衛讀列預設（各測試可覆寫；clearAllMocks 不清實作）
     (prisma.twitchToken.findUnique as jest.Mock).mockResolvedValue({
       status: "active",
@@ -239,6 +242,12 @@ describe("RevenueService", () => {
   });
 
   it("getRevenueOverview returns computed payload and writes stale cache", async () => {
+    // 凍結 3/15：本月快照平均 (20+40)/2=30，折算 30×15/30=15；
+    // 最新費率 25 刻意不同，證明用平均不用最新外推
+    jest.useFakeTimers({
+      now: new Date("2026-03-15T12:00:00.000Z"),
+      doNotFake: ["setTimeout", "clearTimeout"],
+    });
     spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
       service["bitsAgg"],
       "ensureBitsDailyAggFresh"
@@ -250,11 +259,16 @@ describe("RevenueService", () => {
       tier2Count: 2,
       tier3Count: 0,
     });
+    (prisma.subscriptionSnapshot.findMany as jest.Mock).mockResolvedValue([
+      { estimatedRevenue: 20 },
+      { estimatedRevenue: 40 },
+    ]);
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([
       { totalBits: BigInt(300), eventCount: BigInt(3) },
     ]);
 
     const data = await service.getRevenueOverview("streamer-1");
+    jest.useRealTimers();
 
     expect(data).toEqual({
       subscriptions: {
@@ -270,6 +284,14 @@ describe("RevenueService", () => {
         eventCount: 3,
       },
       totalEstimatedRevenue: 28,
+      monthToDate: {
+        startDate: "2026-03-01",
+        endDate: "2026-03-15",
+        days: 15,
+        snapshotDays: 2,
+        subscriptionRevenue: 15,
+        totalRevenue: 18,
+      },
     });
     expect(cacheManager["setWithTags"]).toHaveBeenCalled();
   });
@@ -292,6 +314,14 @@ describe("RevenueService", () => {
       },
       bits: { totalBits: 10, estimatedRevenue: 0.1, eventCount: 1 },
       totalEstimatedRevenue: 2.1,
+      monthToDate: {
+        startDate: "2026-03-01",
+        endDate: "2026-03-15",
+        days: 15,
+        snapshotDays: 1,
+        subscriptionRevenue: 1,
+        totalRevenue: 1.1,
+      },
     });
 
     const data = await service.getRevenueOverview("streamer-1");
@@ -1557,6 +1587,10 @@ describe("RevenueService", () => {
   });
 
   it("getRevenueOverview handles missing snapshot and bits rows", async () => {
+    jest.useFakeTimers({
+      now: new Date("2026-04-01T00:30:00.000Z"),
+      doNotFake: ["setTimeout", "clearTimeout"],
+    });
     spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
       service["bitsAgg"],
       "ensureBitsDailyAggFresh"
@@ -1565,6 +1599,7 @@ describe("RevenueService", () => {
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
 
     const data = await service.getRevenueOverview("streamer-1");
+    jest.useRealTimers();
 
     expect(data).toEqual({
       subscriptions: {
@@ -1580,7 +1615,49 @@ describe("RevenueService", () => {
         eventCount: 0,
       },
       totalEstimatedRevenue: 0,
+      // 本月無快照：無法折算回 null、不拿過期費率外推，總額僅 Bits
+      monthToDate: {
+        startDate: "2026-04-01",
+        endDate: "2026-04-01",
+        days: 1,
+        snapshotDays: 0,
+        subscriptionRevenue: null,
+        totalRevenue: 0,
+      },
     });
+  });
+
+  it("getRevenueOverview monthToDate 折算邊界：1/31、2/28、NULL 金額當 0", async () => {
+    spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
+      service["bitsAgg"],
+      "ensureBitsDailyAggFresh"
+    ).mockResolvedValue(undefined);
+    (prisma.subscriptionSnapshot.findFirst as jest.Mock).mockResolvedValue({
+      totalSubscribers: 10,
+      estimatedRevenue: 30,
+      tier1Count: 10,
+      tier2Count: 0,
+      tier3Count: 0,
+    });
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([
+      { totalBits: BigInt(0), eventCount: BigInt(0) },
+    ]);
+    const cases: Array<[string, Array<{ estimatedRevenue: number | null }>, number, number]> = [
+      // [凍結日期, 本月快照, days, 預期折算]：分母固定 30 不封頂
+      ["2026-01-31T12:00:00.000Z", [{ estimatedRevenue: 30 }], 31, 31],
+      ["2026-02-28T12:00:00.000Z", [{ estimatedRevenue: 30 }], 28, 28],
+      // NULL 當 0 進平均（不用 _avg 略過）：(0+60)/2=30，×15/30=15
+      ["2026-03-15T12:00:00.000Z", [{ estimatedRevenue: null }, { estimatedRevenue: 60 }], 15, 15],
+    ];
+    for (const [now, snapshots, days, expected] of cases) {
+      jest.useFakeTimers({ now: new Date(now), doNotFake: ["setTimeout", "clearTimeout"] });
+      (prisma.subscriptionSnapshot.findMany as jest.Mock).mockResolvedValue(snapshots);
+      const data = await service.getRevenueOverview("streamer-1");
+      jest.useRealTimers();
+      expect(data.monthToDate.days).toBe(days);
+      expect(data.monthToDate.subscriptionRevenue).toBe(expected);
+      expect(data.monthToDate.totalRevenue).toBe(expected);
+    }
   });
 
   it("getTopSupporters uses default limit argument", async () => {

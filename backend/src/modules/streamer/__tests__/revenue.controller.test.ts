@@ -973,9 +973,9 @@ describe("RevenueController", () => {
       // 完整產物逐字比對（BOM+表頭+列，write 次數不拘）
       const csv = (res.write as jest.Mock).mock.calls.map((c) => c[0]).join("");
       expect(csv).toBe(
-        "\ufeffDate,Tier1,Tier2,Tier3,Total,SubRevenue,Bits,BitsRevenue\n" +
-          "2025-01-01,3,1,0,4,20.00,250,2.50\n" +
-          "2025-01-03,0,0,0,0,0.00,100,1.00\n"
+        "\ufeffDate,Tier1,Tier2,Tier3,Total,SubMonthlyRate,Bits,BitsRevenue,SubDailyEstimate\n" +
+          "2025-01-01,3,1,0,4,20.00,250,2.50,0.6667\n" +
+          "2025-01-03,0,0,0,0,,100,1.00,\n"
       );
       expect(res.end).toHaveBeenCalledTimes(1);
     });
@@ -998,7 +998,7 @@ describe("RevenueController", () => {
       await revenueController["streamCsvExport"](res, "streamer1", 30);
 
       expect(res.write).toHaveBeenCalledWith(
-        expect.stringContaining("2025-01-01,0,0,0,0,0.00,300,3.00")
+        expect.stringContaining("2025-01-01,0,0,0,0,,300,3.00,")
       );
     });
 
@@ -1033,7 +1033,7 @@ describe("RevenueController", () => {
         expect.stringContaining("2025-01-04,1,0,0,1,0.00,0,0.00")
       );
       expect(res.write).toHaveBeenCalledWith(
-        expect.stringContaining("2025-01-02,0,0,0,0,0.00,0,0.00")
+        expect.stringContaining("2025-01-02,0,0,0,0,,0,0.00,")
       );
       expect(res.end).toHaveBeenCalledTimes(1);
     });

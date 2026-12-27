@@ -4448,7 +4448,26 @@ export interface components {
                 estimatedRevenue: number;
                 eventCount: number;
             };
+            /**
+             * @deprecated
+             * @description 整月訂閱費率加本月至今 Bits，期間不同，勿顯示；改用 monthToDate.totalRevenue
+             */
             totalEstimatedRevenue: number;
+            /** @description 本月至今（UTC）同期間折算；舊後端可能缺此欄，前端須處理缺欄 */
+            monthToDate?: {
+                /** Format: date */
+                startDate: string;
+                /** Format: date */
+                endDate: string;
+                /** @description 本月已過天數（含今天） */
+                days: number;
+                /** @description 本月訂閱快照涵蓋天數 */
+                snapshotDays: number;
+                /** @description 本月快照平均月費率 × days/30；本月無快照為 null（無法折算） */
+                subscriptionRevenue: number | null;
+                /** @description subscriptionRevenue（null 以 0 計）加本月至今 Bits 收益 */
+                totalRevenue: number;
+            };
             /** @description 查詢逾時回最後成功舊值時為 true */
             stale?: boolean;
         };
@@ -4459,6 +4478,7 @@ export interface components {
             tier2Count: number;
             tier3Count: number;
             totalSubscribers: number;
+            /** @description 當日快照的整月費率，不是日收益，逐日加總會放大約 30 倍 */
             estimatedRevenue: number;
         };
         BitsRevenuePoint: {

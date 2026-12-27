@@ -14,6 +14,7 @@ jest.mock("../../../config/revenue.config", () => ({
 
 import { omitUndefined } from "../../../utils/omit-undefined";
 import { buildRevenueCsv, renderRevenuePdf } from "../revenue-export.service";
+import { estimatePeriodSubscriptionRevenue } from "../revenue.helpers";
 import type { RevenueOverview } from "../revenue.types";
 
 describe("buildRevenueCsv（AEP #55）", () => {
@@ -57,19 +58,49 @@ describe("buildRevenueCsv（AEP #55）", () => {
         ],
       ]),
     });
+    // SubMonthlyRate 是整月費率（原 SubRevenue 逐日加總放大約
+    // 30 倍）；SubDailyEstimate=費率/30 可與 BitsRevenue 加總。
+    // 無快照日（01-03）兩訂閱金額欄留空不填 0；有快照金額
+    // NULL（01-01 第二列）仍輸出 0。
     expect(csv).toBe(
-      "\ufeffDate,Tier1,Tier2,Tier3,Total,SubRevenue,Bits,BitsRevenue\n" +
-        "2025-01-01,3,1,0,4,20.00,250,2.50\n" +
-        "2025-01-01,5,0,1,6,0.00,250,2.50\n" +
-        "2025-01-02,1,0,0,1,0.00,0,0.00\n" +
-        "2025-01-03,0,0,0,0,0.00,100,1.00\n"
+      "\ufeffDate,Tier1,Tier2,Tier3,Total,SubMonthlyRate,Bits,BitsRevenue,SubDailyEstimate\n" +
+        "2025-01-01,3,1,0,4,20.00,250,2.50,0.6667\n" +
+        "2025-01-01,5,0,1,6,0.00,250,2.50,0.0000\n" +
+        "2025-01-02,1,0,0,1,0.00,0,0.00,0.0000\n" +
+        "2025-01-03,0,0,0,0,,100,1.00,\n"
     );
   });
 
   it("空資料只有 BOM+表頭", () => {
     expect(buildRevenueCsv({ bitsByDate: new Map(), subsByDate: new Map() })).toBe(
-      "\ufeffDate,Tier1,Tier2,Tier3,Total,SubRevenue,Bits,BitsRevenue\n"
+      "\ufeffDate,Tier1,Tier2,Tier3,Total,SubMonthlyRate,Bits,BitsRevenue,SubDailyEstimate\n"
     );
+  });
+});
+
+describe("buildRevenueCsv SubDailyEstimate 加總（AIS）", () => {
+  it("30 天單一 Tier1 費率 2.495 加總誤差小於 1 分（4 位小數）", () => {
+    const subsByDate = new Map(
+      Array.from({ length: 30 }, (_, i) => [
+        `2025-01-${String(i + 1).padStart(2, "0")}`,
+        [
+          {
+            tier1Count: 1,
+            tier2Count: 0,
+            tier3Count: 0,
+            totalSubscribers: 1,
+            estimatedRevenue: 2.495,
+          },
+        ],
+      ])
+    );
+    const csv = buildRevenueCsv({ bitsByDate: new Map(), subsByDate });
+    const dailySum = csv
+      .trimEnd()
+      .split("\n")
+      .slice(1)
+      .reduce((sum, line) => sum + Number(line.split(",").at(-1)), 0);
+    expect(Math.abs(dailySum - 2.495)).toBeLessThan(0.01);
   });
 });
 
@@ -78,6 +109,14 @@ describe("renderRevenuePdf（AEP #55）", () => {
     subscriptions: { current: 10, estimatedMonthlyRevenue: 50, tier1: 8, tier2: 2, tier3: 0 },
     bits: { totalBits: 999, estimatedRevenue: 9.99, eventCount: 9 },
     totalEstimatedRevenue: 59.99,
+    monthToDate: {
+      startDate: "2026-03-01",
+      endDate: "2026-03-15",
+      days: 15,
+      snapshotDays: 2,
+      subscriptionRevenue: 25,
+      totalRevenue: 34.99,
+    },
     stale: true,
   };
 
@@ -219,6 +258,14 @@ describe("renderRevenuePdf（AEP #55）", () => {
     expect(texts).toContain(`Total Estimated Revenue: $${total}`);
     expect(texts).toContain(
       `  Estimated Revenue (Last ${days} Days): $${subRevenue} (from 2 of ${days} daily snapshots)`
+    );
+  });
+
+  it("不變式：PDF days=D 總額等於總覽 monthToDate 同天數折算加 Bits", () => {
+    const snapshots = [{ estimatedRevenue: 20 }, { estimatedRevenue: 100 }];
+    const monthToDateTotal = (estimatePeriodSubscriptionRevenue(snapshots, 15) ?? 0) + 2.5;
+    expect(renderTexts(snapshots, 2.5, 15)).toContain(
+      `Total Estimated Revenue: $${monthToDateTotal.toFixed(2)}`
     );
   });
 

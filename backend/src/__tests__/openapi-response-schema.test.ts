@@ -21,7 +21,7 @@ jest.mock("../db/prisma", () => {
     $queryRaw: jest.fn(),
     $executeRaw: jest.fn().mockResolvedValue(0),
     $transaction: jest.fn(),
-    subscriptionSnapshot: { findFirst: jest.fn() },
+    subscriptionSnapshot: { findFirst: jest.fn(), findMany: jest.fn() },
     viewer: {
       update: jest.fn(),
       findUnique: jest.fn().mockResolvedValue({ consentVersion: 1, privacyConsent: null }),
@@ -105,7 +105,7 @@ import {
 const doc = loadOpenApi();
 const mockPrisma = prisma as unknown as {
   $queryRaw: jest.Mock;
-  subscriptionSnapshot: { findFirst: jest.Mock };
+  subscriptionSnapshot: { findFirst: jest.Mock; findMany: jest.Mock };
   viewer: { update: jest.Mock };
   privacyAuditLog: { create: jest.Mock };
 };
@@ -197,9 +197,30 @@ function dispatchQueryRaw(sql: string): unknown {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // overview monthToDate 依當天日期折算，凍結 3/15 才對得上共用
+  // fixture（快照平均 600 × 15/30 = 300）；只凍 Date、不假造計時器
+  jest.useFakeTimers({
+    now: new Date("2026-03-15T12:00:00.000Z"),
+    doNotFake: [
+      "setTimeout",
+      "clearTimeout",
+      "setInterval",
+      "clearInterval",
+      "setImmediate",
+      "clearImmediate",
+      "queueMicrotask",
+      "hrtime",
+      "nextTick",
+      "performance",
+    ],
+  });
   mockPrisma.$queryRaw.mockImplementation((strings: TemplateStringsArray) =>
     Promise.resolve(dispatchQueryRaw(strings.join("?")))
   );
+  mockPrisma.subscriptionSnapshot.findMany.mockResolvedValue([
+    { estimatedRevenue: 587.5 },
+    { estimatedRevenue: 612.5 },
+  ]);
   mockPrisma.subscriptionSnapshot.findFirst.mockResolvedValue({
     totalSubscribers: 120,
     estimatedRevenue: 612.5,
@@ -214,6 +235,10 @@ beforeEach(() => {
     consentVersion: 2,
   });
   mockPrisma.privacyAuditLog.create.mockResolvedValue({});
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 describe("openapi.yaml 本身合法（WD parser 防線）", () => {
@@ -336,7 +361,9 @@ describe("變異自測：真回應逐欄改名/刪除都必須被 schema 擋下"
   }
 
   // 明列選填欄位：刪掉合法（改名仍須被嚴格模式擋下）
-  const OPTIONAL_PATHS = new Set(["stale"]);
+  // monthToDate 本版選填（舊後端缺欄，前端強制處理缺欄）；
+  // 內層欄位仍必填、逐欄刪除須被擋
+  const OPTIONAL_PATHS = new Set(["stale", "monthToDate"]);
 
   it.each([
     ["get", "/api/streamer/revenue/overview", "/api/streamer/revenue/overview", streamerCookie],
