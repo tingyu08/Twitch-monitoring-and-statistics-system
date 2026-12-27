@@ -89,6 +89,24 @@ export function isEncryptedWithCurrentKey(encrypted: string): boolean {
   return parseCiphertextFingerprint(encrypted) === getCurrentKeyFingerprint();
 }
 
+/**
+ * 密文的金鑰指紋是否屬於現行或前任金鑰。解密失敗時用來分辨
+ * 「該列損壞」（指紋是我們自己的金鑰、內容卻解不開）與
+ * 「金鑰設定問題」（指紋不符或無前綴舊格式，可能是缺了
+ * 前任金鑰或金鑰設錯）：前者可標失效，後者標了會在修好
+ * 金鑰後也救不回來。金鑰本身讀不到時回 false，不拋錯。
+ */
+export function isCiphertextKeyKnown(encrypted: string): boolean {
+  const fingerprint = parseCiphertextFingerprint(encrypted);
+  if (!fingerprint) return false;
+  try {
+    if (fingerprint === getCurrentKey().fingerprint) return true;
+  } catch {
+    return false;
+  }
+  return fingerprint === getPreviousKey()?.fingerprint;
+}
+
 export function encryptToken(token: string): string {
   try {
     const { key, fingerprint } = getCurrentKey();

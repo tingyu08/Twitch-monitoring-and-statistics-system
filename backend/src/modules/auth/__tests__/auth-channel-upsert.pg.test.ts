@@ -32,6 +32,12 @@ jest.mock("../../../utils/twitch-oauth.client", () => ({
     .shouldKeepExistingToken,
 }));
 
+// 存活探測 mock 掉，避免載入 token-refresh（其 OAuth client
+// 不在上方 mock 內）；本測試的登入 scope 不觸發保留路徑。
+jest.mock("../../../services/token-liveness", () => ({
+  probeKeepCandidateToken: jest.fn(async () => null),
+}));
+
 jest.mock("../../../services/follow-sync.service", () => ({
   triggerFollowSyncForUser: jest.fn(async () => undefined),
 }));

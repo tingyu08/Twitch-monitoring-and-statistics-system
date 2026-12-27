@@ -242,8 +242,10 @@ export function parseStoredScopes(raw: string | null | undefined): string[] | nu
  * 登入不降級判定：新授權 scope 是舊 token 的真子集時保留舊 token，
  * 避免實況主用預設觀眾登入就靜默失去收益/設定權限（登入原本會刪
  * 舊列並撤銷）。例外：舊 token 含 chat:edit 是拆分前舊列，允許
- * 縮減清掉它；但釘選的 bot 帳號新授權缺 chat:read 時一律保留舊
+ * 縮減清掉它；但釘選的 bot 帳號新授權缺 chat:read 時保留舊
  * token，否則聊天監聽會斷。舊 scopes 無法解析時不保留（照常換新）。
+ * 本函式只判 scope；舊 token 確定已死或 refresh 解不開時由呼叫端
+ * 另外推翻保留（見 auth.service 的交易內判定與存活探測）。
  */
 export function shouldKeepExistingToken(options: {
   existingScopes: string[] | null;
@@ -262,12 +264,38 @@ export function shouldKeepExistingToken(options: {
   return isStrictSuperset;
 }
 
+export type TwitchAccessTokenValidation =
+  | { outcome: "valid"; userId: string | null; scopes: string[] | null }
+  | { outcome: "invalid" }
+  | { outcome: "transient" };
+
+// validate 回應只取判讀需要的欄位，形狀異常降為 null 不拋錯：
+// 200 本身已證明 token 活著，欄位缺失不該把有效 token 判死。
+const twitchValidateResponseSchema = z.object({
+  client_id: z
+    .string()
+    .nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined),
+  user_id: z
+    .string()
+    .nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined),
+  scopes: z
+    .array(z.string())
+    .nullish()
+    .catch(undefined)
+    .transform((value) => value ?? undefined),
+});
+
 export class TwitchOAuthClient {
   private readonly clientId = env.twitchClientId;
   private readonly clientSecret = env.twitchClientSecret;
   private readonly redirectUri = env.twitchRedirectUri;
   private readonly tokenUrl = "https://id.twitch.tv/oauth2/token";
   private readonly userInfoUrl = "https://api.twitch.tv/helix/users";
+  private readonly validateUrl = "https://id.twitch.tv/oauth2/validate";
 
   /**
    * 生成 Twitch 授權 URL
@@ -342,6 +370,48 @@ export class TwitchOAuthClient {
   }
 
   /**
+   * 向 Twitch 確認 access token 是否還活著，不旋轉 token。
+   * 200 且 client_id 相符（回應有帶時）為 valid，並帶回實際
+   * user_id 與 scopes 供呼叫端核對身分與授權範圍；401 或
+   * client_id 不符為 invalid；429、5xx、網路錯誤與逾時為
+   * transient（無法判定，不可當成已失效）。不重試，逾時由
+   * 呼叫端以 timeoutMs 計入自己的總預算。錯誤不帶 token
+   * 內容進 log。
+   */
+  public async validateAccessToken(
+    accessToken: string,
+    timeoutMs: number
+  ): Promise<TwitchAccessTokenValidation> {
+    try {
+      const response = await axios.get(this.validateUrl, {
+        headers: { Authorization: `OAuth ${accessToken}` },
+        validateStatus: (status) => status < 500,
+        timeout: timeoutMs,
+      });
+      if (response.status === 200) {
+        const parsed = twitchValidateResponseSchema.safeParse(response.data);
+        const data = parsed.success
+          ? parsed.data
+          : { client_id: undefined, user_id: undefined, scopes: undefined };
+        if (data.client_id !== undefined && data.client_id !== this.clientId) {
+          return { outcome: "invalid" };
+        }
+        return {
+          outcome: "valid",
+          userId: data.user_id ?? null,
+          scopes: data.scopes ?? null,
+        };
+      }
+      if (response.status === 401) {
+        return { outcome: "invalid" };
+      }
+      return { outcome: "transient" };
+    } catch {
+      return { outcome: "transient" };
+    }
+  }
+
+  /**
    * 使用 Refresh Token 刷新 Access Token
    * @param refreshToken 有效的 refresh token
    * @returns 新的 access token 和 refresh token
@@ -412,4 +482,11 @@ export async function fetchTwitchUser(
   options?: { deadlineAt?: number }
 ): Promise<TwitchUser> {
   return clientInstance.getUserInfo(accessToken, options);
+}
+
+export async function validateTwitchAccessToken(
+  accessToken: string,
+  timeoutMs: number
+): Promise<TwitchAccessTokenValidation> {
+  return clientInstance.validateAccessToken(accessToken, timeoutMs);
 }

@@ -10,7 +10,7 @@ import {
 } from "../../utils/twitch-oauth.client";
 import { signAccessToken, signRefreshToken, type JWTPayload } from "../../utils/jwt.utils";
 import { prisma } from "../../db/prisma";
-import { decryptToken, encryptToken } from "../../utils/crypto.utils";
+import { decryptToken, encryptToken, isCiphertextKeyKnown } from "../../utils/crypto.utils";
 import { env } from "../../config/env";
 import { readEnv } from "../../config/env-schema";
 import { logger } from "../../utils/logger";
@@ -25,6 +25,7 @@ import { CacheKeys } from "../../constants";
 import { lockViewerEligible, lockFollowOwnerEligible } from "../../utils/viewer-eligibility";
 import { revokeTwitchTokensBestEffort } from "../../services/twitch-token-revocation";
 import { createRefreshTokenFamily } from "../../services/refresh-token-family.service";
+import { probeKeepCandidateToken, type TokenLivenessProbe } from "../../services/token-liveness";
 
 /**
  * 登入與刪帳競態時，upsert 拿到的 viewer/streamer 列在
@@ -51,13 +52,15 @@ export interface Streamer {
 
 const CHANNEL_UPSERT_MAX_ATTEMPTS = 5;
 // 登入 OAuth（token 交換 + userinfo）總預算 35 秒（定案值）。
-// 前端交換逾時預設 75 秒（frontend callback route）；其後 token
-// 交易最壞約 21 秒，35 + 21 = 56 秒 < 75 秒（守衛測試鎖住此
-// 關係）。56 秒是一般情況而非絕對最壞：streamer/viewer upsert
-// 等連線與鎖的極端情況可再疊加，機率低、不為此放寬。代價：
-// OAuth 花 35–60 秒才會成功的登入改為失敗。Vercel 函式上限與
-// VPS 代理逾時的設定清單見 docs/technical/pending-decisions.md。
+// 前端交換逾時預設 75 秒（frontend callback route）；其後舊
+// token 存活探測合計上限 10 秒、token 交易最壞約 21 秒，
+// 35 + 10 + 21 = 66 秒 < 75 秒（守衛測試鎖住此關係）。66 秒是
+// 一般情況而非絕對最壞：streamer/viewer upsert 等連線與鎖的
+// 極端情況可再疊加，機率低、不為此放寬。代價：OAuth 花
+// 35–60 秒才會成功的登入改為失敗。Vercel 函式上限與 VPS
+// 代理逾時的設定清單見 docs/technical/pending-decisions.md。
 const LOGIN_OAUTH_DEADLINE_MS = 35_000;
+const LOGIN_TOKEN_PROBE_BUDGET_MS = 10_000;
 const CHANNEL_UPSERT_BASE_DELAY_MS = 2000;
 
 type ChannelUpsertPayload = {
@@ -326,20 +329,34 @@ function revokeReplacedTokensIfDifferent(
   // commit 後背景撤銷被取代的舊 token，不擋登入。
   // RETURNING 只保證列不同、不保證值不同：Twitch refresh token 可能
   // 沿用同值，撤銷前先解密濾掉與新 access/refresh 明文相同者；
-  // 解密失敗無法確認不同值，保守不撤（與前行為相同）。
+  // 解密失敗無法確認不同值，保守不撤，但要記 warn 分辨密文損壞
+  // 與金鑰指紋未知（缺前任金鑰或金鑰設錯），不可靜默跳過。
   if (replacedEncryptedTokens.length > 0) {
     const newTokenValues = new Set(
       [tokenData.access_token, tokenData.refresh_token].filter(
         (value): value is string => typeof value === "string" && value.length > 0
       )
     );
+    let undecryptableKnownKey = 0;
+    let undecryptableUnknownKey = 0;
     const tokensToRevoke = replacedEncryptedTokens.filter((encrypted) => {
       try {
         return !newTokenValues.has(decryptToken(encrypted));
       } catch {
+        if (isCiphertextKeyKnown(encrypted)) {
+          undecryptableKnownKey += 1;
+        } else {
+          undecryptableUnknownKey += 1;
+        }
         return false;
       }
     });
+    if (undecryptableKnownKey + undecryptableUnknownKey > 0) {
+      logger.warn(
+        "Auth",
+        `Replaced token cannot be decrypted, skipping revoke (corrupt=${undecryptableKnownKey}, unknownKey=${undecryptableUnknownKey})`
+      );
+    }
     if (tokensToRevoke.length > 0) {
       void revokeTwitchTokensBestEffort(tokensToRevoke).catch((err) => {
         logger.warn("Auth", "Failed to revoke replaced Twitch tokens on login:", err);
@@ -476,12 +493,20 @@ function scheduleChannelUpsert(payload: ChannelUpsertPayload): void {
 
 // 登入不降級判定：新授權是舊 token 真子集時保留舊列（實況主用
 // 預設觀眾登入不靜默失去收益/設定權限；bot 釘選帳號缺 chat:read
-// 一律保留，聊天監聽不斷）。保留時回傳舊列加密值，供延遲撤銷新
+// 時保留，聊天監聽不斷）。例外是舊列確定已死或 refresh 解不開：
+// 留著也救不回權限，改用本次新 token，之後以實況主或 bot 模式
+// 重新授權恢復。存活探測在交易前完成（交易內不打 HTTP 持鎖），
+// 本函式重讀列為權威：scope 判定、refresh 解密檢查，以及探測
+// dead 判定綁同一列同一 refresh 明文才套用（世代認明文，
+// 重加密只換密文不算換世代；探測後列已被刷新旋轉或換新列時
+// 不套用舊判定）。access 解不開但 refresh 解得開仍保留，
+// 之後刷新會重寫 access。保留時回傳舊列加密值，供延遲撤銷新
 // token 前做同值比對。
 async function checkKeepExistingToken(
   tx: Prisma.TransactionClient,
   streamerId: string,
-  grantedScopes: string[]
+  grantedScopes: string[],
+  probe: TokenLivenessProbe | null
 ): Promise<{ kept: boolean; keptEncryptedTokens: string[] }> {
   const existingTokens = await tx.twitchToken.findMany({
     where: {
@@ -490,23 +515,60 @@ async function checkKeepExistingToken(
       status: TokenStatus.ACTIVE,
       refreshToken: { not: null },
     },
-    select: { scopes: true, accessToken: true, refreshToken: true },
+    select: { id: true, scopes: true, accessToken: true, refreshToken: true },
     orderBy: { updatedAt: "desc" },
     take: 1,
   });
-  const kept = shouldKeepExistingToken({
-    existingScopes: parseStoredScopes(existingTokens[0]?.scopes),
+  const existing = existingTokens[0];
+  const scopeKeeps = shouldKeepExistingToken({
+    existingScopes: parseStoredScopes(existing?.scopes),
     newScopes: grantedScopes,
     isPinnedBot: readEnv("TWITCH_CHAT_BOT_STREAMER_ID") === streamerId,
   });
-  if (!kept || !existingTokens[0]) return { kept, keptEncryptedTokens: [] };
+  if (!scopeKeeps || !existing || !existing.refreshToken) {
+    return { kept: false, keptEncryptedTokens: [] };
+  }
+  let refreshPlain: string;
+  try {
+    refreshPlain = decryptToken(existing.refreshToken);
+  } catch {
+    logger.warn("Auth", "Existing token refresh cannot be decrypted; using new login token");
+    return { kept: false, keptEncryptedTokens: [] };
+  }
+  if (
+    probe?.verdict === "dead" &&
+    probe.tokenId === existing.id &&
+    probe.refreshPlain !== null &&
+    probe.refreshPlain === refreshPlain
+  ) {
+    return { kept: false, keptEncryptedTokens: [] };
+  }
   return {
-    kept,
-    keptEncryptedTokens: [
-      existingTokens[0].accessToken,
-      ...(existingTokens[0].refreshToken ? [existingTokens[0].refreshToken] : []),
-    ],
+    kept: true,
+    keptEncryptedTokens: [existing.accessToken, existing.refreshToken],
   };
+}
+
+// 不降級保留前先探測舊 token 是否還活著（交易內不打 HTTP
+// 持鎖）。探測永不拋錯、合計有總時限；這裡再兜一層 catch，
+// 探測任何失敗都不可讓登入失敗，交易內判定照常進行。
+async function probeExistingTokenForLogin(
+  streamerId: string,
+  grantedScopes: string[],
+  twitchUserId: string
+): Promise<TokenLivenessProbe | null> {
+  return probeKeepCandidateToken({
+    streamerId,
+    grantedScopes,
+    isPinnedBot: readEnv("TWITCH_CHAT_BOT_STREAMER_ID") === streamerId,
+    twitchUserId,
+    budgetMs: LOGIN_TOKEN_PROBE_BUDGET_MS,
+  }).catch((error: unknown) => {
+    logger.warn("Auth", "Token liveness probe failed; continuing login", {
+      message: error instanceof Error ? error.message : "Unknown error",
+    });
+    return null;
+  });
 }
 
 async function completeStreamerLogin(
@@ -594,6 +656,8 @@ async function completeStreamerLogin(
   const grantedScopes = tokenData.scope ?? [...TWITCH_VIEWER_SCOPES];
   warnExtraScopes(grantedScopes);
 
+  const livenessProbe = await probeExistingTokenForLogin(streamerRecord.id, grantedScopes, user.id);
+
   // token 寫入改互動式 tx，先 FOR SHARE 鎖 viewer 再鎖
   // streamer（順序比照刪帳 tx，避免死鎖）。刪帳先走時資格檢查等它 commit
   // 後讀到匿名化而失敗登入，不再把未撤銷的 active token 留在匿名列上被
@@ -637,7 +701,8 @@ async function completeStreamerLogin(
       ({ kept: keptExistingToken, keptEncryptedTokens } = await checkKeepExistingToken(
         tx,
         streamerRecord.id,
-        grantedScopes
+        grantedScopes,
+        livenessProbe
       ));
       if (!keptExistingToken) {
         // 刪除該 streamer 的所有舊 token 並取回加密值供 commit 後撤銷

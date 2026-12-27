@@ -18,6 +18,7 @@ import { decryptToken, encryptToken } from "../../../utils/crypto.utils";
 import { lockViewerEligible, lockFollowOwnerEligible } from "../../../utils/viewer-eligibility";
 import { cacheManager } from "../../../utils/cache-manager";
 import { revokeTwitchTokensBestEffort } from "../../../services/twitch-token-revocation";
+import { probeKeepCandidateToken } from "../../../services/token-liveness";
 import { LoginAccountStateError } from "../auth.service";
 
 jest.mock("../../../utils/image-host-warn", () => ({ warnUnknownImageHost: jest.fn() }));
@@ -37,6 +38,12 @@ jest.mock("../../../utils/cache-manager", () => ({
 
 jest.mock("../../../services/twitch-token-revocation", () => ({
   revokeTwitchTokensBestEffort: jest.fn().mockResolvedValue(undefined),
+}));
+
+// 存活探測獨立 mock，避免載入 token-refresh 的 OAuth client；
+// 探測本身由 token-liveness.test.ts 覆蓋。
+jest.mock("../../../services/token-liveness", () => ({
+  probeKeepCandidateToken: jest.fn(),
 }));
 
 jest.mock("../../../utils/logger", () => ({
@@ -61,6 +68,7 @@ jest.mock("../../../utils/crypto.utils", () => ({
   decryptToken: jest.fn((encrypted: string) =>
     encrypted.startsWith("enc:") ? encrypted.slice(4) : encrypted
   ),
+  isCiphertextKeyKnown: jest.fn(() => true),
 }));
 
 // 資格檢查直接 mock 回傳值，不 mock $queryRaw
@@ -202,6 +210,7 @@ describe("auth.service", () => {
     (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
     (lockViewerEligible as jest.Mock).mockResolvedValue(true);
     (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
+    (probeKeepCandidateToken as jest.Mock).mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -431,6 +440,208 @@ describe("auth.service", () => {
       await expect(handleStreamerTwitchCallback("oauth-code")).rejects.toThrow(
         "transaction failed"
       );
+    });
+
+    // 不降級保留路徑：舊列 scope 較寬、新授權只有 viewer scope。
+    describe("keep existing token (no downgrade)", () => {
+      const streamerScopes = [
+        "user:read:follows",
+        "channel:read:subscriptions",
+        "channel:manage:broadcast",
+        "bits:read",
+      ];
+      const oldRow = {
+        id: "token-old",
+        scopes: JSON.stringify(streamerScopes),
+        accessToken: "enc:old-access",
+        refreshToken: "enc:old-refresh",
+      };
+
+      beforeEach(() => {
+        (exchangeCodeForToken as jest.Mock).mockResolvedValue({
+          ...tokenResponse,
+          scope: ["user:read:follows"],
+        });
+        (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([oldRow]);
+      });
+
+      it("keeps a live broader token and revokes the new login token after 60s", async () => {
+        (probeKeepCandidateToken as jest.Mock).mockResolvedValue({
+          tokenId: "token-old",
+          refreshPlain: "old-refresh",
+          verdict: "alive",
+        });
+
+        await handleStreamerTwitchCallback("oauth-code");
+
+        expect(probeKeepCandidateToken).toHaveBeenCalledWith(
+          expect.objectContaining({
+            streamerId: "streamer-1",
+            grantedScopes: ["user:read:follows"],
+            twitchUserId: "tu-1",
+            budgetMs: 10_000,
+          })
+        );
+        // 保留舊列：不刪列、不建新列、新 token 不立即撤銷
+        expect(prisma.$queryRaw).not.toHaveBeenCalled();
+        expect(prisma.twitchToken.create).not.toHaveBeenCalled();
+        expect(revokeTwitchTokensBestEffort).not.toHaveBeenCalled();
+        // 等登入後追蹤同步用完，60 秒後才撤銷新 token
+        await jest.advanceTimersByTimeAsync(60_000);
+        expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith([
+          "enc:access-token",
+          "enc:refresh-token",
+        ]);
+      });
+
+      it("does not revoke a new token whose value equals the kept token", async () => {
+        (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
+          { ...oldRow, refreshToken: "enc:refresh-token" },
+        ]);
+        (probeKeepCandidateToken as jest.Mock).mockResolvedValue({
+          tokenId: "token-old",
+          refreshPlain: "refresh-token",
+          verdict: "alive",
+        });
+
+        await handleStreamerTwitchCallback("oauth-code");
+        await jest.advanceTimersByTimeAsync(60_000);
+
+        // 同值保護：只撤新 access，不撤與保留列同值的新 refresh
+        expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith(["enc:access-token"]);
+      });
+
+      it("replaces a dead broader token with the new login token", async () => {
+        (probeKeepCandidateToken as jest.Mock).mockResolvedValue({
+          tokenId: "token-old",
+          refreshPlain: "old-refresh",
+          verdict: "dead",
+        });
+
+        await handleStreamerTwitchCallback("oauth-code");
+
+        // 改用新 token：刪舊列、建新列、被取代者立即撤銷
+        expect(prisma.$queryRaw).toHaveBeenCalled();
+        expect(prisma.twitchToken.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({
+            accessToken: "enc:access-token",
+            refreshToken: "enc:refresh-token",
+            scopes: JSON.stringify(["user:read:follows"]),
+          }),
+        });
+        expect(revokeTwitchTokensBestEffort).toHaveBeenCalledWith([
+          "enc:old-access",
+          "enc:old-refresh",
+        ]);
+        // 新 token 不可被延遲撤銷
+        await jest.advanceTimersByTimeAsync(60_000);
+        expect(revokeTwitchTokensBestEffort).toHaveBeenCalledTimes(1);
+      });
+
+      it("still keeps the token when only the ciphertext changed since the probe", async () => {
+        // 重加密只換密文、明文相同：dead 判定綁明文，照樣不保留
+        (decryptToken as jest.Mock).mockImplementation((encrypted: string) =>
+          encrypted.replace(/^reenc:/, "").replace(/^enc:/, "")
+        );
+        (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
+          { ...oldRow, accessToken: "reenc:old-access", refreshToken: "reenc:old-refresh" },
+        ]);
+        (probeKeepCandidateToken as jest.Mock).mockResolvedValue({
+          tokenId: "token-old",
+          refreshPlain: "old-refresh",
+          verdict: "dead",
+        });
+        await handleStreamerTwitchCallback("oauth-code");
+        expect(prisma.twitchToken.create).toHaveBeenCalled();
+      });
+
+      it("keeps the token when the row rotated to a new generation after the probe", async () => {
+        (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
+          { ...oldRow, refreshToken: "enc:rotated-refresh" },
+        ]);
+        (probeKeepCandidateToken as jest.Mock).mockResolvedValue({
+          tokenId: "token-old",
+          refreshPlain: "old-refresh",
+          verdict: "dead",
+        });
+
+        await handleStreamerTwitchCallback("oauth-code");
+
+        expect(prisma.twitchToken.create).not.toHaveBeenCalled();
+        expect(prisma.$queryRaw).not.toHaveBeenCalled();
+      });
+
+      it("replaces a broader token whose refresh cannot be decrypted", async () => {
+        (decryptToken as jest.Mock).mockImplementationOnce(() => {
+          throw new Error("Token decryption failed");
+        });
+
+        await handleStreamerTwitchCallback("oauth-code");
+
+        expect(prisma.twitchToken.create).toHaveBeenCalled();
+        expect(prisma.$queryRaw).toHaveBeenCalled();
+      });
+
+      it("keeps the broader token when the probe cannot decide", async () => {
+        (probeKeepCandidateToken as jest.Mock).mockResolvedValue({
+          tokenId: "token-old",
+          refreshPlain: "old-refresh",
+          verdict: "unknown",
+        });
+
+        await handleStreamerTwitchCallback("oauth-code");
+
+        expect(prisma.twitchToken.create).not.toHaveBeenCalled();
+      });
+
+      it("login still succeeds and keeps the token when the probe throws", async () => {
+        (probeKeepCandidateToken as jest.Mock).mockRejectedValue(new Error("probe boom"));
+
+        const result = await handleStreamerTwitchCallback("oauth-code");
+
+        expect(result.accessToken).toBe("signed-access");
+        expect(prisma.twitchToken.create).not.toHaveBeenCalled();
+      });
+
+      it("pinned bot: dead token is replaced, undecided probe keeps it", async () => {
+        process.env.TWITCH_CHAT_BOT_STREAMER_ID = "streamer-1";
+        try {
+          (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
+            { ...oldRow, scopes: JSON.stringify([...streamerScopes, "chat:read"]) },
+          ]);
+          (probeKeepCandidateToken as jest.Mock).mockResolvedValue({
+            tokenId: "token-old",
+            refreshPlain: "old-refresh",
+            verdict: "dead",
+          });
+          await handleStreamerTwitchCallback("oauth-code");
+          expect(prisma.twitchToken.create).toHaveBeenCalled();
+
+          jest.clearAllMocks();
+          (exchangeCodeForToken as jest.Mock).mockResolvedValue({
+            ...tokenResponse,
+            scope: ["user:read:follows"],
+          });
+          (fetchTwitchUser as jest.Mock).mockResolvedValue(twitchUser);
+          (prisma.streamer.upsert as jest.Mock).mockResolvedValue(streamerRecord);
+          (prisma.viewer.upsert as jest.Mock).mockResolvedValue(viewerRecord);
+          (prisma.twitchToken.findMany as jest.Mock).mockResolvedValue([
+            { ...oldRow, scopes: JSON.stringify([...streamerScopes, "chat:read"]) },
+          ]);
+          (prisma.$executeRaw as jest.Mock).mockResolvedValue(1);
+          (lockViewerEligible as jest.Mock).mockResolvedValue(true);
+          (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(true);
+          (probeKeepCandidateToken as jest.Mock).mockResolvedValue({
+            tokenId: "token-old",
+            refreshPlain: "old-refresh",
+            verdict: "unknown",
+          });
+          await handleStreamerTwitchCallback("oauth-code");
+          expect(prisma.twitchToken.create).not.toHaveBeenCalled();
+        } finally {
+          delete process.env.TWITCH_CHAT_BOT_STREAMER_ID;
+        }
+      });
     });
 
     it("retries channel upsert and then succeeds", async () => {

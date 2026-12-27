@@ -30,6 +30,7 @@ import {
   getCurrentKeyFingerprint,
   isEncryptedWithCurrentKey,
   parseCiphertextFingerprint,
+  isCiphertextKeyKnown,
 } from "../crypto.utils";
 
 // setupTests.ts 已設定 VIEWER_TOKEN_ENCRYPTION_KEY = 'dGVzdC1lbmNyeXB0aW9uLWtleS0zMi1ieXRlcyEhISE='
@@ -246,6 +247,26 @@ describe("金鑰解析與輪換（AEN mutation 補強）", () => {
     process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS = Buffer.from("bad").toString("base64");
     const encrypted = encryptToken("roundtrip-token");
     expect(decryptToken(encrypted)).toBe("roundtrip-token");
+  });
+
+  it("isCiphertextKeyKnown 分辨自己金鑰的損壞密文與未知金鑰", () => {
+    const ciphertext = encryptToken("token");
+    expect(isCiphertextKeyKnown(ciphertext)).toBe(true);
+    // 指紋不符（缺前任金鑰或金鑰設錯）與無前綴舊格式都算未知
+    expect(isCiphertextKeyKnown(ciphertext.replace(/^v1:[0-9a-f]{8}:/, "v1:00000000:"))).toBe(
+      false
+    );
+    expect(isCiphertextKeyKnown("legacy-base64-body")).toBe(false);
+    // 前任金鑰的密文也算已知
+    const oldKey = Buffer.alloc(32, 7).toString("base64");
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = oldKey;
+    const oldCiphertext = encryptToken("legacy-token");
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY = originalKey;
+    process.env.VIEWER_TOKEN_ENCRYPTION_KEY_PREVIOUS = oldKey;
+    expect(isCiphertextKeyKnown(oldCiphertext)).toBe(true);
+    // 現行金鑰讀不到時回 false 不拋錯
+    delete process.env.VIEWER_TOKEN_ENCRYPTION_KEY;
+    expect(isCiphertextKeyKnown(ciphertext)).toBe(false);
   });
 
   it("舊金鑰密文在輪換後靠 PREVIOUS 解密，且指紋判定為非現行", () => {

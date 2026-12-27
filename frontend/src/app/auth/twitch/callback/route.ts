@@ -6,7 +6,9 @@ import { NO_STORE_CACHE_CONTROL } from "@/lib/server/cache-control";
 
 // 交換 token 的上游 fetch 加逾時，後端卡住時不要讓登入頁無限等待。
 // 定案值：後端登入 OAuth 總預算 35 秒（auth.service
-// LOGIN_OAUTH_DEADLINE_MS）+ token 交易最壞約 21 秒 = 56 秒
+// LOGIN_OAUTH_DEADLINE_MS）+ 舊 token 存活探測上限 10 秒
+// （LOGIN_TOKEN_PROBE_BUDGET_MS）+ token 交易最壞約 21 秒
+// = 66 秒
 // （一般情況；upsert 等鎖極端情況可再疊加），前端預設 75 秒
 // 留餘裕。調高前須先確認 Vercel 函式上限與 VPS 反向代理逾時
 // （建議代理 120 秒；設定清單見 docs/technical/pending-decisions.md），

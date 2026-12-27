@@ -31,6 +31,7 @@ jest.mock("../../utils/logger", () => ({
 
 jest.mock("../../utils/crypto.utils", () => ({
   decryptToken: jest.fn((t: string) => `decrypted_${t}`),
+  isCiphertextKeyKnown: jest.fn((t: string) => t.startsWith("known:")),
 }));
 
 // token-refresh 是共用模組，在此 mock 掉（真的 refresh 邏輯
@@ -45,7 +46,7 @@ jest.mock("../token-refresh", () => ({
 import axios from "axios";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
-import { decryptToken } from "../../utils/crypto.utils";
+import { decryptToken, isCiphertextKeyKnown } from "../../utils/crypto.utils";
 import { tokenValidationService, TokenStatus } from "../token-validation.service";
 import { refreshAndPersistToken } from "../token-refresh";
 import { RefreshTokenInvalidError, TokenRevokedError } from "../../utils/errors";
@@ -93,6 +94,7 @@ beforeEach(() => {
   jest.resetAllMocks();
   // 重置 decryptToken 的 mock 實作（resetAllMocks 會清除 mock 實作）
   (decryptToken as jest.Mock).mockImplementation((t: string) => `decrypted_${t}`);
+  (isCiphertextKeyKnown as jest.Mock).mockImplementation((t: string) => t.startsWith("known:"));
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -549,6 +551,114 @@ describe("validateAndUpdateToken", () => {
     await expect(tokenValidationService.validateAndUpdateToken("token-1")).rejects.toBe(timeout);
     expect(mockedUpdate).not.toHaveBeenCalled();
     expect(mockedUpdateMany).not.toHaveBeenCalled();
+  });
+
+  // 解密失敗分類：金鑰指紋是自己的（known:）是該列損壞，
+  // 標 INVALID 並計 decryptFailed；指紋未知是金鑰問題，
+  // 維持拋錯不寫 DB，修好金鑰即恢復。
+  it("marks INVALID when the refresh token ciphertext is corrupt", async () => {
+    mockedFindUnique.mockResolvedValue(
+      makeToken({ accessToken: "enc-access", refreshToken: "known:corrupt-refresh" })
+    );
+    (decryptToken as jest.Mock).mockImplementation((t: string) => {
+      if (t.includes("corrupt")) throw new Error("Token decryption failed");
+      return `decrypted_${t}`;
+    });
+    mockedUpdateMany.mockResolvedValue({ count: 1 });
+
+    const result = await tokenValidationService.validateAndUpdateToken("token-1");
+
+    expect(result).toMatchObject({
+      isValid: false,
+      status: TokenStatus.INVALID,
+      transient: false,
+      decryptFailed: true,
+    });
+    expect(mockedUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: "token-1",
+        accessToken: "enc-access",
+        refreshToken: "known:corrupt-refresh",
+        status: { not: TokenStatus.REVOKED },
+      },
+      data: { status: TokenStatus.INVALID, failureCount: 3 },
+    });
+    // access 還有效也不驗證、不刷新：refresh 已不可用
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+    expect(mockedRefreshAndPersistToken).not.toHaveBeenCalled();
+  });
+
+  it("throws without writing when the refresh key fingerprint is unknown", async () => {
+    mockedFindUnique.mockResolvedValue(
+      makeToken({ accessToken: "enc-access", refreshToken: "unknown-key-refresh" })
+    );
+    (decryptToken as jest.Mock).mockImplementation((t: string) => {
+      if (t.includes("unknown-key")) throw new Error("Token decryption failed");
+      return `decrypted_${t}`;
+    });
+
+    await expect(tokenValidationService.validateAndUpdateToken("token-1")).rejects.toThrow(
+      "Token decryption failed"
+    );
+    expect(mockedUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("marks INVALID when only the access token is corrupt and there is no refresh", async () => {
+    mockedFindUnique.mockResolvedValue(
+      makeToken({ accessToken: "known:corrupt-access", refreshToken: null })
+    );
+    (decryptToken as jest.Mock).mockImplementation((t: string) => {
+      if (t.includes("corrupt")) throw new Error("Token decryption failed");
+      return `decrypted_${t}`;
+    });
+    mockedUpdateMany.mockResolvedValue({ count: 1 });
+
+    const result = await tokenValidationService.validateAndUpdateToken("token-1");
+
+    expect(result).toMatchObject({ status: TokenStatus.INVALID, decryptFailed: true });
+    expect(mockedUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ refreshToken: null }),
+        data: { status: TokenStatus.INVALID, failureCount: 3 },
+      })
+    );
+  });
+
+  it("heals via refresh when only the access token is corrupt", async () => {
+    mockedFindUnique.mockResolvedValue(
+      makeToken({ accessToken: "known:corrupt-access", refreshToken: "enc-refresh" })
+    );
+    (decryptToken as jest.Mock).mockImplementation((t: string) => {
+      if (t.includes("corrupt")) throw new Error("Token decryption failed");
+      return `decrypted_${t}`;
+    });
+    mockedRefreshAndPersistToken.mockResolvedValue({
+      accessToken: "new-access",
+      expiresIn: 14400,
+    });
+
+    const result = await tokenValidationService.validateAndUpdateToken("token-1");
+
+    expect(result.isValid).toBe(true);
+    expect(result.status).toBe(TokenStatus.ACTIVE);
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+    expect(mockedRefreshAndPersistToken).toHaveBeenCalledWith("token-1", "enc-refresh");
+  });
+
+  it("returns transient when the decrypt-failure CAS loses to a concurrent write", async () => {
+    mockedFindUnique.mockResolvedValue(
+      makeToken({ accessToken: "enc-access", refreshToken: "known:corrupt-refresh" })
+    );
+    (decryptToken as jest.Mock).mockImplementation((t: string) => {
+      if (t.includes("corrupt")) throw new Error("Token decryption failed");
+      return `decrypted_${t}`;
+    });
+    mockedUpdateMany.mockResolvedValue({ count: 0 });
+
+    const result = await tokenValidationService.validateAndUpdateToken("token-1");
+
+    expect(result.transient).toBe(true);
+    expect(result.decryptFailed).toBeUndefined();
   });
 
   it("does not touch the DB on transient validation failure and keeps DB status", async () => {
@@ -1131,6 +1241,50 @@ describe("validateAllActiveTokens", () => {
         tokenValidationService as unknown as { TOKEN_VALIDATION_DELAY_MS: number }
       ).TOKEN_VALIDATION_DELAY_MS = originalDelay;
     }
+  });
+
+  it("counts a corrupt-ciphertext token as both invalid and errored once", async () => {
+    mockedFindMany.mockResolvedValueOnce([
+      { id: "t-corrupt", ownerType: "streamer", streamerId: "s1", viewerId: null },
+    ]);
+    mockedFindUnique.mockResolvedValue(
+      makeToken({
+        id: "t-corrupt",
+        accessToken: "enc-access",
+        refreshToken: "known:corrupt-refresh",
+      })
+    );
+    (decryptToken as jest.Mock).mockImplementation((t: string) => {
+      if (t.includes("corrupt")) throw new Error("Token decryption failed");
+      return `decrypted_${t}`;
+    });
+    mockedUpdateMany.mockResolvedValue({ count: 1 });
+
+    const result = await tokenValidationService.validateAllActiveTokens();
+
+    expect(result).toMatchObject({ total: 1, valid: 0, invalid: 1, errored: 1 });
+  });
+
+  it("keeps counting errored every round when the key fingerprint is unknown", async () => {
+    const batch = [{ id: "t-key", ownerType: "streamer", streamerId: "s1", viewerId: null }];
+    mockedFindUnique.mockResolvedValue(
+      makeToken({ id: "t-key", accessToken: "enc-access", refreshToken: "unknown-key-refresh" })
+    );
+    (decryptToken as jest.Mock).mockImplementation((t: string) => {
+      if (t.includes("unknown-key")) throw new Error("Token decryption failed");
+      return `decrypted_${t}`;
+    });
+
+    // 批次小於分頁大小，第一頁後即結束，不打第二頁
+    mockedFindMany.mockResolvedValueOnce(batch);
+    const first = await tokenValidationService.validateAllActiveTokens();
+    mockedFindMany.mockResolvedValueOnce(batch);
+    const second = await tokenValidationService.validateAllActiveTokens();
+
+    // 金鑰問題不標失效：兩輪都計 errored，警訊不消失
+    expect(first).toMatchObject({ total: 1, invalid: 1, errored: 1 });
+    expect(second).toMatchObject({ total: 1, invalid: 1, errored: 1 });
+    expect(mockedUpdateMany).not.toHaveBeenCalled();
   });
 
   it("handles multiple batches correctly", async () => {

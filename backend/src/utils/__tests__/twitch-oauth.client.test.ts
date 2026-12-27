@@ -345,6 +345,78 @@ describe("TwitchOAuthClient Exported Functions", () => {
     const user = await fetchTwitchUser("at");
     expect(user.id).toBe("wrap_u");
   });
+  describe("validateAccessToken", () => {
+    const client = new TwitchOAuthClient();
+
+    it("returns valid with user id and scopes on 200", async () => {
+      mockedAxios.get.mockResolvedValueOnce({
+        status: 200,
+        data: {
+          client_id: "test_client_id",
+          user_id: "tu-1",
+          scopes: ["user:read:follows", "bits:read"],
+          expires_in: 3600,
+        },
+      });
+
+      const result = await client.validateAccessToken("access-plain", 5000);
+
+      expect(result).toEqual({
+        outcome: "valid",
+        userId: "tu-1",
+        scopes: ["user:read:follows", "bits:read"],
+      });
+      expect(mockedAxios.get).toHaveBeenCalledWith(
+        "https://id.twitch.tv/oauth2/validate",
+        expect.objectContaining({
+          headers: { Authorization: "OAuth access-plain" },
+          timeout: 5000,
+        })
+      );
+    });
+
+    it("returns invalid when the token belongs to another client", async () => {
+      mockedAxios.get.mockResolvedValueOnce({
+        status: 200,
+        data: { client_id: "other_client", user_id: "tu-1", scopes: [] },
+      });
+      await expect(client.validateAccessToken("a", 1000)).resolves.toEqual({
+        outcome: "invalid",
+      });
+    });
+
+    it("returns invalid on 401 and transient on 429/500/network", async () => {
+      mockedAxios.get.mockResolvedValueOnce({ status: 401, data: {} });
+      await expect(client.validateAccessToken("a", 1000)).resolves.toEqual({
+        outcome: "invalid",
+      });
+      mockedAxios.get.mockResolvedValueOnce({ status: 429, data: {} });
+      await expect(client.validateAccessToken("a", 1000)).resolves.toEqual({
+        outcome: "transient",
+      });
+      mockedAxios.get.mockResolvedValueOnce({ status: 500, data: {} });
+      await expect(client.validateAccessToken("a", 1000)).resolves.toEqual({
+        outcome: "transient",
+      });
+      mockedAxios.get.mockRejectedValueOnce(new Error("network down"));
+      await expect(client.validateAccessToken("a", 1000)).resolves.toEqual({
+        outcome: "transient",
+      });
+    });
+
+    it("keeps valid outcome when response fields are malformed", async () => {
+      mockedAxios.get.mockResolvedValueOnce({
+        status: 200,
+        data: { client_id: 42, user_id: null, scopes: "nope" },
+      });
+      await expect(client.validateAccessToken("a", 1000)).resolves.toEqual({
+        outcome: "valid",
+        userId: null,
+        scopes: null,
+      });
+    });
+  });
+
   describe("scope mode helpers", () => {
     it("mode scopes: viewer minimal, streamer adds, bot adds chat:read only", () => {
       expect(twitchScopesForMode("viewer")).toEqual(["user:read:follows"]);

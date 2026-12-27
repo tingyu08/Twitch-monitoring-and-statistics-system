@@ -13,7 +13,7 @@ import axios from "axios";
 import { logger } from "../utils/logger";
 import { omitUndefined } from "../utils/omit-undefined";
 import type { Prisma } from "@prisma/client";
-import { decryptToken } from "../utils/crypto.utils";
+import { decryptToken, isCiphertextKeyKnown } from "../utils/crypto.utils";
 import { refreshAndPersistToken, isRefreshTokenInvalidError } from "./token-refresh";
 import { markTokenInvalidIfCurrent } from "./token-persistence";
 import { TokenRevokedError } from "../utils/errors";
@@ -39,6 +39,12 @@ interface ValidationResult {
   transient: boolean;
   /** token 列不存在，admin 路由據此回 404 */
   notFound?: boolean;
+  /**
+   * 該列密文損壞（金鑰指紋是自己的、內容卻解不開）且已標
+   * INVALID。批次同時計 errored，讓 job 那一輪降級留下警訊；
+   * 列已標失效，下一輪不再掃到，不會每天重複降級。
+   */
+  decryptFailed?: boolean;
 }
 
 // validate 回應只用到 expires_in（訊息文字）。以 unknown 窄化
@@ -224,6 +230,173 @@ class TokenValidationService {
   }
 
   /**
+   * 密文損壞的列標 INVALID。CAS 帶讀到的 access/refresh 密文
+   * 與非 REVOKED，期間被刷新換 pair 或手動撤銷都不蓋；
+   * count=0 回 transient 下輪重判。failureCount 寫滿，
+   * needs-refresh 不再撈它。世代守衛的標記函式靠 refresh
+   * 明文比對，解不開的列標不了，故此處以密文 CAS 直接標。
+   */
+  private async markDecryptFailedToken(token: {
+    id: string;
+    accessToken: string;
+    refreshToken: string | null;
+  }): Promise<ValidationResult> {
+    const updated = await prisma.twitchToken.updateMany({
+      where: {
+        id: token.id,
+        accessToken: token.accessToken,
+        refreshToken: token.refreshToken,
+        status: { not: TokenStatus.REVOKED },
+      },
+      data: { status: TokenStatus.INVALID, failureCount: this.MAX_FAILURE_COUNT },
+    });
+    if (updated.count === 0) {
+      return {
+        isValid: false,
+        status: TokenStatus.INVALID,
+        message: "Token superseded before decrypt-failure marking",
+        shouldRetry: true,
+        transient: true,
+      };
+    }
+    logger.warn("Token Validation", `Token ${token.id} cannot be decrypted, marked invalid`);
+    return {
+      isValid: false,
+      status: TokenStatus.INVALID,
+      message: "Token cannot be decrypted",
+      shouldRetry: false,
+      transient: false,
+      decryptFailed: true,
+    };
+  }
+
+  /**
+   * 解密失敗先分類，不可一律標失效：金鑰指紋是現行/前任
+   * 金鑰卻解不開是該列損壞，標 INVALID 自癒；指紋不符或
+   * 無前綴舊格式是金鑰設定問題（缺前任金鑰或金鑰設錯），
+   * 維持拋錯讓批次每天計 errored 告警，修好金鑰即恢復，
+   * 標了反而全體救不回。refresh 解不開時即使 access 還
+   * 有效也標（access 過期後必然死，不標只會每天 transient
+   * 永不收斂）；access 解不開但 refresh 正常時回 accessPlain
+   * null，呼叫端落入 refresh 分支自癒重寫 access。
+   */
+  private async decryptForValidation(token: {
+    id: string;
+    accessToken: string;
+    refreshToken: string | null;
+  }): Promise<{ accessPlain: string | null } | { earlyResult: ValidationResult }> {
+    if (token.refreshToken) {
+      try {
+        decryptToken(token.refreshToken);
+      } catch (error) {
+        if (!isCiphertextKeyKnown(token.refreshToken)) throw error;
+        return { earlyResult: await this.markDecryptFailedToken(token) };
+      }
+    }
+    try {
+      return { accessPlain: decryptToken(token.accessToken) };
+    } catch (error) {
+      if (token.refreshToken) return { accessPlain: null };
+      if (!isCiphertextKeyKnown(token.accessToken)) throw error;
+      return { earlyResult: await this.markDecryptFailedToken(token) };
+    }
+  }
+
+  /**
+   * access 已失效（401 或解不開）時試 refresh，靠刷新結果
+   * 決定狀態：Twitch 對過期和撤銷回同一個 "invalid access
+   * token"，只看 401 分不出來。
+   */
+  private async refreshAfterInvalidAccess(token: {
+    id: string;
+    status: string;
+    refreshToken: string;
+  }): Promise<ValidationResult> {
+    // 401：Twitch 對過期和撤銷回同一個 "invalid access token"，只看 401
+    // 分不出來，先試 refresh，靠刷新結果決定狀態。
+    try {
+      await refreshAndPersistToken(token.id, token.refreshToken);
+      return {
+        isValid: true,
+        status: TokenStatus.ACTIVE,
+        message: "Token refreshed successfully",
+        shouldRetry: false,
+        transient: false,
+      };
+    } catch (refreshError) {
+      // owner 查詢逾時（被放棄連線仍占池）不可吞成 transient
+      // 讓批次逐筆繼續放棄；rethrow 由批次旗標中止整批，單顆
+      // admin validate 回 500。非逾時 DB 錯誤照舊 transient。
+      // flight 120 秒上限同屬 TimeoutError、同路中止。
+      if (refreshError instanceof TimeoutError) {
+        throw refreshError;
+      }
+      // 刷新期間被手動 REVOKED，回 revoked 非 transient，
+      // job 不誤計 failed/partial。
+      if (refreshError instanceof TokenRevokedError) {
+        return {
+          isValid: false,
+          status: TokenStatus.REVOKED,
+          message: "Token has been revoked",
+          shouldRetry: false,
+          transient: false,
+        };
+      }
+      if (isRefreshTokenInvalidError(refreshError)) {
+        // refresh token 已死，使用者必須重新登入；failureCount 直接寫滿，
+        // 讓 getTokensNeedingRefresh() 不會再撈到它。世代守衛
+        // 標記，別路徑已換新 pair（superseded）不標、回 transient
+        // 讓 job 不誤計 invalid；期間被 REVOKED 回 revoked。
+        const outcome = await markTokenInvalidIfCurrent(
+          token.id,
+          new Set([decryptToken(token.refreshToken)]),
+          this.MAX_FAILURE_COUNT
+        );
+        if (outcome === "superseded") {
+          return {
+            isValid: false,
+            status: currentTokenStatus(token.id, token.status),
+            message: "Token superseded by a concurrent refresh",
+            shouldRetry: true,
+            transient: true,
+          };
+        }
+        if (outcome === "revoked") {
+          return {
+            isValid: false,
+            status: TokenStatus.REVOKED,
+            message: "Token has been revoked",
+            shouldRetry: false,
+            transient: false,
+          };
+        }
+        logger.warn("Token Validation", `Token ${token.id} refresh token invalid, marked invalid`, {
+          message: refreshError instanceof Error ? refreshError.message : "Unknown error",
+        });
+        return {
+          isValid: false,
+          status: TokenStatus.INVALID,
+          message: "Refresh token is invalid or expired",
+          shouldRetry: false,
+          transient: false,
+        };
+      }
+
+      // 暫時性刷新失敗：DB 不動。
+      logger.warn("Token Validation", `Token ${token.id} refresh transient failure`, {
+        message: refreshError instanceof Error ? refreshError.message : "Unknown error",
+      });
+      return {
+        isValid: false,
+        status: currentTokenStatus(token.id, token.status),
+        message: refreshError instanceof Error ? refreshError.message : "Unknown error",
+        shouldRetry: true,
+        transient: true,
+      };
+    }
+  }
+
+  /**
    * 驗證並更新資料庫中的 Token 狀態
    */
   async validateAndUpdateToken(tokenId: string): Promise<ValidationResult> {
@@ -267,9 +440,18 @@ class TokenValidationService {
       };
     }
 
-    // 解密 Token 後再驗證（資料庫儲存的是加密的 Token）
-    const decryptedToken = decryptToken(token.accessToken);
-    const result = await this.validateToken(decryptedToken);
+    const decrypted = await this.decryptForValidation(token);
+    if ("earlyResult" in decrypted) return decrypted.earlyResult;
+    const result: ValidationResult =
+      decrypted.accessPlain !== null
+        ? await this.validateToken(decrypted.accessPlain)
+        : {
+            isValid: false,
+            status: TokenStatus.INVALID,
+            message: "Access token cannot be decrypted",
+            shouldRetry: false,
+            transient: false,
+          };
 
     if (result.isValid) {
       const now = new Date();
@@ -301,90 +483,7 @@ class TokenValidationService {
       });
       return { ...result, status: currentTokenStatus(tokenId, token.status) };
     } else if (token.refreshToken) {
-      // 401：Twitch 對過期和撤銷回同一個 "invalid access token"，只看 401
-      // 分不出來，先試 refresh，靠刷新結果決定狀態。
-      try {
-        await refreshAndPersistToken(token.id, token.refreshToken);
-        return {
-          isValid: true,
-          status: TokenStatus.ACTIVE,
-          message: "Token refreshed successfully",
-          shouldRetry: false,
-          transient: false,
-        };
-      } catch (refreshError) {
-        // owner 查詢逾時（被放棄連線仍占池）不可吞成 transient
-        // 讓批次逐筆繼續放棄；rethrow 由批次旗標中止整批，單顆
-        // admin validate 回 500。非逾時 DB 錯誤照舊 transient。
-        // flight 120 秒上限同屬 TimeoutError、同路中止。
-        if (refreshError instanceof TimeoutError) {
-          throw refreshError;
-        }
-        // 刷新期間被手動 REVOKED，回 revoked 非 transient，
-        // job 不誤計 failed/partial。
-        if (refreshError instanceof TokenRevokedError) {
-          return {
-            isValid: false,
-            status: TokenStatus.REVOKED,
-            message: "Token has been revoked",
-            shouldRetry: false,
-            transient: false,
-          };
-        }
-        if (isRefreshTokenInvalidError(refreshError)) {
-          // refresh token 已死，使用者必須重新登入；failureCount 直接寫滿，
-          // 讓 getTokensNeedingRefresh() 不會再撈到它。世代守衛
-          // 標記，別路徑已換新 pair（superseded）不標、回 transient
-          // 讓 job 不誤計 invalid；期間被 REVOKED 回 revoked。
-          const outcome = await markTokenInvalidIfCurrent(
-            tokenId,
-            new Set([decryptToken(token.refreshToken)]),
-            this.MAX_FAILURE_COUNT
-          );
-          if (outcome === "superseded") {
-            return {
-              isValid: false,
-              status: currentTokenStatus(tokenId, token.status),
-              message: "Token superseded by a concurrent refresh",
-              shouldRetry: true,
-              transient: true,
-            };
-          }
-          if (outcome === "revoked") {
-            return {
-              isValid: false,
-              status: TokenStatus.REVOKED,
-              message: "Token has been revoked",
-              shouldRetry: false,
-              transient: false,
-            };
-          }
-          logger.warn(
-            "Token Validation",
-            `Token ${tokenId} refresh token invalid, marked invalid`,
-            { message: refreshError instanceof Error ? refreshError.message : "Unknown error" }
-          );
-          return {
-            isValid: false,
-            status: TokenStatus.INVALID,
-            message: "Refresh token is invalid or expired",
-            shouldRetry: false,
-            transient: false,
-          };
-        }
-
-        // 暫時性刷新失敗：DB 不動。
-        logger.warn("Token Validation", `Token ${tokenId} refresh transient failure`, {
-          message: refreshError instanceof Error ? refreshError.message : "Unknown error",
-        });
-        return {
-          isValid: false,
-          status: currentTokenStatus(tokenId, token.status),
-          message: refreshError instanceof Error ? refreshError.message : "Unknown error",
-          shouldRetry: true,
-          transient: true,
-        };
-      }
+      return this.refreshAfterInvalidAccess({ ...token, refreshToken: token.refreshToken });
     } else {
       // 401 且沒有 refreshToken：維持現況，連續失敗 3 次後寫入狀態。
       const newFailureCount = token.failureCount + 1;
@@ -423,9 +522,10 @@ class TokenValidationService {
     valid: number;
     invalid: number;
     transient: number;
-    /** validateAndUpdateToken 拋錯（解密/DB 等）筆數；
-     *  這些也計入 invalid（既有語意不變），但呼叫端須與「已判定失效」
-     *  區分，否則金鑰設錯會被 job-status 記成成功。 */
+    /** validateAndUpdateToken 拋錯（金鑰問題/DB 等）與密文
+     *  損壞已標失效的筆數；這些也計入 invalid（既有語意不變），
+     *  但呼叫端須與「已判定失效」區分，否則金鑰設錯會被
+     *  job-status 記成成功。 */
     errored: number;
     errors: string[];
   }> {
@@ -484,6 +584,9 @@ class TokenValidationService {
             errors.push(`Token ${token.id} (${token.ownerType}): ${result.message} (transient)`);
           } else {
             invalid++;
+            // 密文損壞已標失效，但同時計 errored 讓 job 這一輪
+            // 降級留下警訊（列已失效，下一輪不再掃到）。
+            if (result.decryptFailed) errored++;
             errors.push(`Token ${token.id} (${token.ownerType}): ${result.message}`);
           }
 

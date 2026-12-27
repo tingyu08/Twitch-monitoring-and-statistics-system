@@ -135,8 +135,8 @@ describe("GET /auth/twitch/callback exchange errors", () => {
   });
 
   // 交換 token 加逾時，逾時導回 exchange_failed
-  // 預設逾時 75 秒：後端 OAuth 總預算 35 秒 + token 交易約 21 秒
-  // = 56 秒（一般情況），75 秒留餘裕
+  // 預設逾時 75 秒：後端 OAuth 總預算 35 秒 + 存活探測上限
+  // 10 秒 + token 交易約 21 秒 = 66 秒（一般情況），75 秒留餘裕
   it("redirects with exchange_failed when the token exchange times out", async () => {
     const timeoutSpy = jest.spyOn(AbortSignal, "timeout");
     const fetchMock = jest
