@@ -18,8 +18,9 @@ import { getApiRateLimitKey } from "../auth/auth-rate-limit";
 
 const router = Router();
 
-// extension 路由專屬限流。共用 apiLimiter 是每 IP 每 15 分鐘
-// 100 次且和 dashboard 共用額度，extension 每分鐘送一次 heartbeat 加上
+// extension 路由專屬限流。共用 apiLimiter 每 15 分鐘 100 次，已登入者
+// 按 viewer 計、匿名按 IP；heartbeat 只帶 Bearer、沒有登入 cookie，
+// 走共用限流會落到 IP 桶。extension 每分鐘送一次 heartbeat 加上
 // pending 重送爆量很容易撞到；而且 429 在舊版 extension 會直接丟資料。
 // 所以 extension 路由跳過共用 apiLimiter（見 utils/rate-limit-store.ts 的
 // shouldSkipApiRateLimit），改用以下三層。store 共用 Redis（無 Redis 時退回

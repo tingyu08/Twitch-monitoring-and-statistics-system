@@ -172,7 +172,9 @@ function isJsonContentType(contentType: string | null | undefined): boolean {
  * refresh 走同網域 route handler（app/api/auth/refresh），由它轉送
  * refresh_token 並把後端 Set-Cookie 寫回前端網域，不依賴 rewrite 轉 cookie。
  * 注意：後端 refresh 每次重簽 7 天 refresh token（滑動式 session），
- * 活躍使用者不會被強制登出；絕對上限是產品決策，目前不設。
+ * 另有絕對上限：自該次登入起預設 30 天（後端
+ * SESSION_ABSOLUTE_MAX_DAYS，0 停用），到期後 refresh 回 401，
+ * 須重新登入。
  */
 let refreshPromise: Promise<SessionRefreshResult> | null = null;
 let lastRefreshSuccessAt = 0;

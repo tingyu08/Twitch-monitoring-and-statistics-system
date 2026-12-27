@@ -122,8 +122,8 @@ function resolveHeartbeatSegment(
     return { kind: "invalid", message: "Timestamp is too far in the future" };
   }
   if (startMs < nowMs - HEARTBEAT_RETRY_WINDOW_MS) {
-    // 超過 24h 的區段（pending session 早該重試完）：回 200 忽略，不回 400，
-    // 免得 extension 把它當錯誤反覆處理。
+    // 超過重試視窗（24h）的區段回 200 忽略，狀態碼語意見
+    // types/heartbeat-contract.ts；extension 的 pending 也在同一視窗淘汰。
     return { kind: "stale" };
   }
   const countableDuration = Math.min(
@@ -160,9 +160,9 @@ export async function ingestHeartbeat(
     return { kind: "shutting-down" };
   }
 
-  // 已暫停收集的 viewer 不收心跳（middleware 已把 collectionPaused
-  // 掛在 extensionUser 上，不用再查一次）。回 200 忽略，不回 400，
-  // 免得 extension 把它當錯誤反覆處理。
+  // 已暫停收集或沒有有效同意的 viewer 不收心跳（middleware 已算進
+  // extensionUser.collectionPaused，不用再查）。回 200 忽略，
+  // 狀態碼語意見 types/heartbeat-contract.ts。
   if (collectionPaused) {
     return { kind: "paused" };
   }

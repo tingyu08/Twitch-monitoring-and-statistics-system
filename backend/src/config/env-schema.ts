@@ -336,7 +336,8 @@ const FIELDS = {
   ),
   // 0 或 NaN 會讓清理 cutoff 失效、刪掉所有匯出檔，必須 > 0。
   EXPORT_EXPIRY_HOURS: strict(numericField(24, { positive: true }), POSITIVE_HINT),
-  // 撤銷延遲上限，0/NaN 會讓快取永不過期或行為未定義，必須 > 0。
+  // snapshot 快取 TTL，用途見 viewer-auth-snapshot.service。
+  // NaN 會讓項目永不過期、0 幾乎等於不快取，必須 > 0。
   VIEWER_AUTH_SNAPSHOT_TTL_SECONDS: strict(numericField(60, { positive: true }), POSITIVE_HINT),
   // stream-status 與 update-live-status 共用，預設只寫一份。
   STREAM_TRANSITION_GRACE_MS: strict(

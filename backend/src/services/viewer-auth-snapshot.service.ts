@@ -4,7 +4,9 @@ import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { CacheTags } from "../constants";
 import { readEnv } from "../config/env-schema";
 
-// snapshot TTL 預設 60 秒，與 tokenVersion 快取一致；多實例撤銷延遲上限即此值
+// snapshot 快取 TTL（預設 60 秒）：extension token 撤銷與同意/暫停狀態
+// 在其他實例的生效延遲上限。requireAuth 走 getViewerTokenVersion，
+// 固定 60 秒，不受此 env 影響。
 const VIEWER_AUTH_SNAPSHOT_TTL_SECONDS = readEnv("VIEWER_AUTH_SNAPSHOT_TTL_SECONDS");
 
 export interface ViewerAuthSnapshot {

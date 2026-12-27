@@ -38,7 +38,7 @@ const VIEWER_ID_KEY = "bmadViewerId";
 const LOGOUT_PENDING_KEY = "bmadLogoutPending";
 /**
  * pending session 最長保留 24h：與後端
- * HEARTBEAT_RETRY_WINDOW_MS（extension.controller.ts）一致，超過這個
+ * HEARTBEAT_RETRY_WINDOW_MS（heartbeat-contract.ts）一致，超過這個
  * 年齡後端也不收了。淘汰改以年齡為準，不再是 3-strike。
  */
 const PENDING_SESSION_MAX_AGE_MS = HEARTBEAT_RETRY_WINDOW_MS;

@@ -112,7 +112,8 @@ export function useExtensionSync(userId: string | null) {
   }, [userId]);
   // READY 重複觸發的防護。頁面載入時 content script 會送
   // 兩次 READY（document_end + 回應 PING），auth-token 端點限額嚴
-  // （每 IP 15 分鐘 30 次），同步必須 in-flight 去重 + 最小間隔。
+  // （每位 viewer 15 分鐘 30 次，沒有可辨識的登入 cookie 才以 IP 計），
+  // 同步必須 in-flight 去重 + 最小間隔。
   const syncInFlightRef = useRef(false);
   const lastSyncAtRef = useRef(0);
   const lastSyncUserIdRef = useRef<string | null>(null);

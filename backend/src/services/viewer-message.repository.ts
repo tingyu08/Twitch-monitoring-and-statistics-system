@@ -207,8 +207,8 @@ export class ViewerMessageRepository {
         ),
       });
 
-      // Optimization: Removed real-time WebSocket stats-update broadcast
-      // Message counts are now fetched via React Query refetchInterval instead
+      // 只入列不推播；stats-update 在 flush commit 後由
+      // onFlushCommitted 發出。
     } catch (error) {
       logger.error("ViewerMessage", "儲存訊息失敗", error);
     } finally {

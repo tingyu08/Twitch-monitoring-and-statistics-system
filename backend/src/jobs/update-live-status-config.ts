@@ -41,7 +41,10 @@ export const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 // 被重試放大。
 export const JOB_STUCK_MS = 150 * 1000;
 
-// 活躍頻道判斷窗口（超過此時間未開台則進入低頻輪詢）
+// 離線頻道慢速輪詢的分組數下限與上限：已檢查過的離線頻道依
+// twitchChannelId 分組，每輪只查一組；組數為離線頻道數 /
+// TARGET_SLOW_CHANNELS_PER_CYCLE 進位後夾在兩者之間。
+// 直播中與從未檢查過的頻道每輪都查。
 export const SLOW_POLL_GROUPS = 5;
 export const MAX_SLOW_POLL_GROUPS = 12;
 export const TARGET_SLOW_CHANNELS_PER_CYCLE = 250;

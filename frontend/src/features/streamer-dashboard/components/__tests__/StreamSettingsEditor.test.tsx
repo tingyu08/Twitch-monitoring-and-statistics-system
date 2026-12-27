@@ -1121,9 +1121,10 @@ describe("StreamSettingsEditor", () => {
   });
 
   it("disables footer actions while reopening refetch is pending (AAZ)", async () => {
-    // 重開時快取資料還在（title 已填、settings 非 null），save 的
-    // disabled 只剩 loading 一項能解釋；handleSave 不擋 loading，
-    // Footer 的 disabled 是防重複送出的唯一防線。
+    // 關閉時表單與 settings 已清空，快取舊值在重抓完成前不填入。
+    // manageTemplates 只由 loading 停用；save 另有 settings 為 null、
+    // saveAsTemplate 另有標題空白同時成立（條件冗餘，元件測試分不出）。
+    // 本測試只驗證重抓期間三者都不可用。
     let settingsMode: "ok" | "pending" = "ok";
     let resolveSettings: ((value: unknown) => void) | undefined;
     (global.fetch as jest.Mock).mockImplementation(
@@ -1176,7 +1177,8 @@ describe("StreamSettingsEditor", () => {
   });
 
   it("disables save when reopening refetch fails but cached settings remain (AAZ)", async () => {
-    // 同上，error 是 save disabled 的唯一解釋（settings 快取非 null）。
+    // 快取仍有上次設定，但重抓失敗不以舊值填表；settings 為 null
+    // 與 error 同時使 save 停用。
     let settingsMode: "ok" | "fail" = "ok";
     (global.fetch as jest.Mock).mockImplementation(
       (input: RequestInfo | URL, init?: RequestInit) => {

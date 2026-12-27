@@ -162,7 +162,8 @@ export const CHANNELS_POLL_INTERVAL_MS = 20 * 1000;
 /**
  * socket 連線時開台/關台/觀眾數/留言增量已有推播，
  * 整份清單輪詢放寬到 60 秒（後端清單快取 180 秒，20 秒重抓多半拿同一份）；
- * 不再更長：socket 每連線只有 50 個頻道房間，房間外頻道只能靠輪詢，
+ * 不再更長：socket 每連線只有 50 個頻道房間，房間外頻道的直播狀態
+ * 與觀眾數只能靠輪詢（留言增量仍推到觀眾本人房間），
  * totalWatchMinutes 也只靠輪詢更新。斷線維持 20 秒。
  */
 export const CHANNELS_CONNECTED_POLL_INTERVAL_MS = 60 * 1000;
@@ -200,9 +201,11 @@ function getRateLimitedUntil(error: unknown, errorUpdatedAt: number): number | n
 
 /**
  * 取得追蹤的頻道列表
- * 輪詢與 WebSocket 推播並存：channel.update / stats-update 事件
- * 即時更新已加入房間的頻道，refetchInterval 輪詢涵蓋房間外頻道
- * 與 totalWatchMinutes 等推播不帶的欄位。
+ * 輪詢與 WebSocket 推播並存：開台/關台與 channel.update 只推給
+ * 已加入的頻道房間（每連線上限 50）；stats-update(-batch) 推到
+ * 觀眾本人房間，不受頻道房間限制。refetchInterval 輪詢涵蓋
+ * 未加入房間頻道的直播狀態，以及 totalWatchMinutes 等推播
+ * 不帶的欄位。
  *
  * 遇 429 暫停輪詢，依 Retry-After 退避後再恢復輪詢（連線 60 秒／斷線 20 秒）；
  * 退避期間頁面的可見性 / socket 重連手動 refetch 也不打網路（直接沿用 429 錯誤），
