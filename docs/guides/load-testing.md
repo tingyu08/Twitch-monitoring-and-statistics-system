@@ -140,11 +140,19 @@ npm run perf:compare -- --before perf-metrics/before-<ts>.json --after perf-metr
 ## 注意事項
 
 - **不要對正式環境跑。** 預設 endpoint 是需登入的業務查詢，會打真 DB。
-- Rate limit：`/api/*` 非 health 路徑 prod 100 次/15 分鐘、dev
-  （`NODE_ENV=development`）1000 次/15 分鐘；未設 NODE_ENV 時是 100 次。
-  本機壓測請用 development 起後端，或把 `--requests` 控制在額度內。
-  `/api/health` 與 `/` 跳過限流，但前者有快取、後者不碰 DB，
-  壓這兩支不代表後端負載，只適合驗證腳本（`--self-test` 同理）。
+- Rate limit：共用 `apiLimiter` 每個登入 session（匿名按 IP）
+  合計 prod 100 次/15 分鐘、dev（`NODE_ENV=development`）
+  1000 次/15 分鐘，未設 NODE_ENV 時是 100 次；額度跨 endpoint
+  累計，各 endpoint 的 `--requests` 要加總計算（非 dev 時
+  預設走共用額度的 3 支 × 50 次就超過 100）。例外：`/api/viewer/channels`
+  不走共用額度，另限 20 次/分鐘（dev 200 次）；`/api/health`
+  與 `/api/health/ping` 不限流（`/health/detailed` 等照算），
+  但 health 有快取、`/` 不碰 DB，壓這幾支不代表後端負載，
+  只適合驗證腳本（`--self-test` 同理）。其餘跳過共用額度的
+  路徑見 `backend/src/utils/rate-limit-store.ts` 的
+  `shouldSkipApiRateLimit`（有的另有專屬 limiter、EventSub
+  靠 HMAC 驗簽）。本機壓測請用 development 起後端，或把
+  `--requests` 加總控制在額度內。
 - 後端指標面：`GET /api/admin/performance/stats`（admin）回視窗
   p50/p95/p99、錯誤率與 cumulative 彙總；視窗大小由
   `PERF_METRICS_HISTORY_SIZE` 設定（預設 1000）。壓測前後各看一次，

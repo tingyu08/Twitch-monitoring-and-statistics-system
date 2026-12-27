@@ -120,10 +120,14 @@ TWITCH_CLIENT_SECRET=your_client_secret
 
 # 聊天監聽（Twurple Chat）
 # 啟用聊天監聽必填：聊天 bot 使用的實況主 streamerId（Streamer 資料表的 id，非 Twitch user id）。
-# 只會使用這位實況主自己登入時授權的 token 連 IRC。未設定時聊天室監聽停用（啟動時 log 警告），
-# 不會改借其他登入使用者的 token（第 6 輪審查 CI）。
+# 只會使用這位實況主自己登入時授權的 token 連 IRC；該帳號須先在瀏覽器
+# 網址列開前端的 /api/auth/login?mode=bot 授權，DB 才有含 chat:read
+# 的有效 token，一般登入沒有 chat:read，缺 scope 時監聽停用。
+# 未設定時聊天室監聽停用（啟動時 log 警告），不會改借其他登入使用者的
+# token（第 6 輪審查 CI）。
 # TWITCH_CHAT_BOT_STREAMER_ID=
-# 僅限本機開發：未設定上面的 ID 時，改用任一登入者的 token 連聊天室。production 一律忽略；
+# 僅限本機開發：未設定上面的 ID 時，改用最近更新的一筆登入者 token
+# 連聊天室，缺 chat:read 就停用、不改挑下一筆。production 一律忽略；
 # 請勿對含真實使用者資料的資料庫開啟。
 # TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN=false
 ```

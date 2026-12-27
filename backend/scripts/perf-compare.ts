@@ -10,8 +10,10 @@
  *
  * load 對每個 endpoint 併發打 requests 次，輸出 rps/p50/p95/p99/
  * 錯誤率，超門檻 exit 1。操作手冊與門檻制定見 docs/guides/load-testing.md。
- * 不要對正式環境跑：預設 endpoint 需登入 cookie，且非 health 路徑
- * 受 rate limit（prod 100 次/15 分鐘、dev 1000 次）。
+ * 不要對正式環境跑：預設 endpoint 需登入 cookie，且多數路徑
+ * 受共用 rate limit（prod 每 session 合計 100 次/15 分鐘、dev
+ * 1000 次；/api/viewer/channels 另限 20 次/分鐘，health 不限，
+ * 例外清單見 docs/guides/load-testing.md）。
  */
 import { performance } from "node:perf_hooks";
 import fs from "node:fs/promises";

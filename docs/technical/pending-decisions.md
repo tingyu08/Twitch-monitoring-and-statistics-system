@@ -415,7 +415,8 @@
   (3) 刪除 repo secret `VPS_DEPLOY_KEY`——不刪就沒有安全收益，且 repo
   secret 在時部署成功證明不了遷移（會被當備援）；
   (4) 離峰手動觸發 CI（workflow_dispatch），確認「Deploy to VPS」步驟
-  是 success（只改文件的 push 會略過該步驟、job 仍綠，不算驗證）；
+  是 success（上次部署成功時，只改文件的 push 會略過該步驟、job 仍綠，
+  不算驗證；上次部署失敗或結論不明時則會直接嘗試部署）；
   (5) VPS 移除舊公鑰。
 - 風險：先刪 repo secret 再建 environment secret，部署會因缺金鑰失敗；
   只改文件的 push 也會留下部署紀錄（既有行為的延伸）。

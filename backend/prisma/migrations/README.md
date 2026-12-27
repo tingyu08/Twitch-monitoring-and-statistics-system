@@ -500,7 +500,10 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
   問題），第一、二段 commit 沒有單獨跑過完整 CI，第三段以
   凍結後 main 的 GitHub Actions 結果為準；每段套用前先做
   目錄檢查（看到 OK）再送該段 tar 做預檢，確認映像建得
-  起來、env 合法、待套清單正確，再套 migration。
+  起來、env-schema 嚴格欄位合法、待套清單正確，再套
+  migration。預檢不載入 `config/env.ts`，production 必填值
+  與密鑰長度／佔位值等檢查要正式啟動才驗（詳見下方預檢
+  步驟註解），預檢通過不代表密鑰合法。
 
 ### 前置清單（整合待執行項，標明時機）
 
@@ -661,7 +664,16 @@ docker image inspect "twitch-backend:before-${NAME:?}" >/dev/null 2>&1 ||
 # 本機：預檢——送一次本段 tar（NAME 與 VPS_HOST 沿用準備
 # 步驟那個 shell，換了 shell 先重設兩者）。預檢不是
 # dry-run：預期被守衛中止（待套清單見 VPS ~/twitch-deploy.log），
-# 但能確認映像建得起來、env 合法、待套清單正是本段要套的；
+# 但能確認映像建得起來、DATABASE_URL 可連、env-schema 嚴格
+# 欄位合法、待套清單正是本段要套的；log 必須出現
+# pending migrations: 清單才算通過，只有中止訊息也可能是
+# env 嚴格欄位設錯。預檢只載入 db/prisma 與
+# migration-guard，不載入 config/env.ts：production 必填值
+# （FRONTEND_URL、TWITCH_CLIENT_ID/SECRET 等）與密鑰長度／
+# 佔位值（APP_JWT_SECRET、VIEWER_TOKEN_ENCRYPTION_KEY 公開
+# 範例值、EVENTSUB_SECRET、EXCHANGE_CLIENT_IP_SECRET）、
+# 可寫目錄、cron 語法都要正式啟動才驗，套 migration 前先
+# 自行核對 .env，不要把預檢通過當成 env 全合法。
 # 若沒有中止、直接換版，立刻停下調查，不要套 migration。
 ssh "ubuntu@${VPS_HOST:?}" 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-${NAME:?}.tar"
 ```

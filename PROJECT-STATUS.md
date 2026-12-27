@@ -433,7 +433,7 @@
 | **手動備份**    | ⚠️ 待確認 | 步驟見 deploy/vps/README，待 VPS 實際演練   |
 | **Branch 恢復** | ⚠️ 待確認 | Turso PITR 已隨遷移失效；還原靠每日備份，演練待確認 |
 | **Migration 審查** | ⚠️ 靠人工 | 部署不自動跑 migration，有未套用者會擋下部署；刪表、刪欄沒有自動守衛，靠人工審查，做法比照死欄位分階段流程：先停讀寫並觀察，再盤點、備份、離峰套用（見 `backend/prisma/migrations/README.md`） |
-| **寫入護欄**    | ✅ 已實施 | job-write-guard 防止異常批次寫入           |
+| **寫入護欄**    | ✅ 已實施 | job-write-guard 讓同一資源的寫入在程序內排隊（一般寫入預設無間隔、大量刪除預設至少間隔 300ms）；不驗證內容、不限制批次大小 |
 | **Auth 強化**   | ✅ 已實施 | OAuth timeout/重試退避、CSRF 保護          |
 
 ---

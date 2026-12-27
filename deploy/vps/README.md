@@ -44,7 +44,13 @@ sh -n ~/bin/twitch-deploy-entry
 ```
 
 之後的部署**不會**再更新入口腳本；`deploy_entry.sh` 有任何變更，都要重複上面的
-步驟人工更新，CI 也不會因 `deploy/vps/` 變更而觸發部署。
+步驟人工更新。CI 只有在最近一次實際執行的部署成功、且自該版以來沒有動到
+`ci.yml`「Detect backend changes」所列路徑（`backend/`、`Dockerfile`、
+`.dockerignore`、根目錄與 frontend/extension 的 `package.json` 等）時才略過
+部署；上次部署失敗或結論不明、找不到成功基準、或手動觸發
+（`workflow_dispatch`）時，CI 不看路徑直接嘗試部署（仍須 needs 全綠且為
+main 最新），所以只改 `deploy/vps/` 也可能觸發部署。手動 tar 部署成功不算
+成功基準，不會讓後續 push 略過部署。
 
 建議一併確認：
 
@@ -292,8 +298,10 @@ repo 內只有範本，VPS 現行 `~/twitch/docker-compose.yml`、`.env`、
    公鑰），`vps-production` environment secret `VPS_DEPLOY_KEY`
    是部署私鑰（不要放 repo secret），三者都要
    更新成新機的值；只改 ci.yml 不在後端變更偵測路徑內，
-   首次部署用 `workflow_dispatch` 手動觸發驗證，之後 push
-   main 才會自動部署。
+   上次部署成功時該 push 會略過部署，首次部署用
+   `workflow_dispatch` 手動觸發驗證（上次部署失敗或結論
+   不明時，只改 ci.yml 的 push 也會直接嘗試部署，見上方
+   入口腳本段），之後 push main 才會自動部署。
 7. 設定備份並實際還原演練一次（見下方「DB 備份與還原」）；
    沒有演練過的備份不要當成可用備份。
 
