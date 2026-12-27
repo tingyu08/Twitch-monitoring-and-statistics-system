@@ -9,7 +9,23 @@
 import fs from "fs";
 import path from "path";
 
-jest.mock("dotenv", () => ({ config: jest.fn() }));
+// 假 .env 內容以「路徑 → 變數」對照表注入，預設空（不讀磁碟）。
+// 寫入走真 dotenv 的 populate 並原樣帶入 env.ts 傳的 options，
+// 「已設不覆寫」等語意由真實作保證，env.ts 誤加 override 也抓得到。
+const mockDotenvFiles: Record<string, Record<string, string>> = {};
+jest.mock("dotenv", () => ({
+  config: jest.fn((options?: { path?: string }) => {
+    const contents = options?.path ? mockDotenvFiles[options.path] : undefined;
+    if (contents) {
+      (jest.requireActual("dotenv") as typeof import("dotenv")).populate(
+        process.env,
+        contents,
+        options
+      );
+    }
+    return {};
+  }),
+}));
 
 // Keep a snapshot of the original env so we can restore it after each test.
 const ORIGINAL_ENV = { ...process.env };
@@ -25,6 +41,9 @@ const ENV_TEST_EXAMPLE_ENC_KEY = (
 )[1]!.trim();
 
 afterEach(() => {
+  for (const key of Object.keys(mockDotenvFiles)) {
+    delete mockDotenvFiles[key];
+  }
   // Restore original environment completely.
   for (const key of Object.keys(process.env)) {
     if (!(key in ORIGINAL_ENV)) {
@@ -598,6 +617,71 @@ describe("env - env-schema validation at load (WA)", () => {
     });
     expect(env.port).toBe(4000);
     expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("JOB_WRITE_GAP_MS"));
+    warnSpy.mockRestore();
+  });
+});
+
+// NODE_ENV 只寫在 .env 時，production 守衛也必須生效：
+// isProduction 須在 dotenv 載入後才計算，否則佔位 secret 照樣啟動。
+describe("env - NODE_ENV 只在 .env 內", () => {
+  const BACKEND_ENV_PATH = path.resolve(__dirname, "..", "..", "..", ".env");
+  const ROOT_ENV_PATH = path.resolve(__dirname, "..", "..", "..", "..", ".env");
+  const STRONG_JWT = "Zq8nR2vL6tW0xC4bM9hJ3kP7sD5fG1aB";
+  const PLACEHOLDER_JWT = "replace-with-random-secret-000000000";
+  const baseWithoutNodeEnv = {
+    NODE_ENV: undefined,
+    TWITCH_CLIENT_ID: "cid",
+    TWITCH_CLIENT_SECRET: "csecret",
+    VIEWER_TOKEN_ENCRYPTION_KEY: STRONG_ENC_KEY,
+    FRONTEND_URL: "https://dashboard.example.com",
+    EVENTSUB_SECRET: undefined,
+    EXCHANGE_CLIENT_IP_SECRET: undefined,
+  };
+
+  it.each([
+    ["backend/.env", BACKEND_ENV_PATH],
+    ["根目錄 .env", ROOT_ENV_PATH],
+  ])("%s 設 NODE_ENV=production 時佔位 APP_JWT_SECRET 啟動失敗", (_label, envPath) => {
+    mockDotenvFiles[envPath] = { NODE_ENV: "production" };
+    expect(() => loadEnvModule({ ...baseWithoutNodeEnv, APP_JWT_SECRET: PLACEHOLDER_JWT })).toThrow(
+      "APP_JWT_SECRET 仍是範本佔位值"
+    );
+  });
+
+  it(".env 設 NODE_ENV=production 且 secret 合法時以 production 啟動", () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockDotenvFiles[BACKEND_ENV_PATH] = { NODE_ENV: "production" };
+    const { env } = loadEnvModule({ ...baseWithoutNodeEnv, APP_JWT_SECRET: STRONG_JWT });
+    expect(env.nodeEnv).toBe("production");
+    // exchange 未設的警告只在 isProduction 為真時出現，證明守衛有生效。
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("EXCHANGE_CLIENT_IP_SECRET 尚未設定")
+    );
+    warnSpy.mockRestore();
+  });
+
+  it("process.env 已設 NODE_ENV 時 .env 的值不覆寫", () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    mockDotenvFiles[BACKEND_ENV_PATH] = { NODE_ENV: "production" };
+    const { env } = loadEnvModule({
+      ...baseWithoutNodeEnv,
+      NODE_ENV: "development",
+      APP_JWT_SECRET: PLACEHOLDER_JWT,
+      ADMIN_TWITCH_USER_IDS: "12345",
+    });
+    expect(env.nodeEnv).toBe("development");
+    warnSpy.mockRestore();
+  });
+
+  it("NODE_ENV 為空字串時警告視為非 production", () => {
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    loadEnvModule({
+      ...baseWithoutNodeEnv,
+      NODE_ENV: "",
+      APP_JWT_SECRET: "dev-jwt-secret",
+      ADMIN_TWITCH_USER_IDS: "12345",
+    });
+    expect(warnSpy).toHaveBeenCalledWith(expect.stringContaining("NODE_ENV 不是"));
     warnSpy.mockRestore();
   });
 });

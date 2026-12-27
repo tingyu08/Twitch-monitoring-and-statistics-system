@@ -1,14 +1,19 @@
 import dotenv from "dotenv";
 import path from "path";
 import { readEnv, validateEnv } from "./env-schema";
-const isProduction = process.env.NODE_ENV === "production";
-const isTest = process.env.NODE_ENV === "test";
 const backendEnvPath = path.resolve(__dirname, "..", "..", ".env");
 const rootEnvPath = path.resolve(__dirname, "..", "..", "..", ".env");
 
-// 嘗試從 backend 目錄載入 .env；若不存在，再嘗試根目錄 .env
+// backend 與根目錄 .env 都載入；dotenv 不覆寫已設的變數，
+// 同一變數以先載入的 backend 為準，process.env 原有值最優先。
 dotenv.config({ path: backendEnvPath });
 dotenv.config({ path: rootEnvPath });
+
+// 必須在 dotenv 載入後才判斷環境：NODE_ENV 只寫在 .env 時，
+// 先算會讓 production 的金鑰守衛全跳過，但後讀 NODE_ENV 的程式
+// 仍當 production，佔位 secret 照樣能啟動。
+const isProduction = process.env.NODE_ENV === "production";
+const isTest = process.env.NODE_ENV === "test";
 
 // dotenv 載入後驗證已集中宣告的變數
 // （config/env-schema.ts）。嚴格欄位非法直接 throw 聚合訊息、
@@ -22,7 +27,9 @@ for (const warning of validateEnv()) {
 // production 防護，只警告不擋啟動。
 {
   const nodeEnv = process.env.NODE_ENV;
-  if (nodeEnv && !["development", "production", "test"].includes(nodeEnv)) {
+  // 空字串也警告：dotenv 視為已設而不覆寫，.env 的 production
+  // 會被空值擋下，防護靜默全關。
+  if (nodeEnv !== undefined && !["development", "production", "test"].includes(nodeEnv)) {
     console.warn(
       "[backend/env] NODE_ENV 不是 development/production/test，將視為非 production 環境。"
     );
