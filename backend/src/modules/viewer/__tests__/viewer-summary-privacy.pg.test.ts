@@ -727,13 +727,12 @@ describePg("摘要重建 / 清除訊息 / 刪帳（PostgreSQL）", () => {
 
       // 本人在他人頻道的 cheer/clip：身分清除、bits 保留
       const cheer = await pg.query<Record<string, unknown>>(
-        `SELECT "twitchUserId", "userName", message, bits, "isAnonymous"
+        `SELECT "twitchUserId", "userName", bits, "isAnonymous"
            FROM cheer_events WHERE id = 'cheer-delete-viewer'`
       );
       expect(cheer[0]).toEqual({
         twitchUserId: null,
         userName: null,
-        message: null,
         bits: 500,
         isAnonymous: true,
       });

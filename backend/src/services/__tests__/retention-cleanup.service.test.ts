@@ -108,6 +108,10 @@ describe("retention cleanup", () => {
     expect(staleSql).toContain('"streamerId" IS NULL');
     expect(staleSql).toContain("t.status = 'active'");
     expect(staleSql).toContain('v."updatedAt" >=');
+    // 存活是「近期更新 OR 有 active token」：寫成 AND 會把剛登出
+    // 或久未登入但 token 有效的追蹤者誤判失聯
+    expect(staleSql).toMatch(/v\."updatedAt" >= \?\s+OR EXISTS/);
+    expect(staleSql).toMatch(/s\."updatedAt" >= \?\s+OR EXISTS/);
     const summarySql = sqls.find((sql) => sql.includes("viewer_channel_summary"));
     expect(summarySql).toContain('"channelName" <>');
     // 只比對名稱不比對 avatarUrl，避免與刷新來回改寫

@@ -66,7 +66,9 @@ describePg("anonymizeDeletedChannels (real PostgreSQL)", () => {
     await pg.exec(
       `INSERT INTO viewers (id, "twitchUserId", "displayName", "updatedAt")
        VALUES ('viewer-a', 'tw-viewer-a', 'Viewer A', now()),
-              ('viewer-stale', 'tw-viewer-stale', 'Stale', now() - interval '91 days')`
+              ('viewer-stale', 'tw-viewer-stale', 'Stale', now() - interval '91 days'),
+              ('viewer-logged-out', 'tw-viewer-logged-out', 'LoggedOut', now()),
+              ('viewer-token-only', 'tw-viewer-token-only', 'TokenOnly', now() - interval '91 days')`
     );
     await pg.exec(
       `INSERT INTO viewer_channel_summary ("viewerId", "channelId", "channelName", "displayName", "avatarUrl", "isLive", "updatedAt")
@@ -77,16 +79,26 @@ describePg("anonymizeDeletedChannels (real PostgreSQL)", () => {
     await seedDeletedChannel("kept-1", "keptone", true);
     await pg.exec(
       `INSERT INTO twitch_tokens (id, "ownerType", "viewerId", "accessToken", status, "updatedAt")
-       VALUES ('tok-a', 'viewer', 'viewer-a', 'x', 'active', now())`
+       VALUES ('tok-a', 'viewer', 'viewer-a', 'x', 'active', now()),
+              ('tok-token-only', 'viewer', 'viewer-token-only', 'x', 'active', now())`
     );
+    // 失聯追蹤者（91 天未更新、無 token）追蹤的刪帳頻道：釋放後匿名化
+    await seedDeletedChannel("stale-1", "staleone", true);
     await pg.exec(
       `INSERT INTO user_follows (id, "userId", "userType", "channelId")
        VALUES ('follow-kept', 'viewer-a', 'viewer', 'kept-1'),
               ('follow-stale', 'viewer-stale', 'viewer', 'stale-1')`
     );
 
-    // 失聯追蹤者（91 天未更新、無 token）追蹤的刪帳頻道：釋放後匿名化
-    await seedDeletedChannel("stale-1", "staleone", true);
+    // 只缺一個存活訊號不算失聯：剛登出（近期更新、無 token）與
+    // 久未更新但 token 仍 active 的追蹤者，頻道都保留
+    await seedDeletedChannel("kept-2", "kepttwo", true);
+    await seedDeletedChannel("kept-3", "keptthree", true);
+    await pg.exec(
+      `INSERT INTO user_follows (id, "userId", "userType", "channelId")
+       VALUES ('follow-logged-out', 'viewer-logged-out', 'viewer', 'kept-2'),
+              ('follow-token-only', 'viewer-token-only', 'viewer', 'kept-3')`
+    );
 
     // 非刪帳頻道（platform）：不動
     await pg.exec(
@@ -126,6 +138,8 @@ describePg("anonymizeDeletedChannels (real PostgreSQL)", () => {
       channelName: "keptone",
       isMonitored: true,
     });
+    expect(byId.get("kept-2")).toMatchObject({ channelName: "kepttwo", isMonitored: true });
+    expect(byId.get("kept-3")).toMatchObject({ channelName: "keptthree", isMonitored: true });
     expect(byId.get("plat-1")).toMatchObject({ channelName: "platone" });
 
     const sessions = await pg.query<{ title: string | null; twitchStreamId: string | null }>(
@@ -157,7 +171,11 @@ describePg("anonymizeDeletedChannels (real PostgreSQL)", () => {
     });
 
     const follows = await pg.query<{ id: string }>(`SELECT id FROM user_follows ORDER BY id`);
-    expect(follows.map((row) => row.id)).toEqual(["follow-kept"]);
+    expect(follows.map((row) => row.id)).toEqual([
+      "follow-kept",
+      "follow-logged-out",
+      "follow-token-only",
+    ]);
 
     // 第二次執行收斂：不再處理任何頻道
     expect(await anonymizeDeletedChannels()).toBe(0);

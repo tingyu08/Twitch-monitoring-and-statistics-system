@@ -145,7 +145,8 @@ export async function purgeOrphanChannels(): Promise<number> {
  * 外部頻道也有佔位 streamer 列），只有刪帳會把 streamerId 設
  * null。仍有活躍追蹤者時頻道是公開外部頻道、照常監控顯示；
  * 追蹤者失聯（無 active token 且帳號 90 天未更新，登出會刪
- * token、追蹤同步永遠等不到其離開）不再算數，刪其追蹤列。
+ * token、追蹤同步永遠等不到其離開）不再算數，刪其追蹤列；
+ * 近期更新或仍有 active token 任一成立都算存活、不刪。
  * 無追蹤後停監控、關場次，再逐頻道匿名化識別欄位：頻道名與
  * 摘要名改佔位、twitchChannelId 改 DELETED_CHANNEL_<id>（不可
  * 逆，重新登入建新列、舊統計以 channel id 連結保留但不接回）、
@@ -173,19 +174,23 @@ async function deleteStaleFollowsOfDeletedChannels(now: Date): Promise<number> {
           AND NOT EXISTS (
             SELECT 1 FROM viewers v
             WHERE v.id = f."userId"
-              AND v."updatedAt" >= ${staleBefore}
-              AND EXISTS (
-                SELECT 1 FROM twitch_tokens t
-                WHERE t."viewerId" = v.id AND t.status = 'active'
+              AND (
+                v."updatedAt" >= ${staleBefore}
+                OR EXISTS (
+                  SELECT 1 FROM twitch_tokens t
+                  WHERE t."viewerId" = v.id AND t.status = 'active'
+                )
               )
           )
           AND NOT EXISTS (
             SELECT 1 FROM streamers s
             WHERE s.id = f."userId"
-              AND s."updatedAt" >= ${staleBefore}
-              AND EXISTS (
-                SELECT 1 FROM twitch_tokens t
-                WHERE t."streamerId" = s.id AND t.status = 'active'
+              AND (
+                s."updatedAt" >= ${staleBefore}
+                OR EXISTS (
+                  SELECT 1 FROM twitch_tokens t
+                  WHERE t."streamerId" = s.id AND t.status = 'active'
+                )
               )
           )
         LIMIT ${BATCH_SIZE}

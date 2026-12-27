@@ -216,7 +216,7 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
 
     // runStep 吞步驟錯誤：只看資料在某步壞掉時仍可能綠，job-status 必須全成功
     const status = getJobStatusSnapshot().find((entry) => entry.jobName === "data-retention");
-    expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 9, lastFailed: 0 });
+    expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 10, lastFailed: 0 });
   });
 
   it("保留清理步驟：明確停用不動資料，設定後清過期身分/IP 與零參照孤兒頻道，未設走預設", async () => {
@@ -255,12 +255,17 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
       "CHEER_IDENTITY_RETENTION_DAYS",
       "PRIVACY_AUDIT_IP_RETENTION_DAYS",
       "ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS",
+      "ACCOUNT_DELETION_ANONYMIZE_CHANNELS",
     ] as const;
     const saved = envKeys.map((key) => process.env[key]);
     try {
       process.env.CHEER_IDENTITY_RETENTION_DAYS = "0";
       process.env.PRIVACY_AUDIT_IP_RETENTION_DAYS = "0";
       process.env.ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS = "false";
+      // 刪帳頻道匿名化預設啟用且會處理這裡的孤兒頻道，另有專測；
+      // 前兩階段停用，隔離三段保留清理的 guard 批數；預設階段
+      // 刪掉 env 讓它照預設啟用
+      process.env.ACCOUNT_DELETION_ANONYMIZE_CHANNELS = "false";
       await new DataRetentionJob().execute();
       // 明確停用：三段清理都不發 SQL，資料原封不動；write guard
       // 只有訊息刪除那批（0 筆）
@@ -277,8 +282,13 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
         { id: "cheer-recent", twitchUserId: "fan-recent" },
       ]);
       expect(
-        await pg.query(`SELECT id FROM channels WHERE id LIKE 'channel-orphan-%'`)
-      ).toHaveLength(2);
+        await pg.query(
+          `SELECT id, "channelName" FROM channels WHERE id LIKE 'channel-orphan-%' ORDER BY id`
+        )
+      ).toEqual([
+        { id: "channel-orphan-free", channelName: "orphanfree" },
+        { id: "channel-orphan-ref", channelName: "orphanref" },
+      ]);
 
       process.env.CHEER_IDENTITY_RETENTION_DAYS = "30";
       process.env.PRIVACY_AUDIT_IP_RETENTION_DAYS = "30";
@@ -324,7 +334,7 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
       );
       expect(orphanAfter).toEqual([{ id: "channel-orphan-ref" }]);
       const status = getJobStatusSnapshot().find((entry) => entry.jobName === "data-retention");
-      expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 9, lastFailed: 0 });
+      expect(status).toMatchObject({ lastOutcome: "success", lastSucceeded: 10, lastFailed: 0 });
 
       // env 未設走定案預設（365/90 天、孤兒清除啟用）
       await pg.exec(
@@ -355,12 +365,17 @@ describePg("DataRetentionJob 90 天訊息刪除（PostgreSQL）", () => {
       expect(
         await pg.query(`SELECT id FROM channels WHERE id = 'channel-orphan-default'`)
       ).toHaveLength(0);
+      // 匿名化未設 env 走預設啟用：有參照刪不掉的孤兒頻道被匿名化
+      const anonymizedRef = await pg.query<{ twitchChannelId: string }>(
+        `SELECT "twitchChannelId" FROM channels WHERE id = 'channel-orphan-ref'`
+      );
+      expect(anonymizedRef).toEqual([{ twitchChannelId: "DELETED_CHANNEL_channel-orphan-ref" }]);
       const defaultStatus = getJobStatusSnapshot().find(
         (entry) => entry.jobName === "data-retention"
       );
       expect(defaultStatus).toMatchObject({
         lastOutcome: "success",
-        lastSucceeded: 9,
+        lastSucceeded: 10,
         lastFailed: 0,
       });
     } finally {
