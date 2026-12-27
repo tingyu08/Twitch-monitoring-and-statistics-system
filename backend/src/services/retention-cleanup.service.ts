@@ -28,6 +28,11 @@ import { CacheTags, WriteGuardKeys } from "../constants";
 import { cacheManager } from "../utils/cache-manager";
 import { endOpenSessionsForDisabledChannels } from "./stream-session.service";
 import { logger } from "../utils/logger";
+import {
+  DELETED_CHANNEL_ID_LIKE_PATTERN,
+  DELETED_CHANNEL_ID_PREFIX,
+  DELETED_CHANNEL_NAME,
+} from "../utils/deleted-channel";
 
 const BATCH_SIZE = 3000;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -137,26 +142,6 @@ export async function purgeOrphanChannels(): Promise<number> {
   );
 }
 
-/**
- * 刪帳頻道匿名化（預設啟用，false 關）。
- *
- * streamerId IS NULL 且 source='external' 是刪帳標記：頻道列只有
- * 登入與追蹤同步兩條建立路徑、都必帶 streamerId（從未註冊的
- * 外部頻道也有佔位 streamer 列），只有刪帳會把 streamerId 設
- * null。仍有活躍追蹤者時頻道是公開外部頻道、照常監控顯示；
- * 追蹤者失聯（無 active token 且帳號 90 天未更新，登出會刪
- * token、追蹤同步永遠等不到其離開）不再算數，刪其追蹤列；
- * 近期更新或仍有 active token 任一成立都算存活、不刪。
- * 無追蹤後停監控、關場次，再逐頻道匿名化識別欄位：頻道名與
- * 摘要名改佔位、twitchChannelId 改 DELETED_CHANNEL_<id>（不可
- * 逆，重新登入建新列、舊統計以 channel id 連結保留但不接回）、
- * 清頻道網址與直播快取、場次標題與 twitchStreamId 清 null、
- * 刪觀眾側影片/剪輯列（網址與標題可反查且公開端點會回傳）。
- * 摘要名每日重掃收斂（並行刷新可能寫回舊名）；只比對名稱，
- * avatarUrl 刷新會填 ui-avatars 網址、比對會每天來回改寫。
- */
-export const DELETED_CHANNEL_ID_PREFIX = "DELETED_CHANNEL_";
-export const DELETED_CHANNEL_NAME = "已刪除頻道";
 const STALE_FOLLOWER_DAYS = 90;
 const ANONYMIZE_BATCH_SIZE = 200;
 
@@ -170,7 +155,7 @@ async function deleteStaleFollowsOfDeletedChannels(now: Date): Promise<number> {
         JOIN channels dc ON dc.id = f."channelId"
         WHERE dc."streamerId" IS NULL
           AND dc.source = 'external'
-          AND dc."twitchChannelId" NOT LIKE 'DELETED\_CHANNEL\_%'
+          AND dc."twitchChannelId" NOT LIKE ${DELETED_CHANNEL_ID_LIKE_PATTERN}
           AND NOT EXISTS (
             SELECT 1 FROM viewers v
             WHERE v.id = f."userId"
@@ -266,7 +251,7 @@ async function anonymizeOneDeletedChannel(channelId: string): Promise<boolean> {
           AND "streamerId" IS NULL
           AND source = 'external'
           AND "isMonitored" = false
-          AND "twitchChannelId" NOT LIKE 'DELETED\_CHANNEL\_%'
+          AND "twitchChannelId" NOT LIKE ${DELETED_CHANNEL_ID_LIKE_PATTERN}
           AND NOT EXISTS (SELECT 1 FROM user_follows WHERE "channelId" = ${channelId})
       `);
       if (updated === 0) return false;
@@ -292,7 +277,7 @@ async function rescanAnonymizedSummaries(): Promise<number> {
           "avatarUrl" = ''
       WHERE vcs."channelId" IN (
         SELECT id FROM channels
-        WHERE "twitchChannelId" LIKE 'DELETED\_CHANNEL\_%'
+        WHERE "twitchChannelId" LIKE ${DELETED_CHANNEL_ID_LIKE_PATTERN}
       )
         AND (vcs."channelName" <> ${DELETED_CHANNEL_NAME}
           OR vcs."displayName" <> ${DELETED_CHANNEL_NAME})
@@ -300,6 +285,24 @@ async function rescanAnonymizedSummaries(): Promise<number> {
   );
 }
 
+/**
+ * 刪帳頻道匿名化（預設啟用，false 關）。
+ *
+ * streamerId IS NULL 且 source='external' 是刪帳標記：頻道列只有
+ * 登入與追蹤同步兩條建立路徑、都必帶 streamerId（從未註冊的
+ * 外部頻道也有佔位 streamer 列），只有刪帳會把 streamerId 設
+ * null。仍有活躍追蹤者時頻道是公開外部頻道、照常監控顯示；
+ * 追蹤者失聯（無 active token 且帳號 90 天未更新，登出會刪
+ * token、追蹤同步永遠等不到其離開）不再算數，刪其追蹤列；
+ * 近期更新或仍有 active token 任一成立都算存活、不刪。
+ * 無追蹤後停監控、關場次，再逐頻道匿名化識別欄位：頻道名與
+ * 摘要名改佔位、twitchChannelId 改 DELETED_CHANNEL_<id>（不可
+ * 逆，重新登入建新列、舊統計以 channel id 連結保留但不接回）、
+ * 清頻道網址與直播快取、場次標題與 twitchStreamId 清 null、
+ * 刪觀眾側影片/剪輯列（網址與標題可反查且公開端點會回傳）。
+ * 摘要名每日重掃收斂（並行刷新可能寫回舊名）；只比對名稱，
+ * avatarUrl 刷新會填 ui-avatars 網址、比對會每天來回改寫。
+ */
 export async function anonymizeDeletedChannels(now = new Date()): Promise<number> {
   if (!readEnv("ACCOUNT_DELETION_ANONYMIZE_CHANNELS")) return 0;
   await deleteStaleFollowsOfDeletedChannels(now);

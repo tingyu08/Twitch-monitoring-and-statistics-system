@@ -482,6 +482,17 @@ describe("updateLiveStatusFn channels_list invalidation", () => {
 
     expect(prisma.$executeRaw).toHaveBeenCalled();
     expect(cacheManager.invalidateTag).not.toHaveBeenCalled();
+    // 已匿名化的刪帳頻道假 ID 不可進 Helix 批次：批次查詢與計數
+    // 都必須排除刪帳前綴（字面保留當 oracle，常數漂移時要紅）
+    const deletedChannelExclusion = {
+      NOT: { twitchChannelId: { startsWith: "DELETED_CHANNEL_" } },
+    };
+    expect(prisma.channel.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining(deletedChannelExclusion) })
+    );
+    expect(prisma.channel.groupBy).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining(deletedChannelExclusion) })
+    );
   });
 
   it("invalidates once when a channel goes offline", async () => {

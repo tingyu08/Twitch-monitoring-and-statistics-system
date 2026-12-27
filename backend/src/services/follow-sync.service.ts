@@ -36,6 +36,7 @@ import { AccountType, type AccountTypeValue } from "../types/db-values";
 import { scheduleLiveStatusRefresh, scheduleSummaryRefresh } from "./summary-refresh-queue.service";
 import { hasValidConsent } from "./privacy-consent.service";
 import { decryptToken } from "../utils/crypto.utils";
+import { DELETED_CHANNEL_ID_PREFIX } from "../utils/deleted-channel";
 
 type TransactionClient = Prisma.TransactionClient;
 
@@ -470,7 +471,7 @@ async function writeChannelsAndStreamers(params: {
             id: { in: Array.from(channelIdsToEnable) },
             isMonitored: false,
             // 已匿名化的刪帳頻道不可重新啟用監控（假 ID 進 Helix 批次會整批失敗）
-            twitchChannelId: { not: { startsWith: "DELETED_CHANNEL_" } },
+            twitchChannelId: { not: { startsWith: DELETED_CHANNEL_ID_PREFIX } },
           },
           data: {
             isMonitored: true,

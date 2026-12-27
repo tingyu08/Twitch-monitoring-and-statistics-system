@@ -3,6 +3,7 @@ import { Prisma } from "@prisma/client";
 import { WriteGuardKeys } from "../constants";
 import { prisma } from "../db/prisma";
 import { isInfrastructureError } from "../utils/db-errors";
+import { DELETED_CHANNEL_ID_PREFIX } from "../utils/deleted-channel";
 import { retryDatabaseOperation } from "../utils/db-retry";
 import { runWithWriteGuard } from "../utils/job-write-guard";
 import { logger } from "../utils/logger";
@@ -28,7 +29,7 @@ export async function fetchMonitoredChannelBatch(
       prisma.channel.findMany({
         where: {
           twitchChannelId: { not: "" },
-          NOT: { twitchChannelId: { startsWith: "DELETED_CHANNEL_" } },
+          NOT: { twitchChannelId: { startsWith: DELETED_CHANNEL_ID_PREFIX } },
           isMonitored: true,
           ...(cursorId ? { id: { gt: cursorId } } : {}),
         },
@@ -337,7 +338,7 @@ export async function fetchMonitoredCounts(): Promise<{
         by: ["isLive"],
         where: {
           twitchChannelId: { not: "" },
-          NOT: { twitchChannelId: { startsWith: "DELETED_CHANNEL_" } },
+          NOT: { twitchChannelId: { startsWith: DELETED_CHANNEL_ID_PREFIX } },
           isMonitored: true,
         },
         _count: { id: true },

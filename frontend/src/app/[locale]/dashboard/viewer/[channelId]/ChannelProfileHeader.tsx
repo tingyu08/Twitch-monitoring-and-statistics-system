@@ -1,6 +1,7 @@
 import Image from "next/image";
 
 import type { ViewerChannelStats } from "@/lib/api/viewer";
+import { DELETED_CHANNEL_NAME } from "@/lib/deleted-channel";
 
 import { buildAvatarUrl } from "../viewerDashboard.helpers";
 
@@ -16,7 +17,7 @@ export function ChannelProfileHeader({
   onViewFootprint: () => void;
 }) {
   // 已匿名化的刪帳頻道名稱不是 Twitch login，不顯示 @名稱與外連
-  const isDeletedChannel = channel.name === "已刪除頻道";
+  const isDeletedChannel = channel.name === DELETED_CHANNEL_NAME;
   return (
     <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
       <div className="flex items-center gap-6">
