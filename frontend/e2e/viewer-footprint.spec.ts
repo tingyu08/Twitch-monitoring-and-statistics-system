@@ -15,6 +15,7 @@ const mockViewerUser = {
   twitchUserId: "t-123",
   consentedAt: "2025-01-01T00:00:00Z",
   consentVersion: 2,
+  grantedScopes: null,
 } satisfies Schemas["AuthMeResponse"];
 
 const mockLifetimeStats = {

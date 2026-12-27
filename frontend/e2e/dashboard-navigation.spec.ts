@@ -38,6 +38,7 @@ test.describe("Dashboard Navigation (with mocked auth)", () => {
           role: "streamer",
           consentedAt: null,
           consentVersion: null,
+          grantedScopes: null,
         } satisfies Schemas["AuthMeResponse"]),
       });
     });

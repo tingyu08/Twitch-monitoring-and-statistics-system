@@ -39,6 +39,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
           role: "streamer",
           consentedAt: null,
           consentVersion: null,
+          grantedScopes: null,
         } satisfies Schemas["AuthMeResponse"]),
       });
     });

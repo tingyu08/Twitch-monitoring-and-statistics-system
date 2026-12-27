@@ -82,6 +82,11 @@ jest.mock("../db/prisma", () => ({
       ),
     },
     viewerPrivacyConsent: { findUnique: jest.fn().mockResolvedValue(null) },
+    twitchToken: {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue({ scopes: JSON.stringify(["user:read:follows", "chat:read"]) }),
+    },
     $queryRaw: jest.fn().mockResolvedValue([
       {
         gameName: "Just Chatting",
@@ -178,9 +183,10 @@ describe("auth/me 回應符合 openapi schema（WU）", () => {
     expect(body.displayName).toBe("DB Name");
     expect(body.consentedAt).toBe("2026-01-01T00:00:00.000Z");
     expect(body.consentVersion).toBe(2);
+    expect(body.grantedScopes).toEqual(["user:read:follows", "chat:read"]);
   });
 
-  it("變異自測：刪 twitchUserId / consentedAt 都會紅", async () => {
+  it("變異自測：刪 twitchUserId / consentedAt / grantedScopes 都會紅", async () => {
     const res = await callHandler(getMeHandler as never, {
       user: {
         role: "streamer",
@@ -191,7 +197,13 @@ describe("auth/me 回應符合 openapi schema（WU）", () => {
       },
     });
     const schema = responseSchema(doc, "get", "/api/auth/me", 200);
-    for (const key of ["twitchUserId", "displayName", "consentedAt", "consentVersion"]) {
+    for (const key of [
+      "twitchUserId",
+      "displayName",
+      "consentedAt",
+      "consentVersion",
+      "grantedScopes",
+    ]) {
       const mutated = { ...(res.body as Record<string, unknown>) };
       delete mutated[key];
       expect(validateAgainstSchema(doc, schema, mutated).length).toBeGreaterThan(0);

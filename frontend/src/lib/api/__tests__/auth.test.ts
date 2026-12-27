@@ -27,6 +27,7 @@ describe("auth.ts", () => {
     channelUrl: "https://twitch.tv/teststreamer",
     consentedAt: null,
     consentVersion: null,
+    grantedScopes: null,
   };
 
   const viewerUser = {
@@ -37,6 +38,7 @@ describe("auth.ts", () => {
     avatarUrl: "https://example.com/viewer.jpg",
     consentedAt: null,
     consentVersion: 1,
+    grantedScopes: null,
   };
 
   beforeEach(() => {

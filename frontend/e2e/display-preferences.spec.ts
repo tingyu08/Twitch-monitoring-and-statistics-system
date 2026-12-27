@@ -40,6 +40,7 @@ test.describe("Display Preferences (Story 1.5)", () => {
           role: "streamer",
           consentedAt: null,
           consentVersion: null,
+          grantedScopes: null,
         } satisfies Schemas["AuthMeResponse"]),
       });
     });

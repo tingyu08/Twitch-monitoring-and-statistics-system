@@ -33,6 +33,7 @@ const viewerWithoutConsent = {
   role: "viewer",
   consentedAt: null,
   consentVersion: null,
+  grantedScopes: null,
 } satisfies Schemas["AuthMeResponse"];
 
 const viewerWithConsent = {
@@ -51,6 +52,7 @@ const streamerWithViewerAccess = {
   role: "streamer",
   consentedAt: "2025-01-01T00:00:00Z",
   consentVersion: 2,
+  grantedScopes: null,
 } satisfies Schemas["AuthMeResponse"];
 
 const shroudChannel = {

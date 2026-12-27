@@ -2733,11 +2733,12 @@ components:
     # 登入 JWT 一律 role streamer 且同時帶 streamerId/viewerId，真回應
     # 同時符合兩分支）。twitchUserId/displayName 是 JWTPayload 必填欄位
     # 且簽發處必帶；streamerId/viewerId/avatarUrl/channelUrl 在 payload
-    # 為選填、缺席時 JSON 省略。consentedAt/consentVersion 必回、可 null。
+    # 為選填、缺席時 JSON 省略。consentedAt/consentVersion/grantedScopes
+    # 必回、可 null（grantedScopes null 表示未知，前端不提示升級）。
     # 前端守衛仍寬容（只擋全錯形狀），型別代表合約、守衛不收緊。
     AuthMeResponse:
       type: object
-      required: [role, twitchUserId, displayName, consentedAt, consentVersion]
+      required: [role, twitchUserId, displayName, consentedAt, consentVersion, grantedScopes]
       properties:
         streamerId:
           type: string
@@ -2774,7 +2775,7 @@ components:
           items:
             type: string
           nullable: true
-          description: 目前 token 已授權的 Twitch scope；null 表示未知（查詢失敗或無 token），前端不據此提示升級
+          description: 目前 token 已授權的 Twitch scope；null 表示未知（查詢失敗、無 token 或儲存的 scope 無法解析），前端不據此提示升級
 
     ViewerConsentResponse:
       type: object

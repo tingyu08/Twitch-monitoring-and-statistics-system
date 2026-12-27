@@ -3879,8 +3879,8 @@ export interface components {
             /** Format: date-time */
             consentedAt: string | null;
             consentVersion: number | null;
-            /** @description 目前 token 已授權的 Twitch scope；null 表示未知（查詢失敗或無 token），前端不據此提示升級 */
-            grantedScopes?: string[] | null;
+            /** @description 目前 token 已授權的 Twitch scope；null 表示未知（查詢失敗、無 token 或儲存的 scope 無法解析），前端不據此提示升級 */
+            grantedScopes: string[] | null;
         };
         ViewerConsentResponse: {
             viewerId: string;
