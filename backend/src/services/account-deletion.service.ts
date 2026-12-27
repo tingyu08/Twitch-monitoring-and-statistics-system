@@ -361,7 +361,7 @@ export class AccountDeletionService {
       select: { id: true },
     });
 
-    // 匯出 ZIP 的路徑不在 transaction 之前讀取：9 指出，tx 外
+    // 匯出 ZIP 的路徑不在 transaction 之前讀取：tx 外
     // 先讀清單有 race——一個在「讀清單」與「tx 刪 rows」之間完成的匯出，
     // 讀的時候 downloadPath 還是 null、不在清單裡，ZIP 會變孤兒。改在 tx
     // 內用 DELETE … RETURNING 一次拿回要刪的路徑（見 3f）。
@@ -389,7 +389,7 @@ export class AccountDeletionService {
       preDeletedMessages,
     };
 
-    // 6 invariant：viewer 列的 UPDATE 必須維持這個 tx 的第一條
+    // 刪帳 tx 的 invariant：viewer 列的 UPDATE 必須維持這個 tx 的第一條
     // 語句。寫入端（訊息 flush、heartbeat flush、watch-time upsert）都在自己
     // 的 tx 內以 FOR SHARE 鎖 viewer 列再檢查資格，與這裡的 UPDATE 互斥；
     // 若 UPDATE 不是第一條語句、刪除 tx 先拿了別的鎖，互斥保證就失效。注意

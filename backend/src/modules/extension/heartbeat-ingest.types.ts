@@ -50,8 +50,6 @@ export interface LifetimeIncrement {
   watchMinutes: number;
 }
 
-// flushEntries 階段 1：取 advisory lock + 資格過濾。必須是 tx 的第一個
-
 export type HeartbeatIngestResult =
   | { kind: "shutting-down" }
   | { kind: "paused" }

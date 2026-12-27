@@ -1,5 +1,5 @@
 /**
- * Tests for the shared Prisma error classifier (5).
+ * Tests for the shared Prisma error classifier.
  * The classifier is shared by the heartbeat bisect and the cheer flush.
  */
 import {

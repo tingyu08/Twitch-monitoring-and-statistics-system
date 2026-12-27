@@ -658,7 +658,7 @@ describe("auth.service", () => {
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
 
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(6); // advisory lock +  refresh family 2 次 + 3 次 channel upsert
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(6); // advisory lock + refresh family 2 次 + 3 次 channel upsert
       // 登入 upsert 必須把頻道標回 platform 並重新啟用，
       // 停用轉啟用時四個直播快取欄位以 CASE 重設（引用舊列 isMonitored）。
       // calls[0]=advisory lock、[1..2]= refresh family、[3..5]=channel upsert 三次
@@ -699,7 +699,7 @@ describe("auth.service", () => {
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
 
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(8); // advisory lock +  refresh family 2 次 + 5 次 channel upsert
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(8); // advisory lock + refresh family 2 次 + 5 次 channel upsert
       expect(logger.error).toHaveBeenCalledWith(
         "Auth",
         "Channel upsert permanently failed after 5 attempts",
@@ -838,7 +838,7 @@ describe("auth.service", () => {
       (lockFollowOwnerEligible as jest.Mock).mockResolvedValue(false);
       await jest.runAllTimersAsync();
 
-      // 登入 advisory lock +  refresh family 順刪/建立共 3 次，
+      // 登入 advisory lock + refresh family 順刪/建立共 3 次，
       // channel 補償未執行（補償若執行會再多 $executeRaw）
       expect(prisma.$executeRaw).toHaveBeenCalledTimes(3);
       expect(logger.info).toHaveBeenCalledWith(
@@ -881,7 +881,7 @@ describe("auth.service", () => {
       await handleStreamerTwitchCallback("oauth-code");
       await jest.runAllTimersAsync();
 
-      expect(prisma.$executeRaw).toHaveBeenCalledTimes(4); // advisory lock +  refresh family 2 次 + 1 次 upsert
+      expect(prisma.$executeRaw).toHaveBeenCalledTimes(4); // advisory lock + refresh family 2 次 + 1 次 upsert
       expect(logger.error).toHaveBeenCalledWith(
         "Auth",
         "Channel upsert permanently failed after 1 attempts",

@@ -1,8 +1,9 @@
 /**
  * OpenAPI 錯誤回應靜態稽核（純函式，吃 OpenApiDoc）。
  *
- * 目前仍有 71 個已文件化 4xx/5xx 無 body schema（產生型別
- * content?: never，宣稱無 body 與實際不符）。根治：錯誤回應一律
+ * 已文件化的 4xx/5xx 都必須有 body schema（缺了產生型別
+ * content?: never，等於宣稱無 body 與實際不符），稽核結果必須為空。
+ * 錯誤回應一律
  * $ref 到 components/responses 共用元件（狀態碼對應表如下），只有
  * 形狀非單一 Error 的明列特殊 inline（health 503、perf health 503、
  * reset 403、revenue export 400 的 Error/suggestion anyOf；
@@ -367,7 +368,7 @@ export function auditErrorResponses(
     operationKeys.add(`${method} ${pathName}`);
     const statuses = new Set(responseEntries(op).map((e) => e.status));
     if (!statuses.has("500")) {
-      errors.push(`${method.toUpperCase()} ${pathName}: 未文件化 500（ZP 全操作必列）`);
+      errors.push(`${method.toUpperCase()} ${pathName}: 未文件化 500（全操作必列）`);
     }
   }
   for (const key of adminOperations) {

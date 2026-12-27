@@ -1,11 +1,10 @@
 /**
- * 86 操作中真回應 schema
- * 驗證原本只涵蓋 11 個成功操作；94 個已文件化 4xx/5xx 有 83 個無 body
- * schema（產生型別 content?: never，等於宣稱無 body），且多個 handler
- * 專屬狀態碼未文件化（health 503、perf health 503、reset 403、heartbeat
- * 400/503、revenue sync 403/504/507、exchange 409/504、settings 403、
- * export download 404/410、logout/consent/channels/stats 401）。
- * 本檔以真 handler 回應驗證本批補文件化的高風險端點（mock 只到 I/O
+ * 86 操作中真回應 schema 驗證：已文件化的 4xx/5xx 都必須有 body
+ * schema（缺了產生型別 content?: never，等於宣稱無 body），handler
+ * 專屬狀態碼也必須文件化（health 503、perf health 503、reset 403、
+ * heartbeat 400/503、revenue sync 403/504/507、exchange 409/504、
+ * settings 403、export download 404/410、logout/consent/channels/stats 401）。
+ * 本檔以真 handler 回應驗證高風險端點（mock 只到 I/O
  * 邊界：prisma/佇列/ingest 結果，被斷言欄位由真程式組裝），錯誤案例
  * 一律同時斷言 status 與 code（Error.code 只是任意字串，只過 schema
  * 幾乎沒有意義）。其餘端點的狀態碼文件化由 openapi-routes.test.ts

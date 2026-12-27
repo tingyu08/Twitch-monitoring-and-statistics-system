@@ -330,7 +330,7 @@ describe("WebSocketGateway", () => {
     const handlers: Record<string, (...args: unknown[]) => void> = {};
     const socket = {
       id: "sock-1",
-      // Since e4efefb  the io.use auth middleware stores the verified viewerId in
+      // The io.use auth middleware stores the verified viewerId in
       // socket.data and handleConnection reads it (websocket.gateway.ts).
       data: { viewerId: "v1", tokenVersion: 1 },
       // room-flood limit reads socket.rooms (websocket.gateway.ts).

@@ -7,8 +7,8 @@
 //   與 user-default-pictures-uv/*（repo e2e/seed fixture）
 // - 遊戲 box art（box_art_url）：static-cdn.jtvnw.net/ttv-boxart/*
 //   （Twitch Get Games 文件範例）
-// - VOD 縮圖（videos thumbnail_url）：vod-secure.twitch.tv（commit
-//   28487de6 因 VOD 縮圖載入錯誤加入，處理中占位圖也在此 host）與
+// - VOD 縮圖（videos thumbnail_url）：vod-secure.twitch.tv（VOD 縮圖
+//   載入錯誤後加入，處理中占位圖也在此 host）與
 //   static-cdn.jtvnw.net/cf_vods/*
 // - 剪輯縮圖（clips thumbnail_url）：clips-media-assets2.twitch.tv
 //   （現行格式 /<id>/...-preview-*.jpg）；clips-media-assets.twitch.tv

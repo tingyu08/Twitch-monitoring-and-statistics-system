@@ -154,7 +154,7 @@ async function attemptFlushWithBisect(
  * bisect 的 failed 與一般整批失敗都走這裡，backstop 兩邊都套用。
  */
 /**
- *dedupKey = viewerId:channelId:timestamp:duration，是個人
+ * dedupKey = viewerId:channelId:timestamp:duration，是個人
  * 觀看明細，不能原文寫進 ERROR log。只留 sha256 前 12 碼，可用於比對同一筆
  * 是否重複出現，但無法還原觀眾/頻道。
  */
@@ -418,7 +418,7 @@ export function enqueueHeartbeat(
   }
 
   // 更新每日統計：date 取區段起點的 UTC 午夜（與訊息聚合、watch-time 一致；
-  // 跨午夜的區段不拆分）。watchSeconds 是 A 裁剪後的秒數；重疊裁剪在 flush
+  // 跨午夜的區段不拆分）。watchSeconds 是未來裁剪後的秒數；重疊裁剪在 flush
   // 的 transaction 內用 DB 區間聯集做。
   const date = new Date(segment.startMs);
   date.setUTCHours(0, 0, 0, 0);

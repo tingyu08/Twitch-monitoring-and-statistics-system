@@ -489,7 +489,7 @@ describe("refreshAndPersistToken (H2)", () => {
     }
   });
 
-  // 項2＋項1：參數舊世代、列上已換新 pair 且 access 新鮮時
+  // 參數舊世代、列上已換新 pair 且 access 新鮮時
   // 直接回列上 access，不再打 Twitch 輪替一次（遲到舊密文呼叫）；
   // 不寫 DB，log 不含 token 明文。
   it("returns the row's fresh access without refreshing when the caller generation is stale (ACG)", async () => {
@@ -622,7 +622,7 @@ describe("refreshAndPersistToken (H2)", () => {
     }
   );
 
-  // 項1：送出的 refresh 收 invalid、重讀發現列上世代已換新
+  // 送出的 refresh 收 invalid、重讀發現列上世代已換新
   // 且 access 新鮮（贏家已 persist，或 Twurple 路徑換的），回列上
   // access，不誤回 reauth。
   it("recovers from invalid when the row generation moved during refresh (ACG)", async () => {
@@ -751,7 +751,7 @@ describe("refreshAndPersistToken (H2)", () => {
     expect(prisma.twitchToken.findUnique).toHaveBeenCalledTimes(1);
   });
 
-  // 項1 人工情境：不同 key 兩 flight 預檢時 access 已過期、
+  // 人工情境：不同 key 兩 flight 預檢時 access 已過期、
   // 都送列上同一支，贏家先 persist、輸家收 invalid 後重讀
   // 換世代回列上 access，不誤回 reauth。
   it("lets the loser of two different-key flights recover after the winner persists (ACG)", async () => {

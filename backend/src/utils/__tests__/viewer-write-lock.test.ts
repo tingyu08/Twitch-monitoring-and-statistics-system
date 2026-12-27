@@ -1,5 +1,5 @@
 /**
- * Tests for the shared viewer write advisory lock ().
+ * Tests for the shared viewer write advisory lock.
  * All multi-viewer transactions must take locks in the same sorted order
  * or they can deadlock against each other.
  */

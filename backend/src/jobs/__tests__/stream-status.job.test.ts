@@ -757,7 +757,7 @@ describe("StreamStatusJob resilience", () => {
       expect(prisma.streamMetric.create).not.toHaveBeenCalled();
     });
   });
-  // ==========：拆分殘餘缺口（排程/重入/逾時/狀態轉換） ==========
+  // ========== 拆分殘餘缺口（排程/重入/逾時/狀態轉換） ==========
 
   describe("YD residual gaps", () => {
     const startedAt = new Date("2026-03-11T09:00:00.000Z");
@@ -1159,7 +1159,7 @@ describe("StreamStatusJob resilience", () => {
     });
   });
 
-  // ==========：指出疑似真 bug 逐項修復 ==========
+  // ========== 計數與卡住輪次修復 ==========
 
   describe("YL counting and stuck-run fixes", () => {
     const startedAt = new Date("2026-03-11T09:00:00.000Z");

@@ -1445,7 +1445,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       streamer: { displayName: "Owner", channels: [{ channelName: "owner_channel" }] },
     });
 
-    // Since  (b37b92e) the null-refreshToken check lives in initialize(), which picks the
+    // The null-refreshToken check lives in initialize(), which picks the
     // token and passes it to initializeInternal(tokenRecord); go through initialize() so the
     // mocked token is actually consumed instead of leaking into later tests.
     await service.initialize();
@@ -2055,7 +2055,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       addUserForToken: jest.fn().mockResolvedValue(undefined),
     };
 
-    // Since  (b37b92e) initializeInternal takes the picked token record as an argument
+    // initializeInternal takes the picked token record as an argument
     // instead of querying it; pass it directly (a findFirst once-value would leak).
     const tokenRecord = {
       id: "token-3",

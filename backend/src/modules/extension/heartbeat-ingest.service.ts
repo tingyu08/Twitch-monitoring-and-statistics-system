@@ -113,7 +113,7 @@ function resolveHeartbeatSegment(
         Math.abs(skewMs) <= HEARTBEAT_SKEW_MAX_MS
       ) {
         startMs = rawStartMs + skewMs;
-        // 只記 skew 量級，不帶 viewer/channel（CI 去識別原則）
+        // 只記 skew 量級，不帶 viewer/channel（log 去識別原則）
         logger.debug("EXTENSION", `Heartbeat 時鐘校正：skew=${Math.round(skewMs / 1000)}s`);
       }
     }

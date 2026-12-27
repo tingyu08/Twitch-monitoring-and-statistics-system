@@ -117,9 +117,8 @@ function buildDailySeries(
 ): ViewerDailyStat[] {
   // 填補從 queryStartDate 到 queryEndDate 之間所有日期
   const dailyStats: ViewerDailyStat[] = [];
-  // 1 順手修：queryStartDate 已是 UTC 午夜，迴圈卻用本地時間
-  // setHours/setDate；伺服器 TZ 不是 UTC 時起點會被拉到前一天、
-  // 整串錯位一天。
+  // queryStartDate 已是 UTC 午夜，迴圈必須用 setUTCHours/setUTCDate；
+  // 用本地時間的話，伺服器 TZ 不是 UTC 時起點會被拉到前一天、整串錯位一天。
   const cursor = new Date(queryStartDate);
   cursor.setUTCHours(0, 0, 0, 0);
   const end = new Date(queryEndDate);

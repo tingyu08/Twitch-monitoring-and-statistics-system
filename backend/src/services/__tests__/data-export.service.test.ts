@@ -164,7 +164,7 @@ describe("DataExportService", () => {
           ? (arg as (tx: typeof txMock) => Promise<unknown>)(txMock)
           : Promise.all(arg as Promise<unknown>[])
       );
-    // createExportJob always runs the stale-job reclaim (exportJob.updateMany, f37c0d4) and
+    // createExportJob always runs the stale-job reclaim (exportJob.updateMany) and
     // reads `.count`; default to "nothing reclaimed". Tests that care override with Once.
     (prisma.exportJob.updateMany as jest.Mock).mockImplementation(
       async (arg: { where?: { status?: string } }) => ({

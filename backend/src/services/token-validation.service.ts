@@ -31,7 +31,7 @@ interface ValidationResult {
   message: string;
   shouldRetry: boolean;
   /**
-   *暫時性失敗（網路錯誤、5xx、429、其他非 401 回應）。
+   * 暫時性失敗（網路錯誤、5xx、429、其他非 401 回應）。
    * transient 結果不計入失敗次數、不改 DB 狀態；呼叫端在回傳前把 status
    * 改成 DB 現狀，避免管理員看到一個只是網路斷線的 token 被顯示為 invalid。
    * 只有 401 才是真正的驗證失敗。

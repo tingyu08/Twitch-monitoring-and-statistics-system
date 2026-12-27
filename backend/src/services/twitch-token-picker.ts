@@ -10,7 +10,7 @@
  *
  * The full record is returned (including `expiresAt`, `updatedAt` and the
  * streamer's channels): the chat bot needs `expiresAt` for
- * `addUserForToken` (: obtainmentTimestamp pairs with remaining-seconds
+ * `addUserForToken` (obtainmentTimestamp pairs with remaining-seconds
  * expiresIn as Date.now(), not `updatedAt`) and the channels to auto-join
  * the owner's channel.
  */

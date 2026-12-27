@@ -85,6 +85,50 @@ test("殘句規則不誤報正當寫法", () => {
   assert.deepEqual(checkCommentSegment("// ON CONFLICT DO UPDATE，ORDER BY id"), []);
 });
 
+test("空括號、半形括號冒號、標題殘片被擋", () => {
+  assert.ok(checkCommentSegment("* Tests for pool config resolution ().").length > 0);
+  assert.ok(checkCommentSegment("* `addUserForToken` (: obtainmentTimestamp pairs").length > 0);
+  assert.ok(checkCommentSegment("* -：重算前先用 diff 比對").length > 0);
+  assert.ok(checkCommentSegment("// ──：拆出的純函式 ───").length > 0);
+  assert.ok(checkCommentSegment("// ==========：拆分殘餘缺口 ==========").length > 0);
+  assert.ok(checkCommentSegment("    // ──  ──").length > 0);
+  // 正當寫法放行：箭頭函式、identifier()、路徑參數、bullet 說明
+  assert.deepEqual(checkCommentSegment("// dynamic loading 明寫 () => null"), []);
+  assert.deepEqual(checkCommentSegment("// 呼叫 foo() 與 x?.() 都安全"), []);
+  assert.deepEqual(checkCommentSegment("// 路徑 /channels/:id 與 ::text 轉型"), []);
+  assert.deepEqual(checkCommentSegment("* - 已關閉的定義：該日結束後再經過緩衝"), []);
+  assert.deepEqual(checkCommentSegment("// ── 第二批 ──"), []);
+});
+
+test("孤立數字與 commit hash 殘留被擋", () => {
+  assert.ok(checkCommentSegment("// 持久 handler 與4 的重連狀態 log").length > 0);
+  assert.ok(checkCommentSegment("// 路徑不在 transaction 之前讀取：9 指出，tx 外先讀").length > 0);
+  assert.ok(checkCommentSegment("// 1 順手修：queryStartDate 已是 UTC 午夜").length > 0);
+  assert.ok(checkCommentSegment("// 6 invariant：viewer 列的 UPDATE 必須是第一條").length > 0);
+  assert.ok(checkCommentSegment("* Tests for the viewer Zod schemas (1).").length > 0);
+  assert.ok(checkCommentSegment("// Since  (b37b92e) the check lives in initialize()").length > 0);
+  assert.ok(checkCommentSegment("// initialize() registers via io.use (e4efefb).").length > 0);
+  // 正當數量敘述放行
+  assert.deepEqual(checkCommentSegment("// 86 操作全文件化，0 合法，5 attempt 全卡"), []);
+  assert.deepEqual(checkCommentSegment("// 第3 章、圖3 說明、優先級（10）加入"), []);
+  assert.deepEqual(checkCommentSegment("// exit(1) 與 slice(5)，migration 20261226020000"), []);
+  assert.deepEqual(checkCommentSegment("// 色碼 #1f2937 與 digest sha256:abcdef123456"), []);
+});
+
+test("註解標記黏字與雙空格殘片被擋", () => {
+  assert.ok(checkCommentSegment(" *前端經 rewrite 打後端").length > 0);
+  assert.ok(checkCommentSegment("//只有 schema 未就緒才回退").length > 0);
+  assert.ok(
+    checkCommentSegment(" *raw SQL 寫入依賴 session 時區", "backend/src/db/prisma.ts").length > 0
+  );
+  assert.ok(checkCommentSegment("// advisory lock +  refresh family 2 次").length > 0);
+  assert.ok(checkCommentSegment("  // ── DB connection guard  ──").length > 0);
+  // shell case 樣式與 glob 不是註解；對齊用雙空格不擋
+  assert.deepEqual(checkCommentSegment("*backup*.json", ".gitignore"), []);
+  assert.deepEqual(checkCommentSegment("*)", "deploy/vps/backup.sh"), []);
+  assert.deepEqual(checkCommentSegment("// getConsentSettings  GET /pref/status"), []);
+});
+
 test("明確票號型態掃全文含測試名稱", () => {
   const src = [
     'it("start() 時清暫存目錄", async () => {});',

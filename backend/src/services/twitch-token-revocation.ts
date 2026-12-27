@@ -2,7 +2,7 @@
  * Twitch Token 撤銷（共用模組）
  *
  * 盡力向 Twitch 撤銷 token（best-effort，失敗不擋呼叫端）。
- *登出也要撤銷 Twitch 端 token（不只刪 DB 列），否則
+ * 登出也要撤銷 Twitch 端 token（不只刪 DB 列），否則
  * Twitch 刷新 token（confidential client 不過期）殘留在備份等處仍可用。
  * 與帳號刪除共用：原本在 account-deletion.service.ts 的同名函式移過來。
  *

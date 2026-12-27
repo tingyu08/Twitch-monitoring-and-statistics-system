@@ -301,7 +301,7 @@ export class WebSocketGateway {
       pubClient = baseClient.duplicate({ lazyConnect: true });
       subClient = baseClient.duplicate({ lazyConnect: true });
 
-      // 持久 error handler（避免 unhandled error 崩潰進程）與4 的重連狀態 log。
+      // 持久 error handler（避免 unhandled error 崩潰進程）與重連狀態 log。
       // duplicate 繼承 base client 的 retryStrategy 會自己重連（subscriber 的
       // autoResubscribe 預設 true，重連後自動重新訂閱、廣播自行恢復）。
       // 斷線期間每次重試都會觸發 close/error，舊寫法每 2 秒 4 行 WARN

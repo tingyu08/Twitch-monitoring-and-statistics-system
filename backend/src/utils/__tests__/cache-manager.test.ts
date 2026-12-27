@@ -740,7 +740,7 @@ describe("CacheManager", () => {
     });
   });
 
-  // ==========：容量計入 key 與固定開銷、lookup 不建索引 ==========
+  // ========== 容量計入 key 與固定開銷、lookup 不建索引 ==========
 
   describe("entry overhead accounting (round 6 DS N2)", () => {
     it("counts key length and fixed per-entry overhead, not only value size", () => {
@@ -1725,7 +1725,7 @@ describe("CacheManager", () => {
       expect(redisMock.redisSetJson).not.toHaveBeenCalled();
     });
   });
-  // ==========：拆分殘餘缺口（降級/競態/世代/cleanup） ==========
+  // ========== 拆分殘餘缺口（降級/競態/世代/cleanup） ==========
 
   describe("YD residual gaps", () => {
     const redisMock = jest.requireMock("../redis-client");

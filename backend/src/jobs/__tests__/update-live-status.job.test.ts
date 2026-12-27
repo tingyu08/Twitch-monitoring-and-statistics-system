@@ -269,7 +269,7 @@ describe("updateLiveStatusFn", () => {
     expect(logger.warn).toHaveBeenCalledWith("Jobs", expect.stringContaining("circuit breaker"));
   });
 
-  // ── DB connection guard  ─────────────────────────────────────────────
+  // ── DB connection guard ─────────────────────────────────────────────
 
   describe("DB connection guard (M8)", () => {
     it("skips before the first DB query when not ready and warmup fails", async () => {
@@ -993,7 +993,7 @@ describe("updateLiveStatusFn vs EventSub races", () => {
   });
 });
 
-// ──：拆出的純函式 ────────────────────────────────────────────────
+// ── 拆出的純函式 ────────────────────────────────────────────────
 
 describe("mergeChannelUpdates", () => {
   const startedAt = new Date("2026-12-25T00:00:00Z");
@@ -1121,7 +1121,7 @@ describe("updateLiveStatusFn circuit-breaker recording", () => {
   });
 });
 
-// ──：殘餘測試缺口 ────────────────────────────────────────────────
+// ── 殘餘測試缺口 ────────────────────────────────────────────────
 
 describe("updateLiveStatusFn pagination/budget/dirty/outer-catch", () => {
   const xbStartedAt = new Date("2026-12-01T10:00:00.000Z");

@@ -16,7 +16,7 @@ import { Prisma } from "@prisma/client";
  *
  * - 回傳筆數（executeRaw）= 本批合併的小時區段數；不足 batchSize 代表已處理完
  * - 冪等：合併後每個區段只剩一筆，不會再被 HAVING count(*) > 1 挑中
- * -：merged 只依 DELETE ... RETURNING 實際刪掉的列計算。
+ * - merged 只依 DELETE ... RETURNING 實際刪掉的列計算。
  *   多實例並行同視窗時，落敗者刪到 0 列就不插入；舊寫法 merged 用自己
  *   snapshot 計算，落敗者仍寫入重複合併列且水印推進後永不修正。
  */

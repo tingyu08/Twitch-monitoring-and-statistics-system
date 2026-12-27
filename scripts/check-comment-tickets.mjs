@@ -21,7 +21,9 @@
  * 快取層級等正當用法列 allowlist。
  *
  * 殘片規則另擋刪代號留下的殘句：連續標點、標點貼右括號、
- * 段首標點/編號標籤、少主詞的「起…」、半截代號、空泛括號，
+ * 段首標點/編號標籤、少主詞的「起…」、半截代號、空泛括號、
+ * 空括號、半形「(:」、標題殘片（-：/──：/空標題）、孤立數字
+ * （與4 的、9 指出、段尾 (1)）、commit hash、註解標記黏字，
  * 以及代號被刪留下的多餘空格（中文間、全形標點後、括號內側）。
  */
 import { execFileSync } from "node:child_process";
@@ -137,6 +139,21 @@ const RAW_RESIDUE_PATTERNS = [
   /（ | ）/, // 全形括號內側空格
   /—— [\u4e00-\u9fffA-Za-z]/, // 破折號後空格
   /（\s*$/, // 行尾開括號（括號內容被折到下一行，代號刪除後常留此形）
+  // 以下新形狀跑原始 segment：剝除會把 (ORDER BY)/(37KB)/(de-DE)
+  // 變成 ( )，跑剝除後文字會誤報空括號。
+  /(?<![\w$>)\]?.])\(\s*\)(?!\s*=>)/, // 空括號（() => 與 identifier() 放行）
+  /[（(]\s*:(?=\s|$)/, // (: 式殘片（(:id)/(::text) 放行）
+  /(?:^|[\s*])[-─=]+：/, // -：/──：/==========：式標題殘片（- 說明：放行）
+  /──\s+──/, // ──  ── 空標題
+  /[與和及同見依由從或的]\d{1,2}\s/, // 與4 的式孤立數字（第3 章/圖3 說明放行）
+  /(?<![\d.])\d{1,2}\s+(?:指出|順手修|invariant)/, // 9 指出/1 順手修/6 invariant 無主詞歸因
+  /\s\(\d{1,2}\)[。.]?\s*$/, // 段尾 (1). 式孤立數字（優先級（10）加入/exit(1) 放行）
+  // commit hash 殘留（migration 時間戳純數字、色碼 # 開頭、digest/uuid
+  // 前後有 :@- 都放行）
+  /(?<![#:@\w-])(?=[0-9a-f]*[a-f])(?=[0-9a-f]*\d)[0-9a-f]{7,40}(?![\w-])/,
+  /^\s*(?:\*|\/\/)[\u4e00-\u9fff]/, // 註解標記黏中文（*說明、//說明）
+  /\+\s{2,}\S/, // lock +  refresh 式雙空格（代號被刪留下）
+  /\S\s{2,}──/, // guard  ── 式雙空格標題
 ];
 
 const EXCLUDED = /migration\.sql$|openapi-types\.ts$|package-lock\.json$/;
@@ -234,8 +251,8 @@ export function commentSegments(line, file) {
   return segments;
 }
 
-/** 檢查單一註解段，回傳違規理由陣列。 */
-export function checkCommentSegment(segment) {
+/** 檢查單一註解段，回傳違規理由陣列。file 供排除 shell 的 case 樣式。 */
+export function checkCommentSegment(segment, file = "") {
   const reasons = [];
   // 日期時間格式字串（HH:mm:ss）不是代號，先剝除。
   // KB 只在大小單位片語（gzip KB、數字+KB）放行，裸 KB 仍視為代號。
@@ -270,6 +287,11 @@ export function checkCommentSegment(segment) {
   }
   for (const pattern of RAW_RESIDUE_PATTERNS) {
     if (pattern.test(segment)) reasons.push(`殘片 ${pattern.source}`);
+  }
+  // 區塊註解標記黏英文（*raw SQL）；shell case 樣式 *foo) 與
+  // .gitignore glob *backup*.json 不是註解，只查有區塊註解的檔案類型
+  if (BLOCK_COMMENT_EXT.test(file) && /^\s*\*[A-Za-z]/.test(segment)) {
+    reasons.push("殘片 註解標記黏字");
   }
   // 註解開頭的 /代號 殘片（如 /SO：），排除 /api/ 路徑
   if (/^\s*(?:\/\/|#|\*|--)?\s*\/[A-Z]{1,3}[/：]/.test(segment)) {
@@ -327,7 +349,7 @@ export function findViolations(file, content) {
         if (trackBlock && opensUnclosedBlock(line)) inBlock = true;
       }
       for (const segment of segments) {
-        reasons.push(...checkCommentSegment(segment));
+        reasons.push(...checkCommentSegment(segment, file));
       }
     }
     if (reasons.length > 0) {

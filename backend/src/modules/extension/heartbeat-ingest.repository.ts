@@ -35,8 +35,6 @@ function toUtcTimestampString(date: Date): string {
   return date.toISOString().slice(0, 19).replace("T", " ");
 }
 
-/** 合併已按 start 排序的區間，回傳聯集（每段 [start, end)）。 */
-
 /**
  * 單次 transaction 核心：dedup、區間聯集裁剪、每日上限、寫入統計
  * 全部在同一個 transaction 內完成。回傳實際寫入的 heartbeats（裁剪後秒數 > 0 者）。
@@ -45,7 +43,7 @@ function toUtcTimestampString(date: Date): string {
  * 1. 依 viewerId 排序上 advisory lock，序列化同 viewer 的並行 flush（也讓每日
  *    上限的 SELECT 變準；LEAST 只是最後防線）。
  * 2. 查出本批 (viewer, channel) 在重疊範圍內的既有 dedup 區間。
- * 3. dedup INSERT（存 A 裁剪後的區間 `[start, start + watchSeconds)`；RETURNING
+ * 3. dedup INSERT（存未來裁剪後的區間 `[start, start + watchSeconds)`；RETURNING
  *    決定 accepted）。失敗即整個 transaction 失敗，rollback 使 dedup key 未被
  *    消耗，下次 flush 可重算，不遺失。
  * 4. 區間聯集裁剪：可計秒數 = 區段長度 − 與既有聯集（含本批已接受區段）的重疊。
@@ -60,7 +58,7 @@ export async function flushEntries(
   const initialPending = entries.map(([, pending]) => pending);
   if (initialPending.length === 0) return [];
 
-  // 本批 A 裁剪後的區間範圍：[heartbeatTimestamp, +watchSeconds]
+  // 本批未來裁剪後的區間範圍：[heartbeatTimestamp, +watchSeconds]
   // min/max 在資格過濾前計算（範圍較寬，查詢只是多撈一點，語意不變）。
   const segmentStarts = initialPending.map((p) => p.heartbeatTimestamp.getTime());
   const segmentEnds = initialPending.map(
@@ -97,7 +95,7 @@ export async function flushEntries(
   );
 }
 
-// 呼叫（鎖序 advisory → viewers FOR SHARE，與刪除 tx 互斥）。
+// flushEntries 階段 1：取 advisory lock + 資格過濾。必須是 tx 的第一個呼叫（鎖序 advisory → viewers FOR SHARE，與刪除 tx 互斥）。
 async function filterEligibleHeartbeats(
   tx: Prisma.TransactionClient,
   allPending: PendingHeartbeat[],
@@ -170,7 +168,7 @@ async function insertDedupRows(
   tx: Prisma.TransactionClient,
   allPending: PendingHeartbeat[]
 ): Promise<Set<string>> {
-  // 3. dedup INSERT（存 A 裁剪後的區間；注意 heartbeatTimestamp 用 ::timestamp
+  // 3. dedup INSERT（存未來裁剪後的區間；注意 heartbeatTimestamp 用 ::timestamp
   //    配 UTC 字串，與第 2 步的查詢一致；舊資料是用 ::timestamptz 寫入，伺服器
   //    TZ 為 UTC 時兩者相同）
   const dedupInsertRows = allPending.map(

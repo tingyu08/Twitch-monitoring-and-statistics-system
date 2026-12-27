@@ -51,7 +51,7 @@ const POSITIVE_SAMPLES: Array<{ source: string; url: string }> = [
     url: "https://static-cdn.jtvnw.net/cf_vods/abc/login_123_456//thumb/thumb0-320x180.jpg",
   },
   {
-    // videos thumbnail_url 處理中占位圖（commit 28487de6 加入此 host 的原因）
+    // videos thumbnail_url 處理中占位圖（加入此 host 的原因）
     source: "video thumbnail vod-secure placeholder",
     url: "https://vod-secure.twitch.tv/_404/404_processing_320x180.png",
   },

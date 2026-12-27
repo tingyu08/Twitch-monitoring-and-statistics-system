@@ -1,5 +1,5 @@
 /**
- * Tests for the viewer Zod schemas (1).
+ * Tests for the viewer Zod schemas.
  * The schemas must match the controllers and the frontend field names exactly;
  * Zod strips unlisted fields by default, so a mismatch silently empties req.body.
  */

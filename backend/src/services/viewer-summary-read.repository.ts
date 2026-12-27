@@ -136,7 +136,7 @@ export async function fetchSummaryRows(viewerId: string): Promise<ViewerChannelS
     `)
     );
   } catch (error) {
-    //只有 schema 未就緒（summary 表/欄位不存在）才回退重建；
+    // 只有 schema 未就緒（summary 表/欄位不存在）才回退重建；
     // 連線/逾時/未知錯誤若也當未就緒，會無聲跑更重的來源重建（同樣打 DB
     // 多半再失敗）且只記 debug 掩蓋故障。非未就緒直接往外丟，由
     // getFollowedChannels 外層記 error 並回傳錯誤。

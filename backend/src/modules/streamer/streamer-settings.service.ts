@@ -384,7 +384,7 @@ export class StreamerSettingsService {
 
   /**
    * 搜尋遊戲分類
-   *改用 app access token（`search/categories` 支援 app
+   * 改用 app access token（`search/categories` 支援 app
    * token）。之前用任意一位使用者的 OAuth token，會消耗別人的 token 與
    * rate limit 額度，那筆 token 過期時所有人搜尋都靜默回空陣列。
    */

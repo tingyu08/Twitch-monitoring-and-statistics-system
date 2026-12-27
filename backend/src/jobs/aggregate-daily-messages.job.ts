@@ -18,7 +18,7 @@
  * - 每天在自己的 transaction 內先 DELETE 該日舊列再 INSERT 重算結果：清掉
  *   cascade 刪除留下的殘列，也清掉 flush 寫入的當日列（原始表才是唯一依據）。
  *   水印在同一 transaction 內逐日推進，中途失敗不必重做已完成的日子。
- * -：重算前先用單一語句 diff 比對既有 agg 與
+ * - 重算前先用單一語句 diff 比對既有 agg 與
  *   原始表重算結果，完全一致就整日跳過、不寫入。原先每小時無條件
  *   DELETE+INSERT 最近兩個已關閉日，所有列的 updatedAt 每小時被刷新，
  *   每日 lifetime job 以 updatedAt >= now-26h 收集增量配對，等於每天把

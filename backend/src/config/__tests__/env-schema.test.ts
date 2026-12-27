@@ -136,13 +136,13 @@ describe("env-schema defaults (WA/WM/XX/YF)", () => {
     FOLLOW_SYNC_STATE_PATH: undefined,
     HEARTBEAT_BUFFER_STATE_PATH: undefined,
     INSTANCE_ID: undefined,
-    // ──  ──
+    // ── revenue client 快取與 chat bot ──
     REVENUE_TWURPLE_CLIENT_TTL_MS: 15 * 60 * 1000,
     REVENUE_TWURPLE_CLIENT_MAX_ENTRIES: 200,
     REVENUE_TWURPLE_CLIENT_CLEANUP_INTERVAL_MS: 5 * 60 * 1000,
     TWITCH_CHAT_BOT_STREAMER_ID: undefined,
     TWITCH_CHAT_BOT_DEV_ALLOW_ANY_TOKEN: false,
-    // ──  ──
+    // ── 告警、session、保留清理與 cron ──
     ALERT_ENABLED: true,
     ALERT_WEBHOOK_URL: undefined,
     ALERT_EVALUATION_INTERVAL_MS: 5 * 60 * 1000,

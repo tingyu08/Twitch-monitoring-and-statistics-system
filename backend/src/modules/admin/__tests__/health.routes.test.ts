@@ -513,7 +513,7 @@ describe("health.routes", () => {
           }
         ).stack.find((l) => l.route?.path === "/detailed");
         // stack 最後一個才是 handler（前面是 requireAuth/requireAdmin/noCache）
-        // 不用 .at(-1)（tsconfig.test 的 lib 不含 ES2022），
+        // 不用 .at(-1)（tsconfig.test 的 lib 不含 ES2022）。
         const stack = layer?.route?.stack;
         const handler = stack?.[stack.length - 1]?.handle as
           ((req: Request, res: Response) => Promise<void>) | undefined;

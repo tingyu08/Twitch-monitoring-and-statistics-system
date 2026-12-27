@@ -93,7 +93,7 @@ let warmupPromise: Promise<boolean> | null = null;
 /**
  * 檢查目前 DB session 的時區是否為 UTC。
  *
- *raw SQL 的 `::timestamptz` 與 `CURRENT_TIMESTAMP` 寫入
+ * raw SQL 的 `::timestamptz` 與 `CURRENT_TIMESTAMP` 寫入
  * `timestamp(3)` 欄位時依賴 session TimeZone；Prisma Client 寫的是 UTC 時刻值，
  * 兩邊漂移會變成同一天的兩個 row。角色預設值（見 migration）是真正的修復，
  * 這裡只是啟動時的哨兵：不是 UTC 時寫 error log，但不讓預熱失敗（連線本身

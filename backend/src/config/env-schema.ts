@@ -1,5 +1,5 @@
 /**
- *後端環境變數集中宣告與驗證。
+ * 後端環境變數集中宣告與驗證。
  * 第一批 45 個；第二批補 heartbeat/logger/cache/佇列/jitter 等；
  * 第三批收尾（summary 刷新佇列、viewer 訊息緩衝、stream-status
  * 殘餘數值與 4 個字串 identity/path）；遷移最後 5 個直讀

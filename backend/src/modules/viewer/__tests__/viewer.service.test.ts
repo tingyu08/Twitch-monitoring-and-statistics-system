@@ -2036,7 +2036,7 @@ describe("viewer.service", () => {
       );
     });
   });
-  // ==========：拆分殘餘缺口（summary persist 邊界） ==========
+  // ========== 拆分殘餘缺口（summary persist 邊界） ==========
 
   describe("YD summary persist gaps", () => {
     const sourceRow = {

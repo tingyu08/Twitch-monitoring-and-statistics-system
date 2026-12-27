@@ -1,5 +1,5 @@
 /**
- * Tests for pool config resolution ().
+ * Tests for pool config resolution.
  * Invalid env values must fall back to defaults: pg-pool treats
  * NaN/0 connectionTimeoutMillis as "no timeout" (infinite queueing)
  * and negative values as ~1ms (every request times out).

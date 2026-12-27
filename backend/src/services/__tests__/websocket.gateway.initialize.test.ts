@@ -32,7 +32,7 @@ import { attachRedisStateLogging, socketHandshakeIp, WebSocketGateway } from "..
 
 describe("WebSocketGateway initialize/setupRedisAdapter", () => {
   const createIo = () => ({
-    // initialize() registers the socket auth middleware via io.use (e4efefb).
+    // initialize() registers the socket auth middleware via io.use.
     use: jest.fn(),
     on: jest.fn(),
     to: jest.fn(),
