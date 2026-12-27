@@ -112,7 +112,7 @@ CI 部署閘門包含 frontend/e2e/e2e-fullstack 且無 bypass；真緊急、
 CI 紅燈一時修不好又必須上線後端時，用個人 SSH 手動餵 tar 給入口：
 本機 `sh deploy/vps/release_tar.sh > /tmp/release.tar`，再
 `ssh ubuntu@<VPS> 'sh ~/bin/twitch-deploy-entry' < /tmp/release.tar`
-（入口的 forced command 與部署鎖照常生效）。事後仍要修好 CI 紅燈，
+（指令已明確呼叫入口，部署鎖與入口檢查照常生效；forced command 只綁部署金鑰，個人 SSH 不受其限制）。事後仍要修好 CI 紅燈，
 否則下一次自動部署繼續被擋。
 
 部署不是 main 最新版的中間段 commit（例如 migration 分段套用
@@ -214,8 +214,10 @@ log 內真正原因。處理方式：
 
 ## 入口腳本版本比對（sha256）
 
-入口腳本需人工安裝、CI 無法驗證 VPS 上那份。每次部署 log 第一行會印
-`開始部署 <revision>（入口腳本 sha256:<前 12 碼>）`，CI 也會印 repo 版
+入口腳本需人工安裝、CI 無法驗證 VPS 上那份。每次部署 log 第一行先印
+`等待部署鎖`，取得鎖並解開 release、驗證 REVISION 後才印
+`開始部署 <revision>（入口腳本 sha256:<前 12 碼>）`（等鎖逾時或
+release 驗證失敗時不會有這行），CI 也會印 repo 版
 `deploy_entry.sh` 的 sha256 前 12 碼。兩者不一致就是 VPS 上還是舊版：
 依「人工步驟：安裝／更新入口腳本」重裝後再部署。`deploy_entry.sh`
 有任何變更都要重複人工更新，否則新行為（例如 migration 中止檢查）

@@ -12,12 +12,12 @@ This directory contains end-to-end tests for the Twitch Analytics Dashboard.
 | `dashboard-charts.spec.ts` | Summary, time-series, heatmap, tooltips, errors | 6 |
 | `viewer-stats.spec.ts` | Viewer stats and charts | 4 |
 | `viewer-footprint.spec.ts` | Viewer footprint dashboard | 5 |
-| `privacy.spec.ts` | Viewer privacy settings | 4 |
+| `privacy.spec.ts` | Viewer privacy settings, consent banner (zh/en) | 5 |
 | `display-preferences.spec.ts` | Display preferences | 7 |
-| `security-headers.spec.ts` | Security response headers | 3 |
+| `security-headers.spec.ts` | Security response headers, CSP nonce, browser interception probes | 5 |
 | `cross-browser.spec.ts` | Cross-browser rendering smoke checks | 15 |
 
-Total: **10 spec files, 65 tests** (counts are `test(` occurrences; update
+Total: **10 spec files, 68 tests** (counts are `test(` occurrences; update
 this table when adding specs).
 
 CI split:
@@ -28,8 +28,9 @@ CI split:
   with `expect` auto-waiting, not `networkidle`).
   New specs are picked up automatically; do not list files in ci.yml.
 - `e2e-nightly.yml`: the same specs on firefox and webkit (production
-  build), daily on schedule plus on push/PR touching `frontend/e2e/**`
-  or `playwright.config.ts`.
+  build), daily on schedule, on manual dispatch, plus on push/PR
+  touching `frontend/e2e/**`, `playwright.config.ts`, or
+  `e2e-nightly.yml` itself.
 - `e2e-fullstack` job (`.github/workflows/ci.yml`): real backend +
   PostgreSQL/Redis + seed data + production frontend, no mocks; see
   "Full-stack E2E" below.
@@ -56,7 +57,8 @@ npm run test:e2e:debug
 
 ### View HTML report
 
-The configured reporters (`list` locally, `list` + `github` in CI) do not
+The configured reporters (`list` locally; `list` + `github` + `json`
+in CI, the json feeding `scripts/report-flaky-e2e.mjs`) do not
 produce an HTML report. Generate one first, then view it:
 
 ```bash
@@ -108,8 +110,12 @@ interception:
 The `page.route()` calls in each spec are authoritative; update this list
 when adding mocks. Requests a spec does not mock go to the configured
 backend and may fail (CI points it at `localhost:4000` with nothing
-listening), so do not rely on them. `security-headers.spec.ts` mocks
-nothing and checks response headers directly.
+listening), so do not rely on them. `security-headers.spec.ts` mostly
+checks response headers directly with no mocks (including the CSP
+nonce in the HTML), but its two browser tests intercept
+`/api/auth/me` with a mocked 401 so the home page fully renders, and
+one of them also intercepts the `/en` navigation response to inject a
+parser-inserted inline-script probe.
 
 ### Test Coverage
 
@@ -176,22 +182,33 @@ The tests are configured to run in CI environments:
 
 `../e2e-fullstack/fullstack.spec.ts` runs against a real backend
 (production mode), real PostgreSQL/Redis, seed data, and a production
-frontend build, with no mocks: health check through the frontend
-origin, unauthenticated home with a real 401, public game-stats from
-seeded sessions, and a logged-in streamer dashboard showing real
-summary data (cookie self-signed with `APP_JWT_SECRET`).
+frontend build, with no mocks (10 tests): health check through the
+frontend origin, unauthenticated home with a real 401, public
+game-stats from seeded sessions, a logged-in streamer dashboard
+showing real summary data (cookie self-signed with `APP_JWT_SECRET`),
+OAuth login redirect/state and callback rejection (no real code
+exchange), viewer channels from seeded watch history, privacy writes
+persisting and reading back, viewer endpoints rejecting anonymous
+calls, a mismatched `tokenVersion`, and cross-origin writes, and the
+viewer settings pause toggle persisting across reload.
 
 CI runs it in the `e2e-fullstack` job on every push/PR. To run locally
 you need a throwaway PostgreSQL database whose name contains `test`
-(the config refuses anything else, so it cannot point at a real DB):
+(the Playwright config refuses anything else, so the test run cannot
+point at a real DB; the migrate step below has no such guard, which
+is why `DIRECT_DATABASE_URL` is pinned to the same throwaway DB —
+`prisma.config.ts` prefers it over `DATABASE_URL` and loads
+`backend/.env`):
 
 ```bash
 # 1. Database: create e2e_test, then from backend/
 export DATABASE_URL=postgresql://postgres:postgres@localhost:5432/e2e_test
+export DIRECT_DATABASE_URL="$DATABASE_URL"
 npx prisma generate
 npx prisma migrate deploy
 NODE_ENV=test npm run db:seed
 export E2E_STREAMER_ID=$(node scripts/e2e-streamer-id.mjs)
+export E2E_VIEWER_ID=$(node scripts/e2e-viewer-id.mjs)
 export APP_JWT_SECRET=$(openssl rand -hex 32)
 npm run build            # backend dist/
 

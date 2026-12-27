@@ -16,7 +16,7 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 | `audit`          | production 相依漏洞掃描（high 以上未豁免變紅；deploy 的 needs）       |
 | `backend`        | 空 PostgreSQL 驗證全部 migration 可套用、型別檢查（含測試）、lint（type-aware，floating/misused-promises 為 error；complexity/行數與 type-aware 豁免清單皆已清空，不得新增豁免）、Jest（含真 PostgreSQL/Redis service 整合測試）、覆蓋率（門檻寫在 ci.yml 的 Test 步驟，ratchet 只升不降）；CI 有任何 skipped/todo test 就變紅（防整合測試靜默 skip） |
 | `frontend`       | 型別檢查（含 e2e）、OpenAPI 型別 drift 檢查、lint（整個 frontend、warning 0、src/e2e type-aware、complexity/行數門檻同 backend 數值，eslint.config.mjs 凍結上限表已清空、不得新增列放寬）、Jest + 覆蓋率（門檻在 `frontend/jest.config.mjs`，ratchet 只升不降；同樣不准 skip）、next build、bundle 預算檢查；deploy 的 needs，紅燈擋後端部署 |
-| `e2e`            | Playwright 阻擋 spec（chromium、正式建置 E2E_PROD=1；跑 e2e/ 全部含 cross-browser。各 spec 只 mock 自己斷言的端點，CI 後端 origin 為 localhost:4000 無後端在聽，未 mock 的請求會失敗；security-headers 不 mock，直接驗回應標頭。firefox/webkit 由 e2e-nightly.yml 每日全跑。詳見 `frontend/e2e/README.md`） |
+| `e2e`            | Playwright 阻擋 spec（chromium、正式建置 E2E_PROD=1；跑 e2e/ 全部含 cross-browser。各 spec 只 mock 自己斷言的端點，CI 後端 origin 為 localhost:4000 無後端在聽，未 mock 的請求會失敗；security-headers 多數直接驗回應標頭不 mock，兩個瀏覽器測試攔截 `/api/auth/me` 回 401 mock（其一另攔截 `/en` 導覽注入 inline script 探針）。firefox/webkit 由 e2e-nightly.yml 每日全跑。詳見 `frontend/e2e/README.md`） |
 | `e2e-fullstack`  | 全端 Playwright（真 backend production 模式 + PostgreSQL/Redis service + seed + frontend 正式建置，完全不 mock；deploy 的 needs） |
 | `extension`      | 型別檢查、lint（含 complexity/行數門檻 error，同 backend 數值）、Vitest + 覆蓋率（門檻在 `extension/vitest.config.ts`，ratchet 只升不降）、build |
 | `deploy-scripts` | 部署守衛 shell 測試（latest-main、deploy_entry、部署決策、release tar、備份腳本） |

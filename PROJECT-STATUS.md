@@ -26,8 +26,8 @@
   但歷史尚未改寫、檔案仍公開，待全部批次整合並 push、依專用
   目錄分三段套用與部署確認後，凍結再執行改寫與 force-push
   （不再推分段分支）；DB 備份腳本已備但 VPS
-  是否啟用/演練待確認、LICENSE 已定案 MIT（push 後不可撤回，
-  見 pending-decisions #96）、容器非 root 已定案預設 node、
+  是否啟用/演練待確認、LICENSE 已定案 MIT 並已 push（已散布版本不可撤回、
+  非待使用者事項，見 pending-decisions #96）、容器非 root 已定案預設 node、
   VPS volume chown 親手清單待執行（見 pending-decisions #23）、
   隱私政策聯絡信箱已改為已公開作者信箱（push 部署後上線、
   待寄測試信確認收得到）、
@@ -438,11 +438,19 @@
 
 ---
 
-## 🛠️ 權限需求 (Pending Epics)
+## 🛠️ 權限需求 (OAuth Scopes)
 
-未來開發將需要以下 Twitch OAuth Scopes：
+已在使用（定義見 `frontend/src/lib/auth/twitch-scopes.ts`，依登入
+mode 請求）：
 
-- `channel:manage:broadcast` (Epic 4, 8) - 編輯頻道資訊
-- `channel:read:subscriptions` / `bits:read` (Epic 4) - 收益分析
-- `channel:manage:predictions` / `polls` (Epic 8) - 互動控制
+- `user:read:follows`（viewer 預設）- 追蹤同步
+- `channel:manage:broadcast`（mode=streamer，bot 亦含）- 編輯標題/分類/標籤
+- `channel:read:subscriptions` / `bits:read`（mode=streamer，bot 亦含）- 收益分析
+- `chat:read`（mode=bot）- 聊天 bot 連 IRC（只讀）
+
+未來 Epic 才需要、目前未請求：
+
+- `channel:manage:predictions` / `channel:manage:polls` (Epic 8) - 互動控制
 - `channel:moderate` (Epic 7) - 聊天室管理
+
+（Epic 7/8 完整 scope 清單見 `docs/epics/`。）
