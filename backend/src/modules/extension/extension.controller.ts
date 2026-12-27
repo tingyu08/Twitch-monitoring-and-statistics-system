@@ -57,7 +57,7 @@ export async function getExtensionTokenHandler(req: Request, res: Response): Pro
       return;
     }
 
-    // Generate dedicated extension JWT with tokenVersion (7 天效期，註解）
+    // Generate dedicated extension JWT with tokenVersion（7 天效期）
     const extensionToken = signExtensionToken(payload.viewerId, viewer.tokenVersion);
 
     // 不在正式 log 記 viewerId（使用者行為明細），降 debug 只記事件。

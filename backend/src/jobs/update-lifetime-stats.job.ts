@@ -313,7 +313,7 @@ export const updateLifetimeStatsJob = (): ScheduledTask => {
 // 豁免移除）。跨階段可變狀態封裝為 state（每輪新建、建在 try 外供 catch
 // 讀計數）；limit 在 try 內 importPLimit 後以參數傳入，不可移出 try
 // （載入失敗時 isRunning 須能重置、failed 須 +1）。集合欄位 readonly，
-// 防 同參照清空被換參照回退。各階段 log/await 順序逐字搬移。
+// 防同參照清空被換參照回退。各階段 log/await 順序逐字搬移。
 interface LifetimeRunState {
   readonly fullUpdate: boolean;
   readonly startTime: number;

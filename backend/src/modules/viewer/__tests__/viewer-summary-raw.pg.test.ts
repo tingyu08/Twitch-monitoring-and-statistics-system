@@ -1,6 +1,5 @@
 /**
- * viewer 摘要 raw SQL 剩餘分支的真 PostgreSQL 整合測試（
- * 拆分後位置）。
+ * viewer 摘要 raw SQL 剩餘分支的真 PostgreSQL 整合測試。
  *
  * viewer-summary-privacy.pg.test.ts 已覆蓋重建 insert/update/delete 分流
  * 與來源聯集基本路徑；本檔補：persistSummaryRows 空 rows 的快照時間守衛、

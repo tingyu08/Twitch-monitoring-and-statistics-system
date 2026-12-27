@@ -147,8 +147,8 @@ async function attemptFlushWithBisect(
  * 直接丟棄——server 本來就拒收這麼舊的 session。receivedAt 是 server
  * 收到請求的時間（不是區段時間），所以語意是「在 buffer 裡待超過 24h」；
  * 不要改用 heartbeatTimestamp / lastWatchedAt（23h59m 才收到的區段第一次
- * 失敗就會被丟掉）。起 lastWatchedAt 改為實際觀看結束時間，
- * backstop 改看 receivedAt。
+ * 失敗就會被丟掉）。lastWatchedAt 是實際觀看結束時間，
+ * 所以 backstop 看 receivedAt。
  * DB 斷線超過 24h 時可能一次丟掉幾千筆，log 只記筆數與少量樣本 dedupKey 的
  * 截短 hash。
  * bisect 的 failed 與一般整批失敗都走這裡，backstop 兩邊都套用。
@@ -162,7 +162,7 @@ function hashDedupKeyForLog(dedupKey: string): string {
   return createHash("sha256").update(dedupKey).digest("hex").slice(0, 12);
 }
 
-/**：errorCode 分佈，例如 "P2003×3, unknown×1"。 */
+/** errorCode 分佈，例如 "P2003×3, unknown×1"。 */
 function summarizeErrorCodes(codes: Array<string | undefined>): string {
   const counts = new Map<string, number>();
   for (const code of codes) {

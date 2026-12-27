@@ -11,7 +11,7 @@ import { TimeoutError, withTimeout, API_TIMEOUT_MS } from "../utils/timeout.util
 
 const JOB_STATUS_NAME = "auto-join-live-channels";
 
-// 卡住看門狗。5 分鐘 cron 的 2.5 個週期（比例）；
+// 卡住看門狗。5 分鐘 cron 的 2.5 個週期；
 // 合法慢輪主因是 IRC 不回應時逐台串行等 join 逾時 15 秒，
 // 約 50 台才到 12.5 分。CHECK_LIVE_CRON 調慢時須一併放大。
 const JOB_STUCK_MS = 12.5 * 60 * 1000;

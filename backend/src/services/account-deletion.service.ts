@@ -427,7 +427,7 @@ export class AccountDeletionService {
   // claim 刪除請求（pending→executing，逾時 executing 可重新 claim）。
   private async claimDeletionRequest(viewerId: string): Promise<boolean> {
     // 先 claim 請求（pending→executing）再 tx 外分批預刪
-    // 訊息，。原寫法在 15 秒 tx 內一次刪光全部訊息，重度使用者
+    // 訊息。原寫法在 15 秒 tx 內一次刪光全部訊息，重度使用者
     // 逾時整筆回滾、每天重試永遠刪不掉，且鎖 viewer 列卡住全站 flush。
     // claim 後撤銷路徑（只撤 pending）無法再搶；失敗時在 catch 還原 pending。
     const staleExecutingBefore = new Date(Date.now() - 30 * 60 * 1000);
@@ -492,7 +492,7 @@ export class AccountDeletionService {
   }
 
   // 主 tx 編排。子方法一律 await、不可吞錯，任一失敗整筆 rollback。
-  // viewer UPDATE 直接放在這裡的第一行， invariant 一眼可見。
+  // viewer UPDATE 是 tx 第一條，invariant 一眼可見。
   private async anonymizeInTransaction(
     tx: Prisma.TransactionClient,
     ctx: AnonymizationContext
@@ -728,7 +728,7 @@ export class AccountDeletionService {
     );
 
     // 3f. 刪除匯出工作 rows，並用 RETURNING 一次拿回要 unlink 的檔案路徑
-    //（檔案在 commit 後才 unlink）。9：tx 內 DELETE …
+    //（檔案在 commit 後才 unlink）。tx 內 DELETE …
     // RETURNING 在 PostgreSQL READ COMMITTED 下是精確的，兩種順序都涵蓋——
     // 匯出的完成更新先 commit：DELETE 會等它的 row lock，重新評估後刪掉
     // 最新版本，RETURNING 拿到新的 downloadPath；更新在 DELETE 之後才

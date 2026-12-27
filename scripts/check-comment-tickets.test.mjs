@@ -42,6 +42,49 @@ test("殘片被擋", () => {
   assert.deepEqual(checkCommentSegment("// 本機 L1 快取、Redis L2"), []);
 });
 
+test("刪代號留下的殘句被擋", () => {
+  // 連續標點、標點貼右括號、段首標點
+  assert.ok(checkCommentSegment("// 解析查詢參數：，自訂範圍").length > 0);
+  assert.ok(checkCommentSegment("// 預刪訊息，。原寫法一次刪光").length > 0);
+  assert.ok(checkCommentSegment("/** 成功時必回，/） */").length > 0);
+  assert.ok(checkCommentSegment("/**：errorCode 分佈 */").length > 0);
+  assert.ok(checkCommentSegment("* 。mock 驗不到上限").length > 0);
+  assert.ok(checkCommentSegment("//），不再被錯誤卡蓋掉").length > 0);
+  // 少主詞的「起…」與半截代號
+  assert.ok(checkCommentSegment("// 寫 null sentinel（起 10 分鐘）").length > 0);
+  assert.ok(checkCommentSegment("// 形狀）。起 export 供共用").length > 0);
+  assert.ok(checkCommentSegment("// 整批一句 UPDATE").length === 0);
+  assert.ok(checkCommentSegment("// 起整批一句 UPDATE").length > 0);
+  assert.ok(checkCommentSegment("// 移出記憶體—— 起待辦在 DB 表裡").length > 0);
+  assert.ok(checkCommentSegment("// 真路徑自起已被守衛擋下").length > 0);
+  assert.ok(checkCommentSegment("// 旗標 r5- 起已無人讀").length > 0);
+  // 編號標籤與空泛括號
+  assert.ok(checkCommentSegment("// 驗證輸入。1：欄位清單").length > 0);
+  assert.ok(checkCommentSegment("// 2 +：來源白名單").length > 0);
+  assert.ok(checkCommentSegment("// 視同未設（慣例）；必須先濾掉").length > 0);
+  // 多餘空格與行尾開括號
+  assert.ok(checkCommentSegment("// viewerCount=null 時 會改查").length > 0);
+  assert.ok(checkCommentSegment("// 第一行， invariant 一眼可見").length > 0);
+  assert.ok(checkCommentSegment("// 護欄。 DELETE 位置").length > 0);
+  assert.ok(checkCommentSegment("// digest（ playwright image").length > 0);
+  assert.ok(checkCommentSegment("// 鎖當日訊息的 viewers（").length > 0);
+});
+
+test("殘句規則不誤報正當寫法", () => {
+  // 括號內完整句、路徑結尾斜線、起點/起始/自…起/日期起
+  assert.deepEqual(checkCommentSegment("// 否則無法驗簽。）"), []);
+  assert.deepEqual(checkCommentSegment("// 已 build（dist/）、已 migrate"), []);
+  assert.deepEqual(checkCommentSegment("// 起點 clamp 到開台、起始日相同"), []);
+  assert.deepEqual(checkCommentSegment("// 自 createdAt 起超過上限，12/09 起"), []);
+  assert.deepEqual(checkCommentSegment("// Node 19 起 close() 行為不同"), []);
+  // token 名稱 r1、shell 的 *)、註解掉的 );、剝除片語不造空格
+  assert.deepEqual(checkCommentSegment("// 世代守衛讀列預設仍是 token-1 的 r1"), []);
+  assert.deepEqual(checkCommentSegment("*)"), []);
+  assert.deepEqual(checkCommentSegment("// );"), []);
+  assert.deepEqual(checkCommentSegment("* CSS 檔聯集（gzip KB），約 37KB"), []);
+  assert.deepEqual(checkCommentSegment("// ON CONFLICT DO UPDATE，ORDER BY id"), []);
+});
+
 test("明確票號型態掃全文含測試名稱", () => {
   const src = [
     'it("start() 時清暫存目錄", async () => {});',

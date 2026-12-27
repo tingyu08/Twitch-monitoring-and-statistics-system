@@ -46,7 +46,7 @@ export async function getGameStatsHandler(req: AuthRequest, res: Response): Prom
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // /requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 與 requireStreamer 相同回應
       return;
     }
     const range = getStringWithDefault(req.query.range, "30d");
@@ -102,7 +102,7 @@ export async function getVideosHandler(req: AuthRequest, res: Response): Promise
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // /requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 與 requireStreamer 相同回應
       return;
     }
     const { page, limit } = parsePagination(req.query.page, req.query.limit);
@@ -123,7 +123,7 @@ export async function getClipsHandler(req: AuthRequest, res: Response): Promise<
   try {
     const streamerId = req.user?.streamerId;
     if (!streamerId) {
-      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // /requireStreamer
+      sendError(res, 403, "FORBIDDEN", "Not a streamer"); // 與 requireStreamer 相同回應
       return;
     }
     const { page, limit } = parsePagination(req.query.page, req.query.limit);

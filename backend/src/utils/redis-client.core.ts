@@ -24,7 +24,7 @@ let redisHalfOpenProbeInFlight = false;
 // 同一 probe 期間 invalidation-skipped 只 bump 一次
 let bumpedForCurrentProbe = false;
 // 快取世代。斷線或熔斷開啟期間的失效操作會被丟棄，
-// Redis 恢復後舊值又被讀回。世代進 key 前綴： bump 後舊世代的值與
+// Redis 恢復後舊值又被讀回。世代進 key 前綴：bump 後舊世代的值與
 // tag 索引永遠讀不到（留待 TTL 過期），失效不遺失。
 let cacheGeneration = 0;
 let pendingGenerationAdopt = false;

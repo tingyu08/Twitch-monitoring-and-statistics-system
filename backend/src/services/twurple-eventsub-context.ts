@@ -233,7 +233,7 @@ export class EventSubContext {
     middleware?._dropTwitchSubscription?.(remoteId);
   }
 
-  // 遠端呼叫 30 秒逾時（列表查詢）。逾時不代表操作
+  // 遠端呼叫 30 秒逾時（同列表查詢）。逾時不代表操作
   // 失敗（刪除可能仍在背景完成），呼叫端既有失敗語意照走，下輪
   // 遠端列已消失或 404 自然收斂。本輪逾時達 3 次熔斷，後續呼叫
   // 直接拋錯不打 API，避免大量壞列逐筆各等 30 秒拖住 reconcile

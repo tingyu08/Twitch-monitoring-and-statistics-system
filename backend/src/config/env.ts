@@ -217,7 +217,7 @@ if (isProduction && eventsubSecret) {
 
 // exchange 共用密鑰未設時 exchange 限流
 // 退回共用 egress IP 計數，匿名灌流量可耗盡正常登入額度；不擋啟動
-// （維持退回行為，Vercel 與 VPS 需同步設定才能啟用），只在
+// （退回行為維持不變，Vercel 與 VPS 需同步設定才能啟用），只在
 // production warn 提醒。有設時比照 EVENTSUB_SECRET：至少 32 字元且非
 // 範本佔位值，否則任何人都能照範本簽出合法 HMAC 偽造客戶端 IP 桶。
 const EXCHANGE_SECRET_MIN_LENGTH = 32;

@@ -24,13 +24,13 @@ export type ConsentSettingsResponse = Schemas["ConsentSettingsResponse"];
 /** GET /api/viewer/privacy/deletion-status（無待刪除請求時只有 hasPendingDeletion） */
 export type DeletionStatusResponse = Schemas["DeletionStatusResponse"];
 
-/** POST /api/viewer/privacy/export（成功時 jobId/status/expiresAt 必回，/） */
+/** POST /api/viewer/privacy/export（成功時 jobId/status/expiresAt 必回） */
 export type ExportJobCreateResponse = Schemas["ExportJobCreateResponse"];
 
 /** GET /api/viewer/privacy/export/:jobId */
 export type ExportJobStatusResponse = Schemas["ExportJobStatusResponse"];
 
-/** POST /api/viewer/privacy/delete-account（成功時 scheduledAt 必回，/） */
+/** POST /api/viewer/privacy/delete-account（成功時 scheduledAt 必回） */
 export type DeleteAccountResponse = Schemas["DeleteAccountResponse"];
 
 /** GET /api/viewer/privacy/settings（viewerApi.getPrivacySettings） */

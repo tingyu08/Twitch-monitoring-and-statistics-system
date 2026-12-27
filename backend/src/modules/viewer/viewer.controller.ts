@@ -42,7 +42,7 @@ type ChannelDetailRangeParams =
   | { error: null; days: number; customStart: Date | undefined; customEnd: Date | undefined };
 
 function parseChannelDetailRangeParams(req: AuthRequest): ChannelDetailRangeParams {
-  // 解析查詢參數：，自訂範圍必須傳 startDate/endDate，
+  // 解析查詢參數：自訂範圍必須傳 startDate/endDate，
   // 只傳 days 會把過去範圍顯示成最近 N 天。
   const daysRaw = getStringWithDefault(req.query.days, "30");
   const days = /^\d+$/.test(daysRaw) ? parseInt(daysRaw, 10) : NaN;

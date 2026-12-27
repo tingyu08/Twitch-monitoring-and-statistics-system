@@ -77,8 +77,8 @@ export type TopSupporter = Schemas["TopSupporter"];
  * 即可、{subscriptions:{},bits:{}} 明文放行，render 必 throw）；
  * current/tier1-3/eventCount 是 React child，物件 throw、缺席
  * 空白，存在才驗且拒 null（後端全欄 || 0/Number() 不回 null，
- * 空白會被誤認有資料， userName:null 先例）。擋下走
- * RevenueErrorState／ 續顯舊資料的 query 錯誤路徑。
+ * 比照 userName:null 先例，空白會被誤認有資料）。擋下走
+ * RevenueErrorState／續顯舊資料的 query 錯誤路徑。
  *
  * 陣列端點逐筆分級（真 recharts 探針）：UI 裸用、缺失會 throw
  * 或顯示 NaN 的欄位必填（bits/subs 的 date 與加總/成長率數值、

@@ -250,8 +250,8 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
     return 0;
   }
 
-  // INSERT 前先 FOR SHARE 鎖當日訊息的 viewers（
-  // invariant），只納入未匿名化者；否則刪帳 tx 在聚合 commit 前完成時，
+  // INSERT 前先 FOR SHARE 鎖當日訊息的 viewers（invariant），
+  // 只納入未匿名化者；否則刪帳 tx 在聚合 commit 前完成時，
   // 聚合列會替匿名化 viewer 重建且舊天數不再重算、永久殘留。
   // 鎖序須與清除/刪帳一致（先鎖 viewer、再動 agg），
   // 否則 DELETE 先鎖 agg 列、再等 viewer FOR SHARE，與先鎖 viewer

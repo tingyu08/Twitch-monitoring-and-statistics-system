@@ -68,7 +68,7 @@ async function handlePendingTransition(
   activeSession: ActiveStreamSession | undefined,
   result: StreamStatusResult
 ): Promise<boolean> {
-  // viewerCount=null 時 會改查 Helix；Helix 未收錄新場時 DB 仍 isLive
+  // viewerCount=null 時會改查 Helix；Helix 未收錄新場時 DB 仍 isLive
   // 且 startedAt 在寬限內，不可誤判下播/stopListening。舊場以新 startedAt 結束。
   const pendingStartedAt = channel.currentStreamStartedAt;
   if (

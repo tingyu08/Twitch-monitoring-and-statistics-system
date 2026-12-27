@@ -21,7 +21,7 @@ export function SubscriptionTrendChart({
   currentDataDays = 0,
 }: SubscriptionTrendChartProps) {
   const t = useTranslations("streamer.charts.subs");
-  // 圖例鍵盤入口 group 以區塊標題命名（圓餅），說明指向 tip。
+  // 圖例鍵盤入口 group 以區塊標題命名（同圓餅圖），說明指向 tip。
   const tStreamer = useTranslations("streamer");
   const tipId = useId();
   const [visibleLines, setVisibleLines] = useState<Record<string, boolean>>({

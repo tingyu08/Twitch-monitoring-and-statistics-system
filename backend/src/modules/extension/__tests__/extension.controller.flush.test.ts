@@ -332,7 +332,7 @@ describe("extension.controller flush – low cache limits", () => {
   });
 
   // 並行防護靠 heartbeatFlushPromise（舊 isHeartbeatFlushing
-  // 旗標 r5- 起已無人讀、移除）。flush 進行中再呼叫必須回傳同一個
+  // 旗標已無人讀、移除）。flush 進行中再呼叫必須回傳同一個
   // promise 且不重跑 transaction；buffer 需有新心跳，否則空 buffer 早退
   // 會讓刪掉 guard 也測不出來。
   it("concurrent flush returns the in-flight promise without re-running transaction (WT)", async () => {

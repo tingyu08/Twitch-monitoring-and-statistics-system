@@ -68,8 +68,8 @@ export function ChannelErrorBanner({ error, announceKey }: { error: string; anno
   );
 }
 
-// 常駐 role=status 容器，文字後填才播報可靠（
-// RevenueRefreshNotice；不做 sr-only 鏡像，文字只有一份，
+// 常駐 role=status 容器，文字後填才播報可靠
+// （比照 RevenueRefreshNotice；不做 sr-only 鏡像，文字只有一份，
 // SettingsMessageBanner）。noticeMessage 為有資料背景
 // 失敗的可見 banner（failureReason 保留，socket 清 error 不
 // 卸載、不每輪重播；announceKey 供手動重試再失敗重掛重播）。

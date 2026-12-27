@@ -3,7 +3,7 @@
  * prisma/migrations 目錄與 _prisma_migrations 已套用紀錄，
  * 有未套用 migration 時 health 回 503，部署走既有回滾流程，
  * 不再出現「新碼已部署、schema 未套用、CI 綠燈」的假成功。
- * （prisma CLI 在 dependencies、正式映像內有，起 CI 還離線驗證；
+ * （prisma CLI 在 dependencies、正式映像內有，CI 還離線驗證；
  * 健康檢查不 spawn CLI，改直接比對目錄與 _prisma_migrations 紀錄。）
  */
 import fs from "fs";

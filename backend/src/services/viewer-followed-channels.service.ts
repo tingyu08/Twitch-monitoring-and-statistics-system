@@ -28,7 +28,7 @@ import {
 export const MAX_FOLLOWED_CHANNELS_RETURNED = 3000;
 
 /**
- * 獲取觀看者追蹤的所有頻道 (合併自 Twitch Follows 和 觀看歷史)
+ * 獲取觀看者追蹤的所有頻道 （合併自 Twitch Follows 和觀看歷史）
  *
  * 每人快取只存靜態/統計欄位（直播欄位為填入當下值，僅作
  * 快照查詢失敗時兜底）；回傳前疊加全站直播快照再排序，開關台

@@ -159,7 +159,7 @@ interface RowTokenSnapshot {
 /**
  * 列上 pair 已是別的世代且 access 新鮮時回列上 access，
  * 否則 null（照刷/原樣拋錯）。世代認明文（reencrypt 只換密文
- * 不算換世代）；解密失敗回 null 不拋錯，維持行為。
+ * 不算換世代）；解密失敗回 null 不拋錯。
  */
 function freshRowAccess(
   row: RowTokenSnapshot,

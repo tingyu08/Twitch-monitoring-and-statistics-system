@@ -15,8 +15,8 @@ const EXPORT_POLL_MAX_ATTEMPTS = 30;
 const EXPORT_POLL_MAX_CONSECUTIVE_FAILURES = 5;
 const EXPORT_POLL_MAX_DELAY_MS = 60_000;
 // viewer zip 下載逾時分級。zip 已由後端產生好、
-// 下載是純傳輸，內容含聚合統計與逐則互動事件/觀看段落（
-// 補齊後量級更大，無大小上限、
+// 下載是純傳輸，內容含聚合統計與逐則互動事件/觀看段落
+// （補齊後量級更大，無大小上限、
 // 逐年累積；極端量級壓縮後數 MB），慢速網路下 fetchWithRefresh
 // 預設 60 秒可能永遠下不完且無出路，個資匯出代價高，故下載路徑
 // 自帶 180 秒 client 兜底上限（代理可能更早切斷，走既有失敗文案）；
@@ -132,7 +132,7 @@ export function useExportJob(setMessage: SetSettingsMessage) {
 
   // 元件卸載時中止匯出輪詢迴圈（effect 主體重設，相容 StrictMode 重掛）。
   const unmountedRef = useRef(false);
-  // 清訊息改身分比對（settingsMessage.ts）， timer 保存/
+  // 清訊息改身分比對（settingsMessage.ts），timer 保存/
   // 取消點全拆——舊 timer 到期只清自己那則，不再需要取消。
   // 下載防重入：ref 同步擋同 tick 連點/舊 closure，state 停用按鈕。
   const downloadingRef = useRef(false);

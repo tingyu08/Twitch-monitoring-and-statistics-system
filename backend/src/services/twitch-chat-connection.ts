@@ -545,7 +545,7 @@ export class ChatConnectionManager {
       // await 期間若已換 token，不可斷新 client / 標新 token
       if (tokenId !== this.state.currentTokenId) return;
       if (tokenId) {
-        // 先嘗試 refresh，只有 refresh token 確定失效才標 INVALID（原則）
+        // 先嘗試 refresh，只有 refresh token 確定失效才標 INVALID
         let attemptedRefreshCipher: string | null = null;
         try {
           // 唯讀查詢包 30 秒逾時——卡住時 handlingAuthFailure

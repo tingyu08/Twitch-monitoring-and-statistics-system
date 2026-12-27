@@ -25,7 +25,7 @@ import type { FollowedChannel } from "@/lib/api/viewer";
 // failureReason 為 null 即 fetch 成功、清除，下一輪新失敗再
 // 播；原因改變（500→429）文字變更播一次。scope 變更先清舊
 // notice，登入恢復 invalidate 進行中不播舊錯誤，fetch 結束
-// 才依新結果設定。 revenue 續顯＋role=status，但
+// 才依新結果設定。比照 revenue 續顯＋role=status，但
 // viewer 有自動輪詢，不照抄 revenue 重抓期間清空文字。
 // 首載等待：離線首載 fetchStatus paused、isLoading
 // false、無 error 無資料，原落入「未追蹤」空狀態誤導。

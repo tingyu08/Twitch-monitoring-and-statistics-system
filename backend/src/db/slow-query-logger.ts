@@ -36,7 +36,7 @@ export interface SlowQueryInfo {
 }
 
 const SLOW_QUERY_LOG_THROTTLE_MS = readEnv("SLOW_QUERY_LOG_THROTTLE_MS");
-// 衍生預設：未設時由 throttle 推導（前行為不變）。
+// 衍生預設：未設時由 throttle 推導，維持既有預設行為。
 const SLOW_QUERY_LOG_STATE_TTL_MS =
   readEnv("SLOW_QUERY_LOG_STATE_TTL_MS") ??
   Math.max(10 * 60 * 1000, SLOW_QUERY_LOG_THROTTLE_MS * 10);

@@ -217,7 +217,7 @@ describe("updateLiveStatusFn stuck-run protection (YR)", () => {
 
     jest.useFakeTimers();
     // 101 個 live 頻道 -> API 批次 100+1；viewerCount 全變動走寫入，
-    // 起整批一句 UPDATE：第一批成功、第二批的寫入卡住，
+    // 整批一句 UPDATE：第一批成功、第二批的寫入卡住，
     // 確保看門狗觸發時已有成功寫入（殺 succeeded 用 processed 推算的變異）
     const rows = Array.from({ length: 101 }, (_, i) => channelRow(i + 1));
     (prisma.channel.groupBy as jest.Mock).mockResolvedValue([

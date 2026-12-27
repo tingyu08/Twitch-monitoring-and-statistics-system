@@ -101,7 +101,7 @@ export class ViewerPrivacyController {
       }
       const rawSettings = body as Record<string, unknown>;
 
-      // 驗證輸入。1：欄位清單以 PRIVACY_COLLECT_FIELDS 為唯一
+      // 驗證輸入。欄位清單以 PRIVACY_COLLECT_FIELDS 為唯一
       // 來源，和 Zod schema 共用同一份；schema 已擋掉拼錯的欄位，這裡是第二
       // 道防線（viewer-privacy-full.test.ts 的 /無效的欄位/ 測試依賴它）。
       const validFields: readonly string[] = PRIVACY_COLLECT_FIELDS;

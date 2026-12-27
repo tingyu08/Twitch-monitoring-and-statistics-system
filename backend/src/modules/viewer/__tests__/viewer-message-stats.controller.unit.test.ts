@@ -166,7 +166,7 @@ describe("ViewerMessageStatsController unit", () => {
   });
 
   // start>end / 超過 365 天回 400，且不查頻道、不呼叫 service。
-  // 後只剩 effective 一段檢查（雙邊時 effective 即 parsed），
+  // 現在只剩 effective 一段檢查（雙邊時 effective 即 parsed），
   // 雙邊與單邊案例共同鎖定該段的兩個條件。
   it.each([
     [{ startDate: "2026-02-01", endDate: "2026-01-01" }, "startDate must be before endDate"],

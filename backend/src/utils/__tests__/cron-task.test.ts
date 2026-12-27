@@ -7,7 +7,7 @@ jest.mock("../logger", () => ({
 import { logger } from "../logger";
 import { awaitCronJitter, stopCronTask } from "../cron-task";
 
-// 鎖定 stopCronTask 承諾（抽出、起 sync-user-follows 亦用）：
+// 鎖定 stopCronTask 承諾（sync-user-follows 也用它）：
 // stop/destroy 同步依序呼叫、Promise reject 只記 warn 不外漏、
 // 同步 throw 照舊往外拋且不呼叫 destroy。
 describe("stopCronTask", () => {

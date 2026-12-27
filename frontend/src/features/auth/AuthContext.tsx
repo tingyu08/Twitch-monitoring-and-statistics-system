@@ -160,7 +160,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isFetchingRef.current = true;
       // loading 只代表初載（初始 true、首次 settle 後恆 false）。
       // 背景重試再翻 true 會讓首頁/viewer/settings/footprint 整頁
-      // 載入中卸載內容（只修了 channel 頁）；重試期間各頁靠
+      // 載入中卸載內容（僅 channel 頁已修）；重試期間各頁靠
       // authUnknown 續顯。error 同理只在成功時清，重試開始不動 state。
 
       const userData = await getMeWithRetry();

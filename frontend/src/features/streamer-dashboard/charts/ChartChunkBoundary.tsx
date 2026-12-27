@@ -39,7 +39,7 @@ export function ChartChunkErrorCard({
 /**
  * 在 dynamic 定義處包裝：withChartBoundary(dynamic(...), section, className)。
  * 兩個高度（loading fallback 與錯誤卡）寫在同一處不易走鐘，JSX 不用動；
- * import() 仍寫在 dynamic() 內， eslint loading 守門照樣有效。
+ * import() 仍寫在 dynamic() 內，eslint loading 守門照樣有效。
  * 每個 dynamic 各包各的 boundary，錯誤狀態不跨圖/跨分頁殘留。
  *
  * resetProps：明列哪些 prop 變化時值得從 render 錯誤自動恢復

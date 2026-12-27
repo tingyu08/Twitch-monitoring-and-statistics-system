@@ -6,7 +6,7 @@
  * 寧寬勿嚴的原語：只驗 UI 依賴的錨點欄位與「存在才驗型別」的
  * optional 欄位，允許額外欄位與子集回應（e2e mock、後端變體）；
  * 形狀全錯（HTML、{}、陣列/物件互換）仍擋得住。frontend 無 zod，
- * 不為此加相依（理由）。
+ * 不為此加相依。
  */
 export function isRecord(data: unknown): data is Record<string, unknown> {
   return !!data && typeof data === "object" && !Array.isArray(data);

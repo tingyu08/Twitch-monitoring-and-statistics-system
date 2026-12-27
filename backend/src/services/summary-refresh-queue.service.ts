@@ -87,7 +87,7 @@ const SUMMARY_REFRESH_MAX_ATTEMPTS = readEnv("SUMMARY_REFRESH_MAX_ATTEMPTS");
 // 85 秒（取連線+等鎖 20 秒+tx maxWait 6 秒/timeout 15 秒+兩次
 // invalidateTag），5 分鐘約 3.5 倍。每位 viewer 結束（成功或失敗）
 // 重新 arm；不釋放守衛、不包 per-viewer 逾時（寫入 race+被放棄
-// 查詢占連線池，先例），卡住靠 health degraded 讓人重啟。
+// 查詢占連線池已有先例），卡住靠 health degraded 讓人重啟。
 // ensureMaintenanceStateLoaded 與 persist 的卡住/失敗可見性
 // 由下方有界等待 + summary-refresh-persist 獨立記帳涵蓋。
 const SUMMARY_REFRESH_NO_PROGRESS_MS = 5 * 60 * 1000;

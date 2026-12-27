@@ -824,7 +824,7 @@ export type EnvValue<K extends EnvKey> = z.infer<(typeof FIELDS)[K]["schema"]>;
 export const ENV_SCHEMA_KEYS = Object.keys(FIELDS) as EnvKey[];
 
 function normalizeRaw(raw: string | undefined): string | undefined {
-  // 空字串/純空白視同未設（慣例）；z.coerce.number 會把 "" 變 0，必須先濾掉。
+  // 空字串/純空白視同未設；z.coerce.number 會把 "" 變 0，必須先濾掉。
   return raw === undefined || raw.trim() === "" ? undefined : raw;
 }
 

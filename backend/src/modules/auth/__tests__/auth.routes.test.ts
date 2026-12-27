@@ -185,7 +185,7 @@ describe("auth.routes", () => {
   });
 
   it("registers authenticated API routes with middleware and handlers", () => {
-    // requireAuth 只用在 /me 與 /socket-token；1：登出改掛 resolveLogoutUser。
+    // requireAuth 只用在 /me 與 /socket-token；登出改掛 resolveLogoutUser。
     expect(requireAuthMock).toHaveBeenCalledTimes(2);
     expect(requireAuthMock).toHaveBeenNthCalledWith(1);
     expect(requireAuthMock).toHaveBeenNthCalledWith(2);

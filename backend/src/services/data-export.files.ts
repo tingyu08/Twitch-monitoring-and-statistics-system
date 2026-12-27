@@ -74,8 +74,8 @@ export async function generateAuditLogJson(exportDir: string, viewerId: string):
   );
 }
 
-// 追蹤清單也是個人資料；觀眾與實況主兩種身分的追蹤都納入（
-// 比照刪帳兩型都處理）。streamerId 由 twitchUserId 查，無實況主列時只查觀眾型。
+// 追蹤清單也是個人資料；觀眾與實況主兩種身分的追蹤都納入
+// （比照刪帳兩型都處理）。streamerId 由 twitchUserId 查，無實況主列時只查觀眾型。
 export async function generateFollowsJson(
   exportDir: string,
   viewerId: string,

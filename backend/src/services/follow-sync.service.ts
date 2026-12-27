@@ -199,7 +199,7 @@ export interface SyncFollowsForOwnerOptions {
   twitchUserId: string;
   /**
    * 抓取追蹤清單。必須是函式：核心先讀完 DB 既有追蹤才呼叫，
-   * 維持 先讀 DB 再抓 Twitch 順序。
+   * 維持先讀 DB 再抓 Twitch 的順序。
    */
   fetchFollows: () => Promise<{ items: FollowedChannel[]; status: FollowedChannelsStatus }>;
   /**

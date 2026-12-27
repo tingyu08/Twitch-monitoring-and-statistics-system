@@ -36,7 +36,7 @@ const WATCH_TIME_RECALC_CONCURRENCY = 4;
 // 同一配對的最短重算間隔已由上面 60 秒 debounce 保證（timer 不重設、
 // flush 結束才排下一輪），但 pending 佇列本身（不同 viewer×channel×日）沒有上限；
 // 聊天暴增或重算變慢時會無限累積，每筆又要重掃整天留言。滿了把最舊的
-// target 移出記憶體—— 起待辦在 DB 表裡，移出只是延後，之後補撈
+// target 移出記憶體——待辦在 DB 表裡，移出只是延後，之後補撈
 // 回來重算，不再遺失（最需要持久化的暴增時刻不能反而刪 DB 列）。
 export const WATCH_TIME_PENDING_MAX = readEnv("WATCH_TIME_PENDING_MAX");
 // 補撈只取建立已超過 debounce 窗口的待辦——

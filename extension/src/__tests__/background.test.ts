@@ -1,5 +1,5 @@
 /**
- * Background service worker tests .
+ * Background service worker tests.
  *
  * The module registers listeners and calls initialize() as a side effect of
  * import, so every test imports it fresh via vi.resetModules() after

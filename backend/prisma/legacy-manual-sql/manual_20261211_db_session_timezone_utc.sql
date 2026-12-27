@@ -1,4 +1,4 @@
--- 7：固定 DB session 時區為 UTC
+-- 固定 DB session 時區為 UTC
 -- schema 的 DateTime 欄位都是 `timestamp(3)`（無時區，沒有 @db.Timestamptz），
 -- 多處 raw SQL 用 `::timestamptz` 與 `CURRENT_TIMESTAMP` 寫入這些欄位，轉換依
 -- 賴 session TimeZone；若 Postgres 伺服器時區不是 UTC，raw SQL 寫的 date row

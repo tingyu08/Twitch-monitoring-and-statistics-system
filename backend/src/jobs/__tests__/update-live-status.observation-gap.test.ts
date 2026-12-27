@@ -9,8 +9,7 @@
  *   取較新者）距今 > 15 分鐘 → 不 broadcast；從未觀察且載入前開台
  * 維持一律抑制。抑制不 seed 共用防抖，DB 寫入/清快取照常。
  *
- * startedAt 一律設在載入之後（除明示者），否則擋下的是
- * 會假綠。時間以 jest.spyOn(Date, "now") 相對 MODULE_LOADED_AT_MS
+ * startedAt 一律設在載入之後（除明示者），否則測試會假綠。時間以 jest.spyOn(Date, "now") 相對 MODULE_LOADED_AT_MS
  * 推進（分鐘為單位）；lastObservedLiveAt 以 resetLastObservedLiveAtForTests
  * 隔離，每個 it 另用不重用的 channel id。
  */

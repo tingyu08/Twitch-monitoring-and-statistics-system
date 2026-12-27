@@ -1,5 +1,5 @@
 /**
- * 快取共享狀態與本機原語（自 cache-manager 拆出， context 模式）：
+ * 快取共享狀態與本機原語（自 cache-manager 拆出，採 context 模式）：
  * L1 Map 與 expiry/tag/prefix 索引、記憶體帳、統計、fill 登記表、lookup epoch。
  * fill 協調（cache-manager.fill）與失效（cache-manager.invalidation）只透過
  * 本 context 操作狀態；公開 API 由 cache-manager facade 委派，呼叫端零修改。

@@ -49,7 +49,7 @@ const MAX_PENDING_SESSIONS = 1500;
 // live 提交占約 15 次/15 分鐘，15 筆/分鐘合計約 240，不會撞 429。
 const MAX_PENDING_RETRY_PER_TICK = 15;
 
-// 2 +：dashboard 來源白名單（與 content script 的 ALLOWED_ORIGINS
+// dashboard 來源白名單（與 content script 的 ALLOWED_ORIGINS
 // 相同）。background 的 SYNC_TOKEN / LOGOUT 只接受這些來源的訊息，縱深防禦。
 // localhost 只在開發模式信任（與 manifest 一致）。
 const DASHBOARD_ORIGINS = [

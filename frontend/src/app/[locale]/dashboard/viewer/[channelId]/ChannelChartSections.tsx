@@ -9,8 +9,7 @@ import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChu
 import type { TimeRange } from "@/features/viewer-dashboard/components/TimeRangeSelector";
 import type { GameStats, ViewerMessageStatsResponse } from "@/lib/api/viewer";
 
-// 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk
-//。
+// 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk。
 // loading fallback 高度對齊圖表首次 render（算式見各處）避免
 // CLS；不帶 role=status/aria-busy（同頁多圖重複播報、fallback 直接
 // 被移除語意不成立），可見載入文字已足夠。

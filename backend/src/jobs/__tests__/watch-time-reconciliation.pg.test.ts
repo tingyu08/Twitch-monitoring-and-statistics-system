@@ -104,11 +104,11 @@ async function insertSummary(viewerId: string, channelId: string, minutes: numbe
 
 /**
  * 配對矩陣（daily 分鐘 / lifetime / summary）：
- * A 61/101/61 偏高40（1859+1859 先加總再 FLOOR=61，逐列取整會是 60）；
- * B 120/50/缺 偏低70；C 60/61/61 容忍+1；D 60/59/缺 容忍-1；
- * E 60/60/60 精確；F 無/2/200 stored 無 daily、偏高恰 2（釘容忍上限）；
- * G 30/缺/28 lifetime 缺列、summary 偏低恰 2；
- * H 45/缺/缺 兩表皆缺列，且配對鍵為 A 的 viewer × B 的 channel
+ * A 61/101/61：偏高40（1859+1859 先加總再 FLOOR=61，逐列取整會是 60）；
+ * B 120/50/缺：偏低70；C 60/61/61：容忍+1；D 60/59/缺：容忍-1；
+ * E 60/60/60：精確；F 無/2/200：stored 無 daily、偏高恰 2（釘容忍上限）；
+ * G 30/缺/28：lifetime 缺列、summary 偏低恰 2；
+ * H 45/缺/缺：兩表皆缺列，且配對鍵為 A 的 viewer × B 的 channel
  * （JOIN/NOT EXISTS 拿掉任一半鍵都會讓計數變）。
  */
 const PAIRS: Array<{

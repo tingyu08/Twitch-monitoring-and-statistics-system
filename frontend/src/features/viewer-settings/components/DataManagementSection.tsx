@@ -47,8 +47,8 @@ export function DataManagementSection({
             <p className="text-sm theme-text-muted">{t("settings.dataManagement.exportDesc")}</p>
           </div>
           <button
-            // busy 用 aria-disabled 而非原生 disabled（
-            // TimeRangeSelector）——被聚焦的鈕變 disabled 會掉焦點到
+            // busy 用 aria-disabled 而非原生 disabled
+            // （比照 TimeRangeSelector）——被聚焦的鈕變 disabled 會掉焦點到
             // body 且無還原，aria-disabled 保留焦點與 tab 位置，按鈕
             // 名稱變「正在準備匯出.../正在下載...」也多一條播報管道；
             // onClick guard 擋觸發（hook ref 防重入為第二層）。

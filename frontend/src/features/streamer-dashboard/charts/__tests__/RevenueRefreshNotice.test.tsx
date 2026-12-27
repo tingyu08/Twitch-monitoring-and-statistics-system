@@ -85,8 +85,8 @@ const overviewData = {
   totalEstimatedRevenue: 51,
 };
 
-// 有資料時背景重抓失敗續顯舊資料＋status 提示（對齊 summary
-//），不再被錯誤卡蓋掉；連續失敗重抓期間清空文字才會再播。
+// 有資料時背景重抓失敗續顯舊資料＋status 提示（對齊 summary），
+// 不再被錯誤卡蓋掉；連續失敗重抓期間清空文字才會再播。
 describe("revenue 背景重抓失敗續顯（ACN）", () => {
   beforeEach(() => {
     mockHttpClient.mockReset();

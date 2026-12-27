@@ -189,7 +189,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     // INSERT 移進 tx；清除標記查詢，
     // tx.$queryRaw 共 3 次（資格檢查 + 清除標記 + INSERT）。
     // tx.$executeRaw 含 advisory lock + 3 個 upsert；
-    // 後 2 個 viewer 的鎖合併為單一語句；加 watch-time 重算
+    // 之後 2 個 viewer 的鎖合併為單一語句；加 watch-time 重算
     // 待辦 INSERT，共 5 次。
     expect(txQueryRaw).toHaveBeenCalledTimes(3);
     expect(txExecuteRaw).toHaveBeenCalledTimes(5);
@@ -568,7 +568,7 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const repo = new ViewerMessageRepository();
     const ts = new Date("2026-02-26T10:00:00.000Z");
     // 兩則訊息都已帶 viewerId（saveMessage 時就寫入）：resolveViewerIds 不會
-    // 再查 DB；6：資格檢查改在 tx 內以 FOR SHARE 鎖 viewer 列。
+    // 再查 DB；資格檢查改在 tx 內以 FOR SHARE 鎖 viewer 列。
 
     const ok = await repo["flushBatch"]([
       {

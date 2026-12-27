@@ -27,7 +27,7 @@ const TAG_ZSET_PREFIX = "bmad:cache-tagz:";
 // 把失效前舊值寫回 Redis 擴散到所有實例（本機 fill token 只管本機）。
 const TAG_VER_PREFIX = "bmad:cache-tag-ver:";
 const TAG_VER_TTL_SECONDS = 7 * 24 * 60 * 60;
-// 跨實例「失效進行中」標記（ZSET）。 activeInvalidations 只管本機；
+// 跨實例「失效進行中」標記（ZSET）。activeInvalidations 只管本機；
 // 他實例在 INCR1→INCR2 空窗開始的巢狀 fill 讀到新 version、內層命中
 // 未刪舊值，外層 Lua 比對通過把舊值寫回 Redis L2 擴散全叢集。
 const TAG_INVAL_PREFIX = "bmad:cache-tag-inval:";

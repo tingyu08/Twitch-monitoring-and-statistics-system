@@ -351,7 +351,7 @@ describe("redis-client – with REDIS_URL (successful connection)", () => {
     await expect(
       rc.redisSetJsonForFill("fill-key", { v: 1 }, 60, ["viewer:v1"], [0])
     ).resolves.toBe("error");
-    // 世代未切：之後 tag 寫入仍在 g7（前會 bump 到 g8 清全叢集 L1）
+    // 世代未切：之後 tag 寫入仍在 g7（先前會 bump 到 g8 清全叢集 L1）
     client.eval.mockResolvedValue(1);
     await rc.redisTagAddKeys("viewer:v1", ["fill-key"], 60);
     expect(client.eval.mock.calls[client.eval.mock.calls.length - 1][2]).toBe(

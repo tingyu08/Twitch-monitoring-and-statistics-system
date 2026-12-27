@@ -117,7 +117,7 @@ export function evaluatePerFileCoverage({
     return {
       checked: 0,
       failures: [
-        { file: prefix, percent: null, required: min, reason: "coverage map 無此 前綴檔案" },
+        { file: prefix, percent: null, required: min, reason: "coverage map 無此前綴檔案" },
       ],
     };
   }

@@ -5,7 +5,7 @@
  * 清單（哪些欄位更新、哪些不動）寫錯或漏欄都驗不到。這支在
  * TEST_POSTGRES_URL 有設定時才執行（CI 已設 postgres:17 service），
  * 在獨立 schema 重放 migrations 建表，走 TwurpleVideoService 私有
- * batchUpsert* 真碼路徑（cast 存取，私有方法先例），含
+ * batchUpsert* 真碼路徑（以 cast 存取私有方法，已有先例），含
  * lockFollowOwnerEligible 資格鎖擋匿名 streamer。本機可用 PGlite
  * socket server 驗證（--runInBand；單底層連線，鎖互斥驗不到，
  * 最終以 CI postgres:17 為準）。

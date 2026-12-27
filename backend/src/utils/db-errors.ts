@@ -31,7 +31,7 @@ const DATA_ERROR_CODES = new Set([
   "P2023", // 資料不一致
 ]);
 
-/** 從錯誤物件裡挖出 SQLSTATE（含 adapter-pg 7.7 實際形狀）。起 export 供 viewer 摘要錯誤分類共用。 */
+/** 從錯誤物件裡挖出 SQLSTATE（含 adapter-pg 7.7 實際形狀）。export 供 viewer 摘要錯誤分類共用。 */
 export function sqlStateCode(error: unknown): string | null {
   const e = error as {
     meta?: unknown;

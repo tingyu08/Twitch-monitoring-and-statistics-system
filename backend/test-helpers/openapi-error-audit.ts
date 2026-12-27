@@ -1,7 +1,7 @@
 /**
  * OpenAPI 錯誤回應靜態稽核（純函式，吃 OpenApiDoc）。
  *
- * 後仍有 71 個已文件化 4xx/5xx 無 body schema（產生型別
+ * 目前仍有 71 個已文件化 4xx/5xx 無 body schema（產生型別
  * content?: never，宣稱無 body 與實際不符）。根治：錯誤回應一律
  * $ref 到 components/responses 共用元件（狀態碼對應表如下），只有
  * 形狀非單一 Error 的明列特殊 inline（health 503、perf health 503、

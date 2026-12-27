@@ -19,6 +19,10 @@
  * A 開頭三字母同理。新增正當縮寫時加進 allowlist 並確認它沒有
  * 被當票號用過。字母+數字子代號（H2、M6 類）同樣禁止，
  * 快取層級等正當用法列 allowlist。
+ *
+ * 殘片規則另擋刪代號留下的殘句：連續標點、標點貼右括號、
+ * 段首標點/編號標籤、少主詞的「起…」、半截代號、空泛括號，
+ * 以及代號被刪留下的多餘空格（中文間、全形標點後、括號內側）。
  */
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -104,15 +108,35 @@ const SQL_PHRASES =
 
 const RESIDUE_PATTERNS = [
   /（）/, // 空全形括號
-  /（[：；]/, // 括號內只剩標點
-  /、：/, // 頓號後直接冒號
-  /[：；][：；]/, // 連續標點
+  /[（(][，。：；、]/, // 開括號後直接標點（括號內只剩標點）
+  /[，。：；、][，。：；、]/, // 連續全形標點（代號被刪後標點相撞）
+  /[，：；、]\/?[）)]/, // 標點（或標點加斜線）緊貼右括號；「。）」與路徑「dist/）」不擋
   /（\d+）：/, // （4）：式殘留標籤
   /[（(]\d[：；]/, // （2：/(1：式殘留標籤
   /（\d）。/, // （5）。式殘留標籤
+  /[，。；、]\d{1,2}：/, // 。9：/；1：式編號標籤（代號被刪只剩編號）
+  /（(?:原則|語意|慣例|先例|理由|比例|定案)）/, // 空泛括號（原本是「（代號 原則）」類註記）
   /\bL[12]：/, // L1：/L2：式殘留標籤（快取層級寫法不帶全形冒號）
   /[（(]:\d+/, // （:633 式行號引用
   /\b[\w.-]+\.(?:ts|tsx|js|mjs|cjs):\d+\b/, // 檔名.ts:123 行號引用
+  /\br\d-(?![A-Za-z0-9])/, // r5- 式半截代號（r1 這種 token 名稱不擋）
+  // 少主詞的「起…」（原為「代號起」）：標點或破折號後直接接起，
+  // 或「自起」；起點/起始/起算/起訖/起日等正當詞與「自…起」
+  // 「從…起」「日期起」不擋。
+  /[（；。：，、]起(?![點始算訖日迄初動因碼])/,
+  /——\s*起(?![點始算訖日迄初動因碼])/,
+  /自起(?![點始算訖日迄初動因碼])/,
+];
+
+// 空格與段首殘片跑原始 segment，不跑剝除後的 text：剝除會把
+// SQL 片語、37KB、locale 換成空格，（gzip KB）會變（ ）誤報。
+const RAW_RESIDUE_PATTERNS = [
+  /[\u4e00-\u9fff] [\u4e00-\u9fff]/, // 中文間單空格（代號被刪留下的空格）
+  /[，。、：；／] [A-Za-z]/, // 全形標點後空格接英文
+  /／ [\u4e00-\u9fff]/, // 全形斜線後空格接中文
+  /（ | ）/, // 全形括號內側空格
+  /—— [\u4e00-\u9fffA-Za-z]/, // 破折號後空格
+  /（\s*$/, // 行尾開括號（括號內容被折到下一行，代號刪除後常留此形）
 ];
 
 const EXCLUDED = /migration\.sql$|openapi-types\.ts$|package-lock\.json$/;
@@ -244,10 +268,19 @@ export function checkCommentSegment(segment) {
   for (const pattern of RESIDUE_PATTERNS) {
     if (pattern.test(text)) reasons.push(`殘片 ${pattern.source}`);
   }
+  for (const pattern of RAW_RESIDUE_PATTERNS) {
+    if (pattern.test(segment)) reasons.push(`殘片 ${pattern.source}`);
+  }
   // 註解開頭的 /代號 殘片（如 /SO：），排除 /api/ 路徑
   if (/^\s*(?:\/\/|#|\*|--)?\s*\/[A-Z]{1,3}[/：]/.test(segment)) {
     reasons.push("殘片 /代號");
   }
+  // 段首殘片：剝除註解標記後以標點/右括號/編號標籤/少主詞的
+  // 「起」開頭。半形 ) 不擋（shell 的 *) 與註解掉的 ); 是正當寫法）。
+  const head = segment.replace(/^\s*(?:\/\*+|\/\/|#|--|\*+)?\s*/, "");
+  if (/^[，。：；、）]/.test(head)) reasons.push("殘片 段首標點");
+  if (/^\d{1,2}(?: \+)?：/.test(head)) reasons.push("殘片 段首編號標籤");
+  if (/^起(?![點始算訖日迄初動因碼])/.test(head)) reasons.push("殘片 段首起");
   return reasons;
 }
 

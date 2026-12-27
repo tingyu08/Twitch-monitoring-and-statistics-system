@@ -268,14 +268,14 @@ export default function PrivacyPolicyPage() {
           </div>
           <p className="text-sm text-gray-300 mt-8">
             資料匯出與刪除請優先使用站內隱私設定；無法登入或從未
-            使用本服務（例如贊助紀錄中的名稱）而需提出隱私請求 時，請寄信至{" "}
+            使用本服務（例如贊助紀錄中的名稱）而需提出隱私請求時，請寄信至{" "}
             <a
               href={`mailto:${PRIVACY_CONTACT_EMAIL}?subject=${encodeURIComponent("隱私請求")}`}
               className="text-purple-300 underline"
             >
               {PRIVACY_CONTACT_EMAIL}
             </a>
-            ，並附上您的 Twitch 帳號名稱以便核對身分；請勿在信中 附上密碼。
+            ，並附上您的 Twitch 帳號名稱以便核對身分；請勿在信中附上密碼。
           </p>
         </div>
       </div>

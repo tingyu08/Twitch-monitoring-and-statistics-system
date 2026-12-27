@@ -108,7 +108,7 @@ class TokenValidationService {
     // worker 收尾後才拋出——不可在 worker 內直接 rethrow，否則
     // Promise.all 立刻 reject 釋放 currentRunPromise，其他 worker
     // 還在背景寫入與新輪重疊。能逸出 validateAndUpdateToken 的
-    // TimeoutError 有首查包裝、 refresh owner 查詢與
+    // TimeoutError 有首查包裝、refresh owner 查詢與
     // refresh flight 120 秒上限（refresh
     // catch 對 TimeoutError rethrow，其餘 refresh 錯誤仍吞成
     // transient）；55P03／池逾時／解密錯誤不留被放棄連線，照舊

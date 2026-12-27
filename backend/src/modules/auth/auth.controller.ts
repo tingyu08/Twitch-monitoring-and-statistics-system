@@ -345,7 +345,7 @@ export class AuthController {
       // 使用前端傳來的 redirectUri（因為 Twitch 要求必須與授權時相同）
       // 如果沒傳則使用後端預設值（向後相容）
       const { accessToken, refreshToken } = await handleStreamerTwitchCallback(code, redirectUri);
-      // token 回應 no-store（/socket-token）
+      // token 回應 no-store（同 /socket-token）
       res.setHeader("Cache-Control", "no-store");
       return res.json({ accessToken, refreshToken });
     } catch (error) {

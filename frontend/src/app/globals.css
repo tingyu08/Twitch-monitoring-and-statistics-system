@@ -239,7 +239,7 @@ html {
   min-height: 44px;
 }
 
-/* 入場動畫（fade-in/zoom-in-95/slide-in-from-bottom-4 原本
+/* 入場動畫：fade-in/zoom-in-95/slide-in-from-bottom-4 原本
    無定義、編譯後不存在，animate-in 只有 duration/fill 無 name；
    比照 tailwindcss-animate 以 CSS 變數組合，同元素 fade+zoom
    不會互相覆蓋 animation-name。fill 用 backwards 不用 both：

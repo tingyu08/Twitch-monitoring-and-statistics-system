@@ -192,7 +192,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
 
   // 下修同步分支原本 mock 恆回 null 從未執行。prevDaily 為
   // 非 extension 且新秒數較小時，lifetime 與摘要都要以 daily 總和重算；
-  // 有清除標記時不得下修（GREATEST 保留），起改為只升不降同步。
+  // 有清除標記時不得下修（GREATEST 保留），改為只升不降同步。
   it("syncs lifetime and summary down when recalculation lowers daily (VE)", async () => {
     const setupDownward = async (clearMarker: boolean) => {
       const txMock = setupTxMock();
@@ -292,7 +292,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(sqlText).not.toContain("INSERT INTO viewer_channel_daily_stats");
   });
 
-  // 拆分重構的順序護欄。 DELETE 位置（advisory lock →
+  // 拆分重構的順序護欄。DELETE 位置（advisory lock →
   // FOR SHARE 資格 → DELETE 待辦 → 提早 return 判斷）移錯會與刪帳
   // tx 死鎖或讓待辦被補撈無限重排，只驗存在擋不住，須驗呼叫順序。
   it("runs lock, eligibility, queue delete and writes in order (XH)", async () => {

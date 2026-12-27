@@ -1287,7 +1287,7 @@ describe("CacheManager", () => {
       expect(result).toBe("partial");
       expect(redisMock.redisSetJson).not.toHaveBeenCalledWith("bff-redis", "partial", 60);
       expect(redisMock.redisTagAddKeys).not.toHaveBeenCalledWith("t", ["bff-redis"], 60);
-      // 後帶 tag fill 走 redisSetJsonForFill，一併斷言未呼叫
+      // 之後帶 tag fill 走 redisSetJsonForFill，一併斷言未呼叫
       expect(redisMock.redisSetJsonForFill).not.toHaveBeenCalled();
       expect(redisMock.redisReleaseLock).toHaveBeenCalled();
     });

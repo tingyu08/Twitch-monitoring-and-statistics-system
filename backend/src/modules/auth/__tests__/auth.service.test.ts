@@ -688,7 +688,7 @@ describe("auth.service", () => {
     });
 
     it("logs permanent error when channel upsert keeps failing", async () => {
-      // 第一次是登入 advisory lock， refresh family 兩次後
+      // 第一次是登入 advisory lock，refresh family 兩次後
       // channel upsert 全失敗
       (prisma.$executeRaw as jest.Mock)
         .mockResolvedValueOnce(1)

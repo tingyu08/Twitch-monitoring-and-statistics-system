@@ -127,7 +127,7 @@ test.describe("Full-stack (real backend + seed data)", () => {
     const token = signAccessToken(streamerId);
 
     // 先以 API 確認真後端 summary 有 seed 資料，再驗瀏覽器畫面顯示同值，
-    // 證明 瀏覽器 → Next → 後端 → DB 整條鏈。
+    // 證明瀏覽器 → Next → 後端 → DB 整條鏈。
     const summaryResponse = await request.get("/api/streamer/me/summary?range=30d", {
       headers: { Cookie: `auth_token=${token}` },
     });

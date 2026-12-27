@@ -288,8 +288,8 @@ export async function markExportJobEnqueueFailed(input: {
 }
 
 /**
-
- * viewer-privacy.controller 移入；補狀態條件）。updateMany 帶
+ * 匯出檔遺失時把 completed 標為 expired，供重新匯出（自
+ * viewer-privacy.controller 移入）。updateMany 帶
  * 擁有者與 completed 條件（呼叫端已驗 completed+downloadPath，
  * 不需再加 downloadPath 條件）：並行清除訊息/清理已標 expired 時
  * 不覆寫其 errorMessage，刪帳 tx 並行刪列時 count=0 不丟 P2025、
@@ -310,9 +310,6 @@ export async function markExportJobFileMissing(input: {
   });
 }
 
-/**
-
- */
 export async function getExportJob(jobId: string): Promise<ExportJob | null> {
   return prisma.exportJob.findUnique({
     where: { id: jobId },

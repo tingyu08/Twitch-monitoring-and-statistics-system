@@ -17,7 +17,7 @@
 // 文案是共用 API 錯誤；GameStatsChart 自抓不重試、文案只提遊戲
 // 統計，5xx 同波時會比等重試的 summary 先掛載佔槽，summary
 // 無聲會讓使用者誤以為只有遊戲統計壞掉。優先 claim 在時間窗內
-// 可搶非優先持有者（該波播兩次，與前硬編 role 的現況相同、
+// 可搶非優先持有者（該波播兩次，與硬編 role 時的現況相同、
 // 不更吵；summary 先到則只播一次），反向不行，逾窗照舊接手。
 // 不做預留：summary 可能被隱藏或成功，還要多管計時器。
 // claim 放在 ref callback（commit 期）而非 render 期 useState

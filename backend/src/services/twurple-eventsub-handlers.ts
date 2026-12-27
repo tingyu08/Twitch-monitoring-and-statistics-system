@@ -321,7 +321,7 @@ export class EventSubEventHandlers {
 
       // 停用頻道的 offline 寫入照常（校正殭屍 isLive、關漏網
       // session），但不推播、不記防抖、更不記 EventSub 下播時間——寬限窗口會
-      // 壓掉頻道重新啟用後 首查開台發現。
+      // 壓掉頻道重新啟用後首查開台發現。
       if (!channel.isMonitored) {
         logger.debug(
           "TwurpleEventSub",
@@ -434,7 +434,7 @@ export class EventSubEventHandlers {
     // Twitch 先回 202 才執行 handler，處理失敗不會重送。DB 中斷超過
     // withDbRetry 的約 6 秒時 cheer 原本永久遺失。交易 callback 尚未進入
     // （確定未寫入）的暫時性錯誤退避重試約 2 分鐘；已進入 callback 後的
-    // 失敗維持取捨不重試，避免 COMMIT 結果不明重複計 bits。
+    // 失敗維持不重試的取捨，避免 COMMIT 結果不明重複計 bits。
     const delaysMs = [1000, 5000, 15000, 30000, 60000];
     let counted = false;
     try {
@@ -501,7 +501,7 @@ export class EventSubEventHandlers {
     // cheer_events 為準不會放大錯誤。
     // create 必須在 tx 內先鎖 streamer 資格，與刪帳 tx
     // 互斥。否則 findFirst 後刪帳 commit、create 再寫回匿名 streamer 列，
-    // 贊助者身分與留言永久殘留（刪不掉事後寫入的列）
+    // 贊助者身分與留言永久殘留（刪帳刪不掉事後寫入的列）
     const runCheerTx = () =>
       prisma.$transaction(
         async (tx) => {

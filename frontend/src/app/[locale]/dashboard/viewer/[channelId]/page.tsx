@@ -74,7 +74,7 @@ export default function ViewerChannelStatsPage() {
   // authUnknown 後的背景重試（user 仍 null、loading 翻 true），舊早退整頁
   // spinner 卸載子樹、焦點與 DateRangePicker 狀態遺失。改以身分封鎖判斷：
   // 未登入且非 authUnknown（初載/登出/401）才 spinner 擋內容（登出導頁前
-  // 也不再閃舊資料）；authUnknown 重試中續顯內容（reverting 續顯）。
+  // 也不再閃舊資料）；authUnknown 重試中續顯內容（同 reverting 的續顯方式）。
   const authBlocked = !user && !authUnknown;
   if (authBlocked || showSpinner) {
     return (

@@ -1154,7 +1154,7 @@ describe("update-lifetime-stats.job", () => {
       });
     });
 
-    // backfill 收集拋錯降級續跑（定案）：stale/排名/摘要照跑、檢查點
+    // backfill 收集拋錯降級續跑：stale/排名/摘要照跑、檢查點
     // 不推進、failed 不混 +1。agg 延遲回 P 驗證 allSettled+clear：部分
     // 收集的 P 不可留在 backfillTargets 被 stale 誤排除，須由 stale 處理。
     it("backfill collection failure degrades instead of aborting the run", async () => {

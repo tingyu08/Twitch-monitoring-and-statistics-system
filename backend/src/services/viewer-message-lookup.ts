@@ -75,7 +75,7 @@ export class ViewerLookupBatcher {
    *   每批 flush 還要多一次 findMany。
    * - unknown：查詢失敗（retry helper 回 null）。enqueue 等 flush 時重新解析，
    *   且不寫 sentinel（以前失敗也寫 30 秒 sentinel，等於把訊息丟掉）。
-   * 新註冊 viewer 的 sentinel 窗口（起為 10 分鐘）由登入時刪
+   * 新註冊 viewer 的 sentinel 窗口（10 分鐘）由登入時刪
    * lookup 快取消除（auth.service 登入 upsert 後 cacheManager.delete），
    * 同意（recordConsent / acceptAllConsent）也會失效。
    */

@@ -9,7 +9,7 @@ interface PrivacyToggleRowProps {
   /** 未載入：維持原生 disabled，不進 tab 序。 */
   disabled: boolean;
   /**
-   * 儲存中（暫時狀態）改 aria-disabled+guard，匯出鈕——
+   * 儲存中（暫時狀態）改 aria-disabled+guard（比照匯出鈕）——
    * 原生 disabled 會讓被聚焦的開關掉焦點到 body 且無還原；aria-disabled
    * 保留焦點與 tab 位置，onClick guard 擋重複送出（hook ref 為第二層）。
    */

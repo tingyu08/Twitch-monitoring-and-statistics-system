@@ -635,7 +635,7 @@ async function completeStreamerLogin(
   // info log 連內部 viewer id 也不帶（每次登入一筆＝行為時間軸），只記事件
   logger.info("Auth", "Processing unified login: viewer record upserted");
 
-  // 訊息入口對未註冊者寫 null sentinel（起 10 分鐘）並直接丟棄訊息；
+  // 訊息入口對未註冊者寫 null sentinel（存活 10 分鐘）並直接丟棄訊息；
   // 登入完成後刪掉 lookup 快取，新註冊者的訊息不用等 sentinel 過期。
   // 直接刪 key（格式集中在 constants.CacheKeys.viewerLookup），
   // 不 import repository 以免循環依賴。

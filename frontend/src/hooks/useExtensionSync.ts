@@ -54,7 +54,7 @@ async function fetchAndPostExtensionToken({
         optionalNumber(data, "expiresIn"),
     });
 
-    // 2 +：fetch 期間登出或換人了，不再把舊 token
+    // fetch 期間登出或換人了，不再把舊 token
     // 送進 extension。epoch 不依賴 React commit，userIdRef 則保留給換帳號。
     if (
       !mountedRef.current ||

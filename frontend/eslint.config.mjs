@@ -65,7 +65,7 @@ const serverErrorCodeSelectors = [
 ];
 // 第 3 層：server 層錯誤回應一律走 errorResponse() 型別化 helper。
 // 主規則看 status：.json() 的 init status 只能是 <400 字面量——錯誤
-// status（字面量 >=400）與變數/三元 status 都擋，涵蓋 殘餘的
+// status（字面量 >=400）與變數/三元 status 都擋，涵蓋殘餘的
 // 「變數 status 配 { message }」與「先組 body 變數再傳入」。
 // 輔助規則看 body 最上層 error 欄位：抓忘了寫 status、回 200 的錯誤
 // 物件；只看最上層（直接子節點），成功回應內嵌 { failures: [{ error }] }

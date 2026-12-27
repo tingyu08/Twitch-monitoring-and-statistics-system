@@ -2,7 +2,7 @@
  * 前端型別改由 openapi.yaml
  * 產生後，yaml 寫錯就會變成「產生出來的錯誤」。本測試用同一份
  * schema 驗證 streamer videos/clips（/me 與公開）真 handler 回應
- * （mock 只到 prisma，select 挑欄位的 pickSelected：後端
+ * （mock 只到 prisma，經 pickSelected 挑欄位；後端
  * select 刪/改欄位時回應形狀跟著變、合約斷言會紅），並鎖住
  * validator 兩個洞（additionalProperties-only 物件不驗、
  * nullable+allOf 遇 null 誤報）與 creatorName 固定 null。

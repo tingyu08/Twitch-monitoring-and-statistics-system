@@ -23,7 +23,7 @@ export const JOB_CIRCUIT_BREAKER_NAME = "update-live-status";
 // lock_timeout 預設 20 秒（DB_LOCK_TIMEOUT_MS，每次取鎖分開計時、
 // 多列語句可累加）以 55P03 回錯，55P03 是 transient，guard 內
 // retryDatabaseOperation 共 4 次嘗試，每個寫入子批約 84 秒才放棄
-// 並續跑下一批；整表被鎖時一個 API 批（≤100 頻道，起整批
+// 並續跑下一批；整表被鎖時一個 API 批（≤100 頻道，整批
 // 一句 UPDATE、基礎設施錯誤不二分）約 84 秒，看門狗仍會觸發，
 // 但鎖不釋放也會自行結束、不需重啟。
 // 唯讀等鎖同理：55P03 先於 30 秒 withTimeout 回來並重試，約 84 秒。
