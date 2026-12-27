@@ -817,6 +817,14 @@ describe("RevenueService", () => {
       subscriptions: { current: 0, estimatedMonthlyRevenue: 0, tier1: 0, tier2: 0, tier3: 0 },
       bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
       totalEstimatedRevenue: 0,
+      monthToDate: {
+        startDate: "2025-01-01",
+        endDate: "2025-01-07",
+        days: 7,
+        snapshotDays: 0,
+        subscriptionRevenue: null,
+        totalRevenue: 0,
+      },
     });
     jest.spyOn(service, "getSubscriptionStats").mockRejectedValue(new Error("x"));
     jest.spyOn(service, "getBitsStats").mockResolvedValue([]);

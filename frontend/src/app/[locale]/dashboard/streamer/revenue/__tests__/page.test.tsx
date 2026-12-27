@@ -172,8 +172,10 @@ describe("RevenuePage 圖表與分頁（真圖表）", () => {
   it("overview 用共用 fixture 渲染總額與百分比", async () => {
     renderPage();
     expect(await screen.findByText("$387.50")).toBeInTheDocument();
-    expect(screen.getByText("87.5%")).toBeInTheDocument();
-    expect(screen.getByText("12.5%")).toBeInTheDocument();
+    // 佔比與總額同為本月至今：300/387.5、87.5/387.5；
+    // 分子若用整月費率 612.5，期間就與總額不符
+    expect(screen.getByText("77.4%")).toBeInTheDocument();
+    expect(screen.getByText("22.6%")).toBeInTheDocument();
     expect(screen.getByTestId("pie-chart")).toBeInTheDocument();
     // 唯一 main 含 h1；圖示返回連結要有可讀名稱
     expect(screen.getByRole("main")).toContainElement(

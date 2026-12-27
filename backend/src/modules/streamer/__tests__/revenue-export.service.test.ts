@@ -99,7 +99,11 @@ describe("buildRevenueCsv SubDailyEstimate 加總（AIS）", () => {
       .trimEnd()
       .split("\n")
       .slice(1)
-      .reduce((sum, line) => sum + Number(line.split(",").at(-1)), 0);
+      .reduce((sum, line) => {
+        // 不用 .at(-1)（tsconfig.test 的 lib 不含 ES2022）
+        const cols = line.split(",");
+        return sum + Number(cols[cols.length - 1]);
+      }, 0);
     expect(Math.abs(dailySum - 2.495)).toBeLessThan(0.01);
   });
 });

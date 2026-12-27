@@ -92,6 +92,7 @@ import { prisma } from "../../../db/prisma";
 import { logger } from "../../../utils/logger";
 import PDFDocument from "pdfkit";
 import { TimeoutError } from "../../../utils/timeout.utils";
+import type { RevenueOverview } from "../revenue.types";
 
 // --- Helpers ---
 function makeReq(overrides: PartialWithUndefined<AuthRequest> = {}): AuthRequest {
@@ -119,6 +120,22 @@ function makeRes() {
   return res;
 }
 
+// 全 0 總覽共用一份並標型別：總覽新增必填欄位時 tsc 直接抓到，
+// 不靠各測試手寫 literal 同步。無快照時訂閱折算為 null、總額僅 Bits。
+const zeroOverview: RevenueOverview = {
+  subscriptions: { current: 0, estimatedMonthlyRevenue: 0, tier1: 0, tier2: 0, tier3: 0 },
+  bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
+  totalEstimatedRevenue: 0,
+  monthToDate: {
+    startDate: "2025-01-01",
+    endDate: "2025-01-07",
+    days: 7,
+    snapshotDays: 0,
+    subscriptionRevenue: null,
+    totalRevenue: 0,
+  },
+};
+
 // --- Tests ---
 describe("RevenueController", () => {
   beforeEach(() => {
@@ -129,10 +146,18 @@ describe("RevenueController", () => {
   // -------------------------------------------------------------------------
   describe("getOverview", () => {
     it("returns service result on success", async () => {
-      const mockData = {
+      const mockData: RevenueOverview = {
         subscriptions: { current: 10, estimatedMonthlyRevenue: 50, tier1: 8, tier2: 2, tier3: 0 },
         bits: { totalBits: 1000, estimatedRevenue: 10, eventCount: 5 },
         totalEstimatedRevenue: 60,
+        monthToDate: {
+          startDate: "2025-01-01",
+          endDate: "2025-01-30",
+          days: 30,
+          snapshotDays: 1,
+          subscriptionRevenue: 50,
+          totalRevenue: 60,
+        },
       };
       (revenueService.getRevenueOverview as jest.Mock).mockResolvedValue(mockData);
 
@@ -750,17 +775,7 @@ describe("RevenueController", () => {
     it("streams pdf export when format=pdf", async () => {
       (revenueService.getSubscriptionStats as jest.Mock).mockResolvedValue([]);
       (revenueService.getBitsStats as jest.Mock).mockResolvedValue([]);
-      (revenueService.getRevenueOverview as jest.Mock).mockResolvedValue({
-        subscriptions: {
-          current: 0,
-          estimatedMonthlyRevenue: 0,
-          tier1: 0,
-          tier2: 0,
-          tier3: 0,
-        },
-        bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
-        totalEstimatedRevenue: 0,
-      });
+      (revenueService.getRevenueOverview as jest.Mock).mockResolvedValue(zeroOverview);
       const pdfSpy = spyOnPrivate<RevenueController["streamPdfExport"]>(
         revenueController,
         "streamPdfExport"
@@ -777,11 +792,7 @@ describe("RevenueController", () => {
     it("unpipe and destroys pdf doc when rendering throws mid-stream", async () => {
       (revenueService.getSubscriptionStats as jest.Mock).mockResolvedValue([]);
       (revenueService.getBitsStats as jest.Mock).mockResolvedValue([]);
-      (revenueService.getRevenueOverview as jest.Mock).mockResolvedValue({
-        subscriptions: { current: 0, estimatedMonthlyRevenue: 0, tier1: 0, tier2: 0, tier3: 0 },
-        bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
-        totalEstimatedRevenue: 0,
-      });
+      (revenueService.getRevenueOverview as jest.Mock).mockResolvedValue(zeroOverview);
       const doc = {
         pipe: jest.fn(),
         unpipe: jest.fn(),
@@ -1199,6 +1210,14 @@ describe("RevenueController", () => {
           },
           bits: { totalBits: 100, estimatedRevenue: 1, eventCount: 1 },
           totalEstimatedRevenue: 5.99,
+          monthToDate: {
+            startDate: "2025-01-01",
+            endDate: "2025-01-30",
+            days: 30,
+            snapshotDays: 1,
+            subscriptionRevenue: 4.99,
+            totalRevenue: 5.99,
+          },
         },
         [
           {
@@ -1221,23 +1240,7 @@ describe("RevenueController", () => {
     it("handles empty subscription and bits arrays", () => {
       const res = makeRes();
 
-      revenueController["streamPdfExport"](
-        res,
-        {
-          subscriptions: {
-            current: 0,
-            estimatedMonthlyRevenue: 0,
-            tier1: 0,
-            tier2: 0,
-            tier3: 0,
-          },
-          bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
-          totalEstimatedRevenue: 0,
-        },
-        [],
-        [],
-        7
-      );
+      revenueController["streamPdfExport"](res, zeroOverview, [], [], 7);
 
       expect(res.setHeader).toHaveBeenCalledWith("Content-Type", "application/pdf");
     });
