@@ -336,6 +336,8 @@ describe("env - production environment (NODE_ENV=production)", () => {
     "your_jwt_secret_your_jwt_secret_xx",
     "dev-secret-change-in-production-0001",
     "test-secret-key-do-not-use-in-production",
+    // 正式範本的 replace-with- 佔位慣例；長度過關，只靠樣式擋。
+    "replace-with-random-secret-000000000",
   ])("throws at startup when APP_JWT_SECRET is a placeholder (%s) (EH)", (secret) => {
     expect(() => loadEnvModule({ ...prodBase, APP_JWT_SECRET: secret })).toThrow("佔位值");
   });
@@ -423,6 +425,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
     "your_random_secret_string_padding_to_32",
     "change-me-change-me-change-me-change-me",
     "placeholder-eventsub-secret-0000000000",
+    "replace-with-random-secret-000000000",
   ])("throws when EVENTSUB_SECRET is a placeholder (%s) (EQ)", (secret) => {
     expect(() => loadEnvModule({ ...prodWithJwt, EVENTSUB_SECRET: secret })).toThrow("佔位值");
   });
@@ -484,6 +487,7 @@ describe("env - production environment (NODE_ENV=production)", () => {
     "your_random_secret_string_padding_to_32",
     "change-me-change-me-change-me-change-me",
     "placeholder-exchange-secret-00000000000",
+    "replace-with-random-secret-000000000",
   ])("throws when EXCHANGE_CLIENT_IP_SECRET is a placeholder (%s) (VR)", (secret) => {
     expect(() => loadEnvModule({ ...prodWithJwt, EXCHANGE_CLIENT_IP_SECRET: secret })).toThrow(
       "佔位值"
@@ -516,6 +520,50 @@ describe("env - production environment (NODE_ENV=production)", () => {
     ).not.toThrow();
     expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining("EXCHANGE_CLIENT_IP_SECRET"));
     warnSpy.mockRestore();
+  });
+
+  // 範本值直接從範例檔讀取（容許註解行）：範本日後改值，
+  // 「照抄範本必被擋」仍自動涵蓋，不靠測試內寫死字串。
+  // 只驗 throw 且訊息含變數名，長度或樣式哪道擋下都算通過。
+  const DEPLOY_EXAMPLE = path.resolve(
+    __dirname,
+    "..",
+    "..",
+    "..",
+    "..",
+    "deploy",
+    "vps",
+    ".env.example"
+  );
+  const BACKEND_EXAMPLE = path.resolve(__dirname, "..", "..", "..", ".env.example");
+  function templateValue(examplePath: string, key: string): string {
+    const match = fs
+      .readFileSync(examplePath, "utf8")
+      .match(new RegExp(`^#?\\s*${key}=(.+)$`, "m"));
+    if (!match) {
+      throw new Error(`${examplePath} 缺少 ${key} 範本行`);
+    }
+    return match[1]!.trim();
+  }
+
+  it.each([
+    { label: "deploy/vps/.env.example", examplePath: DEPLOY_EXAMPLE, key: "APP_JWT_SECRET" },
+    {
+      label: "deploy/vps/.env.example",
+      examplePath: DEPLOY_EXAMPLE,
+      key: "VIEWER_TOKEN_ENCRYPTION_KEY",
+    },
+    { label: "deploy/vps/.env.example", examplePath: DEPLOY_EXAMPLE, key: "EVENTSUB_SECRET" },
+    {
+      label: "deploy/vps/.env.example",
+      examplePath: DEPLOY_EXAMPLE,
+      key: "EXCHANGE_CLIENT_IP_SECRET",
+    },
+    { label: "backend/.env.example", examplePath: BACKEND_EXAMPLE, key: "APP_JWT_SECRET" },
+  ])("rejects the $label template value of $key in production", ({ examplePath, key }) => {
+    expect(() => loadEnvModule({ ...prodWithJwt, [key]: templateValue(examplePath, key) })).toThrow(
+      key
+    );
   });
 
   it("does not enforce encryption key format outside production (EN)", () => {

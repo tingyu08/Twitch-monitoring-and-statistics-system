@@ -147,7 +147,7 @@ if (!isProduction && !isTest) {
 // 否則直接照抄 .env.example 也能啟動，JWT 可被偽造。不符就啟動時 throw。
 const JWT_SECRET_MIN_LENGTH = 32;
 const JWT_SECRET_PLACEHOLDER_PATTERN =
-  /your[_-]?jwt[_-]?secret|change[_-]?(me|this|in[_-]?production)|do[_-]?not[_-]?use|placeholder|example/i;
+  /your[_-]?jwt[_-]?secret|replace[_-]?with|change[_-]?(me|this|in[_-]?production)|do[_-]?not[_-]?use|placeholder|example/i;
 
 if (isProduction) {
   if (env.jwtSecret.length < JWT_SECRET_MIN_LENGTH) {
@@ -189,7 +189,7 @@ if (isProduction) {
 // 上線就能自行簽出合法 HMAC，偽造 EventSub 事件。
 const EVENTSUB_SECRET_MIN_LENGTH = 32;
 const EVENTSUB_SECRET_PLACEHOLDER_PATTERN =
-  /your[_-]?(eventsub|random)?[_-]?secret|at[_-]?least[_-]?\d+[_-]?chars|change[_-]?(me|this|in[_-]?production)|do[_-]?not[_-]?use|placeholder|example/i;
+  /your[_-]?(eventsub|random)?[_-]?secret|replace[_-]?with|at[_-]?least[_-]?\d+[_-]?chars|change[_-]?(me|this|in[_-]?production)|do[_-]?not[_-]?use|placeholder|example/i;
 
 // 空字串視同未設（middleware/server.ts 也視為未設定），避免 compose 留空變數就起不來。
 const eventsubSecret = process.env.EVENTSUB_SECRET;
@@ -222,7 +222,7 @@ if (isProduction && eventsubSecret) {
 // 範本佔位值，否則任何人都能照範本簽出合法 HMAC 偽造客戶端 IP 桶。
 const EXCHANGE_SECRET_MIN_LENGTH = 32;
 const EXCHANGE_SECRET_PLACEHOLDER_PATTERN =
-  /your[_-]?(exchange|random)?[_-]?secret|at[_-]?least[_-]?\d+[_-]?chars|change[_-]?(me|this|in[_-]?production)|do[_-]?not[_-]?use|placeholder|example/i;
+  /your[_-]?(exchange|random)?[_-]?secret|replace[_-]?with|at[_-]?least[_-]?\d+[_-]?chars|change[_-]?(me|this|in[_-]?production)|do[_-]?not[_-]?use|placeholder|example/i;
 
 const exchangeSecret = process.env.EXCHANGE_CLIENT_IP_SECRET;
 // REQUIRED 旗標的 fail-fast 在 env-schema validateEnv；
