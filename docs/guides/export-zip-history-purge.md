@@ -38,10 +38,14 @@ force-push 與 GitHub 端清理由操作者依本清單執行。
    套用分三段、不可一次套完（見
    `backend/prisma/migrations/README.md`
    「10 支待套 migration 精確套用順序」）。第三段部署確認後
-   （10 支全套用、`REVISION` 為新版）才凍結；凍結後不再
-   push，避免第三段 SHA 漂移。改寫期間不再 push、不再開新
-   批次，並暫停會自動 commit/push 的排程與 agent。未整合的
-   線性 commit 先用
+   （10 支全套用、`REVISION` 為新版）才凍結並改寫：該節寫死
+   第一、二段的 commit SHA，先改寫的話新歷史沒有這兩個
+   commit，準備步驟會失敗。這次凍結涵蓋所有分支，與分段
+   期間只凍結 main 的那次不同；到 force-push 與 push 後驗證
+   完成前，不再 push、不再開新批次，並暫停會自動 commit/push
+   的排程與 agent。期間遠端分支有更新，腳本驗證或
+   `--force-with-lease` 會失敗、須重來；誤推舊歷史則會把
+   匯出檔帶回遠端。未整合的線性 commit 先用
    `git format-patch` 匯出、改寫後在新 clone 用 `git am`
    搬回（不含 merge commit）；不要逐一 rebase 舊分支。基於
    舊歷史的 open PR（含 Dependabot）先關閉、改寫後再重開，
