@@ -1,0 +1,126 @@
+# 真 PostgreSQL 併發基準。獨立 workflow，不併入 ci.yml：
+# 量測數字有 runner 噪音，不擋 deploy；但錯誤率非零（腳本
+# exit 1）或報告不是真 PostgreSQL 就紅燈，代表基準本身壞了。
+# 同一台 runner 跑併發 10 與併發 1 各一次，兩份報告一起上傳
+# artifact，對照才看得出併發的影響。判讀與紀錄方式見
+# docs/guides/load-testing.md。
+name: Perf baseline (PostgreSQL concurrency)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/src/**"
+      - "backend/scripts/load-baseline.ts"
+      - "backend/prisma/**"
+      - ".github/workflows/perf-baseline.yml"
+  pull_request:
+    paths:
+      - "backend/src/**"
+      - "backend/scripts/load-baseline.ts"
+      - "backend/prisma/**"
+      - ".github/workflows/perf-baseline.yml"
+  schedule:
+    # 每週二 03:47 台北時間（UTC 19:47 前一日）跑一次留趨勢紀錄
+    - cron: "47 19 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-baseline-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  baseline:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        # digest 與 ci.yml backend job 相同，升級時兩處一起改
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
+        env:
+          POSTGRES_PASSWORD: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Node 版本比照 backend job，以 Dockerfile 釘住的版本為準，
+      # 基準數字才與正式環境同版可比
+      - name: Read Node version from Dockerfile
+        id: node
+        run: |
+          v=$(sed -nE 's/^FROM node:([0-9]+\.[0-9]+\.[0-9]+)@sha256:[0-9a-f]{64} AS base$/\1/p' Dockerfile)
+          [ -n "$v" ] || { echo "::error::Dockerfile 的 FROM node 格式不符（須為 node:X.Y.Z@sha256:<64hex> AS base）"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.node.outputs.version }}
+          cache: npm
+      - name: Install backend dependencies
+        run: npm ci --workspace backend --include-workspace-root
+      - name: Generate Prisma client
+        working-directory: backend
+        run: npx prisma generate
+      # --require-postgres：連線變數漏設或打錯時直接失敗，
+      # 不退回 PGlite 產生併發 1 的假基準。規模與本機 PGlite
+      # 基準同級（500 頻道、40 使用者、每 endpoint 每輪 100
+      # 請求、3 輪），限流額度計算見腳本檔頭。
+      - name: Baseline at concurrency 10
+        working-directory: backend
+        env:
+          TEST_POSTGRES_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+          PERF_BASELINE_COMMIT: ${{ github.sha }}
+        run: >-
+          npm run perf:baseline --
+          --channels 500 --users 40 --requests 100
+          --concurrency 10 --rounds 3 --require-postgres
+      - name: Baseline at concurrency 1 (same runner, for comparison)
+        if: always()
+        working-directory: backend
+        env:
+          TEST_POSTGRES_URL: postgresql://postgres:test@127.0.0.1:5432/postgres
+          PERF_BASELINE_COMMIT: ${{ github.sha }}
+        run: >-
+          npm run perf:baseline --
+          --channels 500 --users 40 --requests 100
+          --concurrency 1 --rounds 3 --require-postgres
+      # 報告本身也要驗：database 必須是 postgresql、併發必須
+      # 是 10 與 1 各一份，擋腳本改版後靜默量錯對象
+      - name: Verify baseline reports are real PostgreSQL
+        if: always()
+        run: |
+          node <<'EOF'
+          const fs = require("node:fs");
+          const dir = "backend/perf-metrics";
+          const files = fs.existsSync(dir)
+            ? fs.readdirSync(dir).filter((f) => f.startsWith("baseline-") && f.endsWith(".json"))
+            : [];
+          const reports = files.map((f) => JSON.parse(fs.readFileSync(`${dir}/${f}`, "utf8")));
+          const concurrencies = reports.map((r) => r.options.concurrency).sort((a, b) => a - b);
+          const ok =
+            reports.length === 2 &&
+            reports.every((r) => r.database === "postgresql") &&
+            concurrencies[0] === 1 &&
+            concurrencies[1] === 10;
+          if (!ok) {
+            console.error("::error::基準報告不符預期（須為真 PostgreSQL、併發 1 與 10 各一份）");
+            console.error(JSON.stringify(reports.map((r) => ({ database: r.database, options: r.options })), null, 2));
+            process.exit(1);
+          }
+          console.log("基準報告驗證通過：真 PostgreSQL，併發 1 與 10 各一份");
+          EOF
+      - name: Upload baseline reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-baseline-reports
+          path: backend/perf-metrics/
+          if-no-files-found: error
+          retention-days: 30

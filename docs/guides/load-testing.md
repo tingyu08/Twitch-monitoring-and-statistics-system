@@ -35,17 +35,43 @@ npm run perf:baseline -- --channels 500 --requests 100 --rounds 3
   組裝）；熱 = 其餘請求，多數命中記憶體快取。兩組分開看，
   不要混算。熱 p95 明顯高於 p50 時通常是快取 TTL 到期重算
   或背景 job 競爭，先看冷組與各輪範圍是否穩定。
-- 多位使用者輪替 cookie 分散 per-viewer 限流桶；預設規模下
-  `/channels` 每人總次數在 20 次/分鐘額度內。調大 requests
-  或 rounds 前先算限流，429 會讓錯誤率非零、基準作廢
-  （腳本此時 exit 1）。
+- 多位使用者輪替 cookie 分散 per-viewer 限流桶。`/channels`
+  與 `?live=true` 共用同一個每人 20 次/分鐘 limiter：預設
+  規模（40 人、每 endpoint 每輪 100 請求）每人每輪每支至多
+  3 次、兩支合計 6 次，3 輪共 18 次，即使 60 秒內跑完也在
+  額度內。調大 requests 或 rounds、調小 users 前先算限流，
+  429 會讓錯誤率非零、基準作廢（腳本此時 exit 1）。
 - 種子規模可調 `--channels 50|500|2000` 看清單成本隨追蹤數
   成長；基準記錄須連同 commit、CPU、Node/PostgreSQL 版本、
   種子規模與 DB 種類（真 PG 或 PGlite）一起寫，缺一不可比。
 - 絕對數字受本機 CPU、DB 是否同機、快取狀態影響，只用於
   同環境改版前後相對比較，不可推論正式環境容量或 SLA。
-  併發容量基準須在真 PostgreSQL 上跑（CI 已有 postgres:17
-  service 可手動觸發同腳本）。
+  併發容量基準須在真 PostgreSQL 上跑，CI 由獨立 workflow
+  `.github/workflows/perf-baseline.yml` 執行（見下節），
+  本機無真 PostgreSQL 時腳本退回 PGlite 併發 1，數字僅為
+  延遲下限、不可當併發基準記錄。
+
+### 真 PostgreSQL 併發基準（CI）
+
+`perf-baseline.yml` 在 backend 相關路徑的 push main 與
+pull request、每週排程與手動觸發時，於 postgres:17 service
+上以預設規模（500 頻道、40 使用者、每 endpoint 每輪 100
+請求、3 輪）跑併發 10 與併發 1 各一次（同一台 runner，
+對照才看得出併發影響），帶 `--require-postgres` 擋連線
+變數漏設時退回 PGlite 的假基準，並驗證兩份報告的
+`database` 為 postgresql、併發各一份。報告 JSON 上傳為
+artifact `perf-baseline-reports`（保留 30 天），數字同時
+印在 workflow log。
+
+門檻：錯誤率必須為 0（非零腳本 exit 1、workflow 紅燈）；
+p50/p95/p99 與吞吐 rps 只記錄、不設門檻，CI runner 噪音
+下設絕對門檻只會 flake，判讀以同 workflow 前後 run 的
+相對變化為準。此 workflow 不進部署 needs，量測噪音不擋
+部署；紅燈代表基準本身壞了（錯誤率非零或量錯對象），
+不是效能退化的自動判定。首次 CI run 的真 PostgreSQL
+數字出來後，把冷/熱 p50/p95、p95 中位數與 rps 連同
+commit、runner CPU、Node/PostgreSQL 版本回填到下方
+基準紀錄，與 PGlite 表分開列。
 
 ### 基準紀錄
 

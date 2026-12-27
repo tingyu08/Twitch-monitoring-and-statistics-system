@@ -3,19 +3,25 @@
  * 種子資料後對業務 endpoint 施壓，輸出冷/熱 p50/p95/p99 與錯誤率。
  *
  *   npm run perf:baseline -- [--channels 500] [--users 40]
- *                            [--requests 200] [--concurrency 10] [--rounds 3]
+ *                            [--requests 100] [--concurrency 10] [--rounds 3]
+ *                            [--require-postgres]
  *
  * DB 來源：PERF_BASELINE_DATABASE_URL 或 TEST_POSTGRES_URL 指向的
  * PostgreSQL（在其上建 perf_baseline_test_<pid> 資料庫、跑完 drop）；
  * 都未設時嘗試 spawn node_modules/.bin/pglite-server（傳遞相依，
  * 僅作本機 fallback）。PGlite 是單一底層連線序列化，併發數字
  * 只代表單請求延遲下限，併發基準請用真 PostgreSQL。
+ * --require-postgres 時未設上述任一變數直接失敗、不退回
+ * PGlite：CI 用它擋「連線變數打錯、靜默量到 PGlite 併發 1
+ * 還 exit 0」的假基準。
  *
  * 施壓端與 server 分屬不同程序，避免共用 event loop 污染延遲。
  * server 以 NODE_ENV=production 起（logger/限流與正式一致），
  * 種子由父程序在非 production 環境寫入並過 seed guard。
- * 多位使用者輪替 cookie 分散 per-viewer 限流桶，預設規模下
- * 每人 /channels 約 15 次/輪次總和，在 20 次/分鐘額度內。
+ * 多位使用者輪替 cookie 分散 per-viewer 限流桶。/channels 與
+ * ?live=true 共用同一個每人 20 次/分鐘 limiter，預設規模下
+ * 每人每輪每支至多 3 次（100 請求輪替 40 人）、兩支合計
+ * 6 次，3 輪共 18 次，即使 60 秒內跑完也在額度內。
  * 冷 = 每位使用者對該 endpoint 的第一次請求（快取未熱），
  * 熱 = 其餘請求；rounds 輪取 p95 中位數與範圍。
  * 結果寫入 perf-metrics/baseline-<ts>.json（已 gitignore）。
@@ -47,6 +53,7 @@ interface BaselineOptions {
   requests: number;
   concurrency: number;
   rounds: number;
+  requirePostgres: boolean;
 }
 
 function parseOptions(): BaselineOptions {
@@ -62,9 +69,10 @@ function parseOptions(): BaselineOptions {
   return {
     channels: get("channels", 500),
     users: get("users", 40),
-    requests: get("requests", 200),
+    requests: get("requests", 100),
     concurrency: get("concurrency", 10),
     rounds: get("rounds", 3),
+    requirePostgres: args.includes("--require-postgres"),
   };
 }
 
@@ -122,7 +130,7 @@ async function seed(client: Client, options: BaselineOptions): Promise<void> {
   await client.query(
     `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
      SELECT 'perf-viewer-' || g, 'perf-twitch-' || g, 'Perf User ' || g,
-            CURRENT_TIMESTAMP, 1, CURRENT_TIMESTAMP
+            CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP
        FROM generate_series(1, $1) AS g`,
     [users]
   );
@@ -176,7 +184,11 @@ async function seed(client: Client, options: BaselineOptions): Promise<void> {
             'perf-stream-' || u || '-' || d,
             CURRENT_TIMESTAMP - d * INTERVAL '1 day' - INTERVAL '3 hours',
             CURRENT_TIMESTAMP - d * INTERVAL '1 day',
-            10800, 'Perf session', 'Just Chatting', 100 + u, 200 + u, CURRENT_TIMESTAMP
+            10800, 'Perf session', 'Just Chatting', 100 + u, 200 + u,
+            -- updatedAt 往回推 1 小時：heatmap 聚合以場次 updatedAt
+            -- 判新鮮度，種子當下寫入會讓聚合在量測初期被判過期、
+            -- 熱請求反覆重算寫入，數字隨啟動快慢翻轉
+            CURRENT_TIMESTAMP - INTERVAL '1 hour'
        FROM generate_series(1, $1) AS u, generate_series(0, 89) AS d`,
     [users]
   );
@@ -217,7 +229,7 @@ function cookieFor(userIndex: number): string {
       tokenType: "access",
       tokenVersion: 0,
       consentedAt: new Date().toISOString(),
-      consentVersion: 1,
+      consentVersion: 2,
     },
     JWT_SECRET,
     { expiresIn: "1h" }
@@ -230,12 +242,12 @@ async function measureEndpoint(
   endpoint: string,
   options: BaselineOptions,
   seenUsers: Set<number>
-): Promise<{ coldMs: number[]; warmMs: number[]; errors: number; warmSeconds: number }> {
+): Promise<{ coldMs: number[]; warmMs: number[]; errors: number; elapsedSeconds: number }> {
   const coldMs: number[] = [];
   const warmMs: number[] = [];
   let errors = 0;
   let next = 0;
-  const warmStartedAt = performance.now();
+  const startedAtAll = performance.now();
   const worker = async (): Promise<void> => {
     for (;;) {
       const index = next;
@@ -263,7 +275,7 @@ async function measureEndpoint(
     }
   };
   await Promise.all(Array.from({ length: options.concurrency }, () => worker()));
-  return { coldMs, warmMs, errors, warmSeconds: (performance.now() - warmStartedAt) / 1000 };
+  return { coldMs, warmMs, errors, elapsedSeconds: (performance.now() - startedAtAll) / 1000 };
 }
 
 interface PreparedDatabase {
@@ -278,6 +290,12 @@ async function prepareDatabase(options: BaselineOptions): Promise<PreparedDataba
   let pglite: ChildProcess | null = null;
   let adminUrl = process.env.PERF_BASELINE_DATABASE_URL ?? process.env.TEST_POSTGRES_URL;
   let dbKind = "postgresql";
+  if (!adminUrl && options.requirePostgres) {
+    throw new Error(
+      "--require-postgres 已指定但未設 PERF_BASELINE_DATABASE_URL/TEST_POSTGRES_URL，" +
+        "拒絕退回 PGlite 產生假併發基準"
+    );
+  }
   if (!adminUrl) {
     const binary = findPgliteServer();
     if (!binary) {
@@ -337,6 +355,8 @@ async function migrateAndSeed(targetUrl: string, options: BaselineOptions): Prom
     `種子資料：${options.users} 使用者 × ${options.channels} 追蹤頻道 + 90 天場次/daily…`
   );
   await seed(client, options);
+  // 灌完種子立刻 ANALYZE，查詢計畫不取決於 autovacuum 何時跑
+  await client.query("ANALYZE");
   const versionRows = (await client.query<{ server_version: string }>("SHOW server_version")).rows;
   const pgVersion = versionRows[0]?.server_version ?? "unknown";
   await client.end();
@@ -357,7 +377,7 @@ async function runRoundsAndReport(
       errors: number;
       total: number;
       roundP95: number[];
-      rps: number;
+      elapsedSeconds: number;
     }
   >();
   for (let round = 0; round < options.rounds; round += 1) {
@@ -374,7 +394,7 @@ async function runRoundsAndReport(
         errors: 0,
         total: 0,
         roundP95: [],
-        rps: 0,
+        elapsedSeconds: 0,
       };
       entry.coldMs.push(...result.coldMs);
       entry.warmMs.push(...result.warmMs);
@@ -382,7 +402,7 @@ async function runRoundsAndReport(
       entry.total += options.requests;
       const warmSorted = [...result.warmMs].sort((a, b) => a - b);
       entry.roundP95.push(percentile(warmSorted, 0.95));
-      entry.rps = result.warmMs.length / Math.max(result.warmSeconds, 0.001);
+      entry.elapsedSeconds += result.elapsedSeconds;
       perEndpoint.set(endpoint, entry);
     }
     console.log(`第 ${round + 1}/${options.rounds} 輪完成`);
@@ -395,7 +415,7 @@ async function runRoundsAndReport(
       errors: 0,
       total: 0,
       roundP95: [],
-      rps: 0,
+      elapsedSeconds: 0,
     };
     const cold = [...entry.coldMs].sort((a, b) => a - b);
     const warm = [...entry.warmMs].sort((a, b) => a - b);
@@ -408,7 +428,8 @@ async function runRoundsAndReport(
         p50Ms: percentile(warm, 0.5),
         p95Ms: percentile(warm, 0.95),
         p99Ms: percentile(warm, 0.99),
-        rps: entry.rps,
+        // 吞吐 = 全部輪次總請求（含冷）/ 總施壓秒數
+        rps: entry.total / Math.max(entry.elapsedSeconds, 0.001),
       },
       errorRate: entry.total === 0 ? 0 : entry.errors / entry.total,
       p95MedianMs: percentile(roundP95, 0.5),
@@ -432,12 +453,15 @@ async function runRoundsAndReport(
   const outFile = path.join(outDir, `baseline-${report.capturedAt.replace(/[:.]/g, "-")}.json`);
   writeFileSync(outFile, `${JSON.stringify(report, null, 2)}\n`);
 
-  console.log("\nendpoint | cold p50/p95 (n) | warm p50/p95/p99 (n) | p95 中位數 [範圍] | 錯誤率");
+  console.log(
+    "\nendpoint | cold p50/p95 (n) | warm p50/p95/p99 (n) | p95 中位數 [範圍] | 吞吐 rps | 錯誤率"
+  );
   for (const stats of endpoints) {
     console.log(
       `${stats.path} | ${stats.cold.p50Ms.toFixed(1)}/${stats.cold.p95Ms.toFixed(1)}ms (${stats.cold.count}) | ` +
         `${stats.warm.p50Ms.toFixed(1)}/${stats.warm.p95Ms.toFixed(1)}/${stats.warm.p99Ms.toFixed(1)}ms (${stats.warm.count}) | ` +
         `${stats.p95MedianMs.toFixed(1)}ms [${stats.p95RangeMs[0].toFixed(1)}, ${stats.p95RangeMs[1].toFixed(1)}] | ` +
+        `${stats.warm.rps.toFixed(1)} | ` +
         `${(stats.errorRate * 100).toFixed(2)}%`
     );
   }

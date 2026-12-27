@@ -28,7 +28,7 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 `npm --workspace frontend run generate:api-types` 後與版控的
 `frontend/src/lib/api/openapi-types.ts` 比對，`openapi.yaml` 改了沒重產或
 手改產生檔都會變紅；修法是本機重產並提交產物，不要手改產生檔。
-另有四個獨立 workflow（不併入 ci.yml，避免排程 run 干擾部署
+另有五個獨立 workflow（不併入 ci.yml，避免排程 run 干擾部署
 基準查詢）：`.github/workflows/audit.yml` 每週一 03:17 UTC 跑相依
 套件漏洞掃描（與 ci.yml 的 `audit` job 同一支腳本；例外走
 `.github/audit-allowlist.json` 有期限豁免）；`.github/workflows/pin-check.yml`
@@ -38,7 +38,11 @@ push `main` 與 pull request 觸發，另有 `workflow_dispatch` 手動重部署
 firefox/webkit 全部 mocked spec（e2e 相關路徑變更時 push/PR 也跑）；
 `.github/workflows/quality-extras.yml` 跑視覺回歸與 mutation
 testing（push main 且相關路徑變更時 visual 與 mutation 都跑，排程只跑 mutation，
-無 PR 觸發、不擋 deploy）。`frontend/visual` 的 baseline 已提交
+無 PR 觸發、不擋 deploy）；`.github/workflows/perf-baseline.yml`
+在 postgres:17 service 上跑真 PostgreSQL 併發基準（併發 10 與 1
+各一次，backend 相關路徑 push main/PR、每週排程與手動觸發，
+錯誤率非零或報告不是真 PostgreSQL 才紅，p95 只記錄不設門檻、
+不擋 deploy，判讀見 `docs/guides/load-testing.md`）。`frontend/visual` 的 baseline 已提交
 （2026-12-27 本機 Linux 以 Playwright 1.66.1、與 CI 同版，正式
 建置產生並人工看圖確認；spec 會等中文字型切片 loaded 才截圖，
 本機連跑 5 次全綠），但 CI 容器首次比對結果待確認：本機系統
