@@ -20,7 +20,7 @@ migrations、灌種子資料（預設 40 使用者 × 500 追蹤頻道、90 天
 cd backend
 # 有真 PostgreSQL 時（併發基準的正確做法）
 PERF_BASELINE_DATABASE_URL=postgresql://postgres:test@127.0.0.1:5432/postgres \
-  npm run perf:baseline -- --channels 500 --requests 200 --concurrency 10 --rounds 3
+  npm run perf:baseline -- --channels 500 --requests 100 --concurrency 10 --rounds 3
 
 # 無 DB 時自動 fallback 到 pglite-server（傳遞相依）：單一底層
 # 連線序列化，腳本強制併發 1 + DB_POOL_MAX=1，數字僅為單請求
@@ -96,7 +96,8 @@ PostgreSQL 17.5（PGlite）、40 使用者 × 500 頻道、每 endpoint
 
 ## 怎麼跑（perf-compare 輕量施壓）
 
-先在本機或測試環境起後端（預設埠 4000），再：
+先在本機或測試環境以 `NODE_ENV=development` 起後端（預設埠 4000；
+dev 限流較寬，見下方注意事項），再：
 
 ```bash
 cd backend
@@ -105,11 +106,15 @@ npm run perf:load -- --cookie "auth_token=<你的 session cookie>"
 
 # 自訂規模與門檻
 npm run perf:load -- --base-url http://localhost:4000 \
-  --endpoints /api/viewer/channels,/api/streamer/me/summary?range=30d \
-  --requests 200 --concurrency 10 \
+  --endpoints "/api/viewer/channels,/api/streamer/me/summary?range=30d" \
+  --requests 100 --concurrency 10 \
   --max-p95-ms 1000 --max-error-rate 1 \
   --cookie "auth_token=..."
 
+# 單一 cookie 打 /channels 受專屬限流（prod 20 次/分鐘、dev
+# 200 次/分鐘）：同一分鐘內所有指令合計不可超過上限，先跑預設
+# 指令（50 次）再跑自訂 100 次在 dev 內合計 150 次、仍在額度內；
+# prod 模式或重跑前先等一分鐘，否則 429 讓錯誤率非零。
 # 只驗證腳本本身（同程序 stub server，非真後端）
 npm run perf:load -- --self-test
 ```
@@ -119,7 +124,8 @@ npm run perf:load -- --self-test
 參數也可用環境變數：`PERF_BASE_URL`、`PERF_ENDPOINTS`、`PERF_REQUESTS`、
 `PERF_CONCURRENCY`、`PERF_COOKIE`、`PERF_MAX_P95_MS`、`PERF_MAX_ERROR_RATE`。
 
-改版前後對照延遲與 DB 表成長：
+改版前後對照延遲與 DB 表成長（後端指標需 admin 帳號的 cookie，
+否則只顯示 unavailable）：
 
 ```bash
 npm run perf:capture -- --label before --cookie "auth_token=..."

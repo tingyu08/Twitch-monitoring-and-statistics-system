@@ -19,7 +19,7 @@
   （`backend/src/config/env-schema.ts`；cron 表達式已收進 schema
   字串直通、語法由 jobs/index 啟動預檢，其餘 secrets/redirect URI/
   admin 白名單刻意不進 schema）、
-  前後端 type-aware lint 與 eslint 豁免清空、監控併入 admin
+  前後端 type-aware lint（complexity/行數與 floating/misused 豁免已清空；backend 既有測試檔 no-unsafe-* 凍結清單仍在、只減不增，正式碼與新測試檔不豁免）、監控併入 admin
   （舊 `/api/monitoring` 僅轉址）、CSP nonce 強制執行、OAuth scope 依 mode 拆分、容器預設非 root。
 - 待使用者事項（文件不假裝已解決）：git 歷史中的兩個資料匯出 zip
   已定案清除、腳本與指南已備（`docs/guides/export-zip-history-purge.md`），

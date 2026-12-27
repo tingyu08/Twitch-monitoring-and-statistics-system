@@ -2,13 +2,13 @@
 
 # 後端技術棧指南
 
-本文件說明專案後端的技術選擇與開發指南。版本以 `backend/package.json` 為準（2026-12-25 對照）。
+本文件說明專案後端的技術選擇與開發指南。版本以 `backend/package.json` 與根目錄 `package-lock.json` 鎖定值為準（2026-12-28 對照）。
 
 ## 技術棧總覽
 
 | 類別         | 技術            | 版本   | 用途                  |
 | ------------ | --------------- | ------ | --------------------- |
-| **語言**     | TypeScript      | 5.6.3  | 類型安全的 JavaScript |
+| **語言**     | TypeScript      | 5.x（lock 鎖定 5.9.3；`package.json` 範圍 ^5.6.3） | 類型安全的 JavaScript |
 | **執行環境** | Node.js         | ^20.19 或 ≥22.12（CI 用 22） | JavaScript 執行時 |
 | **Web 框架** | Express         | 5.x    | HTTP 伺服器與路由     |
 | **ORM**      | Prisma          | 7.x    | 資料庫抽象層          |
@@ -27,13 +27,19 @@
 | `@twurple/chat` | Twitch 聊天室監聽       |
 | `@twurple/eventsub-http` | EventSub Webhook（EventSubMiddleware） |
 
-### 通用 HTTP：Axios
+### 直接 HTTP 呼叫（Twurple 例外）
 
-**Axios** 用於直接呼叫 Twitch OAuth／token 端點（其餘 Twitch API 走 Twurple）：
+多數 Twitch Helix／聊天／EventSub 走 Twurple，app token 與
+`RefreshingAuthProvider` 的自動刷新走 `@twurple/auth`；下列
+現行路徑直接以 axios 或原生 `fetch` 呼叫，新功能不要比照擴大：
 
-| 用途        | 說明                           |
-| ----------- | ------------------------------ |
-| Twitch OAuth／token 驗證 | `twitch-oauth.client.ts`、`token-validation.service.ts` 的直接 HTTP 呼叫 |
+| 用途 | 說明 |
+| ---- | ---- |
+| Twitch OAuth／token | `twitch-oauth.client.ts`（token 交換、validate，axios）、`token-validation.service.ts`（validate，axios）、`twitch-token-revocation.ts`（revoke，fetch） |
+| Helix `GET /users` | `twitch-oauth.client.ts` 登入取使用者資訊（axios） |
+| Helix `GET/PATCH /channels` | `streamer-settings.service.ts` 讀寫頻道設定（fetch） |
+| Helix `GET /search/categories` | `streamer-settings.service.ts` 遊戲分類搜尋（fetch） |
+| 告警 webhook | `alerting.service.ts` 以 fetch 送 Discord／Slack 相容 payload（非 Twitch） |
 
 ---
 
@@ -46,12 +52,12 @@
    │
    ├── 與 Twitch 相關？
    │      │
-   │      ├── 是 → 使用 Twurple ✅
+   │      ├── 是 → 使用 Twurple ✅（例外見上節清單）
    │      │       • @twurple/api (Helix API)
    │      │       • @twurple/chat (聊天監聽)
    │      │       • @twurple/eventsub-http (事件訂閱)
    │      │
-   │      └── 否 → 使用 Axios ✅
+   │      └── 否 → 原生 fetch 或 axios（必帶逾時）
    │              • 第三方 API
    │              • 其他 HTTP 請求
 ```
@@ -62,7 +68,7 @@
 | ------------- | ---------------------- | ---------------- |
 | 獲取用戶資訊  | `@twurple/api`         | Twitch Helix API |
 | 監聽聊天訊息  | `@twurple/chat`        | Twitch IRC       |
-| 整合 Discord  | `Axios`                | 非 Twitch API    |
+| Discord／Slack 告警 webhook | 原生 `fetch`（`alerting.service.ts`） | 非 Twitch API    |
 | EventSub 訂閱 | `@twurple/eventsub-http` | Twitch 事件      |
 
 ---
@@ -102,7 +108,6 @@ backend/src/services/（Twitch 相關節錄；其餘服務見目錄本身）
 | 技術                       | 狀態          | 取代方案                |
 | -------------------------- | ------------- | ----------------------- |
 | `tmi.js`                   | ❌ 已移除     | `@twurple/chat`         |
-| 直接呼叫 Helix API (axios) | ⚠️ 保留舊代碼 | 新功能用 `@twurple/api` |
 
 ---
 
@@ -114,7 +119,7 @@ fail-fast）。cron 表達式已收進 schema 字串直通（語法啟動預檢�
 secrets、redirect URI 與 admin 白名單刻意不進 schema（理由見該檔檔頭）。
 
 ```bash
-# Twitch OAuth（Twurple 和舊 OAuth 共用）
+# Twitch OAuth（Twurple 與 `twitch-oauth.client.ts` 共用）
 TWITCH_CLIENT_ID=your_client_id
 TWITCH_CLIENT_SECRET=your_client_secret
 

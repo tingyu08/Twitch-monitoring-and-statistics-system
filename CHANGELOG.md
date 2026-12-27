@@ -34,6 +34,12 @@ commit message（`fix(review-r6-XX): …`，查法見
   health 顯示 degraded（後端目前僅支援單實例）。
 - 資料匯出涵蓋範圍補齊，移除「完整副本」宣稱。
 - 登入逾時與代理上限對齊調整。
+- 每日重 job 改以台北凌晨排程；自訂
+  `DATA_RETENTION_CRON_EXPRESSION`、
+  `CLEANUP_HEARTBEAT_DEDUP_CRON` 亦改以 `Asia/Taipei`
+  解讀，已自訂時刻的維運者須核對。DB 連線池拆一般與
+  job 兩池，預設合計 16 條，PostgreSQL `max_connections`
+  須容納。
 - refresh token family 上線後，舊格式 refresh token 一律拒絕，
   全員需重新登入一次（新碼上線後生效）。
 - DB 每日備份腳本與 crontab 範例（`deploy/vps/backup.sh`）：
@@ -71,10 +77,20 @@ commit message（`fix(review-r6-XX): …`，查法見
   被降級；拆分前的舊授權含 chat:edit，第一次觀眾登入會縮減，
   實況主請改用實況主登入。
 
+### Fixed
+
+- 共享聊天由他台轉送進來的訊息不再計入本台的觀眾訊息數、
+  互動統計 bits 與聊天推算的觀看時數；擴充功能實測時數與
+  收益頁 Cheer（走 EventSub）不受影響。舊資料未記錄來源
+  頻道，已多計的舊統計無法回補區分。
+
 ### Security
 
 - CSP nonce + strict-dynamic 由 Report-Only 轉強制執行，保留
   report-uri 收集；全站 HTML 改動態渲染（靜態快取讓位）。
+- production 密鑰仍為範本 `replace-with` 佔位值時拒絕
+  啟動（含 `.env` 內 `NODE_ENV=production` 的情況），
+  部署前須換成真值。
 - 後端容器預設以非 root（uid 1000）執行；VPS 部署前須依
   `deploy/vps/README.md` 把 volume chown 1000，否則啟動試寫
   失敗並自動回滾。

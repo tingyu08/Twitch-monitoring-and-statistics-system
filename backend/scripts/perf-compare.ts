@@ -3,7 +3,7 @@
  *
  *   npm run perf:capture -- --label before [--base-url http://localhost:4000]
  *   npm run perf:compare -- --before <file> --after <file>
- *   npm run perf:load -- [--base-url ...] [--requests 200] [--concurrency 10]
+ *   npm run perf:load -- [--base-url ...] [--requests 50] [--concurrency 5]
  *                        [--endpoints /api/viewer/channels,...] [--cookie ...]
  *                        [--max-p95-ms 1000] [--max-error-rate 1]
  *   npm run perf:load -- --self-test   # 本機 stub 驗證腳本本身，不代表後端效能
