@@ -600,7 +600,7 @@ describe("refreshAndPersistToken (H2)", () => {
   });
 
   // 參數或列上 access 解密失敗不拋錯、不預檢，照刷列上值
-  // （維持行為：參數本來就不解密，壞 access 由 persist 覆寫）。
+  // （參數本來就不解密，壞 access 由 persist 覆寫）。
   it.each([["enc-refresh"], ["enc-row-access"]])(
     "falls through to refresh when %s cannot be decrypted (ACG)",
     async (badCipher) => {

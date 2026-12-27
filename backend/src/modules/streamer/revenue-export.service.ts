@@ -4,7 +4,7 @@
  * （cheer_events 原始表即時聚合＋訂閱快照分批、無快取、全部讀完
  * 才回傳），不改走 getBitsStats/getSubscriptionStats：那會引入
  * 快取舊值、cheer_daily_agg 口徑與 LIMIT 截斷，改變匯出行為；
- * 兩口徑的對帳由 revenue-stats.pg.test 鎖住，統一留後續批次。
+ * 兩口徑尚未統一，對帳由 revenue-stats.pg.test 鎖住。
  * 不併入 revenueService：controller 測試整支 mock 它，獨立檔案
  * 讓既有 CSV 測試以 prisma mock 原樣驗證行為不變。
  */

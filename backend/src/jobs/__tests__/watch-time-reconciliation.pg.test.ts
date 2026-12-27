@@ -6,8 +6,7 @@
  * 計、daily 有列但 stored 缺列另計 missing、零時數已關閉日的資格排除
  * （source/日期/暫停/匿名/未同意/collectDailyWatchTime=false）都驗不到
  * 語意。這支在獨立 schema 種精確配對矩陣，走公開入口 run(now)，
- * 並斷言對帳不改任何資料。觀看時數單一來源已定案拆欄取較大，
- * 本批只測現行唯讀行為、不改語意。TEST_POSTGRES_URL 未設時整檔 skip
+ * 並斷言對帳不改任何資料。TEST_POSTGRES_URL 未設時整檔 skip
  * （CI 已設 postgres:17）；本機 PGlite 須 --runInBand，CI 為準。
  */
 

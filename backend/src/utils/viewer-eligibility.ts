@@ -9,7 +9,7 @@ import { consentVersionThreshold } from "../config/consent-version";
 export const ANONYMIZED_USER_ID_PREFIX = "DELETED_USER_";
 
 /**
- * invariant 的共用資格檢查：在呼叫端的 transaction 內以
+ * 刪帳互斥 invariant 的共用資格檢查：在呼叫端的 transaction 內以
  * FOR SHARE 鎖 viewer 列，與刪帳 tx 第一條 UPDATE viewers 互斥。刪帳先走，
  * 本檢查等它提交後讀到 isAnonymized=true 而回 false；本檢查先走，刪帳等
  * 本 tx 提交後再刪掉新寫入的列。只看 isAnonymized（衍生資料重算語意，

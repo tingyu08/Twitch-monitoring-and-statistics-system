@@ -1,7 +1,6 @@
 "use client";
 
-// 新增、搬至 components/ui 並套用至全部對話框的
-// 共用 dialog panel。語意（role/aria-modal/aria-label）之外補齊鍵盤行為：
+// components/ui 的共用 dialog panel，套用至全部對話框。語意（role/aria-modal/aria-label）之外補齊鍵盤行為：
 // 開啟時焦點進 panel（或 initialFocusRef）、關閉時焦點回到開啟者
 // （巢狀關閉後外層 Esc 才收得到事件）、Esc 關閉（輸入法組字中與
 // 長按 repeat 不關，避免丟草稿/連關兩層）、Tab 在 panel 內循環

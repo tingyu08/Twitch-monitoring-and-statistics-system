@@ -197,8 +197,8 @@ describe("openapi.yaml schema 存在性", () => {
 // revenue export 400 為 anyOf 兩形狀，加 health/detailed
 // 與 revenue export 500）。稽核邏輯在
 // test-helpers/openapi-error-audit.ts（純函式，下方合成文件變異
-// 測試鎖其本身不假綠）；本檔另鎖真文件數量下限、+ 非 401
-// 清單不被刪與原始碼 500 形狀集合。
+// 測試鎖其本身不假綠）；本檔另鎖真文件數量下限、非 401
+// 清單不被刪，以及原始碼 500 形狀集合。
 const INLINE_EXCEPTIONS = {
   "get /api/health 503": { $ref: "#/components/schemas/HealthUnhealthyResponse" },
   "get /api/admin/performance/health 503": {
@@ -383,7 +383,7 @@ describe("openapi.yaml 錯誤回應共用元件（YJ）", () => {
       "get /api/streamer/{streamerId}/viewer-trends 400",
       "get /api/streamer/{streamerId}/viewer-trends 404",
       "get /api/streamer/{streamerId}/summary 400",
-      // 補齊 strict 驗證 400 九筆（交接）
+      // 補齊 strict 驗證 400 九筆
       "get /api/streamer/me/videos 400",
       "get /api/streamer/me/clips 400",
       "delete /api/streamer/templates/{id} 400",

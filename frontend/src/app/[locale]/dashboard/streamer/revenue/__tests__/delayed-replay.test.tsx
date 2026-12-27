@@ -46,7 +46,7 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 
-// gate（新增本檔後平行合入）讀 auth，補 streamer
+// gate 讀 auth，補 streamer
 // session 讓真 gate 掛載內容；user 物件須穩定 ref，否則 gate
 // effect 每 render setUser 新物件不收斂。只 mock auth/router
 // 邊界，validate 守衛與 recharts 真路徑不斷言外掛。

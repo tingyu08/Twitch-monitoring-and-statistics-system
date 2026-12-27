@@ -47,8 +47,8 @@ export function shouldRetryDashboardQuery(failureCount: number, error: unknown):
 }
 
 // 全域 queryClient refetchOnMount:false；圖表覆寫 true，讓非 bootstrap
-// 預填的區間/粒度在 stale（30 秒）後掛載重驗證（行為），預填鍵
-// 因 setQueryData 寫入新鮮時間戳而跳過（行為）。
+// 預填的區間/粒度在 stale（30 秒）後掛載重驗證，預填鍵
+// 因 setQueryData 寫入新鮮時間戳而跳過重驗證。
 const dashboardQueryOptions = {
   staleTime: 30_000,
   refetchOnMount: true,

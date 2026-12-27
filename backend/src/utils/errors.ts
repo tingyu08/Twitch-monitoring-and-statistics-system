@@ -142,10 +142,6 @@ export class NotFoundError extends AppError {
 }
 
 /**
- * 409 Conflict - 資源衝突
- */
-
-/**
  * viewer BFF 聚合逾時。取代以
  * err.message === "BFF_TIMEOUT" 判斷流程；controller 以 instanceof
  * 回 504 + GATEWAY_TIMEOUT。

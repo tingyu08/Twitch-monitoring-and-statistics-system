@@ -6,7 +6,7 @@
  * Under `npm test` (--experimental-vm-modules) that import goes through the ESM
  * loader and jest.mock() cannot intercept it, so the twitch-helix mock below is
  * registered with both jest.mock() and jest.unstable_mockModule()
- * (的 channels_list 失效測試依賴這點).
+ * (the channels_list invalidation tests below depend on this).
  */
 
 // ── Mocks ──────────────────────────────────────────────────────────────────

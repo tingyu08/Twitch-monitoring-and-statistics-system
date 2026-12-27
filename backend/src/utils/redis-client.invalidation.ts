@@ -1,5 +1,5 @@
 /**
- * redis-client 失效刪除（拆分）：單 key、批次與 prefix scan 刪除。
+ * redis-client 失效刪除：單 key、批次與 prefix scan 刪除。
  * 失效語意（拿不到 client 標髒、失敗 bump 世代）在 redis-client.core。
  */
 import type Redis from "ioredis";

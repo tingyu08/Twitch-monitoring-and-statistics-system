@@ -59,7 +59,7 @@ async function pollExportJob(
   // 失效（暫時性 refresh 失敗合成 503/429、DB 故障回 503/500，
   // 都不會變 401），再輪詢只會繼續 401，立即停並顯示登入失效文案；
   // 恢復路徑是重新登入後再按匯出，後端回既有 processing/completed
-  // job，無損失。403/404 維持重試（查證）：403 文案不誤導
+  // job，無損失。403/404 維持重試：403 文案不誤導
   // （重按匯出有效）；404 真終局只剩手動動 DB（cleanup 只標
   // expired 不刪列），立即停只省約 8 秒，而刪帳 raw SQL 刪
   // export_jobs 列、viewer 只匿名化，auth 快取清除前的空窗會回

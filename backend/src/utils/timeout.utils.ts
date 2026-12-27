@@ -106,6 +106,15 @@ export function isTimeoutWithCode(error: unknown, code: string): error is Timeou
 }
 
 /**
+ * 單次 Twurple 呼叫逾時。Twurple 無請求逾時，半開連線會卡約 300 秒
+ * （undici headersTimeout），故 Helix 呼叫與 addUserForToken 一律包
+ * withTimeout 用此值。調低前注意 addUserForToken 內部最多依序
+ * 驗證/刷新/再驗證 3 個請求，太低會誤殺刷新路徑；調高前注意訂閱
+ * 同步的整體逾時預算與影片同步看門狗的推算都以此值為前提。
+ */
+export const TWURPLE_REQUEST_TIMEOUT_MS = 15000;
+
+/**
  * API 請求的預設超時時間（毫秒）
  *
  * @constant
@@ -122,15 +131,6 @@ export function isTimeoutWithCode(error: unknown, code: string): error is Timeou
  * await withTimeout(batchOperation(), API_TIMEOUT_MS.LONG);
  * ```
  */
-/**
- * 單次 Twurple 呼叫逾時。Twurple 無請求逾時，半開連線會卡約 300 秒
- * （undici headersTimeout），故 Helix 呼叫與 addUserForToken 一律包
- * withTimeout 用此值。調低前注意 addUserForToken 內部最多依序
- * 驗證/刷新/再驗證 3 個請求，太低會誤殺刷新路徑；調高前注意訂閱
- * 同步的整體逾時預算與影片同步看門狗的推算都以此值為前提。
- */
-export const TWURPLE_REQUEST_TIMEOUT_MS = 15000;
-
 export const API_TIMEOUT_MS = {
   SHORT: 5000, // 5 秒 - 簡單查詢
   MEDIUM: 10000, // 10 秒 - 一般 API 呼叫

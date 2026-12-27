@@ -151,7 +151,7 @@ describe("env schema migration guard (WA/WM/XX/YF)", () => {
   });
 
   // 盤點結論：刻意保留直讀（雙向檢查——新增未列入或清單過期都失敗）。
-  // 以變數名為單位，平行批次搬移檔案位置不會誤紅。
+  // 以變數名為單位，檔案搬移位置不會誤紅。
   const RETAINED_DIRECT_READS = new Set([
     // framework：strict enum 會擋 staging 等合法部署（env.ts 只警告打錯字）
     "NODE_ENV",
@@ -165,7 +165,7 @@ describe("env schema migration guard (WA/WM/XX/YF)", () => {
     "EXCHANGE_CLIENT_IP_SECRET",
     "LOG_ID_HASH_KEY",
     "DATABASE_URL",
-    // redirect/admin：空值語意已安全處理，遷移會改變留空行為（辯論）
+    // redirect/admin：空值語意已安全處理，遷移會改變留空行為
     "TWITCH_REDIRECT_URI",
     "TWITCH_VIEWER_REDIRECT_URI",
     "ADMIN_TWITCH_USER_IDS",

@@ -302,8 +302,8 @@ healthRoutes.get(
       });
     } catch (error) {
       // 查詢失敗/逾時明確回 500，不再以空陣列假裝沒有
-      // 實例/鎖；不回傳 error.message（可能帶 DB 主機
-      // 同一原則），細節只寫 log。形狀為已文件化的 InternalError。
+      // 實例/鎖；不回傳 error.message（可能帶 DB 主機，
+      // 與基本健康檢查同一原則），細節只寫 log。形狀為已文件化的 InternalError。
       logger.error("Health", "分散式狀態查詢失敗", error);
       sendError(res, 500, "INTERNAL_ERROR", "Internal Server Error");
     }

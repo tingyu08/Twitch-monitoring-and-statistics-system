@@ -8,7 +8,7 @@
  * 私有批次刪除以固定 cutoff 驗嚴格小於的邊界，execute() 驗 90 天
  * 截止點的計算方向，以及同輪另外兩條 raw DELETE（watch-time recalc
  * queue 過期清理、refresh family 過期清理）的方向。帳號刪除與匯出
- * 清理兩個步驟 mock 掉（非本批目標）；execute() 的步驟失敗會被
+ * 清理兩個步驟 mock 掉（非本支目標）；execute() 的步驟失敗會被
  * runStep 吞掉，所以同時斷言 job-status 記錄為全步驟成功，步驟在
  * 真 PG 壞掉不會假綠。分批以 write guard passthrough spy 記錄每批
  * 刪除筆數證明（最終總數證明不了分批）。

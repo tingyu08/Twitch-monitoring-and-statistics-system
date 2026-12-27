@@ -1,4 +1,4 @@
-// 刪帳競態資格檢查（invariant）共用 helper
+// 刪帳競態資格檢查共用 helper
 import { lockFollowOwnerEligible, lockViewerEligible } from "../viewer-eligibility";
 
 function makeTx(rows: Array<{ id: string }>) {

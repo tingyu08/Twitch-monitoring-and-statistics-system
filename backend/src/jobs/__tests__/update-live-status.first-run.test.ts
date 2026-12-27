@@ -2,7 +2,7 @@
  * 重啟後 stream.online 抑制。
  *
  * 原鎖「熔斷略過不翻 isFirstRun、首輪真跑 notify:false、下一輪
- * notify:true」；指出該旗標仍有缺口：DB 未就緒、groupBy 失敗、
+ * notify:true」；但該旗標仍有缺口：DB 未就緒、groupBy 失敗、
  * 空清單、processedCount=0 等沒真掃描的輪次在 finally 也翻旗，且
  * 首輪只掃一個慢速輪詢組，其他組停機期間開台的頻道後幾輪仍補發
  * 通知。改以場次 startedAt 與模組載入時間（約程序啟動）判定：

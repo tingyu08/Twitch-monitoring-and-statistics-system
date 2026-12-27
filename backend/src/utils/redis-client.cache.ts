@@ -1,5 +1,5 @@
 /**
- * redis-client 快取讀寫（拆分）：帶世代的 cache get/set，
+ * redis-client 快取讀寫：帶世代的 cache get/set，
  * 以及不帶世代的持久化狀態（raw get、follow-sync 原子合併），
  * 後者跨重啟/世代提升仍讀得回來。狀態與熔斷在 redis-client.core。
  */

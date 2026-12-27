@@ -79,9 +79,6 @@ function startChannelStatsSyncWithMemoryGuard(attempt: number = 1): void {
 }
 
 /**
- * 啟動所有定時任務
- */
-/**
  * cron 單實例宣告：多數 job 只靠程序內 isRunning 旗標
  * 防重入，沒有跨實例 leader lock。後端只能跑單一實例；要水平擴充前
  * 必須先為 cron 加 leader lock（聊天監聽的分散式鎖不涵蓋 cron）。
@@ -151,7 +148,7 @@ function validateCronExpressions(): void {
   }
 }
 
-/** 回傳是否已排程 cron；多實例宣告拒絕時回 false。 */
+/** 啟動所有定時任務。回傳是否已排程 cron；多實例宣告拒絕時回 false。 */
 export function startAllJobs(): boolean {
   validateCronExpressions();
   // 告警評估在多實例拒絕 cron 之前啟動（預設開，多實例正是

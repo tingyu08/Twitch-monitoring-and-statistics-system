@@ -2085,8 +2085,8 @@ describe("ViewerMessageRepository flush batch emits", () => {
 
     expect(ok).toBe(true);
     // 三個 upsert 都在同一個 tx 內（messageAgg + daily + lifetime），
-    // 加上的 1 個 viewer advisory lock 與
-    // watch-time 重算待辦 INSERT。
+    // 外加 1 個 viewer advisory lock 與 watch-time 重算待辦 INSERT，
+    // 共 5 次。
     expect(txExecuteRaw).toHaveBeenCalledTimes(5);
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("viewer:vf1");
   });

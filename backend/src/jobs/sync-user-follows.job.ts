@@ -439,7 +439,7 @@ export class SyncUserFollowsJob {
       ownerId: user.id,
       ownerType: user.userType,
       twitchUserId: user.twitchUserId,
-      // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch（順序）
+      // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch
       fetchFollows: () =>
         twurpleHelixService.getFollowedChannels(
           user.twitchUserId,

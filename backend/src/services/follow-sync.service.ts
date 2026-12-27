@@ -373,8 +373,8 @@ async function writeChannelsAndStreamers(params: {
   const { ownerId, ownerType, existingChannelMap, existingStreamerMap } = params;
   const { streamersToUpsert, channelsToCreate, channelIdsToEnable } = params.plan;
 
-  // 頻道/streamer 寫入交易：交易內先 FOR SHARE 鎖擁有者列檢查資格
-  // （invariant），已匿名化就整塊不寫，不替匿名化使用者建頻道。
+  // 頻道/streamer 寫入交易：交易內先 FOR SHARE 鎖擁有者列檢查資格，
+  // 已匿名化就整塊不寫，不替匿名化使用者建頻道。
   // tx 內直接 mutate 兩個累積 Map（retry 重跑 tx 時前次 mutation 殘留
   // 為拆分前既有行為，重試會覆寫、最終失敗則整體拋出）。
   return withDbRetry(() =>
@@ -526,7 +526,7 @@ async function upsertChunkFollows(params: {
     markWrote();
     try {
       // 每批在 tx 內先 FOR SHARE 鎖追蹤擁有者列檢查
-      // 資格（invariant），刪帳已 commit 就整批跳過並停止同步，
+      // 資格，刪帳已 commit 就整批跳過並停止同步，
       // 避免替匿名化使用者重建追蹤清單且永久殘留。retry 包整個 tx。
       const insertedCount = await withDbRetry(() =>
         prisma.$transaction(
@@ -812,7 +812,7 @@ export async function triggerFollowSyncForUser(
       ownerId: viewerId,
       ownerType: AccountType.VIEWER,
       twitchUserId: viewer.twitchUserId,
-      // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch（順序）；
+      // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch；
       // 抓取統一 getFollowedChannels（上限 2000，同 cron 版）
       fetchFollows: () => twurpleHelixService.getFollowedChannels(viewer.twitchUserId, accessToken),
       onFollowsWritten: () => scheduleSummaryRefresh(viewerId),

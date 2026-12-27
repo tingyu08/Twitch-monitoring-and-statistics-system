@@ -1,5 +1,5 @@
 /**
- * redis-client tag 索引與 version（拆分）：ZSET tag 索引、
+ * redis-client tag 索引與 version：ZSET tag 索引、
  * per-tag version、失效標記與 fill 原子條件寫入。
  * 世代與熔斷狀態在 redis-client.core；tag 常數由本檔自持。
  */

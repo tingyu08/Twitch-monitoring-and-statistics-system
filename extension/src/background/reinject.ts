@@ -5,14 +5,6 @@
 import type { ContentPingMessage, ContentPingResponse } from "../messages";
 
 /**
- * Chrome 安裝/更新/重載 extension 時不會自動把 content script
- * 注入「已開啟」的分頁，舊的 content script 失去 runtime 後無聲停止送 heartbeat。
- * 依 manifest content_scripts 的 matches 找出既有分頁並用 scripting API 重新注入
- * （js 路徑取 build 後 manifest 內的實際檔名，不寫死）。只處理 install/update：
- * chrome_update（瀏覽器更新）重啟後分頁會正常注入，再注入會重複執行。
- * 單一分頁失敗（chrome:// 頁、分頁已關、無權限）只記 log，不影響其他分頁。
- */
-/**
  * 以 chrome.tabs.sendMessage ping 探測分頁內是否有「本 runtime」的
  * 存活 content script，不靠 globalThis 標記。舊 orphan（extension 更新/停用
  * 再啟用前注入的）收不到新 runtime 的訊息，ping 必然失敗，所以不會誤擋重新注入；
@@ -45,6 +37,15 @@ async function hasLiveContentScript(tabId: number): Promise<boolean> {
   }
 }
 
+/**
+ * Chrome 安裝/更新/重載 extension 時不會自動把 content script
+ * 注入「已開啟」的分頁，舊的 content script 失去 runtime 後無聲停止送 heartbeat。
+ * 依 manifest content_scripts 的 matches 找出既有分頁並用 scripting API 重新注入
+ * （js 路徑取 build 後 manifest 內的實際檔名，不寫死）。呼叫端：
+ * onInstalled（install/update）與 service worker 每次載入
+ * （skipLoadingTabs，載入中分頁交給 manifest 自動注入，避免重複）。
+ * 單一分頁失敗（chrome:// 頁、分頁已關、無權限）只記 log，不影響其他分頁。
+ */
 export async function reinjectContentScripts(
   options: { skipLoadingTabs?: boolean } = {}
 ): Promise<void> {

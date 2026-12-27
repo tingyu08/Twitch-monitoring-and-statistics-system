@@ -73,7 +73,7 @@ function makeVideo(overrides: Record<string, unknown> = {}) {
     duration: "1h2m3s",
     language: "zh",
     type: "archive",
-    // UTC 中午避開時區差（辯論）
+    // UTC 中午避開時區差
     createdAt: "2026-03-01T12:00:00.000Z",
     publishedAt: "2026-03-01T12:00:00.000Z",
     ...overrides,
@@ -90,7 +90,7 @@ function makeClip(overrides: Record<string, unknown> = {}) {
     embedUrl: null,
     thumbnailUrl: "https://example.com/clip1.jpg",
     viewCount: 9876,
-    // 29.6 分得出 Math.round 與 floor（辯論）
+    // 29.6 分得出 Math.round 與 floor
     duration: 29.6,
     createdAt: "2026-03-01T12:00:00.000Z",
     ...overrides,
@@ -264,7 +264,7 @@ describe("VideosPage cards and pagination (AAQ characterization)", () => {
   });
 
   it("renders clip cards, paginates clips independently and resets videos page on return", async () => {
-    // 兩 tab totalPages 不同（3 vs 2），傳錯邊會紅（辯論）
+    // 兩 tab totalPages 不同（3 vs 2），傳錯邊會紅
     mockGetStreamerVideos.mockImplementation(async (page: number) => ({
       data: [makeVideo({ id: `v${page}`, twitchVideoId: `vid-${page}`, title: `VOD ${page}` })],
       totalPages: 3,

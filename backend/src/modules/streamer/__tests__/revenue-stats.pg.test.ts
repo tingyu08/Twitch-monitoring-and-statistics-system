@@ -236,7 +236,7 @@ describePg("收益/統計 raw SQL（PostgreSQL）", () => {
 
   // CSV 匯出（cheer_events 即時聚合）與 PDF/統計
   // （cheer_daily_agg）是兩個資料來源；資料剛寫入時每日 bits 必須
-  // 對得上，口徑漂移時這支先紅。統一口徑留後續批次（行為不變）。
+  // 對得上，口徑漂移時這支先紅。兩口徑尚未統一。
   it("CSV 匯出每日 bits 與 getBitsStats 對帳一致", async () => {
     const streamerId = "streamer-csv-pg";
     await seedStreamer(streamerId);

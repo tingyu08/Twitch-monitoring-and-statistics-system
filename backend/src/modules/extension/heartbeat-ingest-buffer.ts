@@ -142,18 +142,6 @@ async function attemptFlushWithBisect(
 }
 
 /**
- * 把 flush 失敗的項目排回 buffer。
- * Backstop：receivedAt 超過 24 小時（HEARTBEAT_RETRY_WINDOW_MS）的項目
- * 直接丟棄——server 本來就拒收這麼舊的 session。receivedAt 是 server
- * 收到請求的時間（不是區段時間），所以語意是「在 buffer 裡待超過 24h」；
- * 不要改用 heartbeatTimestamp / lastWatchedAt（23h59m 才收到的區段第一次
- * 失敗就會被丟掉）。lastWatchedAt 是實際觀看結束時間，
- * 所以 backstop 看 receivedAt。
- * DB 斷線超過 24h 時可能一次丟掉幾千筆，log 只記筆數與少量樣本 dedupKey 的
- * 截短 hash。
- * bisect 的 failed 與一般整批失敗都走這裡，backstop 兩邊都套用。
- */
-/**
  * dedupKey = viewerId:channelId:timestamp:duration，是個人
  * 觀看明細，不能原文寫進 ERROR log。只留 sha256 前 12 碼，可用於比對同一筆
  * 是否重複出現，但無法還原觀眾/頻道。
@@ -172,6 +160,18 @@ function summarizeErrorCodes(codes: Array<string | undefined>): string {
   return Array.from(counts, ([code, count]) => `${code}×${count}`).join(", ");
 }
 
+/**
+ * 把 flush 失敗的項目排回 buffer。
+ * Backstop：receivedAt 超過 24 小時（HEARTBEAT_RETRY_WINDOW_MS）的項目
+ * 直接丟棄——server 本來就拒收這麼舊的 session。receivedAt 是 server
+ * 收到請求的時間（不是區段時間），所以語意是「在 buffer 裡待超過 24h」；
+ * 不要改用 heartbeatTimestamp / lastWatchedAt（23h59m 才收到的區段第一次
+ * 失敗就會被丟掉）。lastWatchedAt 是實際觀看結束時間，
+ * 所以 backstop 看 receivedAt。
+ * DB 斷線超過 24h 時可能一次丟掉幾千筆，log 只記筆數與少量樣本 dedupKey 的
+ * 截短 hash。
+ * bisect 的 failed 與一般整批失敗都走這裡，backstop 兩邊都套用。
+ */
 function requeueHeartbeats(entries: Array<[string, PendingHeartbeat]>): void {
   const nowMs = Date.now();
   let droppedCount = 0;

@@ -6,7 +6,7 @@
  * 衝突目標寫錯、followedAt 更新條件寫反、刪除範圍漏掉 owner 限定，
  * mock 測試都會全綠。這支在 TEST_POSTGRES_URL 有設定時才執行（CI 已設
  * postgres:17 service），在獨立 schema 重放 migrations 建表，走公開
- * 入口 syncFollowsForOwner；Helix profile 抓取 mock 掉（非本批目標）。
+ * 入口 syncFollowsForOwner；Helix profile 抓取 mock 掉（非本支目標）。
  */
 
 jest.mock("../../db/prisma", () =>
@@ -349,7 +349,7 @@ describePg("syncFollowsForOwner 追蹤同步寫入（PostgreSQL）", () => {
   // 衝突分支：getUsersByIds 在查詢之後、寫入交易之前被 await，
   // 在掛勾內插入 streamer+channel，寫入必然走 ON CONFLICT DO UPDATE。
   // 必須斷言 id 等於種子 id：掛勾失敗被吞時全新頻道的預設值剛好
-  // 等於「重設後」期望值，不驗 id 會假綠（辯論）。
+  // 等於「重設後」期望值，不驗 id 會假綠。
   async function seedConflictChannel(
     twitchChannelId: string,
     isMonitored: boolean

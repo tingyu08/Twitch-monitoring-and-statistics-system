@@ -5,12 +5,12 @@ import path from "path";
  * 用 docs/technical/api/openapi.yaml 的同一份
  * schema 驗證後端實際回應，後端改欄位名/刪欄位/改型別時測試要紅。
  *
- * backend 沒有 yaml/ajv 直接依賴（package.json 由協調者管、本批不動），
- * 且 transitive 的 js-yaml 不保證 CI 後端 workspace 存在，所以這裡手寫
+ * backend 沒有 yaml/ajv 直接依賴，且 transitive 的 js-yaml 不保證
+ * CI 後端 workspace 存在，所以這裡手寫
  * YAML 子集 parser + JSON Schema 子集 validator。紀律：遇到不認得的
  * 語法、重複 key、未知 schema 關鍵字一律 throw，不默默跳過——openapi.yaml
  * 曾有 7 處重複 `parameters:` key 讓它根本不是合法 YAML（已修），
- * parser 的重複 key 檢查就是防線。日後若協調者加 `yaml` devDependency，
+ * parser 的重複 key 檢查就是防線。日後若加上 `yaml` devDependency，
  * 可把 parseYaml 換掉、validator 不變。
  */
 

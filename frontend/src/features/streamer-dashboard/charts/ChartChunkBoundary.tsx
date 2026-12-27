@@ -3,7 +3,7 @@
 // dynamic 圖表的局部錯誤卡與包裝 HOC。不放
 // ChartStates.tsx：streamer 測試以明列 export 的 factory mock 該檔，
 // 新 export 會是 undefined；且 ChartStates 無 "use client"。
-// 文案只用既有 key（messages/*.json 本批平行批次在動，不加新 key）：
+// 文案只用既有 key：
 // states.errorTitle + error.retry（「重新整理」，實際行為就是整頁
 // reload，標示要誠實，不用 states.retry「重試」）。
 import { useCallback, useState, type ComponentType } from "react";

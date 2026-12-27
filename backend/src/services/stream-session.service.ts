@@ -11,14 +11,15 @@
  * - 結束時以 stream_metrics 真平均覆寫 avgViewers（stream-session-avg）。
  * - 條件寫入 endedAt IS NULL，已被其他路徑結束時不覆寫，回報既有值。
  *
- * 呼叫端責任：本檔不取寫入閘門。STREAM_SESSION_* 三個 key 解析成同一
- * 資源 "stream-session"，閘門不可重入；呼叫端須在外層
- * runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, ...) 內呼叫，
- * 查詢 open session 與寫入才同在一次閘門內序列化。
+ * 呼叫端責任（endStreamSession）：本檔不取寫入閘門。STREAM_SESSION_*
+ * 三個 key 解析成同一資源 "stream-session"，閘門不可重入；呼叫端須在
+ * 外層 runWithWriteGuard(WriteGuardKeys.STREAM_SESSION_END, ...) 內
+ * 呼叫，查詢 open session 與寫入才同在一次閘門內序列化。
  *
- * sync-user-follows cleanup 的 bulk 版在下方
- * endOpenSessionsForDisabledChannels（合併後呼叫端已切換）
- * （該檔正被平行批次修改）；在此之前停用頻道灌大時長尚未修完。
+ * 停用頻道的 bulk 版在下方 endOpenSessionsForDisabledChannels，
+ * sync-user-follows cleanup 與 retention cleanup 都呼叫它：中斷過久以
+ * 最後一筆 metric 結束，無 metric 則以 NOW 結束。bulk 版不走上述閘門，
+ * 靠條件寫入 endedAt IS NULL 防並發覆寫已關場次。
  */
 
 import { Prisma } from "@prisma/client";
@@ -148,7 +149,8 @@ export async function endStreamSession(input: {
 }
 
 /**
- * bulk 版：關閉已停用頻道仍開著的場次（sync-user-follows cleanup 用）。語意同 resolveStreamSessionEnd 上限版：
+ * bulk 版：關閉已停用頻道仍開著的場次（sync-user-follows cleanup 與
+ * retention cleanup 用）。語意同 resolveStreamSessionEnd 上限版：
  * 中斷超過門檻以最後一筆 metric 結束，無 metric 則以 NOW 結束（無上限
  * 可套），avgViewers 以 metrics 真平均覆寫、無 metrics 保留原值。
  * 必須在停用頻道的同一交易內呼叫；isMonitored=false 篩選確保只關

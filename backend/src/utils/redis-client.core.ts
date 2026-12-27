@@ -1,5 +1,5 @@
 /**
- * redis-client 核心（拆分）：連線生命週期、熔斷器與 cache 世代的
+ * redis-client 核心：連線生命週期、熔斷器與 cache 世代的
  * 唯一狀態擁有者。職責子模組（cache/invalidation/tags/lock/bullmq）
  * 只 import 本檔的 helper，core 不 import 子模組，避免循環與兩份狀態。
  * 外部呼叫端一律 import facade（redis-client.ts），不得直接 import 子模組，

@@ -76,7 +76,6 @@ const JOB_CIRCUIT_BREAKER_NAME = "aggregate-daily-messages";
 const CLOSED_DAY_BUFFER_MS = 60 * 60 * 1000;
 /** 每次執行除了水印之後的日子，也重算最近這麼多個已關閉日 */
 const RECENT_CLOSED_DAYS_TO_RECHECK = 2;
-/** 原始訊息保留天數見 constants（共用） */
 /** 單次執行最多處理的天數；其餘留待下次執行（水印逐日推進，不會漏） */
 const MAX_DAYS_PER_RUN = 90;
 /** advisory lock key 基礎值；實際 key 為 base + 自 epoch 起的天數 */
@@ -250,7 +249,7 @@ async function replaceDay(tx: AggregationTx, dayStart: Date): Promise<number> {
     return 0;
   }
 
-  // INSERT 前先 FOR SHARE 鎖當日訊息的 viewers（invariant），
+  // INSERT 前先 FOR SHARE 鎖當日訊息的 viewers，
   // 只納入未匿名化者；否則刪帳 tx 在聚合 commit 前完成時，
   // 聚合列會替匿名化 viewer 重建且舊天數不再重算、永久殘留。
   // 鎖序須與清除/刪帳一致（先鎖 viewer、再動 agg），

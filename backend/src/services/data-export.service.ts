@@ -66,7 +66,7 @@ export class DataExportService {
    * @param options.isFinalAttempt 佇列會自動重試；只有最後一次
    *   嘗試失敗才標 failed，中間失敗維持 processing。直接呼叫
    *   （無佇列重試）時預設為 true。generateExport 以箭頭函式注入，
-   * 讓測試 spy 攔得到（辯論）。
+   * 讓測試 spy 攔得到。
    */
   async processExportJob(jobId: string, options: { isFinalAttempt?: boolean } = {}): Promise<void> {
     return jobs.processExportJob(

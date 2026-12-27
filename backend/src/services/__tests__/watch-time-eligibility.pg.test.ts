@@ -7,7 +7,6 @@
  * collectDailyWatchTime=false）與同 tx 的 watch_time_recalc_queue
  * 刪除：不合格者不寫 daily/lifetime/summary，但待辦仍須刪除（否則
  * 補撈無限重排），且只刪本 viewer/channel/date 的待辦。
- * 觀看時數已定案拆欄取較大，本批測現行行為。
  * TEST_POSTGRES_URL 未設時整檔 skip（CI 已設 postgres:17）；本機 PGlite
  * 須 --runInBand，CI 為準。
  */

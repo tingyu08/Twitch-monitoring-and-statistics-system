@@ -447,8 +447,8 @@ describe("AccountDeletionService", () => {
 
       const result = await service.executeAnonymization(viewerId);
 
-      // 拆分護航：viewer UPDATE 必須是主 tx 第一條語句（invariant，
-      // 與寫入端 FOR SHARE 互斥）。$queryRaw/$executeRaw 排除：預刪標記
+      // 拆分護航：viewer UPDATE 必須是主 tx 第一條語句，
+      // 與寫入端 FOR SHARE 互斥。$queryRaw/$executeRaw 排除：預刪標記
       // tx 也走同一個 mock，會先於主 tx 被呼叫。
       const viewerUpdateOrder = (tx.viewer.update as jest.Mock).mock.invocationCallOrder[0];
       const otherTxMocks = [

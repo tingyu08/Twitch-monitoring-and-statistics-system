@@ -6,10 +6,6 @@
 import type { Request, Response, NextFunction } from "express";
 
 /**
- * 為靜態資料設置長時間快取（5 分鐘）
- * 適用於：game-stats, viewer-trends 等變化較慢的資料
- */
-/**
  * 錯誤回應不可帶 public 快取標頭，否則瀏覽器/CDN
  * 會把 404/500 存下來，前端重試數分鐘內無效。包一層 res.json，
  * statusCode >= 400 時改設 no-store。
@@ -24,6 +20,10 @@ function guardErrorCacheControl(res: Response): void {
   }) as Response["json"];
 }
 
+/**
+ * 為靜態資料設置長時間快取（5 分鐘）
+ * 適用於：game-stats, viewer-trends 等變化較慢的資料
+ */
 export function staticDataCache(_req: Request, res: Response, next: NextFunction) {
   // 設置快取 header
   res.setHeader("Cache-Control", "public, max-age=300, stale-while-revalidate=600");

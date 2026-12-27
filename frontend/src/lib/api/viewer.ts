@@ -621,12 +621,6 @@ export const viewerApi = {
   },
 
   /**
-   * 取得頻道的遊戲統計 (公開)
-   */
-  /**
-   * 取得頻道的觀眾人數趨勢 (公開)
-   */
-  /**
    * 取得特定直播的小時觀眾分佈 (公開)
    */
   async getChannelStreamHourlyStats(

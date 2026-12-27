@@ -202,6 +202,26 @@ test("SQL 行尾註解不限語言都掃", () => {
   assert.deepEqual(findViolations("backend/src/a.ts", 'const cmd = "node --inspect";'), []);
 });
 
+test("空泛括號、缺主詞與過期批次敘述被擋", () => {
+  assert.ok(checkCommentSegment("// 掛載重驗證（行為），預填鍵跳過").length > 0);
+  assert.ok(checkCommentSegment("// 避開時區差（辯論）").length > 0);
+  assert.ok(checkCommentSegment("* redis-client 核心（拆分）：連線生命週期").length > 0);
+  assert.ok(checkCommentSegment("// 數量下限、+ 非 401 清單不被刪").length > 0);
+  assert.ok(checkCommentSegment("* (的 channels_list 失效測試依賴這點).").length > 0);
+  assert.ok(checkCommentSegment("// 鎖 viewers（invariant），只納入未匿名化者").length > 0);
+  assert.ok(checkCommentSegment("// messages 本批平行批次在動，不加新 key").length > 0);
+  assert.ok(checkCommentSegment("* 呼叫端切換待合併後補").length > 0);
+  assert.ok(checkCommentSegment("// 清理步驟 mock 掉（非本批目標）").length > 0);
+  assert.ok(checkCommentSegment("// 統一口徑留後續批次").length > 0);
+  assert.ok(checkCommentSegment("// 接線由協調者加進 ci.yml").length > 0);
+  // 執行期語意的本批/後續批次與（的確…）放行
+  assert.deepEqual(checkCommentSegment("// 本批合併的小時區段數"), []);
+  assert.deepEqual(checkCommentSegment("// 分類本批頻道：同步執行"), []);
+  assert.deepEqual(checkCommentSegment("// 查出本批已接受區段"), []);
+  assert.deepEqual(checkCommentSegment("// 後續批次有新變動會再設 dirty"), []);
+  assert.deepEqual(checkCommentSegment("// （的確如此）"), []);
+});
+
 test("行註解內的 /* 不翻轉區塊狀態，根目錄設定檔也掃", () => {
   const src = ["// pathname 維持 /**（收緊會重演", "const hosts = { EU: 1 };"].join("\n");
   assert.deepEqual(findViolations("frontend/image-hosts.js", src), []);

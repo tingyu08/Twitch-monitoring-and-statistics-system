@@ -5,7 +5,7 @@
  * 單元測試 mock 掉 prisma，persistSummaryRows 的 insert/update/delete 分流、
  * fetchSummaryRows 的來源聯集、clearMessageData 的衍生統計歸零、
  * executeAnonymization 的整批刪除/匿名化 SQL 都驗不到語意；刪帳與 flush
- * 的 FOR SHARE / UPDATE viewers 互斥（invariant）更需要兩條真連線。
+ * 的 FOR SHARE / UPDATE viewers 互斥更需要兩條真連線。
  * 這支在 TEST_POSTGRES_URL 有設定時才執行（CI 已設 postgres:17 service），
  * 在獨立 schema 重放 migrations 建表，走公開入口
  * refreshViewerChannelSummaryForViewer / syncSummaryStatsFromLifetime /

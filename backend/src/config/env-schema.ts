@@ -1,11 +1,7 @@
 /**
  * 後端環境變數集中宣告與驗證。
- * 第一批 45 個；第二批補 heartbeat/logger/cache/佇列/jitter 等；
- * 第三批收尾（summary 刷新佇列、viewer 訊息緩衝、stream-status
- * 殘餘數值與 4 個字串 identity/path）；遷移最後 5 個直讀
- * （revenue Twurple client 快取 3 個、chat bot 2 個，總計 123 個）。
- * TWITCH_CLIENT_ID/SECRET 與 10 個 cron 表達式
- * 亦收進 schema（字串直通、空/純空白視同未設），消費端一律 readEnv，
+ * TWITCH_CLIENT_ID/SECRET 與 cron 表達式
+ * 都收進 schema（字串直通、空/純空白視同未設），消費端一律 readEnv，
  * 不再三種讀法並存；cron 語法仍由 jobs/index 啟動預檢（schema 只
  * import zod 驗不了），secret 的 production 必填仍由 env.ts 把關。
  * 刻意不進 schema（盤點結論，殘餘清單由 env-example-coverage
@@ -820,7 +816,7 @@ const FIELDS = {
 export type EnvKey = keyof typeof FIELDS;
 export type EnvValue<K extends EnvKey> = z.infer<(typeof FIELDS)[K]["schema"]>;
 
-/** 本批已集中宣告的變數清單（供防退化掃描測試使用）。 */
+/** 已集中宣告的變數清單（供防退化掃描測試使用）。 */
 export const ENV_SCHEMA_KEYS = Object.keys(FIELDS) as EnvKey[];
 
 function normalizeRaw(raw: string | undefined): string | undefined {

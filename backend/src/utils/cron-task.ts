@@ -17,8 +17,7 @@ export function stopCronTask(task: ScheduledTask | null | undefined): void {
 }
 
 /**
- * cron 錯峰抖動共用（原 7 份逐字重複，
- * 改 6 處、補 update-live-status 最後一份，7 處全改）。
+ * cron 錯峰抖動共用（原 7 份逐字重複）。
  * 分布 [0, maxMs)、maxMs<=0 關閉、抽到 0 不睡。呼叫端 await 本函式，
  * 不睡時比原 inline 版多讓出一次 microtask（已逐點核對重入判斷
  * 不跨越此點；update-live-status 的 isRunning 判斷在抖動之後）。

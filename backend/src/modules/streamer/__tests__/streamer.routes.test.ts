@@ -70,7 +70,7 @@ describe("streamer.routes /me/* private stats Cache-Control (DA)", () => {
     app.use("/api/streamer", streamerRoutes);
   });
 
-  // 補的四支私人端點一併納入 noCache 防回歸
+  // 私人端點一併納入 noCache 防回歸
   it.each([
     "/me/summary?range=30d",
     "/me/time-series?range=30d&granularity=day",
