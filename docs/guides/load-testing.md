@@ -111,10 +111,14 @@ npm run perf:load -- --base-url http://localhost:4000 \
   --max-p95-ms 1000 --max-error-rate 1 \
   --cookie "auth_token=..."
 
-# 單一 cookie 打 /channels 受專屬限流（prod 20 次/分鐘、dev
-# 200 次/分鐘）：同一分鐘內所有指令合計不可超過上限，先跑預設
-# 指令（50 次）再跑自訂 100 次在 dev 內合計 150 次、仍在額度內；
-# prod 模式或重跑前先等一分鐘，否則 429 讓錯誤率非零。
+# 以上規模以 NODE_ENV=development 為前提：預設加自訂合計
+# /channels 150 次（上限 200 次/分鐘）、共用額度 250 次（上限
+# 1000 次/15 分鐘），可連著跑；整組重跑前等一分鐘，15 分鐘內
+# 最多約 3 輪。非 development（含未設 NODE_ENV）不可照跑：
+# /channels 上限 20 次/分鐘、其餘合計 100 次/15 分鐘，單次就
+# 會超過，等待只清掉先前用量、不擴大額度；須改 --requests 15
+# 以下，並預留儀表板輪詢用量，否則 429 讓錯誤率非零。
+
 # 只驗證腳本本身（同程序 stub server，非真後端）
 npm run perf:load -- --self-test
 ```
@@ -125,7 +129,10 @@ npm run perf:load -- --self-test
 `PERF_CONCURRENCY`、`PERF_COOKIE`、`PERF_MAX_P95_MS`、`PERF_MAX_ERROR_RATE`。
 
 改版前後對照延遲與 DB 表成長（後端指標需 admin 帳號的 cookie，
-否則只顯示 unavailable）：
+否則只顯示 unavailable）。`capture` 用與 `load` 相同的預設
+endpoint 與每支 50 次（另加 1 次 admin 指標查詢），同樣以
+development 額度為前提；非 development 或連跑 before/after
+前先核對限流窗口，429 的延遲會照樣計入快照、污染對照：
 
 ```bash
 npm run perf:capture -- --label before --cookie "auth_token=..."
@@ -139,7 +146,9 @@ npm run perf:compare -- --before perf-metrics/before-<ts>.json --after perf-metr
 - `--max-p95-ms` 預設 1000：與 admin performance health 的 p95 健康線一致。
   本機冷啟動、快取未熱時第一輪常偏高，先跑一輪暖機再判讀。
 - `--max-error-rate` 預設 1（%）：非 2xx/3xx（含連線失敗）佔比。
-  出現 429 通常是撞到 rate limit（見下），不是後端錯誤，先降 requests 再重跑。
+  出現 429 通常是撞到 rate limit（見下），不是後端錯誤；先降
+  requests，並等窗口重置（`/channels` 1 分鐘、共用額度最長
+  15 分鐘）再重跑。
 - 判讀以「同機器、同資料量、改版前後」相對變化為主；絕對數字受本機
   CPU、DB 是否同機、快取狀態影響，不要拿來當正式環境 SLA。
 

@@ -35,7 +35,7 @@
 
 | 用途 | 說明 |
 | ---- | ---- |
-| Twitch OAuth／token | `twitch-oauth.client.ts`（token 交換、validate，axios）、`token-validation.service.ts`（validate，axios）、`twitch-token-revocation.ts`（revoke，fetch） |
+| Twitch OAuth／token | `twitch-oauth.client.ts`（token 交換、刷新、validate，axios；刷新由 `token-refresh.ts` 呼叫）、`token-validation.service.ts`（validate，axios）、`twitch-token-revocation.ts`（revoke，fetch） |
 | Helix `GET /users` | `twitch-oauth.client.ts` 登入取使用者資訊（axios） |
 | Helix `GET/PATCH /channels` | `streamer-settings.service.ts` 讀寫頻道設定（fetch） |
 | Helix `GET /search/categories` | `streamer-settings.service.ts` 遊戲分類搜尋（fetch） |
@@ -91,7 +91,7 @@ backend/src/services/（Twitch 相關節錄；其餘服務見目錄本身）
 
 | 服務                        | 職責                           |
 | --------------------------- | ------------------------------ |
-| `twurple-auth.service.ts`   | App/User Token 管理、自動刷新  |
+| `twurple-auth.service.ts`   | App access token 提供者        |
 | `twitch-helix.service.ts`   | 用戶、頻道、直播、追蹤者 API   |
 | `twitch-chat.service.ts`    | 聊天室連接、訊息監聽、事件處理 |
 | `twurple-eventsub.service.ts` | EventSub facade（實作分至 twurple-eventsub-context/lifecycle/reconcile/subscriptions/handlers） |

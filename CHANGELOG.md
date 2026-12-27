@@ -86,6 +86,9 @@ commit message（`fix(review-r6-XX): …`，查法見
 - 收益 PDF 匯出總額混用期間：選 7/90 天時訂閱收益都只算一個月，
   改以期間每日快照的平均月費率按天數折算（days/30）並印快照
   覆蓋率；期間無快照時訂閱收益印 N/A、總額標明只含 Bits。
+- 「實況設定」編輯中遇到斷線重連或背景重新整理時，不再把未儲存
+  的標題、分類、標籤改回伺服器上的值，也不會因重新載入失敗而
+  換成錯誤畫面。
 - 沒開台的日子在聊天室留言不再被記成觀看時數（推算只計場次
   內的時間，兩場之間的離線空檔也不計）；留言數照記。部署前
   已灌入的歷史推算值不會自動回補，該日再被重算時會下修修正。
@@ -94,9 +97,13 @@ commit message（`fix(review-r6-XX): …`，查法見
 
 - CSP nonce + strict-dynamic 由 Report-Only 轉強制執行，保留
   report-uri 收集；全站 HTML 改動態渲染（靜態快取讓位）。
-- production 密鑰仍為範本 `replace-with` 佔位值時拒絕
-  啟動（含 `.env` 內 `NODE_ENV=production` 的情況），
-  部署前須換成真值。
+- production 照抄 `deploy/vps/.env.example` 的密鑰範本值會拒絕
+  啟動（含 `.env` 內 `NODE_ENV=production` 的情況）：
+  `APP_JWT_SECRET`、`VIEWER_TOKEN_ENCRYPTION_KEY`（格式須為
+  32 bytes base64），以及有設定時的 `EVENTSUB_SECRET`、
+  `EXCHANGE_CLIENT_IP_SECRET`。其餘 `replace-with` 值不會被
+  擋，例如 `TWITCH_CLIENT_SECRET` 與 `DATABASE_URL` 內的
+  密碼，部署前須自行換成真值。
 - 後端容器預設以非 root（uid 1000）執行；VPS 部署前須依
   `deploy/vps/README.md` 把 volume chown 1000，否則啟動試寫
   失敗並自動回滾。
