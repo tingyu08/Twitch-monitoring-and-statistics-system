@@ -94,6 +94,26 @@ describe("Twurple 私有成員契約", () => {
     expect(js).toContain("this._twitchSubscriptions.get(subscription.id)");
   });
 
+  // 共享聊天轉送的 USERNOTICE 副本 msg-id 為 sharedchatnotice、
+  // 原值在 source-msg-id；Twurple 未分派此值，副本不會觸發
+  // onSub/onSubGift/onRaid，所以事件處理不需再擋 USERNOTICE。
+  // 升級後若 Twurple 開始分派，本測試先紅、需重新評估。
+  // 一般訊息則靠 ChatMessage.channelId 與公開 tags 讀
+  // source-room-id 判斷轉送，兩者消失也要先紅。
+  it("ChatClient 未分派 sharedchatnotice 且 ChatMessage 仍有 channelId/tags", () => {
+    const chatClientJs = readPackageFile(nodeModules, "@twurple/chat/lib/ChatClient.js");
+    expect(chatClientJs).not.toContain("sharedchatnotice");
+
+    const chatMessageDts = readPackageFile(
+      nodeModules,
+      "@twurple/chat/lib/commands/ChatMessage.d.ts"
+    );
+    expect(chatMessageDts).toContain("get channelId()");
+
+    const ircMessageDts = readPackageFile(nodeModules, "ircv3/lib/Message/Message.d.ts");
+    expect(ircMessageDts).toContain("get tags()");
+  });
+
   it("HelixEventSubSubscription 仍有 _transport getter", () => {
     const dts = readPackageFile(
       nodeModules,

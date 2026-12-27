@@ -79,8 +79,8 @@ import { RefreshTokenInvalidError } from "../../utils/errors";
 import { TimeoutError } from "../../utils/timeout.utils";
 
 // 真型別 fake 工廠。ChatMessage/ChatUser 是 class，
-// 測試只讀 id/date/userInfo/bits/emoteOffsets，缺欄位在此一處補齊，
-// cast 封裝在工廠內，呼叫端參數型別完整。
+// 測試只讀 id/date/userInfo/bits/emoteOffsets/channelId/tags，
+// 缺欄位在此一處補齊，cast 封裝在工廠內，呼叫端參數型別完整。
 import type {
   ChatClientInterface,
   TwitchChatMessage,
@@ -97,6 +97,8 @@ function fakeChatMessage(overrides: {
   bits?: number;
   date?: Date;
   emoteOffsets?: Map<string, string[]>;
+  channelId?: string | null;
+  tags?: Map<string, string>;
 }): TwitchChatMessage {
   return {
     id: "msg-1",
@@ -108,6 +110,8 @@ function fakeChatMessage(overrides: {
     bits: overrides.bits ?? 0,
     date: overrides.date ?? new Date("2026-02-26T10:00:00.000Z"),
     emoteOffsets: overrides.emoteOffsets ?? new Map<string, string[]>(),
+    channelId: overrides.channelId === undefined ? "room-1" : overrides.channelId,
+    tags: overrides.tags ?? new Map<string, string>(),
   } as unknown as TwitchChatMessage;
 }
 
@@ -365,6 +369,114 @@ describe("TwurpleChatService heat detection", () => {
       })
     );
     expect(heatSpy).toHaveBeenCalledWith("Demo", "hello");
+
+    await service.disconnect();
+  });
+
+  // 共享聊天：官方範例原始房 room-id=12826、轉送到
+  // room-id=197886470 時 source-room-id 仍為 12826。
+  it("does not save shared-chat forwarded cheer but still checks heat", async () => {
+    const service = new TwurpleChatService();
+    const heatSpy = spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
+      "checkChatHeat"
+    ).mockResolvedValue(undefined);
+
+    service["events"].handleMessage(
+      "#twitchrivals",
+      "alice",
+      "cheer100",
+      fakeChatMessage({
+        bits: 100,
+        channelId: "197886470",
+        tags: new Map<string, string>([["source-room-id", "12826"]]),
+      })
+    );
+
+    expect(viewerMessageRepository.saveMessage).not.toHaveBeenCalled();
+    expect(heatSpy).toHaveBeenCalledTimes(1);
+    expect(heatSpy).toHaveBeenCalledWith("twitchrivals", "cheer100");
+
+    await service.disconnect();
+  });
+
+  it("saves shared-chat message sent in the original room", async () => {
+    const service = new TwurpleChatService();
+    spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
+      "checkChatHeat"
+    ).mockResolvedValue(undefined);
+
+    service["events"].handleMessage(
+      "#twitch",
+      "alice",
+      "hello",
+      fakeChatMessage({
+        channelId: "12826",
+        tags: new Map<string, string>([["source-room-id", "12826"]]),
+      })
+    );
+
+    expect(viewerMessageRepository.saveMessage).toHaveBeenCalledTimes(1);
+    expect(viewerMessageRepository.saveMessage).toHaveBeenCalledWith(
+      "twitch",
+      expect.objectContaining({ messageText: "hello", messageType: "CHAT" })
+    );
+
+    await service.disconnect();
+  });
+
+  it("saves message with empty source-room-id tag", async () => {
+    const service = new TwurpleChatService();
+    spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
+      "checkChatHeat"
+    ).mockResolvedValue(undefined);
+
+    service["events"].handleMessage(
+      "#demo",
+      "alice",
+      "hello",
+      fakeChatMessage({
+        channelId: "12826",
+        tags: new Map<string, string>([["source-room-id", ""]]),
+      })
+    );
+
+    expect(viewerMessageRepository.saveMessage).toHaveBeenCalledTimes(1);
+
+    await service.disconnect();
+  });
+
+  it("does not save shared-chat forwarded action message via onAction wiring", async () => {
+    const service = new TwurpleChatService();
+    let onAction:
+      ((channel: string, user: string, text: string, msg: TwitchChatMessage) => void) | undefined;
+    const fakeChatClient = makeFakeChatClient({
+      onAction: jest.fn(
+        (cb: (channel: string, user: string, text: string, msg: TwitchChatMessage) => void) => {
+          onAction = cb;
+        }
+      ),
+    });
+    spyOnPrivate<ChatHeatTracker["checkChatHeat"]>(
+      service["heat"],
+      "checkChatHeat"
+    ).mockResolvedValue(undefined);
+
+    service["state"].chatClient = fake(fakeChatClient);
+    service["events"].setupEventHandlers();
+    onAction?.(
+      "#twitchrivals",
+      "alice",
+      "waves",
+      fakeChatMessage({
+        channelId: "197886470",
+        tags: new Map<string, string>([["source-room-id", "12826"]]),
+      })
+    );
+
+    expect(viewerMessageRepository.saveMessage).not.toHaveBeenCalled();
 
     await service.disconnect();
   });
@@ -1311,12 +1423,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       "#demo",
       "u",
       "hello",
-      fake({
-        userInfo: fake({ userId: "u1", displayName: "U", badges: new Map<string, string>() }),
-        bits: 0,
-        date: new Date(),
-        emoteOffsets: new Map<string, string[]>(),
-      })
+      fakeChatMessage({ userId: "u1", displayName: "U", bits: 0, date: new Date() })
     );
     service["events"].handleSubscription(
       "#demo",
@@ -1849,16 +1956,7 @@ describe("TwurpleChatService initialize/join/leave lifecycle", () => {
       "#demo",
       "u",
       "cheer",
-      fake({
-        userInfo: fake({
-          userId: "u1",
-          displayName: "U",
-          badges: new Map<string, string>(),
-        }),
-        bits: 100,
-        date: new Date("2026-02-26T10:00:00.000Z"),
-        emoteOffsets: new Map<string, string[]>(),
-      })
+      fakeChatMessage({ userId: "u1", displayName: "U", bits: 100 })
     );
 
     expect(viewerMessageRepository.saveMessage).toHaveBeenCalledWith(

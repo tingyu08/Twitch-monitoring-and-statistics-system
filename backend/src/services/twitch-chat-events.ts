@@ -18,6 +18,16 @@ import type { ChatServiceState } from "./twitch-chat-state";
 // Twurple 事件註冊與訊息/訂閱/贈訂/Raid 處理。跨元件呼叫經 deps
 // 接到所屬元件，編排行為不變。
 
+// 共享聊天會把他台發言複製進本聊天室：source-room-id 是發言所在
+// 聊天室、channelId（room-id）是訊息出現的聊天室，兩者不同即轉送
+// 副本，不可記成本台觀眾的訊息/bits/觀看時數。無 source-room-id
+// （非共享聊天）或與本台相同（原始房）照常計。Twurple 未提供
+// source 專用欄位，經公開的 tags Map 讀原始 IRC tag。
+function isForwardedFromSharedChat(msg: Pick<TwitchChatMessage, "channelId" | "tags">): boolean {
+  const sourceRoomId = msg.tags.get("source-room-id");
+  return Boolean(sourceRoomId) && sourceRoomId !== msg.channelId;
+}
+
 export interface ChatEventDeps {
   rejoinTrackedChannels: () => Promise<void>;
   ensureOwnChannelJoined: () => Promise<void>;
@@ -150,23 +160,28 @@ export class ChatEventHandlers {
     const channelName = channel.replace(/^#/, "");
 
     try {
-      // 1. 轉換訊息格式
-      const parsedMessage = {
-        viewerId: msg.userInfo.userId,
-        username: user,
-        displayName: msg.userInfo.displayName,
-        messageText: text,
-        messageType: msg.bits && msg.bits > 0 ? MessageType.CHEER : MessageType.CHAT,
-        timestamp: msg.date,
-        badges: this.extractBadges(msg),
-        bitsAmount: msg.bits || null,
-        emotesUsed: this.extractEmotes(msg),
-        twitchMessageId: msg.id,
-      };
+      // 共享聊天轉送副本不寫統計（訊息數/bits/觀看時數歸發言的
+      // 原始頻道）；熱度看聊天室實際流量，轉送訊息在本台也看得到，
+      // 照常檢測。
+      if (!isForwardedFromSharedChat(msg)) {
+        // 1. 轉換訊息格式
+        const parsedMessage = {
+          viewerId: msg.userInfo.userId,
+          username: user,
+          displayName: msg.userInfo.displayName,
+          messageText: text,
+          messageType: msg.bits && msg.bits > 0 ? MessageType.CHEER : MessageType.CHAT,
+          timestamp: msg.date,
+          badges: this.extractBadges(msg),
+          bitsAmount: msg.bits || null,
+          emotesUsed: this.extractEmotes(msg),
+          twitchMessageId: msg.id,
+        };
 
-      // 2. 儲存訊息
-      // saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
-      void viewerMessageRepository.saveMessage(channelName, parsedMessage);
+        // 2. 儲存訊息
+        // saveMessage 內部 catch 記 log 不 rethrow，fire-and-forget 加 void
+        void viewerMessageRepository.saveMessage(channelName, parsedMessage);
+      }
 
       // 3. 檢測熱度 (Heat Check) - now async, fire and forget
       this.deps
