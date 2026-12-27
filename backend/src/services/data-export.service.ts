@@ -2,7 +2,7 @@
  * Data Export Service（facade）
  * 生成觀眾資料匯出包 (JSON + CSV + ZIP)
  *
- * Story 2.5: 觀眾隱私與授權控制
+ * 觀眾隱私與授權控制
  *
  * 拆分：任務生命週期在 data-export.jobs、檔案生成在
  * data-export.files / .stats-files / .streamer、README/ZIP 在

@@ -95,7 +95,7 @@ export async function createExportJob(viewerId: string): Promise<ExportJobResult
       }
       // 部署重建容器後 DB 仍是 completed、檔案卻消失，
       // 不能再把使用者擋在「已有可用任務」；標 expired 後建立新任務。
-      // 刻意維持 update（與 Claude 辯論）：並行刪帳刪列時 P2025
+      // 刻意維持 update：並行刪帳刪列時 P2025
       // 中止交易，避免替已刪除的 viewer 再建新匯出；勿改 updateMany。
       await tx.exportJob.update({
         where: { id: existingJob.id },

@@ -171,7 +171,7 @@ export function startAllJobs(): boolean {
 
   // === 階段 1: 立即啟動核心任務 ===
 
-  // Story 3.3: 開播狀態輪詢任務（核心功能）
+  // 開播狀態輪詢任務（核心功能）
   registerTask(streamStatusJob.start());
 
   // 優化: 即時直播狀態更新任務（核心功能）
@@ -214,7 +214,7 @@ export function startAllJobs(): boolean {
       // 全時段統計聚合任務
       registerTask(updateLifetimeStatsJob());
 
-      // Story 3.3: 頻道統計同步任務 (耗資源)
+      // 頻道統計同步任務 (耗資源)
       startChannelStatsSyncWithMemoryGuard();
     },
     5 * 60 * 1000
@@ -225,16 +225,16 @@ export function startAllJobs(): boolean {
     () => {
       logger.info("Jobs", "開始啟動低優先級任務...");
 
-      // Story 2.5: 資料保留與刪除任務
+      // 資料保留與刪除任務
       registerTask(dataRetentionJob.start());
 
-      // Story 3.6: 使用者追蹤同步任務
+      // 使用者追蹤同步任務
       registerTask(syncUserFollowsJob.start());
 
-      // Story 6.4: VOD 與剪輯同步任務
+      // VOD 與剪輯同步任務
       registerTask(startSyncVideosJob());
 
-      // Epic 4: 訂閱快照同步任務
+      // 訂閱快照同步任務
       registerTask(startSyncSubscriptionsJob());
 
       // 清理 heartbeat dedup 舊資料

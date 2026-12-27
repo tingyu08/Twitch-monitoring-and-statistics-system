@@ -118,7 +118,7 @@ jest.mock("../../services/twurple-eventsub.service", () => ({
   twurpleEventSubService: { reconcileSubscriptions: jest.fn().mockResolvedValue(undefined) },
 }));
 
-describe("Story 3.6: Sync User Follows Job", () => {
+describe("Sync User Follows Job", () => {
   let job: SyncUserFollowsJob;
 
   afterAll(async () => {

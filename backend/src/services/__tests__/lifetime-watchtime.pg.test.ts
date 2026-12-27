@@ -526,7 +526,7 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(await lifetimeAndSummaryMinutes()).toEqual({ lifetime: 95, summary: 95 });
     });
 
-    it("上修：daily 更新為新推算值，lifetime/summary 同步只升（WN C-1）", async () => {
+    it("上修：daily 更新為新推算值，lifetime/summary 同步只升", async () => {
       await insertMessage("watch-msg-4", 12, 0);
       const ok = await updateViewerWatchTime(WATCH_VIEWER, WATCH_CHANNEL, day, {
         allowOverwrite: true,
@@ -589,7 +589,7 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       expect(await lifetimeAndSummaryMinutes()).toEqual({ lifetime: 143, summary: 143 });
     });
 
-    it("清除標記當天走 GREATEST：推算較低也不下修，lifetime 只升同步（WN C-1）", async () => {
+    it("清除標記當天走 GREATEST：推算較低也不下修，lifetime 只升同步", async () => {
       await pg.exec(
         `UPDATE viewer_channel_daily_stats SET source = 'message', "watchSeconds" = 7200
         WHERE "viewerId" = $1 AND "channelId" = $2 AND date = $3::timestamp`,

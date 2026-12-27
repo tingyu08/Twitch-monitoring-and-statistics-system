@@ -2,8 +2,6 @@
  * Stream Status Job
  * 定時檢查實況主開播狀態並更新資料庫
  *
- * Story 3.3: 定時資料抓取與 EventSub 整合
- *
  * 拆分：本檔為 facade，保留排程/執行/看門狗/結算與編排；
  * 型別見 stream-status.types、常數見 stream-status-config、
  * 抓取見 stream-status-fetch、session 寫入見 stream-status-sessions、
@@ -46,9 +44,6 @@ export class StreamStatusJob {
   private timeoutHandle: NodeJS.Timeout | null = null;
   private stuckHandle: NodeJS.Timeout | null = null;
 
-  /**
-   * 啟動 Cron Job
-   */
   private scheduledTask: ScheduledTask | null = null;
 
   /** 停止排程（優雅關機用）；不等待執行中的那一輪。 */
@@ -57,6 +52,7 @@ export class StreamStatusJob {
     this.scheduledTask = null;
   }
 
+  /** 啟動 Cron Job（冪等，已啟動回既有 task）。 */
   start(): ScheduledTask {
     if (this.scheduledTask) {
       return this.scheduledTask;

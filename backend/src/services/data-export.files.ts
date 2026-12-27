@@ -236,7 +236,7 @@ export async function generateDashboardLayoutsJson(
 }
 
 // 頻道摘要含本人 lastWatched/總量；isLive/viewerCount 等頻道
-// 即時快照不是本人資料，不匯出（Claude 辯論採納）。
+// 即時快照不是本人資料，不匯出。
 export async function generateChannelSummariesJson(
   exportDir: string,
   viewerId: string

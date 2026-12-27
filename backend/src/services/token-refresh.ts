@@ -64,7 +64,7 @@ export function isRefreshTokenInvalidError(error: unknown): boolean {
  * 只換密文）不合併、維持原行為。Map 檢查與寫入之間無 await，
  * 查列在 flight 內，joiner 不重查。密文只當 key、不進 log。
  *
- * flight 包 120 秒上限（Claude 辯論補強）：查列 LONG 30 秒＋OAuth
+ * flight 包 120 秒上限：查列 LONG 30 秒＋OAuth
  * 重試約 61.2 秒（TWITCH_OAUTH_* 調高須同步此值）後留約 29 秒給
  * persist/撤銷。該段 DB 語句由主池
  * statement_timeout 預設 60 秒封頂，但單句 60 秒已大於 29 秒
@@ -82,7 +82,7 @@ export function isRefreshTokenInvalidError(error: unknown): boolean {
  * 世代預檢＋invalid 重讀（交接殘餘兩項）：不同 key 兩
  * flight 經改用列上值仍可能同時送同一支 refresh，輪替模式
  * 輸家收 invalid 誤回一次；flight 結束後遲到的舊密文呼叫也會
- * 再輪替一次。修法不用 TTL 結果快取（Claude 辯論否決：沿用
+ * 再輪替一次。修法不用 TTL 結果快取（沿用
  * 模式重刷無害、輪替模式由預檢覆蓋，且快取要在記憶體留明文
  * access）：查列後參數明文與列上不同世代、列 ACTIVE 且 access
  * 新鮮（剩 >60 秒）就直接回列上 access——同世代不可回（正是

@@ -267,7 +267,7 @@ async function lookupChunkEntities(
 
   // 補齊缺頭貼的現有 Streamer（失敗不影響同步主流程）。只看本 chunk
   // 查到的列：累積 Map 含交易寫入、無 avatarUrl 的項目，拿來判斷會
-  // 重複打 Helix（辯論確認）。
+  // 重複打 Helix。
   const streamersNeedingUpdate = chunkStreamers.filter(
     (streamer) => !streamer.avatarUrl || streamer.avatarUrl === ""
   );
@@ -522,7 +522,7 @@ async function upsertChunkFollows(params: {
     );
     // 嘗試寫入前就標記；insertedCount=0 可能只是 retry 時被
     // IS DISTINCT guard 擋下（第一次已 commit），仍須排刷新。rows 建構
-    // 拋錯時不標記（辯論：callback 才與原時點嚴格等價）。
+    // 拋錯時不標記（callback 才與原時點嚴格等價）。
     markWrote();
     try {
       // 每批在 tx 內先 FOR SHARE 鎖追蹤擁有者列檢查

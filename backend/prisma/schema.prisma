@@ -30,7 +30,7 @@ model Streamer {
   videos       Video[]
   clips        Clip[]
 
-// Epic 4: 快速操作中心
+// 快速操作中心
   settingTemplates      StreamerSettingTemplate[]
   subscriptionSnapshots SubscriptionSnapshot[]
   cheerEvents           CheerEvent[]
@@ -52,7 +52,7 @@ model Viewer {
   collectionPaused Boolean                @default(false) // 暫停收集獨立旗標（不再借用 isAnonymized）
   consentedAt    DateTime?
   consentVersion Int?
-  deletedAt      DateTime? // Story 2.5: 軟刪除時間戳
+  deletedAt      DateTime? // 軟刪除時間戳
   twitchTokens   TwitchToken[]
   dailyStats     ViewerChannelDailyStat[]
 
@@ -63,7 +63,7 @@ model Viewer {
   channelSummaries         ViewerChannelSummary[]
   dashboardLayouts         ViewerDashboardLayout[]
 
-// Story 2.5: Privacy Control Relations
+// Privacy Control Relations
   privacyConsent  ViewerPrivacyConsent?
   messageClearMarkers ViewerMessageClearMarker[]
   refreshTokenFamilies RefreshTokenFamily[]
@@ -118,7 +118,7 @@ model Channel {
   twitchChannelId          String                         @unique
   channelName              String
   channelUrl               String?
-  isMonitored              Boolean                        @default(true) // Story 3.6: 是否監控中
+  isMonitored              Boolean                        @default(true) // 是否監控中
   isLive                   Boolean                        @default(false)
   currentViewerCount       Int?                           @default(0) // 優化: 快取觀眾數
   currentStreamStartedAt   DateTime? // 優化: 快取開台時間
@@ -139,7 +139,7 @@ model Channel {
   watchTimeRecalcQueue     WatchTimeRecalcQueue[]
   channelHourlyStats       ChannelHourlyStat[]
   viewerDashboardLayouts   ViewerDashboardLayout[]
-  userFollows              UserFollow[] // Story 3.6: 追蹤此頻道的用戶
+  userFollows              UserFollow[] // 追蹤此頻道的用戶
   viewerVideos             ViewerChannelVideo[] // 觀眾追蹤名單用的影片
   viewerClips              ViewerChannelClip[] // 觀眾追蹤名單用的剪輯
 
@@ -357,7 +357,7 @@ model ChannelListenerLock {
   @@map("channel_listener_locks")
 }
 
-// ========== Story 3.6 User Follows ==========
+// ========== User Follows ==========
 
 model UserFollow {
   id         String   @id @default(uuid())
@@ -375,7 +375,7 @@ model UserFollow {
   @@map("user_follows")
 }
 
-// ========== Story 2.4 Models ==========
+// ========== Viewer Channel Lifetime Stats ==========
 
 model ViewerChannelLifetimeStats {
   id        String @id @default(uuid())
@@ -481,7 +481,7 @@ model ViewerDashboardLayout {
   @@map("viewer_dashboard_layouts")
 }
 
-// ========== Story 2.5 Privacy Control Models ==========
+// ========== Privacy Control Models ==========
 
 model ViewerPrivacyConsent {
   id             String   @id @default(uuid())
@@ -569,7 +569,7 @@ model PrivacyAuditLog {
   @@map("privacy_audit_logs")
 }
 
-// ========== Story 6.4: VOD & Clips ==========
+// ========== VOD & Clips ==========
 
 // 觀眾追蹤名單用的精簡影片表（每個 Channel 最多 6 部，效能優化）
 model ViewerChannelVideo {
@@ -662,7 +662,7 @@ model Clip {
   @@map("clips")
 }
 
-// ========== Epic 4: Streamer Quick Actions ==========
+// ========== Streamer Quick Actions ==========
 
 model StreamerSettingTemplate {
   id           String   @id @default(uuid())

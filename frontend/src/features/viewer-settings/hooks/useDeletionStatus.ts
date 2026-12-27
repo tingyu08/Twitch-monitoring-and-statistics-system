@@ -62,7 +62,7 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
     return null;
   };
 
-  // 請求刪除帳號 (Replaces Revoke/Clear logic with story 2.5 logic)
+  // 請求刪除帳號
   const handleDeleteAccount = async () => {
     if (deletionActionRef.current) return;
     deletionActionRef.current = true;

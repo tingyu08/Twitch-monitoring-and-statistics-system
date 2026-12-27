@@ -277,7 +277,7 @@ describe("DataExportService", () => {
     });
 
     it("reclaims stale processing jobs older than 2h before creating a new one", async () => {
-      // 次要項目：重啟後卡住的匯出（memory-adapter 模式下舊 job
+      // 重啟後卡住的匯出（memory-adapter 模式下舊 job
       // 列還留在 processing、沒有 worker 會再碰它）。建立前先把逾時的
       // processing job 標成 failed，讓出位置。
       const createdJob = fake<ExportJob>({

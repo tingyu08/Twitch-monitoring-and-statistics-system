@@ -268,7 +268,7 @@ describe("mergeFollowedChannels", () => {
     }
   });
 
-  // 場次 key 必須用 channel 算、不能用 fallback 後的 merged（辯論反例）
+  // 場次 key 必須用 channel 算、不能用 fallback 後的 merged
   it("compares stream key from fresh channel, not fallback-merged fields (AAX)", () => {
     const previous = [
       createChannel({

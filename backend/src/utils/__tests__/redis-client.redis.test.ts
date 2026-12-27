@@ -12,7 +12,7 @@
  * 會讓共用環境的快取失效——只能指向拋棄式 Redis（CI service / 本機）。
  * 本檔 key/tag 名都帶唯一後綴隔離，afterAll 以 scan 清掉。
  *
- * 假陽性防線（與 Claude 辯論共識）：
+ * 假陽性防線：
  * - 回 void/null/[] 的函式會吞錯（熔斷打開也是同結果），反向斷言一律
  *   用自建 raw client 直接查 key；每支測試後斷言 lastFailureReason
  *   為 null（所有 eval 的 catch 都會設它且從不清除，第一個失敗後

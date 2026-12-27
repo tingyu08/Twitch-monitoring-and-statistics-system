@@ -5,7 +5,8 @@
  *
  * 掃描範圍：backend/frontend/extension/scripts/tools/.github/deploy
  * 與根目錄設定檔。明確票號型態（第 N 輪審查、review-rN、rescore、
- * Round N review、SEC-n 類）掃全文，含字串與測試名稱；裸代號只掃
+ * Round N review、SEC-n 類、Story/Epic 編號）掃全文，含字串與
+ * 測試名稱；裸代號只掃
  * 註解段（行首 //、#、區塊 *、JSX、SQL --、行尾註解）；多行
  * 區塊註解的首行與內部行、SQL 行尾註解（不限語言）都掃。
  * 排除：已套用的 migration.sql（改了 checksum 不符）、
@@ -39,6 +40,7 @@ const EXPLICIT_PATTERNS = [
   /rescore/,
   /Round \d+ review/i,
   /\b(?:SEC|TYP|DOC|ERR|ARC|PERF|TEST|QUAL|QUA|MEM)-\d+\b/,
+  /\b(?:Story|Epic) \d/,
 ];
 
 // 兩字母正當縮寫（其餘兩字母大寫 token 視為階段代號）。
@@ -70,7 +72,6 @@ const ALLOW_TWO_LETTER = new Set([
   "IS",
   "CR",
   "LF",
-  "ON",
   "AT",
 ]);
 
@@ -107,7 +108,7 @@ const ALLOW_CODE_DASH = new Set([
 
 // SQL 片語先剝除，避免 DO/IS/BY/ON 等關鍵字被當裸代號。
 const SQL_PHRASES =
-  /\b(?:DO UPDATE|DO NOTHING|IS NOT NULL|IS NOT|IS NULL|ORDER BY|GROUP BY|ON CONFLICT|FOR NO KEY UPDATE|FOR SHARE|FOR UPDATE|LEFT JOIN|INNER JOIN|FULL OUTER JOIN)\b/g;
+  /\b(?:DO UPDATE|DO NOTHING|IS NOT NULL|IS NOT|IS NULL|ORDER BY|GROUP BY|ON CONFLICT|ON DELETE|ON UPDATE|DISTINCT ON|FOR NO KEY UPDATE|FOR SHARE|FOR UPDATE|LEFT JOIN|INNER JOIN|FULL OUTER JOIN)\b/g;
 
 const RESIDUE_PATTERNS = [
   /（）/, // 空全形括號
@@ -126,6 +127,8 @@ const RESIDUE_PATTERNS = [
   /平行批次|待合併後|正被平行|非本批目標|留後續批次/,
   /本批(?:逐字|已集中|只測|測現行|平行)/,
   /[由若]協調者/, // 流程角色敘述（接線/加依賴的責任歸屬不是現行行為）
+  /辯論/, // 流程敘述（理由寫現行行為，不寫討論過程）
+  /^\s*(?:\/\/)?\s*\.{3}\s*[（(]/, // 佔位殘行（// ... (保留 … methods)）
   /\bL[12]：/, // L1：/L2：式殘留標籤（快取層級寫法不帶全形冒號）
   /[（(]:\d+/, // （:633 式行號引用
   /\b[\w.-]+\.(?:ts|tsx|js|mjs|cjs):\d+\b/, // 檔名.ts:123 行號引用
@@ -283,6 +286,11 @@ export function checkCommentSegment(segment, file = "") {
   for (const match of text.matchAll(/(?<![A-Za-z0-9_])([A-Z]{2,}-\d+)\b/g)) {
     if (!ALLOW_CODE_DASH.has(match[1]) && !/^CVE-\d+$/.test(match[1]))
       reasons.push(`票號 ${match[1]}`);
+  }
+  // 單字母-數字子代號（C-1 類）；左邊界擋 UTF-8/SHA-256 的尾段，
+  // N 是數學變數（往回 N-1 天）放行。
+  for (const match of text.matchAll(/(?<![A-Za-z0-9_-])([A-Z])-\d+\b/g)) {
+    if (match[1] !== "N") reasons.push(`子代號 ${match[0]}`);
   }
   for (const match of text.matchAll(/(?<![\w#])#(\d{1,3})\b/g)) {
     reasons.push(`票號 #${match[1]}`);

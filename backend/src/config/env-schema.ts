@@ -12,7 +12,7 @@
  * 分級原則不變：非法值現在會弄壞功能才嚴格，有明確 fallback 的寬鬆，
  * 今天能正常運作的值不因遷移被擋（大小寫布林、LOG_LEVEL 大寫等照舊）。
  *
- * 設計（與 Claude 辯論共識）：
+ * 設計：
  * - 本模組只 import zod，import 時不載 dotenv、不 throw，避免 utils/db
  *   模組為了讀一個數值就被 env.ts 的密鑰必填檢查擋下（script、測試、
  *   deploy 換版前的一次性檢查容器都只需要部分變數）。
@@ -103,8 +103,7 @@ function optionalNumericField(options: NumericOptions = {}): z.ZodType<number | 
 
 /**
  * 布林欄位：只收 "true"/"false"，未設（或空字串，入口正規化）
- * 回 defaultValue（預設 false）。不放寬大小寫或 1/yes：server.ts、
- * jobs/index.ts 仍以 === "true" 判斷，放寬會讓兩邊判斷不一致；
+ * 回 defaultValue（預設 false）。不放寬大小寫或 1/yes：
  * 設錯字直接啟動失敗，好過悄悄當 false 或悄悄啟用。預設 true
  * 的欄位（主動告警、孤兒頻道清除）留空等於啟用，要關閉必須
  * 明寫 false。
@@ -361,7 +360,7 @@ const FIELDS = {
     "必須是 >= 1 的數字",
     2000
   ),
-  // ── 第二批：Heartbeat（NaN 會讓背壓/去重/上限靜默失效，嚴格）────
+  // ── Heartbeat（NaN 會讓背壓/去重/上限靜默失效，嚴格）──────────
   // flush 退避最多乘 32（heartbeat-ingest），上限須留乘數空間，
   // 否則 setTimeout 溢位成 ~1ms 忙碌迴圈。
   HEARTBEAT_FLUSH_INTERVAL_MS: strict(
@@ -604,7 +603,7 @@ const FIELDS = {
     "job"
   ),
 
-  // ── 第三批：stream-status / sync-user-follows 殘餘 ──────────────
+  // ── stream-status / sync-user-follows ───────────────────────────
   // jitter：非法退預設仍保有錯峰，0=關閉合法。
   STREAM_STATUS_CRON_JITTER_MAX_MS: lenient(
     numericField(5000, { min: 0, max: TIMER_MAX_MS }),
@@ -700,8 +699,7 @@ const FIELDS = {
   HEARTBEAT_BUFFER_STATE_PATH: strict(z.string().optional(), "字串"),
   INSTANCE_ID: strict(z.string().optional(), "字串"),
 
-  // ── revenue Twurple client 快取（與 Claude 辯論後改寬鬆，
-  // 推翻 strict 建議）────────────────────────────────────────────
+  // ── revenue Twurple client 快取（寬鬆，不用 strict）──────────────
   // TTL/MAX 非法（NaN）只讓快取永不過期/上限失效，不弄壞同步功能；
   // Infinity 今天等於永不過期、負數等同立即過期，strict 會擋下今天
   // 能運作的值並可能擋部署。寬鬆退預設+警告：非法值改用合理預設，

@@ -19,9 +19,7 @@ import { Prisma } from "@prisma/client";
  * - merged 只依 DELETE ... RETURNING 實際刪掉的列計算。
  *   多實例並行同視窗時，落敗者刪到 0 列就不插入；舊寫法 merged 用自己
  *   snapshot 計算，落敗者仍寫入重複合併列且水印推進後永不修正。
- */
-/**
- * 原本只有上界，每天每批都對整張表的歷史做 GROUP BY。
+ * - 原本只有上界，每天每批都對整張表的歷史做 GROUP BY。
  * 加上下界 from（由呼叫端的水印推進，見 data-retention.job），三個子句都以
  * "timestamp" 範圍過濾，配合 stream_metrics_timestamp_idx 只掃視窗內的列。
  * from/before 應對齊整點，讓每個小時區段完整落在同一個視窗裡。

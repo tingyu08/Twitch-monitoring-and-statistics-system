@@ -3,7 +3,7 @@
  * 逐檔覆蓋門檻。
  *
  * 全域覆蓋率門檻擋不住「新增零覆蓋檔案」：大 codebase 的平均會把新檔
- * 稀釋掉。第一版用 git diff 只查變更檔，被辯論否決：push A 加零覆蓋檔
+ * 稀釋掉。只查變更檔（git diff）不行：push A 加零覆蓋檔
  * 變紅、push B 只改別檔 diff 就不含 A，變綠部署（永久假綠），且 base
  * 在 workflow_dispatch/depth=1 下取不到。改為每次檢查全部檔案：
  * - coverage map 內每個有可執行行的檔，lines 覆蓋率須 >= 下限（預設

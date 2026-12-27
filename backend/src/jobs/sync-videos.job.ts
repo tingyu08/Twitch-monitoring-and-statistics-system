@@ -328,7 +328,7 @@ async function syncStreamerPhase(state: SyncVideosRunState): Promise<void> {
 
     streamerCursorId = streamerChunk[streamerChunk.length - 1]?.id;
     if (streamerChunk.length < ENTITY_QUERY_BATCH_SIZE) {
-      // 最後一頁不滿且未被逾時打斷才算完整跑完（Claude 辯論陷阱 2）
+      // 最後一頁不滿且未被逾時打斷才算完整跑完
       completed = true;
       break;
     }

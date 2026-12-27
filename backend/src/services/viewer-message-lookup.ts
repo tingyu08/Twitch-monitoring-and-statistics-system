@@ -63,10 +63,6 @@ export class ViewerLookupBatcher {
   constructor(private deps: ViewerLookupDeps) {}
 
   /**
-   * Memory: Use cacheManager instead of raw Map (with LRU eviction)
-   * 使用快取獲取 Viewer ID（減少 DB 查詢）
-   */
-  /**
    * 三態 lookup。
    * - found：已註冊且同意收集，帶 viewerId 進 buffer。
    * - skip：確定不收（未註冊 / 未同意 / 暫停收集 / collectChatMessages=false，
@@ -227,8 +223,8 @@ export class ViewerLookupBatcher {
                 twitchUserId: true,
                 consentedAt: true,
                 consentVersion: true,
-                // collectChatMessages = false 的 viewer 視為不收；
-                // 沒有同意記錄 = 全部同意。
+                // collectChatMessages = false 不收；沒有 privacyConsent
+                // 列視同開關全開，是否收仍先看下方 hasValidConsent。
                 privacyConsent: { select: { collectChatMessages: true } },
               },
             }),

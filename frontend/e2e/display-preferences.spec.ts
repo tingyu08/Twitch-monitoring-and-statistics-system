@@ -6,7 +6,7 @@ import type { components } from "../src/lib/api/openapi-types";
 // 重新產生 openapi-types 後編譯期就爆，不靠 e2e 假綠。
 type Schemas = components["schemas"];
 
-test.describe("Display Preferences (Story 1.5)", () => {
+test.describe("Display Preferences", () => {
   test.beforeEach(async ({ page, context }) => {
     // Clear localStorage to reset preferences
     await context.addInitScript(() => {

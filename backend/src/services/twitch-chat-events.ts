@@ -229,8 +229,6 @@ export class ChatEventHandlers {
     }
   }
 
-  // ... (保留 handleGiftSub, extractBadges, extractEmotes, getStatus, disconnect)
-
   /**
    * 處理贈送訂閱
    */

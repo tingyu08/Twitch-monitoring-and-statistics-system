@@ -5,7 +5,7 @@ import { defineConfig, devices } from "@playwright/test";
  *
  * 與 playwright.config.ts 分開：視覺回歸的建置與執行方式不同，設定互不干擾；
  * 視覺測試由 .github/workflows/quality-extras.yml 執行。用正式建置
- * （next build + next start）而非 dev server（辯論共識：dev 的字型/
+ * （next build + next start）而非 dev server（dev 的字型/
  * HMR 注入會讓截圖不穩，且 Next 16 同目錄不能開第二個 dev server）。
  * CI 設 updateSnapshots: "none"，禁止 CI 自動洗基準。現行 baseline
  * 為現行首頁（觀眾/實況主兩顆登入鈕），本機 Linux 隔離副本以

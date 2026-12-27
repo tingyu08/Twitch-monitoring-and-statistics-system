@@ -2,7 +2,7 @@
  * Viewer Privacy Controller
  * 處理觀眾隱私相關的 API
  *
- * Story 2.5: 觀眾隱私與授權控制 (GDPR 合規)
+ * 觀眾隱私與授權控制 (GDPR 合規)
  */
 
 import { Request, Response } from "express";

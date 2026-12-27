@@ -3,9 +3,9 @@
  *
  * 提供以下功能：
  * - 追蹤 API 請求執行時間
- * - 記錄慢速查詢 (> 200ms)
+ * - 統計慢速請求（正式 > 2000ms、非正式 > 1000ms）
  * - 提供效能統計端點
- * - 環境感知的日誌輸出
+ * - 定期彙總 log
  *
  *
  * - 環形視窗大小可由 PERF_METRICS_HISTORY_SIZE 設定（預設 1000，
@@ -402,14 +402,14 @@ class PerformanceMonitor {
   }
 
   /**
-   * 啟動記憶體監控（針對 0.5GB RAM 環境）
+   * 記憶體監控不在此啟動（由 memory-monitor.ts 統一處理）
    */
   private startMemoryMonitoring(): void {
     // 記憶體監控由 memory-monitor.ts 統一處理，避免重複監控器。
   }
 
   /**
-   * 檢查記憶體使用並在必要時發出警告
+   * 記憶體檢查不在此做（由 memory-monitor.ts 統一處理）
    */
   private checkMemoryUsage(): void {
     // 記憶體監控由 memory-monitor.ts 統一處理，避免重複監控器。

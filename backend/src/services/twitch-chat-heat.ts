@@ -189,10 +189,6 @@ export class ChatHeatTracker {
     }
   }
 
-  // ... (省略 initialize 等方法，保持不變)
-
-  // ... (保留 initialize method)
-
   /**
    * 檢測聊天室熱度
    * Optimization: Now uses room-based broadcasting with channelId

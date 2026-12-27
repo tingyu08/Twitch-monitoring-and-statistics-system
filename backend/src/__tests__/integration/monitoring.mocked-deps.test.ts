@@ -1,6 +1,6 @@
 // mock prisma/chat 的跨模組接線測試，非真 DB 整合（真 DB 見 http-db.pg.test.ts）。
 /**
- * Story 3.5: Monitoring & Logging - Integration Tests
+ * Monitoring & Logging - Integration Tests
  * Tests for health check endpoints and performance monitoring
  */
 import request from "supertest";
@@ -48,7 +48,7 @@ app.use(express.json());
 app.use(performanceMonitor.middleware());
 app.use("/api/health", healthRoutes);
 
-describe("Story 3.5: Monitoring & Logging", () => {
+describe("Monitoring & Logging", () => {
   describe("Health Check Endpoint", () => {
     it("GET /api/health should return 200 and healthy status", async () => {
       const res = await request(app).get("/api/health");

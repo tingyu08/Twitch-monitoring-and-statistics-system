@@ -90,7 +90,7 @@ export async function getFollowedChannels(
         throw error;
       }
     },
-    ttl, // 適應性 TTL（根據記憶體壓力從 30 秒到 3 分鐘）
+    ttl, // 適應性 TTL（預設停用固定 180 秒；啟用後依快取壓力縮短）
     [`viewer:${viewerId}`, CacheTags.VIEWER_CHANNELS],
     { schema: z.array(followedChannelSchema) }
   );
@@ -137,7 +137,7 @@ function compareOfflineChannels(a: FollowedChannel, b: FollowedChannel): number 
   const bLast = b.lastWatched ? new Date(b.lastWatched).getTime() : null;
 
   // 兩邊都有 lastWatched 直接回差值：相等回 0 維持輸入順序，
-  // 不可落到 followedAt 比較（辯論確認的既有語意）
+  // 不可落到 followedAt 比較（既有語意）
   if (aLast !== null && bLast !== null) return bLast - aLast;
   if (aLast !== null && bLast === null) return -1;
   if (aLast === null && bLast !== null) return 1;

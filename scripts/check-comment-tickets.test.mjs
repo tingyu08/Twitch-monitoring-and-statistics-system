@@ -10,6 +10,10 @@ test("裸階段代號在註解中被擋", () => {
   assert.ok(checkCommentSegment("* H2：daily upsert").length > 0);
   assert.ok(checkCommentSegment("// 票號 #58 已清完").length > 0);
   assert.ok(checkCommentSegment("// AI-1 比照").length > 0);
+  assert.ok(checkCommentSegment("// C-1 只升同步").length > 0);
+  assert.ok(checkCommentSegment("// 比照 ON 包逾時").length > 0);
+  assert.ok(checkCommentSegment("// ... (保留 foo methods)").length > 0);
+  assert.ok(checkCommentSegment("// 與 Claude 辯論共識").length > 0);
 });
 
 test("正當縮寫與技術名詞放行", () => {
@@ -28,6 +32,9 @@ test("正當縮寫與技術名詞放行", () => {
   assert.ok(checkCommentSegment("// ACK 結論不做寬限").length > 0);
   assert.ok(checkCommentSegment("// ACL 快取清理").length > 0);
   assert.deepEqual(checkCommentSegment("// 日期帶 locale（de-DE）"), []);
+  assert.deepEqual(checkCommentSegment("// DISTINCT ON 每配對最新列"), []);
+  assert.deepEqual(checkCommentSegment("// ON DELETE CASCADE 與 ON UPDATE"), []);
+  assert.deepEqual(checkCommentSegment("// 往回 N-1 天共 N 個日曆日"), []);
 });
 
 test("殘片被擋", () => {

@@ -274,7 +274,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
       expect(sqlText).toContain("FLOOR(SUM(");
       expect(sqlText).toContain("< e.minutes");
       expect(sqlText).not.toContain("= COALESCE((");
-      // C-3：待辦同 tx 刪除
+      // 待辦同 tx 刪除
       expect(sqlText).toContain("DELETE FROM watch_time_recalc_queue");
     }
   });

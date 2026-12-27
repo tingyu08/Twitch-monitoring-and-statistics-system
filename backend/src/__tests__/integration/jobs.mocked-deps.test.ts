@@ -49,7 +49,7 @@ jest.mock("../../utils/memory-monitor", () => ({
   },
 }));
 
-describe("Story 3.3: Jobs Integration", () => {
+describe("Jobs Integration", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     channelStatsSyncJob["isRunning"] = false;

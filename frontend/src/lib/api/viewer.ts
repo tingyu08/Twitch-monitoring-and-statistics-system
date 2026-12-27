@@ -262,8 +262,8 @@ export function isViewerConsentResponse(data: unknown): data is ViewerConsentRes
  * （卡片再 .slice）的安全前提，數字/缺/null 皆整頁 throw（探針
  * 實測）；watchHours 必填 number，字串會讓 summary reduce 變字串
  * 串接假值、缺失 NaN 且趨勢圖靜默斷線。messageCount/emoteCount
- * 圖表未讀、只在 summary 缺失時進 reduce，存在才驗（與 Claude
- * 辯論共識：必填會把 summary 齊全的正常頁變整頁錯誤；兩者與
+ * 圖表未讀、只在 summary 缺失時進 reduce，存在才驗（必填會把
+ * summary 齊全的正常頁變整頁錯誤；兩者與
  * summary 同缺時卡片 NaN 為殘餘）。
  */
 function isDailyStatArray(data: unknown): boolean {
@@ -522,9 +522,6 @@ export const viewerApi = {
     return getFollowedChannels(options);
   },
 
-  /**
-   * 取得頻道的留言互動統計
-   */
   // ============ Privacy Control APIs ============
 
   async getPrivacySettings(): Promise<Schemas["PrivacySettingsResponse"] | null> {

@@ -69,7 +69,7 @@ function scheduleStartupImmediate(callback: () => void | Promise<void>): NodeJS.
   return handle;
 }
 
-// 啟動看門狗門檻（與 Claude 辯論定值）。只標記 degraded 讓
+// 啟動看門狗門檻。只標記 degraded 讓
 // health 看得見、不中斷啟動；晚到成功 markStartupSuccess 清除。
 // backgroundInit 合法上限約 warmup 22 秒＋initRedis 總時限 30 秒
 // ＋動態 import，2 分鐘只抓未知卡點（LOADING 已被

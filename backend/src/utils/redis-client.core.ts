@@ -205,7 +205,7 @@ export function getRedisClient(): Redis | null {
 // 看不到。30 秒高於一般失敗路徑（約 16–18 秒）不誤切；逾時
 // 降級續行比照既有連不上 fallback（Redis 是快取，不 fail-fast
 // 改產品行為），背景續連、ready 事件翻旗標並 adopt 世代。
-// 取捨（與 Claude 辯論定案）：LOADING 超過 30 秒才 ready 時
+// 取捨：LOADING 超過 30 秒才 ready 時
 // websocket gateway 已放棄 Redis adapter 不補啟用——與既有
 // 快速失敗相同，且避免 socket.io 中途換 adapter 讓既有 socket
 // 留在舊 adapter 收不到房間廣播（單實例部署下是好處）；世代

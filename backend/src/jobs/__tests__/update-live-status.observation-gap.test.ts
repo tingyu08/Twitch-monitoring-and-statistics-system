@@ -1,7 +1,7 @@
 /**
  * 程序內長時間中斷的開台/下播補發抑制。
  *
- * 辯論否決全域 observation epoch（嚴格成功定義在持續部分失敗下會
+ * 不用全域 observation epoch（嚴格成功定義在持續部分失敗下會
  * 讓 epoch 每輪前移到 now、健康批次開台永久靜音；Set 清一次在記憶體
  * 守衛下被同輪 classify 加回而漏抑制），改逐頻道觀察時間：
  * - 開台：startedAt <= 模組載入或偵測年齡 > 30 分鐘 → notify:false

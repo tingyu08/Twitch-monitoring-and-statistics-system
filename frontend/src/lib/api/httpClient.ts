@@ -49,7 +49,7 @@ interface RequestOptions<T = unknown> extends RequestInit {
   silentStatuses?: number[];
   /**
    * 成功回應的執行期形狀守衛。frontend 無 zod
-   * 且不為此加相依，auth/隱私端點以手寫型別守衛傳入；不通過丟
+   * 且不為此加相依，消費回應的呼叫端以手寫型別守衛傳入；不通過丟
    * code=INVALID_RESPONSE 的 HttpClientError（status 用實際 status，
    * 形狀不符是合約錯誤、重試不會好，不合成 5xx 免得 AuthContext
    * 把確定性錯誤當暫時性卡在 authUnknown）。

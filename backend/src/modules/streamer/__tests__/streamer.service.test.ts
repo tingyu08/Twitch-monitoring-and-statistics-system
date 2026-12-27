@@ -286,7 +286,7 @@ describe("StreamerService", () => {
     });
 
     it("should match rows whose bucketDate comes back as a Date object", async () => {
-      // 次要項目：Prisma $queryRaw 會把 Postgres date 欄位反序列化
+      // Prisma $queryRaw 會把 Postgres date 欄位反序列化
       // 成 JS Date（UTC 午夜），不是字串。舊程式直接拿 Date 當 Map key，
       // 永遠比對不到字串 key，整段 time-series 全是 0。
       (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });

@@ -95,7 +95,8 @@ export class ChatListenerManager {
   }
 
   /**
-   * 停止管理器
+   * 啟動分佈式協調器，失敗退避重試（重試間隔上限 5 分鐘、次數不限）；
+   * epoch 已變（stop/shutdown 後）就停掉協調器、不再重試。
    */
   private async startCoordinatorWithRetry(epoch: number, delayMs: number): Promise<void> {
     try {
@@ -117,6 +118,7 @@ export class ChatListenerManager {
     }
   }
 
+  /** 停止管理器：清重試與健康檢查 timer（不斷線、不放鎖，見 shutdown）。 */
   public stop(): void {
     logger.info("ListenerManager", "正在停止聊天室監聽管理器");
     this.lifecycleEpoch += 1;
@@ -132,8 +134,8 @@ export class ChatListenerManager {
   }
 
   /**
-   * 優雅關閉：先停健康檢查，再停分佈式協調器，最後斷開
-   * Twurple 聊天連線。quit 會一次離開所有頻道，不用逐一 leaveChannel；
+   * 優雅關閉：先停健康檢查，再斷開 Twurple 聊天連線，最後停
+   * 分佈式協調器放鎖（分散式模式才有這步）。quit 會一次離開所有頻道，不用逐一 leaveChannel；
    * disconnect 也會清掉重試 timer，onDisconnect 不會再連回來。
    * 注意：disconnect 後仍可能有飛行中的訊息在幾百毫秒後寫進 buffer
    *（saveMessage 會先等 getCachedViewerId 的 DB 查詢），關機的 drain

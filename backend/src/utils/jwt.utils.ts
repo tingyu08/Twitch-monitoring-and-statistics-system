@@ -37,9 +37,9 @@ export interface ExtensionJWTPayload {
   exp?: number;
 }
 
-const ACCESS_EXPIRES_IN = "1h"; // Story 2.1 要求
+const ACCESS_EXPIRES_IN = "1h";
 const REFRESH_EXPIRES_IN = "7d";
-// 次要項目：extension token 原本只有 1 小時，dashboard 關掉 1 小時
+// extension token 原本只有 1 小時，dashboard 關掉 1 小時
 // 後 background 拿 401、清掉 token、追蹤就停了。改成 7 天，剛好等於
 // REFRESH_EXPIRES_IN——extension token 的壽命不該超過使用者 session 的壽命。
 // 撤銷機制不受影響：登出或刪帳號會讓 tokenVersion +1，middleware 驗證時會擋掉。

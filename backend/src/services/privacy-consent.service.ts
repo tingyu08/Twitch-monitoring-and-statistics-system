@@ -2,7 +2,7 @@
  * Privacy Consent Service
  * 管理觀眾的細粒度隱私同意設定
  *
- * Story 2.5: 觀眾隱私與授權控制
+ * 觀眾隱私與授權控制
  */
 
 import { prisma } from "../db/prisma";

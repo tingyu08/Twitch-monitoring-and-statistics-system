@@ -195,8 +195,9 @@ main() {
         }
     fi
     log "建置新映像（舊容器照常服務）"
-    # --pull 讓 base image（node:22）與 apt 層拿到安全修補，
-    # 否則 VPS 本機舊 digest 永遠沿用、CI 測的版本與正式環境不一致
+    # base 已釘 digest，--pull 只確保釘住的 digest 有拉下來，
+    # 不會換到更新的 base；apt 層在 base 與指令不變時沿用
+    # build cache。安全修補靠更新 Dockerfile 的 tag+digest。
     if ! docker compose build --pull "$SERVICE"; then
         log "建置失敗，線上版本未變動"
         # 建置收尾失敗（例如 ssh 斷線致 docker CLI 寫 stdout 失敗）時

@@ -20,11 +20,13 @@ import type {
 } from "./update-live-status.types";
 
 /**
- * channels_list（追蹤頻道列表）是否需要失效。
- * 只有開播/下播、標題、遊戲、開播時間（換場）變動才算；單純 viewerCount
- * 變動不算——活躍頻道幾乎每分鐘都在變，以前因此每輪都把全部 viewer 的
- * channels_list 清光。列表上的觀眾數靠快取 TTL（CacheTTL.MEDIUM 3 分鐘，
- * adaptive 下更短）更新，即時數字另有 WebSocket channel.update 推播。
+ * 全站直播快照是否需要失效。
+ * 只有開播/下播、遊戲、開播時間（換場）變動才算（標題不在列表
+ * 回傳，不算）；單純 viewerCount 變動不算——活躍頻道幾乎每分鐘
+ * 都在變，以前因此每輪都把快照清光。清的是全站直播快照 tag，
+ * 清單本體快取不受影響；列表上的即時狀態靠快照疊加（快照 TTL
+ * CacheTTL.SHORT 30 秒），即時數字另有 WebSocket channel.update
+ * 推播。
  */
 export function affectsFollowedChannelsList(
   channel: Pick<
@@ -247,11 +249,3 @@ export function classifyBatchChannels(
     followedChannelsListDirty,
   };
 }
-
-/**
- * 本批有開台/下播轉換時，推播前先清追蹤列表快取。原本整輪結束才清
- * 一次，第一批推播與清除之間隔好幾秒，前端收到推播重拉列表會拿到
- * 舊快取、狀態來回跳。整輪尾的清除保留給純標題/遊戲變動。
- * 回傳 true 表示已清除（呼叫端才清 dirty）；無轉換或清除失敗回 false，
- * 保留 dirty 讓整輪尾再試一次。失效失敗仍照常推播。
- */

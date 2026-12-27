@@ -89,7 +89,7 @@ export default function StreamerDashboard() {
   const [chartRange, setChartRange] = useState<ChartRange>("30d");
   const [granularity, setGranularity] = useState<ChartGranularity>("day");
 
-  // Epic 4 state
+  // 實況設定編輯器的開關與掛載狀態
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [settingsMounted, setSettingsMounted] = useState(false);
 
@@ -161,7 +161,7 @@ export default function StreamerDashboard() {
           <DisplayPreferences preferences={preferences} onToggle={togglePreference} />
         </div>
 
-        {/* Story 1.2: 開台統計總覽 */}
+        {/* 開台統計總覽 */}
         {preferences.showSummaryCards && (
           <div className="mb-8" data-testid="summary-section">
             <StreamSummaryCards
@@ -172,7 +172,7 @@ export default function StreamerDashboard() {
           </div>
         )}
 
-        {/* Story 1.3: 時間與頻率圖表 */}
+        {/* 時間與頻率圖表 */}
         {preferences.showTimeSeriesChart && (
           <StreamerTimeSeriesSection
             t={t}
@@ -184,7 +184,7 @@ export default function StreamerDashboard() {
           />
         )}
 
-        {/* Story 1.3: 熱力圖 */}
+        {/* 熱力圖 */}
         {preferences.showHeatmapChart && (
           <StreamerHeatmapSection
             t={t}
@@ -194,7 +194,7 @@ export default function StreamerDashboard() {
           />
         )}
 
-        {/* Story 1.4: 訂閱趨勢 */}
+        {/* 訂閱趨勢 */}
         {preferences.showSubscriptionChart && (
           <StreamerSubscriptionSection
             t={t}
@@ -204,7 +204,7 @@ export default function StreamerDashboard() {
           />
         )}
 
-        {/* Story 6.5: Category Performance */}
+        {/* Category Performance */}
         {/* min-h 預留最終卡片高（p-6+標題 mb-6+圖 250+邊框 2=352），
             載入中（300）到完成不推動下方內容；error/empty 亦 300 留白 52 */}
         <div className="mb-8 min-h-[352px]">

@@ -84,11 +84,3 @@ export type LiveStatusRunState = {
   memorySkippedCount: number;
   lastError: unknown;
 };
-
-/**
- * channels_list（追蹤頻道列表）是否需要失效。
- * 只有開播/下播、標題、遊戲、開播時間（換場）變動才算；單純 viewerCount
- * 變動不算——活躍頻道幾乎每分鐘都在變，以前因此每輪都把全部 viewer 的
- * channels_list 清光。列表上的觀眾數靠快取 TTL（CacheTTL.MEDIUM 3 分鐘，
- * adaptive 下更短）更新，即時數字另有 WebSocket channel.update 推播。
- */

@@ -2,7 +2,7 @@
  * Data Retention Job
  * 執行分級保留政策與過期刪除
  *
- * Story 2.5: 觀眾隱私與授權控制
+ * 觀眾隱私與授權控制
  */
 
 import { Prisma } from "@prisma/client";
@@ -202,9 +202,6 @@ export class DataRetentionJob {
     return totalDeleted;
   }
 
-  /**
-   * 啟動 Cron Job
-   */
   private scheduledTask: ScheduledTask | null = null;
 
   /** 停止排程（優雅關機用）；不等待執行中的那一輪。 */
@@ -213,6 +210,7 @@ export class DataRetentionJob {
     this.scheduledTask = null;
   }
 
+  /** 啟動 Cron Job（冪等，已啟動回既有 task）。 */
   start(): ScheduledTask {
     if (this.scheduledTask) {
       return this.scheduledTask;

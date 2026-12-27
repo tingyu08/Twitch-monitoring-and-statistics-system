@@ -9,7 +9,7 @@ export function createManifest(apiBaseUrl: string, isDevelopment = false) {
   // 只信任 README 列出的正式 dashboard 網域（另加開發用 localhost）；
   // 移除非本專案確認歸屬的 twitch-monitoring-and-statistics-system.vercel.app。
   const dashboardMatches = ["https://twitch-monitoring-and-statistics-sy.vercel.app/*"];
-  // 次要項目 + 5：production build 不信任 localhost。
+  // production build 不信任 localhost。
   // localhost:3000 只在開發模式的 matches 裡（本機 dashboard 需要 content
   // script 同步 token）；staging 等非開發 mode 也不信任。
   if (isDevelopment) {

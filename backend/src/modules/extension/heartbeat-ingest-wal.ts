@@ -3,7 +3,7 @@
  * append 落盤，程序強制終止（SIGKILL/OOM）後下次啟動復原重放，
  * 不再只靠記憶體 buffer + 優雅關機 drain。
  *
- * 設計（與 Claude 辯論共識）：
+ * 設計：
  * - append-only JSONL，每筆前置換行：磁碟滿寫出半行時，下一筆不會
  *   被半行污染（復原時壞行逐行略過計數，不印原行——含 viewer 明細）。
  * - 不 fsync：目標是程序強制終止，OS page cache 已足夠；fsync 本機

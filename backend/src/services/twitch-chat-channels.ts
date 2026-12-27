@@ -59,8 +59,6 @@ export class ChatChannelManager {
     }
   }
 
-  // ... (保留 setupEventHandlers, joinChannel, leaveChannel methods)
-
   async rejoinTrackedChannels(): Promise<void> {
     if (!this.state.chatClient || this.state.reconnectInFlight || this.state.channels.size === 0) {
       return;

@@ -1,6 +1,6 @@
 /**
- * watch-time 重算待辦持久化+
- * C-1 只升同步的真 PostgreSQL 整合測試。
+ * watch-time 重算待辦持久化與 lifetime 只升同步的
+ * 真 PostgreSQL 整合測試。
  *
  * 單元測試 mock 掉 prisma，驗證不到：flush 交易內 INSERT 待辦、
  * 重算交易內 DELETE 待辦（含 extension/不合資格/無訊息提早 return）、
@@ -153,7 +153,7 @@ describePg("watch-time 重算待辦持久化（PostgreSQL，WN）", () => {
     const daily = await dailyRow(viewer, 1);
     expect(daily?.source).toBe("message");
     expect(daily?.watchSeconds).toBeGreaterThan(0);
-    // C-1：lifetime 當天同步到 FLOOR(SUM/60)，不等每日 job
+    // lifetime 當天同步到 FLOOR(SUM/60)，不等每日 job
     const lifetime = await pg.query<{ totalWatchTimeMinutes: number }>(
       `SELECT "totalWatchTimeMinutes" FROM viewer_channel_lifetime_stats
         WHERE "viewerId" = $1 AND "channelId" = $2`,
@@ -217,7 +217,7 @@ describePg("watch-time 重算待辦持久化（PostgreSQL，WN）", () => {
     expect(await queueRowCount(oldViewer)).toBe(1);
   });
 
-  it("清除標記日 lifetime 只升不降：偏高不下降、落後補回（C-1）", async () => {
+  it("清除標記日 lifetime 只升不降：偏高不下降、落後補回", async () => {
     const viewer = "viewer-queue-clear";
     await insertViewer(viewer);
     await insertMessage(viewer, "clear-msg-1", 1, 10);

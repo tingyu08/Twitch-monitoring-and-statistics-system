@@ -678,9 +678,10 @@ type SubmitStatus =
 
 /**
  * 單次提交：只做歸屬檢查 + 一次 fetch，不做退避、不存
- * pending。持久化由呼叫端負責（live 呼叫端在 transient / rate-limited /
- * auth-pending 時呼叫 savePendingSession；pending 迴圈自己是寫回的唯一
- * 寫入者）。
+ * pending。持久化由呼叫端負責：live 呼叫端先落盤 pending 再送，
+ * 終態才移除，transient / rate-limited / auth-pending 留在
+ * pending 等 alarm 重試（落盤失敗仍送出，此時暫時性失敗不會
+ * 留 pending）；pending 迴圈自己是寫回的唯一寫入者。
  */
 async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
   // 每個 heartbeat 代表 30 秒

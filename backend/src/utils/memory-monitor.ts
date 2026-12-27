@@ -218,7 +218,7 @@ export class MemoryMonitor {
       try {
         global.gc();
 
-        // 後再次檢查
+        // GC 後再次檢查
         setTimeout(() => {
           this.check();
         }, 1000);

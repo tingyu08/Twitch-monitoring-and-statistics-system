@@ -7,7 +7,6 @@
  * - 使用資料庫作為分佈式鎖
  * - 每個實例有唯一 ID
  * - 定期心跳更新，超時自動釋放
- * - 支援 Redis (可選，效能更好)
  */
 
 import type { ChannelListenerLock } from "@prisma/client";
@@ -569,7 +568,7 @@ export class DistributedListenerCoordinator {
   // 每段 DB 操作 5 秒逾時，DB 卡死時心跳不再永久卡住
   // heartbeatInFlight（原 tick 全跳過、stop 等不到、鎖過期被
   // 接管後本實例仍在 IRC 雙監聽且永遠走不到遺失判定）。
-  // 不做時間式 fencing（與 Claude 辯論否決）：全域 DB 中斷時
+  // 不做時間式 fencing：全域 DB 中斷時
   // 接管也需要 DB，fence 只會讓所有實例退出頻道漏訊息；
   // 逾時修好後 DB 恢復 30 秒內心跳即走 held→onLockLost 自癒。
   // 殘餘：單邊連不到 DB 時雙監聽持續到恢復後約 30 秒，訊息

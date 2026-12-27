@@ -60,6 +60,12 @@ export function startUpdateLiveStatusJob(): ScheduledTask {
   });
 }
 
+/**
+ * 處理一批頻道：try/catch 包住整批（不只 Helix 查詢）——
+ * 無變化批次的檢查時間寫入失敗也只算跳過一批，不可衝到整輪層級
+ * 中止剩餘分頁或觸發 circuit breaker。helper 一返回就提交計數，
+ * 且在下一個 await 之前，拋錯時不丟已扣預算與已計數。
+ */
 async function processLiveStatusBatch(
   batch: MonitoredChannelRow[],
   twurpleHelixService: {
@@ -116,7 +122,7 @@ async function processLiveStatusBatch(
     }
 
     if (await invalidateCachesForBatchTransitions(changedUpdates, succeededTwitchIds)) {
-      // 本批（含標題/遊戲）變動已被這次清除涵蓋；後續批次有新變動會再設 dirty。
+      // 本批變動已被這次清除涵蓋；後續批次有新變動會再設 dirty。
       state.followedChannelsListDirty = false;
     }
 
@@ -279,7 +285,7 @@ export async function updateLiveStatusFn() {
       adaptiveSlowPollGroups,
       slowPollIndex,
     };
-    // 整輪累積，結束時最多失效一次 channels_list（批次轉換時另先清一次）
+    // 整輪累積，結束時最多失效一次全站直播快照（批次轉換時另先清一次）
     let cursorId: string | undefined;
 
     // 分頁串流處理，避免累積全量頻道資料
@@ -326,7 +332,7 @@ export async function updateLiveStatusFn() {
     }
 
     // 以前只在「live 頻道 metadata 變動（含 viewerCount）」時每批清一次，
-    // 下播反而不清。改為開播/下播/標題/遊戲變動才清，整輪只清一次。
+    // 下播反而不清。改為開播/下播/遊戲/換場變動才清，整輪只清一次。
     // 清的是全站直播快照 tag，清單本體快取不受影響。
     stage = "清追蹤列表快取";
     await invalidateFollowedChannelsListIfDirty(state);

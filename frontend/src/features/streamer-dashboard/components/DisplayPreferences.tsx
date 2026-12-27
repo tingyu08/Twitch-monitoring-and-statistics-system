@@ -2,7 +2,7 @@
  * Display Preferences Component
  *
  * 顯示設定面板，讓用戶控制儀表板各區塊的顯示/隱藏
- * Story 1.5: 實況主儀表板偏好設定
+ * 實況主儀表板偏好設定
  */
 
 "use client";

@@ -1,5 +1,5 @@
 /**
- * Performance Test Suite for Story 2.3 - Message Stats API
+ * Performance Test Suite - Message Stats API
  *
  * 測試目標：
  * - API 查詢效能 < 100ms (p95)

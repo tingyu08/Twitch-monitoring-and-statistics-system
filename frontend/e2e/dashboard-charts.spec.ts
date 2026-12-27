@@ -102,7 +102,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
       });
     });
 
-    // Mock subscription trend data (Story 1.4, 修正 API 路徑)
+    // Mock subscription trend data（修正 API 路徑）
     await page.route("**/api/streamer/me/subscription-trend**", async (route) => {
       const mockData = {
         range: "30d",

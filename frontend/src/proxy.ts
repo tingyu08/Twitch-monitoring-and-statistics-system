@@ -9,7 +9,7 @@ const intlMiddleware = createMiddleware({
   locales,
   // 預設語言
   defaultLocale,
-  // 使用前綴策略：始終在 URL 中顯示語言前綴
+  // 使用前綴策略：預設語言不帶前綴，其餘語言帶前綴
   localePrefix: "as-needed",
 });
 

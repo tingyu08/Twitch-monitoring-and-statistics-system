@@ -324,7 +324,7 @@ describePg("熱查詢執行計畫（PostgreSQL）", () => {
   });
 
   it("每日統計重疊 session 範圍走 endedAt 索引", async () => {
-    // channel-stats-sync.job updateDailyStatsForDay 形狀（無 channelId）
+    // 每日統計重疊 session 查詢形狀（無 channelId）
     await expectIndexPlan(
       `SELECT "channelId", "startedAt", "endedAt" FROM stream_sessions
        WHERE "startedAt" < $1::timestamp AND "endedAt" > $2::timestamp`,

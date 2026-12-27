@@ -1,8 +1,6 @@
 /**
  * Channel Stats Sync Job
  * 定時從 Twitch API 同步頻道統計數據
- *
- * Story 3.3: 定時資料抓取與 EventSub 整合
  */
 
 import cron from "node-cron";
@@ -45,9 +43,6 @@ export interface ChannelStatsSyncResult {
 export class ChannelStatsSyncJob {
   private isRunning = false;
 
-  /**
-   * 啟動排程任務
-   */
   private scheduledTask: ScheduledTask | null = null;
 
   /** 停止排程（優雅關機用）；不等待執行中的那一輪。 */
@@ -56,6 +51,7 @@ export class ChannelStatsSyncJob {
     this.scheduledTask = null;
   }
 
+  /** 啟動排程任務（冪等，已啟動回既有 task）。 */
   start(): ScheduledTask {
     if (this.scheduledTask) {
       return this.scheduledTask;
@@ -135,8 +131,8 @@ export class ChannelStatsSyncJob {
       for (let i = 0; i < channels.length; i += BATCH_SIZE) {
         const batch = channels.slice(i, i + BATCH_SIZE);
         // 每批獨立 try/catch。getChannelInfoByIds 現在會在
-        // Twitch API 故障時 throw（helix 嚴格版）；一批失敗整批計 failed
-        // 並繼續下一批，不中止整輪、也不跳過只依賴 DB 的 updateDailyStats。
+        // Twitch API 故障時 throw（helix 嚴格版）；一批失敗整批
+        // 計入失敗並繼續下一批，不中止整輪。
         let channelInfoByTwitchId: Awaited<
           ReturnType<typeof unifiedTwitchService.getChannelInfoByIds>
         >;

@@ -1435,7 +1435,7 @@ describe("update-lifetime-stats.job", () => {
     }
 
     // 剩餘 70 位（> 一批 50）才能分辨 slice(i) 與 slice(i, i+50)／
-    // 只排 viewerArray[i]／漏 break 等錯誤實作（Claude 辯論指出）。
+    // 只排 viewerArray[i]／漏 break 等錯誤實作。
     it("queues all 70 remaining viewers on summary timeout and still advances (YB)", async () => {
       setCheckpoint(24);
       dailyFindMany().mockResolvedValueOnce(viewerRows(120));

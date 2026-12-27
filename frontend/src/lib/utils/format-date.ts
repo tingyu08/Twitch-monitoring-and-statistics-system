@@ -24,8 +24,8 @@ export function formatMonthDay(value: string): string {
 
 /**
  * 守衛只驗日期欄位型別（壞字串放行，Date.parse 守衛會為單筆
- * 壞日期擋掉整個區塊，且接受非 ISO 格式語意不一致，辯論
- * 共識不加）；呈現層統一在此擋 Invalid Date。非字串一律拒絕：
+ * 壞日期擋掉整個區塊，且接受非 ISO 格式語意不一致，不加）；
+ * 呈現層統一在此擋 Invalid Date。非字串一律拒絕：
  * new Date(null) 是 1970、new Date(0) 亦然，會印看似正常的假日期。
  */
 export function parseDateOrNull(value: unknown): Date | null {

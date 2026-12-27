@@ -63,8 +63,6 @@ export type CreateStreamTemplatePayload = Omit<CreateTemplateRequest, "tags" | "
  * 統計/設定/模板回應守衛。錨點欄位（data 陣列、title/
  * tags）形狀錯誤時以前會靜默變成空圖表/空表單，存檔甚至可能清掉
  * tags；守衛擋下走既有錯誤路徑。其餘欄位存在才驗（子集 mock 相容）。
- */
-/**
  * 四守衛逐筆/欄位加深（原只驗頂層，壞筆進圖表
  * reduce/split 才爆，且 bootstrap 首載未驗直接寫快取）。分級：
  * 圖表/卡片裸讀會 throw 或印 NaN/undefined 者必填；缺席只少標籤者

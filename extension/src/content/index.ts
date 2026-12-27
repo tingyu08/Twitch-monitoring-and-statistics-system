@@ -51,7 +51,7 @@ chrome.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) =
 });
 
 // ============ Token Sync ============
-// 次要項目：這個 content script 同時注入 dashboard 與 www.twitch.tv。
+// 這個 content script 同時注入 dashboard 與 www.twitch.tv。
 // 只在頁面本身就是白名單來源（dashboard）時才註冊 token listener；在
 // Twitch 頁面不註冊，否則 Twitch 頁面上的任意 script 都能 postMessage 偽造
 // BMAD_SYNC_TOKEN，background 只驗 JWT 格式，會被拿來劫持追蹤資料。
@@ -203,7 +203,7 @@ function sendHeartbeat() {
 
   const channel = getTwitchChannel();
   const isPlaying = isVideoPlaying();
-  // epic-10 規格「只追蹤前台標籤」（isPageVisible），
+  // 規格「只追蹤前台標籤」（isPageVisible），
   // 原實作沒判斷，背景分頁與同視窗多分頁同時播放都會被計入，開 N 個
   // 分頁時數約放大 N 倍。heartbeat 停送即停計，不需收尾訊息；切到背景
   // 到下一次 tick 之間最多多算一則（30 秒）。靜音照規格仍計入。

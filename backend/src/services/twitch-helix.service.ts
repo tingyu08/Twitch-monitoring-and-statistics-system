@@ -61,7 +61,7 @@ export interface TwitchChannelSnapshot {
   isLive: boolean;
 }
 
-// Story 3.6: 用戶追蹤的頻道資訊
+// 用戶追蹤的頻道資訊
 export interface FollowedChannel {
   broadcasterId: string;
   broadcasterLogin: string;
@@ -327,7 +327,7 @@ class TwurpleHelixService {
     }
   }
 
-  // ========== Story 3.6: 用戶追蹤頻道 ==========
+  // ========== 用戶追蹤頻道 ==========
 
   /**
    * 獲取用戶追蹤的頻道列表 (使用分頁)
@@ -426,8 +426,9 @@ class TwurpleHelixService {
         onRefreshFailure: handleRefreshFailure,
       });
 
-      // addUserForToken 會打 token 驗證/刷新（網路請求），比照
-      // ON 包 15s 逾時，否則半開連線照樣卡住 sync 並行槽約 300 秒；
+      // addUserForToken 會打 token 驗證/刷新（網路請求），包 15s
+      // 逾時（TWURPLE_REQUEST_TIMEOUT_MS），否則半開連線照樣卡住
+      // sync 並行槽約 300 秒；
       // 逾時由 iterateFollowedChannels 外層 catch 回 "error"。
       try {
         await withTimeout(

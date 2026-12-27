@@ -2,7 +2,7 @@
  * Account Deletion Service
  * 管理帳號刪除流程與匿名化
  *
- * Story 2.5: 觀眾隱私與授權控制
+ * 觀眾隱私與授權控制
  */
 
 import { prisma } from "../db/prisma";

@@ -159,7 +159,7 @@ describe("image-hosts remotePatterns (AAV)", () => {
     };
     walk(srcDir);
     // unsupported 不可登記：改回純 default import + JSX 直用，
-    // 或明確擴充 scanNextImage 並補合成案例（登記一次就永久失明，辯論否決）
+    // 或明確擴充 scanNextImage 並補合成案例（登記一次就永久失明）
     expect(unsupported).toEqual([]);
     expect(found).toEqual(NEXT_IMAGE_INVENTORY);
   });

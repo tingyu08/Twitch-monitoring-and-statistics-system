@@ -167,7 +167,7 @@ export async function generateMessageAggFiles(
  * emotes 從不落地（viewer-message.repository 固定寫空值），故只匯出
  * 頻道/類型/時間/bits；dedup key 為內部去重識別碼，不匯出。
  * 分頁逐頻道做 (timestamp, id) keyset，對齊 (viewerId, channelId,
- * timestamp) 索引；三層 OR 跨頻道 keyset 會讓每頁重掃（Claude 辯論）。
+ * timestamp) 索引；三層 OR 跨頻道 keyset 會讓每頁重掃。
  */
 async function streamPerChannelEvents<T extends { id: string }>(input: {
   exportDir: string;

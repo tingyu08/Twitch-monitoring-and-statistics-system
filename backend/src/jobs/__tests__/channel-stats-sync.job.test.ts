@@ -62,7 +62,7 @@ jest.mock("../../services/chat-listener-manager", () => ({
   chatListenerManager: { stopListening: jest.fn().mockResolvedValue(undefined) },
 }));
 
-// Mock Prisma.sql / Prisma.join so updateDailyStats does not throw
+// Mock Prisma.sql / Prisma.join（raw SQL 組裝用，避免真 Prisma 載入）
 jest.mock("@prisma/client", () => ({
   Prisma: {
     sql: (...args: unknown[]) => args,

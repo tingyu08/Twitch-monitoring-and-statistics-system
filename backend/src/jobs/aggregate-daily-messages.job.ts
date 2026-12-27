@@ -15,8 +15,8 @@
  * - 已關閉的定義：該日結束後再經過 CLOSED_DAY_BUFFER_MS（預設 1 小時），避免
  *   replace 跟延遲 flush 競態。每次執行除了水印之後的日子，也重算最近
  *   RECENT_CLOSED_DAYS_TO_RECHECK 個已關閉日，自我修復遲到的訊息。
- * - 每天在自己的 transaction 內先 DELETE 該日舊列再 INSERT 重算結果：清掉
- *   cascade 刪除留下的殘列，也清掉 flush 寫入的當日列（原始表才是唯一依據）。
+ * - 每天在自己的 transaction 內以列級修正套用重算結果（見下）：
+ *   cascade 刪除留下的殘列與 flush 寫入的當日列都以原始表為準修正。
  *   水印在同一 transaction 內逐日推進，中途失敗不必重做已完成的日子。
  * - 重算前先用單一語句 diff 比對既有 agg 與
  *   原始表重算結果，完全一致就整日跳過、不寫入。原先每小時無條件
@@ -41,7 +41,8 @@
  * 3. 重建後再跑一次完整 lifetime 更新（runLifetimeStatsUpdate(true)）：每日增量
  *    lifetime job 用 GREATEST（preventDecreases），不會把已被翻倍的 lifetime
  *    總數降回來，只有完整更新會用修正後的 daily aggs 覆寫。
- * 注意：viewer_channel_daily_stats 只有 flush 在寫，job 不碰它，本次不處理。
+ * 注意：viewer_channel_daily_stats 另有 heartbeat 入庫與 watch-time
+ * 重算在寫，本 job 不碰它。
  */
 
 import cron from "node-cron";

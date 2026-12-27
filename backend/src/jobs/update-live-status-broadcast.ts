@@ -21,6 +21,13 @@ import {
 } from "./update-live-status-transitions";
 import type { ChangedChannelUpdate, LiveStatusRunState } from "./update-live-status.types";
 
+/**
+ * 本批有開台/下播轉換時，推播前先清全站直播快照。原本整輪結束才清
+ * 一次，第一批推播與清除之間隔好幾秒，前端收到推播重拉列表會拿到
+ * 舊快照、狀態來回跳。整輪尾的清除保留給純遊戲/換場變動。
+ * 回傳 true 表示已清除（呼叫端才清 dirty）；無轉換或清除失敗回 false，
+ * 保留 dirty 讓整輪尾再試一次。失效失敗仍照常推播。
+ */
 export async function invalidateCachesForBatchTransitions(
   changedUpdates: ChangedChannelUpdate[],
   succeededTwitchIds: Set<string>
@@ -161,10 +168,3 @@ export function broadcastLiveTransitions(
   }
   return { onlineChanges, offlineChanges };
 }
-
-/**
- * 處理一批頻道：try/catch 包住整批（不只 Helix 查詢）——
- * 無變化批次的檢查時間寫入失敗也只算跳過一批，不可衝到整輪層級
- * 中止剩餘分頁或觸發 circuit breaker。helper 一返回就提交計數，
- * 且在下一個 await 之前，拋錯時不丟已扣預算與已計數。
- */

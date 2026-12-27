@@ -141,7 +141,7 @@ viewerApiRoutes.delete(
   privacyController.clearChannelMessages.bind(privacyController)
 );
 
-// Story 2.5: Privacy Consent Routes (Fine-grained)
+// Privacy Consent Routes (Fine-grained)
 viewerApiRoutes.get(
   "/pref/status",
   requireAuth(["viewer"]),
@@ -163,7 +163,7 @@ viewerApiRoutes.post(
   privacyController.acceptAllConsent.bind(privacyController)
 );
 
-// Story 2.5: Data Export Routes
+// Data Export Routes
 viewerApiRoutes.post(
   "/privacy/export",
   requireAuth(["viewer"]),
@@ -187,7 +187,7 @@ viewerApiRoutes.get(
   privacyController.downloadExport.bind(privacyController)
 );
 
-// Story 2.5: Account Deletion Routes
+// Account Deletion Routes
 viewerApiRoutes.post(
   "/privacy/delete-account",
   requireAuth(["viewer"]),

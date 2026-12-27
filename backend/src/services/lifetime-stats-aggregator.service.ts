@@ -287,11 +287,10 @@ export class LifetimeStatsAggregatorService {
       // 鎖後語句讀到清除後狀態。
       await prisma.$transaction(
         async (tx) => {
-          // 完整重算無條件覆寫，須與心跳/訊息 flush 的
-          // delta 遞增序列化（共用 per-viewer advisory lock），否則 flush
-          // 先 commit 的增量會被舊快照算出的值蓋掉。增量 GREATEST 模式
-          // 本來就安全，不拿鎖。鎖序 advisory → FOR SHARE 與 flush 一致。
-          // flush 也能下修 lifetime，增量模式也要拿鎖序列化。
+          // 兩種模式都要拿鎖（共用 per-viewer advisory lock，與心跳/
+          // 訊息 flush、watch-time 重算序列化）：完整重算無條件覆寫，
+          // 會蓋掉剛 commit 的增量；增量 GREATEST 會用舊快照把剛
+          // 下修的值拉回高值。鎖序 advisory → FOR SHARE 與 flush 一致。
           await lockViewerWrites(tx, [viewerId]);
           const eligible = await lockViewerEligible(tx, viewerId);
           if (!eligible) {

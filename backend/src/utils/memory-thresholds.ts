@@ -8,14 +8,8 @@
  *
  * @example
  * ```typescript
- * import { MEMORY_THRESHOLDS, isMemorySafe, isMemoryCritical } from './memory-thresholds';
+ * import { MEMORY_THRESHOLDS } from './memory-thresholds';
  *
- * // 檢查記憶體狀態
- * if (isMemoryCritical) {
- *   // 清理快取或停止非必要操作
- * }
- *
- * // 使用閾值常數
  * if (currentMemoryMB > MEMORY_THRESHOLDS.WARNING_MB) {
  *   logger.warn('Memory usage is high');
  * }
@@ -30,7 +24,7 @@ import { readEnv } from "../config/env-schema";
 export const MEMORY_THRESHOLDS = {
   /**
    * 警告閾值 - 約 50% RAM
-   * 達到此閾值時觸發 GC 和警告日誌
+   * 達到此閾值時 memory-monitor 觸發 GC（冷卻期內不重複）
    */
   WARNING_MB: readEnv("MEMORY_WARNING_MB") ?? 350,
 
@@ -47,8 +41,7 @@ export const MEMORY_THRESHOLDS = {
   MAX_MB: readEnv("MEMORY_MAX_MB") ?? 450,
 
   /**
-   * 觸發閾值
-   * 記憶體超過此值時自動觸發 GC
+   * GC 觸發閾值設定值（目前無消費者讀取，GC 由 WARNING_MB 觸發）
    */
   GC_TRIGGER_MB: readEnv("MEMORY_GC_TRIGGER_MB"),
 } as const;

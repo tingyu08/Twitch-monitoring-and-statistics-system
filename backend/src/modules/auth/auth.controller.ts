@@ -285,7 +285,6 @@ export class AuthController {
 
       authLogger.info("Auth", "Starting OAuth callback processing...");
 
-      // 臨時移除超時限制來診斷問題
       const { accessToken, refreshToken } = await handleStreamerTwitchCallback(code);
 
       setAuthCookies(res, accessToken, refreshToken);

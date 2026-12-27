@@ -2,7 +2,7 @@
  * Sync User Follows Job
  * 定時同步使用者的 Twitch 追蹤名單 (使用 Twurple)
  *
- * Story 3.6: 使用者追蹤頻道與全域監控
+ * 使用者追蹤頻道與全域監控
  *
  * cron 版與登入版的同步核心在 services/follow-sync.service.ts
  * （登入版 triggerFollowSyncForUser 亦在該檔）；摘要刷新佇列與
@@ -92,9 +92,6 @@ export class SyncUserFollowsJob {
     return retryDatabaseOperation(operation, DB_RETRY_OPTIONS);
   }
 
-  /**
-   * 啟動 Cron Job
-   */
   private scheduledTask: ScheduledTask | null = null;
 
   /** 停止排程（優雅關機用）；不等待執行中的那一輪。 */
@@ -103,6 +100,7 @@ export class SyncUserFollowsJob {
     this.scheduledTask = null;
   }
 
+  /** 啟動 Cron Job（冪等，已啟動回既有 task）。 */
   start(): ScheduledTask {
     if (this.scheduledTask) {
       return this.scheduledTask;
