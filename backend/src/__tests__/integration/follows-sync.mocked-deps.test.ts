@@ -347,19 +347,26 @@ describe("Sync User Follows Job", () => {
           lastLiveCheckAt: null,
         },
       });
-      // 關閉 session 走 stream-session 上限版 SQL，
-      // avgViewers 以 stream_metrics 真平均回寫、無 metrics 保留原值
-      expect(mockPrismaTransaction.$executeRaw).toHaveBeenCalled();
-      const rawArg = mockPrismaTransaction.$executeRaw.mock.calls[0][0] as
-        { strings?: string[]; sql?: string } | string[];
-      const sqlText = Array.isArray(rawArg)
-        ? rawArg.join("?")
-        : (rawArg.strings?.join("?") ?? rawArg.sql ?? "");
-      const normalized = sqlText.replace(/\s+/g, " ");
+      // 關閉 session 走 stream-session 上限版 SQL（$queryRaw
+      // RETURNING 實際關閉場次），avgViewers 以 stream_metrics
+      // 真平均回寫、無 metrics 保留原值；關閉場次同交易排
+      // watch-time 重算待辦（AIZ，$executeRaw INSERT）
+      const bulkCall = mockPrismaTransaction.$queryRaw.mock.calls.find(
+        ([arg]: [{ strings?: string[] }]) =>
+          arg.strings?.join("?").includes("UPDATE stream_sessions")
+      );
+      expect(bulkCall).toBeDefined();
+      const normalized = (bulkCall[0].strings as string[]).join("?").replace(/\s+/g, " ");
       expect(normalized).toContain('"avgViewers" = COALESCE(e.avg_viewers, s."avgViewers")');
       expect(normalized).toContain('ROUND(AVG("viewerCount"))::integer AS avg_viewers');
       expect(normalized).toContain('WHERE "streamSessionId" = ss.id');
       expect(normalized).toContain('"isMonitored" = false');
+      expect(normalized).toContain("RETURNING s.id");
+      const enqueueCall = mockPrismaTransaction.$executeRaw.mock.calls.find(
+        ([arg]: [{ strings?: string[] }]) =>
+          arg.strings?.join("?").includes("INSERT INTO watch_time_recalc_queue")
+      );
+      expect(enqueueCall).toBeDefined();
     });
 
     it("should re-enable monitoring for inactive channel when followed again", async () => {

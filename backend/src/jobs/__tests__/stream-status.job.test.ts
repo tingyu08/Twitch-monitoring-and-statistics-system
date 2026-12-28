@@ -24,6 +24,8 @@ jest.mock("../../db/prisma", () => ({
       };
       return fn(mockPrisma);
     }),
+    // 結束/重開交易內排 watch-time 重算待辦走 tx.$executeRaw（tx 即本 mock）
+    $executeRaw: jest.fn().mockResolvedValue(1),
     channel: { findMany: jest.fn(), findUnique: jest.fn(), updateMany: jest.fn() },
     streamSession: {
       findUnique: jest.fn(),

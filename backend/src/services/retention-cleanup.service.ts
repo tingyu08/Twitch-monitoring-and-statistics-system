@@ -27,6 +27,7 @@ import { runWithWriteGuard } from "../utils/job-write-guard";
 import { CacheTags, WriteGuardKeys } from "../constants";
 import { cacheManager } from "../utils/cache-manager";
 import { endOpenSessionsForDisabledChannels } from "./stream-session.service";
+import { wakePersistedWatchTimeTargets } from "./watch-time-recalc-wakeup";
 import { logger } from "../utils/logger";
 import {
   DELETED_CHANNEL_ID_LIKE_PATTERN,
@@ -198,30 +199,39 @@ async function deactivateUnfollowedDeletedChannels(): Promise<string[]> {
   });
   if (candidates.length === 0) return [];
   const ids = candidates.map((c) => c.id);
+  let closedSessions = 0;
   const updated = await runWithWriteGuard(WriteGuardKeys.DATA_RETENTION_DELETE, () =>
-    prisma.$transaction(async (tx) => {
-      const result = await tx.channel.updateMany({
-        where: {
-          id: { in: ids },
-          streamerId: null,
-          source: "external",
-          isMonitored: true,
-          userFollows: { none: {} },
-        },
-        data: {
-          isMonitored: false,
-          isLive: false,
-          currentViewerCount: 0,
-          currentStreamStartedAt: null,
-          lastLiveCheckAt: null,
-        },
-      });
-      if (result.count > 0) {
-        await endOpenSessionsForDisabledChannels(tx, ids);
-      }
-      return result.count;
-    })
+    prisma.$transaction(
+      async (tx) => {
+        const result = await tx.channel.updateMany({
+          where: {
+            id: { in: ids },
+            streamerId: null,
+            source: "external",
+            isMonitored: true,
+            userFollows: { none: {} },
+          },
+          data: {
+            isMonitored: false,
+            isLive: false,
+            currentViewerCount: 0,
+            currentStreamStartedAt: null,
+            lastLiveCheckAt: null,
+          },
+        });
+        if (result.count > 0) {
+          // 同交易關場次並排關台前留言者的 watch-time 重算待辦
+          closedSessions = await endOpenSessionsForDisabledChannels(tx, ids);
+        }
+        return result.count;
+      },
+      // 待辦入列 FK 等待比照結束交易（stream-session.service）
+      { maxWait: 6000, timeout: 15000 }
+    )
   );
+  if (closedSessions > 0) {
+    wakePersistedWatchTimeTargets();
+  }
   return updated > 0 ? ids : [];
 }
 

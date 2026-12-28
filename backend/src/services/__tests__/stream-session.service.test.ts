@@ -3,8 +3,7 @@
 jest.mock("../../db/prisma", () => ({
   prisma: {
     $transaction: jest.fn(),
-    channel: { update: jest.fn() },
-    streamSession: { updateMany: jest.fn(), findUnique: jest.fn() },
+    streamSession: { findUnique: jest.fn() },
     streamMetric: { findFirst: jest.fn(), aggregate: jest.fn() },
   },
 }));
@@ -25,9 +24,15 @@ import {
 
 const db = prisma as unknown as {
   $transaction: jest.Mock;
-  channel: { update: jest.Mock };
-  streamSession: { updateMany: jest.Mock; findUnique: jest.Mock };
+  streamSession: { findUnique: jest.Mock };
   streamMetric: { findFirst: jest.Mock; aggregate: jest.Mock };
+};
+
+// 結束交易內的寫入走 tx（session/channel/待辦入列同交易）
+const tx = {
+  streamSession: { updateMany: jest.fn() },
+  channel: { update: jest.fn() },
+  $executeRaw: jest.fn(),
 };
 
 const startedAt = new Date("2026-03-11T10:00:00.000Z");
@@ -113,9 +118,10 @@ describe("endStreamSession (WL)", () => {
     jest.clearAllMocks();
     db.streamMetric.findFirst.mockResolvedValue({ timestamp: at("10:55:00") });
     db.streamMetric.aggregate.mockResolvedValue({ _avg: { viewerCount: 42.4 } });
-    db.streamSession.updateMany.mockResolvedValue({ count: 1 });
-    db.channel.update.mockResolvedValue({});
-    db.$transaction.mockImplementation((ops: Promise<unknown>[]) => Promise.all(ops));
+    tx.streamSession.updateMany.mockResolvedValue({ count: 1 });
+    tx.channel.update.mockResolvedValue({});
+    tx.$executeRaw.mockResolvedValue(1);
+    db.$transaction.mockImplementation(async (cb: (t: typeof tx) => Promise<unknown>) => cb(tx));
   });
 
   it("條件寫入 endedAt IS NULL 並寫真平均", async () => {
@@ -125,7 +131,7 @@ describe("endStreamSession (WL)", () => {
     });
 
     expect(result).toEqual({ ended: true, endedAt: at("11:00:00"), durationSeconds: 3600 });
-    expect(db.streamSession.updateMany).toHaveBeenCalledWith({
+    expect(tx.streamSession.updateMany).toHaveBeenCalledWith({
       where: { id: "s1", endedAt: null },
       data: { endedAt: at("11:00:00"), durationSeconds: 3600, avgViewers: 42 },
     });
@@ -160,14 +166,15 @@ describe("endStreamSession (WL)", () => {
     });
 
     expect(db.$transaction).toHaveBeenCalledTimes(1);
-    expect(db.channel.update).toHaveBeenCalledWith({
+    expect(db.$transaction.mock.calls[0][1]).toEqual({ maxWait: 6000, timeout: 15000 });
+    expect(tx.channel.update).toHaveBeenCalledWith({
       where: { id: "c1" },
       data: { isLive: false, currentViewerCount: 0, currentStreamStartedAt: null },
     });
   });
 
   it("已被其他路徑結束（count=0）：不覆寫、回既有值", async () => {
-    db.streamSession.updateMany.mockResolvedValue({ count: 0 });
+    tx.streamSession.updateMany.mockResolvedValue({ count: 0 });
     db.streamSession.findUnique.mockResolvedValue({
       endedAt: at("10:50:00"),
       durationSeconds: 3000,
@@ -179,6 +186,37 @@ describe("endStreamSession (WL)", () => {
     });
 
     expect(result).toEqual({ ended: false, endedAt: at("10:50:00"), durationSeconds: 3000 });
+  });
+
+  it("結束成功同交易排 watch-time 重算待辦（窗口/回撥/DO UPDATE 鎖列）", async () => {
+    await endStreamSession({ session: { id: "s1", startedAt }, endedAtOverride: at("11:00:00") });
+
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const sql = tx.$executeRaw.mock.calls[0][0] as { strings: string[]; values: unknown[] };
+    const text = sql.strings.join("?");
+    expect(text).toContain("INSERT INTO watch_time_recalc_queue");
+    expect(text).toContain("DO UPDATE SET");
+    expect(text).not.toContain("DO NOTHING");
+    // 場次 id、10 分鐘窗口、createdAt 回撥 2 分鐘
+    expect(sql.values).toEqual(expect.arrayContaining(["s1", 10, 2]));
+  });
+
+  it("已被其他路徑結束（count=0）：不重排待辦，但 channel 重設仍做", async () => {
+    tx.streamSession.updateMany.mockResolvedValue({ count: 0 });
+    db.streamSession.findUnique.mockResolvedValue({
+      endedAt: at("10:50:00"),
+      durationSeconds: 3000,
+    });
+
+    const result = await endStreamSession({
+      session: { id: "s1", channelId: "c1", startedAt },
+      endedAtOverride: at("11:00:00"),
+      resetChannelLive: true,
+    });
+
+    expect(result.ended).toBe(false);
+    expect(tx.$executeRaw).not.toHaveBeenCalled();
+    expect(tx.channel.update).toHaveBeenCalledTimes(1);
   });
 
   // 閘門不可重入：service 不取閘門，呼叫端外層持有真閘門時不得死鎖
@@ -193,17 +231,37 @@ describe("endStreamSession (WL)", () => {
 
 describe("endOpenSessionsForDisabledChannels (WL)", () => {
   it("空清單直接回 0、不打 DB", async () => {
-    const tx = { $executeRaw: jest.fn() };
-    await expect(endOpenSessionsForDisabledChannels(tx as never, [])).resolves.toBe(0);
-    expect(tx.$executeRaw).not.toHaveBeenCalled();
+    const bulkTx = { $queryRaw: jest.fn(), $executeRaw: jest.fn() };
+    await expect(endOpenSessionsForDisabledChannels(bulkTx as never, [])).resolves.toBe(0);
+    expect(bulkTx.$queryRaw).not.toHaveBeenCalled();
+    expect(bulkTx.$executeRaw).not.toHaveBeenCalled();
   });
 
-  it("bulk SQL 帶上限門檻與頻道清單參數", async () => {
-    const tx = { $executeRaw: jest.fn().mockResolvedValue(2) };
-    await expect(endOpenSessionsForDisabledChannels(tx as never, ["c1", "c2"])).resolves.toBe(2);
+  it("bulk SQL 帶上限門檻與頻道清單，RETURNING 實際關閉場次並排待辦", async () => {
+    const bulkTx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "s1" }, { id: "s2" }]),
+      $executeRaw: jest.fn().mockResolvedValue(3),
+    };
+    await expect(endOpenSessionsForDisabledChannels(bulkTx as never, ["c1", "c2"])).resolves.toBe(
+      2
+    );
 
-    const sql = tx.$executeRaw.mock.calls[0][0] as { values: unknown[] };
+    const sql = bulkTx.$queryRaw.mock.calls[0][0] as { strings: string[]; values: unknown[] };
+    expect(sql.strings.join("?")).toContain("RETURNING s.id");
     expect(sql.values).toContain(SESSION_END_CAP_MS);
     expect(sql.values).toEqual(expect.arrayContaining(["c1", "c2"]));
+
+    expect(bulkTx.$executeRaw).toHaveBeenCalledTimes(1);
+    const enqueueSql = bulkTx.$executeRaw.mock.calls[0][0] as { values: unknown[] };
+    expect(enqueueSql.values).toEqual(expect.arrayContaining(["s1", "s2"]));
+  });
+
+  it("bulk 無實際關閉場次（重跑）：回 0、不排待辦", async () => {
+    const bulkTx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      $executeRaw: jest.fn(),
+    };
+    await expect(endOpenSessionsForDisabledChannels(bulkTx as never, ["c1"])).resolves.toBe(0);
+    expect(bulkTx.$executeRaw).not.toHaveBeenCalled();
   });
 });

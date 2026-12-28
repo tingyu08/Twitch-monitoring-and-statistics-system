@@ -241,6 +241,8 @@ describe("SyncUserFollowsJob resilience", () => {
     ]);
     const tx = {
       channel: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      // bulk 關場次改 $queryRaw RETURNING，待辦入列走 $executeRaw（AIZ）
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "sess-1" }]),
       $executeRaw: jest.fn().mockResolvedValue(1),
     };
     (prisma.$transaction as jest.Mock).mockImplementationOnce(
@@ -257,14 +259,20 @@ describe("SyncUserFollowsJob resilience", () => {
       currentStreamStartedAt: null,
       lastLiveCheckAt: null,
     });
-    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
-    const sql = tx.$executeRaw.mock.calls[0][0] as { strings: string[]; values: unknown[] };
+    expect(tx.$queryRaw).toHaveBeenCalledTimes(1);
+    const sql = tx.$queryRaw.mock.calls[0][0] as { strings: string[]; values: unknown[] };
     const text = sql.strings.join("?");
     expect(text).toContain("UPDATE stream_sessions");
     expect(text).toContain('"endedAt" IS NULL');
     expect(text).toContain('"isMonitored" = false');
+    expect(text).toContain("RETURNING s.id");
     // 上限版 SQL 帶 SESSION_END_CAP_MS 參數
     expect(sql.values).toEqual([1800000, "ch-live"]);
+    // 實際關閉的場次同交易排 watch-time 重算待辦（AIZ）
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    const enqueueSql = tx.$executeRaw.mock.calls[0][0] as { strings: string[]; values: unknown[] };
+    expect(enqueueSql.strings.join("?")).toContain("INSERT INTO watch_time_recalc_queue");
+    expect(enqueueSql.values).toContain("sess-1");
     // 停用後立即對帳 EventSub，取消殘留訂閱（fire-and-forget，輪詢等待）
     const reconcile = twurpleEventSubService.reconcileSubscriptions as jest.Mock;
     for (let i = 0; i < 100 && reconcile.mock.calls.length === 0; i++) {

@@ -16,6 +16,7 @@ import {
 import { buildMessageFingerprint, FingerprintTracker } from "./viewer-message-fingerprint";
 import { resolveChannelIds, resolveViewerIds, ViewerLookupBatcher } from "./viewer-message-lookup";
 import { WatchTimeRecalcQueue } from "./watch-time-recalc-queue";
+import { registerWatchTimeRecalcWakeup } from "./watch-time-recalc-wakeup";
 import { persistBatch } from "./viewer-message-persistence";
 import { notifyViewerStatsAfterFlush } from "./viewer-message-notifier";
 import {
@@ -74,6 +75,9 @@ export class ViewerMessageRepository {
     this.watchTimeQueue = new WatchTimeRecalcQueue({
       isShuttingDown: () => this.shuttingDown,
     });
+    // 場次結束/重開路徑經註冊表喚醒補撈，不直接 import 本 facade
+    // （watch-time-recalc-wakeup 檔頭）。singleton 建構即註冊。
+    registerWatchTimeRecalcWakeup(() => this.resumePersistedWatchTimeTargets());
     this.buffer = new MessageBuffer({
       isShuttingDown: () => this.shuttingDown,
       flushBatch: (batch) => this.flushBatch(batch),

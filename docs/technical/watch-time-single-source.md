@@ -105,7 +105,12 @@
    待 VPS 先套用再部署）；flush 交易內 INSERT、重算交易內 DELETE
    （同持 per-viewer advisory lock，不需 generation guard），記憶體
    佇列每輪補撈超過 60 秒且 7 天內的待辦；overflow 只延後不遺失，
-   關機沒排完的待辦重啟續跑、不計 dropped。
+   關機沒排完的待辦重啟續跑、不計 dropped。場次結束（AIZ）也在
+   結束交易內把 endedAt 前 10 分鐘窗口內留言者排進同一待辦表
+   （`stream-session.service.ts`，DO UPDATE 鎖既有列防重算搶先
+   以未結束場次寫入多算，createdAt 回撥避開補撈年齡門檻），
+   呼叫端 commit 後喚醒補撈；誤結束重開時清 endedAt 前補排。
+   endedAt 被拉回 7 天前者待辦超出補撈窗、不修正（既有限制）。
 4. **B-1 schema 拆欄（已完成）**：daily 新增 measured/estimated 欄 +
    回填 migration（`20261227030000_watch_time_measured_estimated_split`，
    待 VPS 套用）；刻意不加等式 CHECK（舊映像回滾只寫

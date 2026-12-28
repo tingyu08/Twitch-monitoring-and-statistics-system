@@ -20,6 +20,7 @@ import { twurpleHelixService, type FollowedChannelsStatus } from "../services/tw
 import { DB_RETRY_OPTIONS, syncFollowsForOwner } from "../services/follow-sync.service";
 import { scheduleSummaryRefresh } from "../services/summary-refresh-queue.service";
 import { endOpenSessionsForDisabledChannels } from "../services/stream-session.service";
+import { wakePersistedWatchTimeTargets } from "../services/watch-time-recalc-wakeup";
 import "./summary-refresh-wiring";
 import { hashLogId } from "../utils/log-hash";
 import { readEnv } from "../config/env-schema";
@@ -491,32 +492,41 @@ export class SyncUserFollowsJob {
     // 移除列表請求的 Helix 校正後，停止監控的頻道不會再被
     // stream-status job 掃到，isLive 會永遠停在 true。停用時一併重設直播快取欄位，
     // 並在同一 transaction 關閉仍開著的 session（只關本次真的被停用的頻道）。
+    let closedSessions = 0;
     const updated = await this.withDbRetry(() =>
-      prisma.$transaction(async (tx: TransactionClient) => {
-        const result = await tx.channel.updateMany({
-          where: {
-            id: { in: orphanedIds },
-            source: ChannelSource.EXTERNAL,
-            isMonitored: true,
-            userFollows: { none: {} },
-          },
-          data: {
-            isMonitored: false,
-            isLive: false,
-            currentViewerCount: 0,
-            currentStreamStartedAt: null,
-            // 停用時一併清空，日後重新啟用（含 upsert 衝突路徑）時視為首查
-            lastLiveCheckAt: null,
-          },
-        });
-        if (result.count > 0) {
-          // 關 session 統一走 stream-session.service 上限版
-          // （中斷過久以最後 metric 結束，avgViewers 以真平均覆寫）。
-          await endOpenSessionsForDisabledChannels(tx, orphanedIds);
-        }
-        return result;
-      })
+      prisma.$transaction(
+        async (tx: TransactionClient) => {
+          const result = await tx.channel.updateMany({
+            where: {
+              id: { in: orphanedIds },
+              source: ChannelSource.EXTERNAL,
+              isMonitored: true,
+              userFollows: { none: {} },
+            },
+            data: {
+              isMonitored: false,
+              isLive: false,
+              currentViewerCount: 0,
+              currentStreamStartedAt: null,
+              // 停用時一併清空，日後重新啟用（含 upsert 衝突路徑）時視為首查
+              lastLiveCheckAt: null,
+            },
+          });
+          if (result.count > 0) {
+            // 關 session 統一走 stream-session.service 上限版
+            // （中斷過久以最後 metric 結束，avgViewers 以真平均覆寫），
+            // 同交易排關台前留言者的 watch-time 重算待辦。
+            closedSessions = await endOpenSessionsForDisabledChannels(tx, orphanedIds);
+          }
+          return result;
+        },
+        // 待辦入列 FK 等待比照結束交易（stream-session.service）
+        { maxWait: 6000, timeout: 15000 }
+      )
     );
+    if (closedSessions > 0) {
+      wakePersistedWatchTimeTargets();
+    }
 
     logger.info("Jobs", `🧹 停用 ${updated.count} 個無人追蹤的外部頻道`);
 

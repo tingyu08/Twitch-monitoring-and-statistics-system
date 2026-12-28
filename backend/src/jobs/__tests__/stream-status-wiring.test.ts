@@ -34,6 +34,11 @@ jest.mock("../../services/chat-listener-manager", () => ({
 jest.mock("../../services/stream-session.service", () => ({
   METRIC_SAMPLE_MINUTES: 10,
   endStreamSession: jest.fn(async () => ({ ended: true, durationSeconds: 600 })),
+  enqueueWatchTimeRecalcForSessionEnd: jest.fn(async () => undefined),
+}));
+
+jest.mock("../../services/watch-time-recalc-wakeup", () => ({
+  wakePersistedWatchTimeTargets: jest.fn(),
 }));
 
 jest.mock("../../utils/job-write-guard", () => ({
@@ -71,6 +76,8 @@ import {
 } from "../stream-status-sessions";
 import { emptyStreamStatusResult } from "../stream-status.types";
 import { runWithWriteGuard } from "../../utils/job-write-guard";
+import { enqueueWatchTimeRecalcForSessionEnd } from "../../services/stream-session.service";
+import { wakePersistedWatchTimeTargets } from "../../services/watch-time-recalc-wakeup";
 
 const guardMock = runWithWriteGuard as jest.Mock;
 
@@ -135,5 +142,26 @@ describe("stream-status wiring (AEG)", () => {
     );
     await endStreamSessionJob({ id: "s1", startedAt }, undefined, { id: "c1", streamerId: null });
     expect(guardMock.mock.calls.map((c) => c[0])).toEqual(["create-key", "update-key", "end-key"]);
+    // 結束成功喚醒 watch-time 待辦補撈（AIZ）
+    expect(wakePersistedWatchTimeTargets).toHaveBeenCalledTimes(1);
+  });
+
+  it("重開誤結束場次：清 endedAt 前補排重算待辦並喚醒補撈 (AIZ)", async () => {
+    const startedAt = new Date("2026-12-26T00:00:00Z");
+    (mockTx.streamSession.findFirst as jest.Mock).mockResolvedValueOnce({
+      id: "s1",
+      twitchStreamId: "123",
+      peakViewers: 5,
+      endedAt: new Date("2026-12-26T01:00:00Z"),
+    });
+
+    const outcome = await createStreamSession(
+      { id: "c1", channelName: "chan", streamerId: null },
+      { id: "123", title: "t", gameName: "g", viewerCount: 10, startedAt }
+    );
+
+    expect(outcome).toBe("reopened");
+    expect(enqueueWatchTimeRecalcForSessionEnd).toHaveBeenCalledWith(mockTx, ["s1"]);
+    expect(wakePersistedWatchTimeTargets).toHaveBeenCalledTimes(1);
   });
 });

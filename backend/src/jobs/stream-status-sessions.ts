@@ -9,7 +9,11 @@ import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { omitUndefined } from "../utils/omit-undefined";
 import { runWithWriteGuard } from "../utils/job-write-guard";
-import { endStreamSession } from "../services/stream-session.service";
+import {
+  endStreamSession,
+  enqueueWatchTimeRecalcForSessionEnd,
+} from "../services/stream-session.service";
+import { wakePersistedWatchTimeTargets } from "../services/watch-time-recalc-wakeup";
 import { WriteGuardKeys } from "../constants";
 import { cacheManager } from "../utils/cache-manager";
 import { SAME_STREAM_STARTED_AT_TOLERANCE_MS } from "./stream-status-config";
@@ -58,82 +62,94 @@ export async function createStreamSession(
     // （isMonitored=true 才通過），擋住「讀取後被 cleanup 停用」的競態，
     // 否則會在停用頻道上留下永遠關不掉的 open session。順序比照
     // EventSub online：先寫 channel 列拿列鎖，再動 session。
-    await prisma.$transaction(async (tx) => {
-      const locked = await tx.channel.updateMany({
-        where: { id: channel.id, isMonitored: true },
-        data: { updatedAt: new Date() },
-      });
-      if (locked.count === 0) {
-        abortedUnmonitored = true;
-        return;
-      }
+    await prisma.$transaction(
+      async (tx) => {
+        const locked = await tx.channel.updateMany({
+          where: { id: channel.id, isMonitored: true },
+          data: { updatedAt: new Date() },
+        });
+        if (locked.count === 0) {
+          abortedUnmonitored = true;
+          return;
+        }
 
-      // twitchStreamId 有兩種來源——Helix 真實 id 與
-      // 快照合成 id（channel:<id>:<startedAt>）。只用 twitchStreamId
-      // 去重時，同一場直播換路徑回來會新建重疊 session 重複計算時數；
-      // 改以 (channelId, startedAt) 為路徑無關的同一場直播鍵。
-      const existing = await tx.streamSession.findFirst({
-        where: {
-          OR: [
-            { twitchStreamId: stream.id },
-            { channelId: channel.id, startedAt: stream.startedAt },
-          ],
-        },
-        orderBy: { createdAt: "asc" },
-        select: { id: true, twitchStreamId: true, peakViewers: true, endedAt: true },
-      });
-      // 以 startedAt 找到的既有 session 若兩邊都是真實 id
-      // 且不同，是不同場直播（重開台切分後 startedAt 恰相同），不得重開舊的。
-      const existingId = existing?.twitchStreamId;
-      const incompatibleExisting =
-        !!existingId &&
-        /^\d+$/.test(existingId) &&
-        /^\d+$/.test(stream.id) &&
-        existingId !== stream.id;
-      const reusableExisting = incompatibleExisting ? null : existing;
-      // endedAt 有值才是重開；仍開著的是沿用（如 shared 模式
-      // EventSub 已先建場），不可誤報重開/新場次。
-      outcome = !reusableExisting
-        ? "created"
-        : reusableExisting.endedAt
-          ? "reopened"
-          : "alreadyOpen";
+        // twitchStreamId 有兩種來源——Helix 真實 id 與
+        // 快照合成 id（channel:<id>:<startedAt>）。只用 twitchStreamId
+        // 去重時，同一場直播換路徑回來會新建重疊 session 重複計算時數；
+        // 改以 (channelId, startedAt) 為路徑無關的同一場直播鍵。
+        const existing = await tx.streamSession.findFirst({
+          where: {
+            OR: [
+              { twitchStreamId: stream.id },
+              { channelId: channel.id, startedAt: stream.startedAt },
+            ],
+          },
+          orderBy: { createdAt: "asc" },
+          select: { id: true, twitchStreamId: true, peakViewers: true, endedAt: true },
+        });
+        // 以 startedAt 找到的既有 session 若兩邊都是真實 id
+        // 且不同，是不同場直播（重開台切分後 startedAt 恰相同），不得重開舊的。
+        const existingId = existing?.twitchStreamId;
+        const incompatibleExisting =
+          !!existingId &&
+          /^\d+$/.test(existingId) &&
+          /^\d+$/.test(stream.id) &&
+          existingId !== stream.id;
+        const reusableExisting = incompatibleExisting ? null : existing;
+        // endedAt 有值才是重開；仍開著的是沿用（如 shared 模式
+        // EventSub 已先建場），不可誤報重開/新場次。
+        outcome = !reusableExisting
+          ? "created"
+          : reusableExisting.endedAt
+            ? "reopened"
+            : "alreadyOpen";
 
-      const isSyntheticId = !/^\d+$/.test(stream.id); // channel:/eventsub_ 合成 id 不覆寫真實 id
-      const session = reusableExisting
-        ? await tx.streamSession.update({
-            where: { id: reusableExisting.id },
-            data: {
-              // 合成 id 建立的 session 後來拿到真實 id 時升級；反之保留真實 id。
-              ...(isSyntheticId ? {} : { twitchStreamId: stream.id }),
-              title: stream.title,
-              category: stream.gameName,
-              // 重開不得把歷史峰值覆寫成當下觀眾數（計數倒退）。
-              peakViewers: Math.max(reusableExisting.peakViewers ?? 0, stream.viewerCount),
-              endedAt: null,
-              durationSeconds: null,
-            },
-          })
-        : await tx.streamSession.create({
-            data: {
-              channelId: channel.id,
-              twitchStreamId: stream.id,
-              startedAt: stream.startedAt,
-              title: stream.title,
-              category: stream.gameName,
-              avgViewers: stream.viewerCount,
-              peakViewers: stream.viewerCount,
-            },
-          });
+        const isSyntheticId = !/^\d+$/.test(stream.id); // channel:/eventsub_ 合成 id 不覆寫真實 id
+        // 誤結束後重開：清 endedAt 前先依假結束時間把窗口內留言者
+        // 排重算待辦。結束時排的待辦可能已重算、把延伸截在假結束
+        // 時間少算；重開後無新留言者不會再觸發重算，須在此補排，
+        // 重算在重開 commit 後讀到未結束場次恢復延伸（helper 註解）。
+        if (reusableExisting?.endedAt) {
+          await enqueueWatchTimeRecalcForSessionEnd(tx, [reusableExisting.id]);
+        }
 
-      await tx.streamMetric.create({
-        data: {
-          streamSessionId: session.id,
-          viewerCount: stream.viewerCount,
-          timestamp: new Date(),
-        },
-      });
-    });
+        const session = reusableExisting
+          ? await tx.streamSession.update({
+              where: { id: reusableExisting.id },
+              data: {
+                // 合成 id 建立的 session 後來拿到真實 id 時升級；反之保留真實 id。
+                ...(isSyntheticId ? {} : { twitchStreamId: stream.id }),
+                title: stream.title,
+                category: stream.gameName,
+                // 重開不得把歷史峰值覆寫成當下觀眾數（計數倒退）。
+                peakViewers: Math.max(reusableExisting.peakViewers ?? 0, stream.viewerCount),
+                endedAt: null,
+                durationSeconds: null,
+              },
+            })
+          : await tx.streamSession.create({
+              data: {
+                channelId: channel.id,
+                twitchStreamId: stream.id,
+                startedAt: stream.startedAt,
+                title: stream.title,
+                category: stream.gameName,
+                avgViewers: stream.viewerCount,
+                peakViewers: stream.viewerCount,
+              },
+            });
+
+        await tx.streamMetric.create({
+          data: {
+            streamSessionId: session.id,
+            viewerCount: stream.viewerCount,
+            timestamp: new Date(),
+          },
+        });
+      },
+      // 重開補排待辦的 FK 等待比照結束交易（stream-session.service）
+      { maxWait: 6000, timeout: 15000 }
+    );
   });
 
   if (abortedUnmonitored) {
@@ -144,6 +160,9 @@ export async function createStreamSession(
   if (outcome === "created") {
     logger.info("JOB", `新開播：${channel.channelName} - ${stream.title}`);
   } else if (outcome === "reopened") {
+    // 重開交易已排重算待辦，喚醒記憶體佇列補撈（待辦 createdAt
+    // 已回撥，補撈年齡門檻撈得到）；否則等下一則留言才修正。
+    wakePersistedWatchTimeTargets();
     logger.info("JOB", `恢復開播（session 重新開啟）：${channel.channelName} - ${stream.title}`);
   } else {
     logger.debug("JOB", `沿用已開啟 session：${channel.channelName} - ${stream.title}`);
@@ -249,6 +268,9 @@ export async function endStreamSessionJob(
   );
 
   if (result.ended) {
+    // 結束交易已排關台前留言者的重算待辦，喚醒記憶體佇列補撈；
+    // 下播後該頻道停聽、全站安靜時，否則待辦等下一則留言才修正。
+    wakePersistedWatchTimeTargets();
     logger.info(
       "JOB",
       `下播: Session ${activeSession.id} (${Math.floor(result.durationSeconds / 60)} 分鐘)`

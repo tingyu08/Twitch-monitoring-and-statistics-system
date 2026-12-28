@@ -6,6 +6,7 @@
 import { isPoolAcquireTimeout, isTransientDbError } from "../utils/db-errors";
 import { webSocketGateway } from "./websocket.gateway";
 import { endStreamSession } from "./stream-session.service";
+import { wakePersistedWatchTimeTargets } from "./watch-time-recalc-wakeup";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { omitUndefined } from "../utils/omit-undefined";
@@ -314,6 +315,11 @@ export class EventSubEventHandlers {
         logger.debug("TwurpleEventSub", `No open session found for ${channel.channelName}`);
         return;
       }
+
+      // 結束交易已排關台前留言者的 watch-time 重算待辦，喚醒
+      // 記憶體佇列補撈（createdAt 已回撥）；無 session 的下播
+      // 喚醒也無害，只是多一輪補撈。
+      wakePersistedWatchTimeTargets();
 
       // DB 已轉下播就清追蹤列表快取，必須在停用頻道
       // 靜默 return 與防抖 return 之前，否則這兩條路徑不清、狀態來回跳
