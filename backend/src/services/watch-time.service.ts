@@ -6,7 +6,12 @@
  */
 
 import { prisma } from "../db/prisma";
-import { Prisma, type Viewer, type ViewerChannelDailyStat } from "@prisma/client";
+import {
+  Prisma,
+  type Viewer,
+  type ViewerChannelDailyStat,
+  type ViewerPrivacyConsent,
+} from "@prisma/client";
 import { z } from "zod";
 
 import { parseRawRows } from "../db/raw-rows";
@@ -119,7 +124,12 @@ function accumulateWatchTime(
   msgTime: Date,
   sessions: StreamSessionBounds[],
   dayStart?: Date,
-  dayEnd?: Date
+  dayEnd?: Date,
+  // 收集界線（同意/恢復/每日重開取較晚者）：首則訊息往前回推的
+  // 起點不得早於界線，否則恢復後 1 分鐘留言就把約 4 分鐘的
+  // 暫停/關閉期間補進推算。訊息本身在界線前不存在（入庫有資格
+  // 檢查）或已被查詢下界排除，回推是唯一漏口。
+  collectionBound?: Date | null
 ): WatchTimeAccumulator {
   // 無場次不計時（離線聊天，見 findSessionFor 註解）。交集本身
   // 也會算出 0，這裡提早回傳讓 accumulator 不累積假區段。
@@ -133,6 +143,9 @@ function accumulateWatchTime(
     }
     if (dayStart && clamped < dayStart) {
       clamped = dayStart;
+    }
+    if (collectionBound && clamped < collectionBound) {
+      clamped = collectionBound;
     }
     return clamped;
   };
@@ -217,9 +230,17 @@ function accumulateSegment(
   segment: MessageSegment,
   sessions: StreamSessionBounds[],
   dayStart?: Date,
-  dayEnd?: Date
+  dayEnd?: Date,
+  collectionBound?: Date | null
 ): WatchTimeAccumulator {
-  const started = accumulateWatchTime(accumulator, segment.firstAt, sessions, dayStart, dayEnd);
+  const started = accumulateWatchTime(
+    accumulator,
+    segment.firstAt,
+    sessions,
+    dayStart,
+    dayEnd,
+    collectionBound
+  );
   return {
     ...started,
     lastMessage: segment.lastAt,
@@ -315,8 +336,12 @@ async function loadMessageSegments(params: {
   channelId: string;
   dayStart: Date;
   dayEnd: Date;
+  // 每日開關關→開界線：界線前的訊息不進重算，關閉期間不被補進。
+  // 只用每日界線不用同意/暫停界線：那兩者的訊息入庫已有資格檢查，
+  // 暫停前同日合法訊息不該被重算抹掉（回推起點另由 clampStart 夾）。
+  dailyResumedAt?: Date | null;
 }): Promise<MessageSegment[]> {
-  const { tx, viewerId, channelId, dayStart, dayEnd } = params;
+  const { tx, viewerId, channelId, dayStart, dayEnd, dailyResumedAt } = params;
   // 分段在 DB 端用 window function 算（gaps-and-islands），
   // 只回每段首末則與則數。以前 findMany 拉當天全部留言 timestamp 回 JS
   // 逐則累加，沒裝 extension 的活躍觀眾每 60 秒重讀整天留言（一天累計
@@ -334,7 +359,13 @@ async function loadMessageSegments(params: {
   // session 相同）；id 不在複合索引裡，加了多一次排序與回表。SUM()
   // OVER 用預設 RANGE frame：同 timestamp 的 peer 列拿到相同 grp。
   // COUNT(*) 必須 ::integer，否則 pg 回 BigInt、與 number 相加丟錯。
-  const dayStartStr = dayStart.toISOString().slice(0, 19).replace("T", " ");
+  // 下界取 dayStart 與每日界線較晚者；界線帶毫秒而字串只到秒，
+  // 向上進位到整秒，避免截斷後把界線前同秒的訊息放進來。
+  const lowerBoundMs = Math.max(
+    dayStart.getTime(),
+    dailyResumedAt ? Math.ceil(dailyResumedAt.getTime() / 1000) * 1000 : Number.NEGATIVE_INFINITY
+  );
+  const dayStartStr = new Date(lowerBoundMs).toISOString().slice(0, 19).replace("T", " ");
   const dayEndStr = dayEnd.toISOString().slice(0, 19).replace("T", " ");
   return parseRawRows(
     "watch-time-message-segments",
@@ -374,9 +405,19 @@ async function upsertDailyAndSyncTotals(params: {
   totalWatchSeconds: number;
   totalMessages: number;
   prevWatchSeconds: number | null;
+  dailyResumedAt?: Date | null;
 }): Promise<void> {
-  const { tx, viewerId, channelId, dayStart, totalWatchSeconds, totalMessages, prevWatchSeconds } =
-    params;
+  const {
+    tx,
+    viewerId,
+    channelId,
+    dayStart,
+    totalWatchSeconds,
+    totalMessages,
+    prevWatchSeconds,
+    dailyResumedAt,
+  } = params;
+  const dayEndMs = dayStart.getTime() + 24 * 60 * 60 * 1000;
   // 聊天推算只更新 estimated 欄，measured 保留不動，有效值取
   // 較大：實測日照樣重算推算（推算追過實測時有效值跟著升），
   // 推算下修也不會把有效值壓到實測以下。寫入前先正規化既有
@@ -387,7 +428,7 @@ async function upsertDailyAndSyncTotals(params: {
   // 清除標記當天推算只升不降（清訊息保留推算時數的定案）；
   // 其餘允許重算修正偏高推算。
   const totalWatchSecondsRounded = Math.round(totalWatchSeconds);
-  const clearMarker = await tx.viewerMessageClearMarker.findFirst({
+  const clearMarkerRow = await tx.viewerMessageClearMarker.findFirst({
     where: {
       viewerId,
       clearedAt: { gte: dayStart },
@@ -395,6 +436,15 @@ async function upsertDailyAndSyncTotals(params: {
     },
     select: { id: true },
   });
+  // 每日界線落在當日時，界線前合法推算（關閉前算好的）不得被
+  // 界線後重算抹掉下修：與清除標記同走 GREATEST 只升不降。
+  // 舊值只含關閉前推算（關閉期間重算不合格），不會把洞補回來。
+  const clearMarker =
+    clearMarkerRow !== null ||
+    (dailyResumedAt !== null &&
+      dailyResumedAt !== undefined &&
+      dailyResumedAt.getTime() > dayStart.getTime() &&
+      dailyResumedAt.getTime() < dayEndMs);
   const normalizedMeasured = Prisma.sql`CASE
     WHEN viewer_channel_daily_stats.source = 'extension'
       AND viewer_channel_daily_stats."watchSeconds" > GREATEST(
@@ -479,6 +529,26 @@ async function upsertDailyAndSyncTotals(params: {
   }
 }
 
+type WatchTimeEligibilityRow = Pick<Viewer, "id" | "consentedAt" | "collectionResumedAt"> &
+  Pick<ViewerPrivacyConsent, "dailyWatchTimeResumedAt">;
+
+/** 資格列 → 每日界線與三者較晚的收集界線（null/undefined 不設界線）。 */
+function resolveCollectionBounds(row: WatchTimeEligibilityRow): {
+  dailyResumedAt: Date | null;
+  collectionBound: Date | null;
+} {
+  const dailyResumedAt =
+    row.dailyWatchTimeResumedAt instanceof Date ? row.dailyWatchTimeResumedAt : null;
+  const boundTimes = [row.consentedAt, row.collectionResumedAt, dailyResumedAt].filter(
+    (value): value is Date => value instanceof Date
+  );
+  return {
+    dailyResumedAt,
+    collectionBound:
+      boundTimes.length > 0 ? new Date(Math.max(...boundTimes.map((v) => v.getTime()))) : null,
+  };
+}
+
 /**
  * 更新使用者在特定頻道特定日期的觀看時間
  *
@@ -526,8 +596,19 @@ export async function updateViewerWatchTime(
     await prisma.$transaction(
       async (tx) => {
         await lockViewerWrites(tx, [viewerId]);
-        const eligible = await tx.$queryRaw<Array<Pick<Viewer, "id">>>(Prisma.sql`
-        SELECT id FROM viewers
+        // 界線欄位一併取回（每日界線用純量子查詢，理由同心跳 flush：
+        // LEFT JOIN 會讓 FOR SHARE 撞外連接可空側）。每日界線排除
+        // 關閉期間訊息；三者較晚者夾首則回推起點。
+        const eligible = await tx.$queryRaw<
+          Array<
+            Pick<Viewer, "id" | "consentedAt" | "collectionResumedAt"> &
+              Pick<ViewerPrivacyConsent, "dailyWatchTimeResumedAt">
+          >
+        >(Prisma.sql`
+        SELECT id, "consentedAt", "collectionResumedAt",
+          (SELECT c."dailyWatchTimeResumedAt" FROM viewer_privacy_consents c
+           WHERE c."viewerId" = viewers.id) AS "dailyWatchTimeResumedAt"
+        FROM viewers
         WHERE id = ${viewerId}::text
           AND "collectionPaused" = false
           AND "isAnonymized" = false
@@ -552,7 +633,9 @@ export async function updateViewerWatchTime(
           AND "channelId" = ${channelId}::text
           AND date = ${dayStart.toISOString().slice(0, 10)}::date
       `);
-        if (eligible.length === 0) return;
+        const eligibleRow = eligible[0];
+        if (!eligibleRow) return;
+        const { dailyResumedAt, collectionBound } = resolveCollectionBounds(eligibleRow);
 
         // 實測日也照樣重算推算（推算欄與實測欄分開存、有效值取
         // 較大），代價是裝了 extension 的觀眾發言後恢復每 60 秒
@@ -594,11 +677,19 @@ export async function updateViewerWatchTime(
           channelId,
           dayStart,
           dayEnd,
+          dailyResumedAt,
         });
 
         for (const segment of segments) {
           totalMessages += segment.messageCount;
-          accumulator = accumulateSegment(accumulator, segment, streamSessions, dayStart, dayEnd);
+          accumulator = accumulateSegment(
+            accumulator,
+            segment,
+            streamSessions,
+            dayStart,
+            dayEnd,
+            collectionBound
+          );
         }
 
         if (totalMessages === 0) {
@@ -617,6 +708,7 @@ export async function updateViewerWatchTime(
           totalWatchSeconds,
           totalMessages,
           prevWatchSeconds,
+          dailyResumedAt,
         });
 
         // 無場次但末則留言還很新：可能是剛開台、isLive 與

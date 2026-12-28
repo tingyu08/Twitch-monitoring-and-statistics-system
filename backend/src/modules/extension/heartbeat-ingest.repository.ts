@@ -10,6 +10,7 @@ import {
   Prisma,
   type ExtensionHeartbeatDedup,
   type Viewer,
+  type ViewerPrivacyConsent,
   type ViewerChannelDailyStat,
 } from "@prisma/client";
 import { randomUUID } from "crypto";
@@ -22,7 +23,10 @@ import {
   aggregateCountableHeartbeats,
   buildLifetimeIncrements,
 } from "./heartbeat-ingest-aggregation";
-import { HEARTBEAT_DAILY_VIEWER_CAP_SECONDS } from "./heartbeat-ingest-config";
+import {
+  HEARTBEAT_DAILY_VIEWER_CAP_SECONDS,
+  HEARTBEAT_SKEW_CORRECT_THRESHOLD_MS,
+} from "./heartbeat-ingest-config";
 import type {
   DailyStatDelta,
   ExistingDedupInterval,
@@ -116,8 +120,22 @@ async function filterEligibleHeartbeats(
   // collectDailyWatchTime = false 的 viewer 不寫入。
   // 沒有設定列 = 開關預設全開（同意由版本閘門擋），所以用 NOT EXISTS；子查詢不影響
   // FOR SHARE 與刪除 tx 的互斥。
-  const eligibleRows = await tx.$queryRaw<Array<Pick<Viewer, "id">>>(Prisma.sql`
-  SELECT id FROM viewers
+  // 界線欄位一併取回：consentedAt（同意時刻）、collectionResumedAt
+  // （暫停→恢復）、dailyWatchTimeResumedAt（每日開關關→開）取較晚者，
+  // 起點早於界線的區段整段拒收。只看送達當下狀態擋不住 token 過期
+  // 期間本機暫存、恢復/同意後才重送的舊區段。每日界線用純量子查詢
+  // 取：LEFT JOIN 會讓 FOR SHARE 撞外連接可空側（0A000）整批失敗，
+  // 子查詢不加 consents 的鎖序，鎖仍只在 viewers。
+  const eligibleRows = await tx.$queryRaw<
+    Array<
+      Pick<Viewer, "id" | "consentedAt" | "collectionResumedAt"> &
+        Pick<ViewerPrivacyConsent, "dailyWatchTimeResumedAt">
+    >
+  >(Prisma.sql`
+  SELECT id, "consentedAt", "collectionResumedAt",
+    (SELECT c."dailyWatchTimeResumedAt" FROM viewer_privacy_consents c
+     WHERE c."viewerId" = viewers.id) AS "dailyWatchTimeResumedAt"
+  FROM viewers
   WHERE id IN (${Prisma.join(viewerIds.map((id) => Prisma.sql`${id}::text`))})
     AND "collectionPaused" = false
     AND "isAnonymized" = false
@@ -129,15 +147,37 @@ async function filterEligibleHeartbeats(
   ORDER BY id
   FOR SHARE
 `);
+  // 每位 viewer 的收集界線（ms）：三個時刻取較晚者，null 不設界線
+  //（舊資料/從未轉換不誤殺）。跨界區段整段拒收不裁切：秒數是心跳數
+  // 推估，不知道哪幾拍落在界線哪側，裁切是假精度；正常區段約 60 秒，
+  // 每次恢復至多少一兩段。界線再加時鐘校正門檻的邊際：門檻內的
+  // skew 不校正，起點可能比真實時間早約 10 秒，寧可多丟一段。
+  const boundMsByViewerId = new Map<string, number>();
+  for (const row of eligibleRows) {
+    const boundMs = Math.max(
+      ...[row.consentedAt, row.collectionResumedAt, row.dailyWatchTimeResumedAt]
+        .filter((value): value is Date => value instanceof Date)
+        .map((value) => value.getTime()),
+      Number.NEGATIVE_INFINITY
+    );
+    if (Number.isFinite(boundMs)) {
+      boundMsByViewerId.set(row.id, boundMs + HEARTBEAT_SKEW_CORRECT_THRESHOLD_MS);
+    }
+  }
   const eligibleViewerIds = new Set(eligibleRows.map((row) => row.id));
-  const filteredCount = allPending.filter((p) => !eligibleViewerIds.has(p.viewerId)).length;
+  const eligible = allPending.filter((pending) => {
+    if (!eligibleViewerIds.has(pending.viewerId)) return false;
+    const boundMs = boundMsByViewerId.get(pending.viewerId);
+    return boundMs === undefined || pending.heartbeatTimestamp.getTime() >= boundMs;
+  });
+  const filteredCount = allPending.length - eligible.length;
   if (filteredCount > 0) {
     logger.debug(
       "EXTENSION",
-      `Heartbeat flush 過濾掉 ${filteredCount} 筆已暫停/已刪除/未同意 viewer 的心跳`
+      `Heartbeat flush 過濾掉 ${filteredCount} 筆已暫停/已刪除/未同意或早於收集界線的心跳`
     );
   }
-  return allPending.filter((p) => eligibleViewerIds.has(p.viewerId));
+  return eligible;
 }
 
 // flushEntries 階段 2：既有 dedup 區間查詢。

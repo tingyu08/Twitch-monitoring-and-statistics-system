@@ -444,6 +444,100 @@ describe("flushHeartbeatBuffer – viewer eligibility filter (#8)", () => {
   });
 });
 
+describe("flushHeartbeatBuffer – collection bound filter", () => {
+  // 界線 = max(consentedAt, collectionResumedAt, dailyWatchTimeResumedAt)
+  // + 10 秒時鐘邊際；起點早於界線整段拒收，界線後正常收。
+  async function flushWithBound(boundRow: Record<string, unknown>) {
+    const base = Math.floor(Date.now() / 1000) * 1000;
+    const oldTs = new Date(base - 3600_000).toISOString();
+    const newTs = new Date(base - 60_000).toISOString();
+    await sendHeartbeat("viewer-bound", "boundchannel", 60, oldTs);
+    await sendHeartbeat("viewer-bound", "boundchannel", 60, newTs);
+    const txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn(async (...args: unknown[]) => {
+        const sqlText = JSON.stringify(args[0]);
+        if (sqlText.includes("FROM viewers")) {
+          return [{ id: "viewer-bound", ...boundRow }];
+        }
+        if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
+          return [{ dedupKey: `viewer-bound:ch-boundchannel:${newTs}:60` }];
+        }
+        return [];
+      }),
+    };
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
+    );
+    return flushHeartbeatBuffer();
+  }
+
+  it("drops segments starting before consentedAt, keeps later ones", async () => {
+    const written = await flushWithBound({
+      consentedAt: new Date(Date.now() - 1800_000),
+      collectionResumedAt: null,
+      dailyWatchTimeResumedAt: null,
+    });
+    expect(written).toHaveLength(1);
+    expect(written[0]!.watchSeconds).toBe(60);
+  });
+
+  it("drops segments starting before collectionResumedAt (pause backfill)", async () => {
+    const written = await flushWithBound({
+      consentedAt: new Date(Date.now() - 86400_000),
+      collectionResumedAt: new Date(Date.now() - 1800_000),
+      dailyWatchTimeResumedAt: null,
+    });
+    expect(written).toHaveLength(1);
+  });
+
+  it("drops segments starting before dailyWatchTimeResumedAt", async () => {
+    const written = await flushWithBound({
+      consentedAt: new Date(Date.now() - 86400_000),
+      collectionResumedAt: null,
+      dailyWatchTimeResumedAt: new Date(Date.now() - 1800_000),
+    });
+    expect(written).toHaveLength(1);
+  });
+
+  it("keeps all segments when bounds are null (legacy rows)", async () => {
+    const base = Math.floor(Date.now() / 1000) * 1000;
+    const ts1 = new Date(base - 3600_000).toISOString();
+    const ts2 = new Date(base - 60_000).toISOString();
+    await sendHeartbeat("viewer-legacy", "legacychannel", 30, ts1);
+    await sendHeartbeat("viewer-legacy", "legacychannel", 30, ts2);
+    const txMock = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      $queryRaw: jest.fn(async (...args: unknown[]) => {
+        const sqlText = JSON.stringify(args[0]);
+        if (sqlText.includes("FROM viewers")) {
+          return [
+            {
+              id: "viewer-legacy",
+              consentedAt: null,
+              collectionResumedAt: null,
+              dailyWatchTimeResumedAt: null,
+            },
+          ];
+        }
+        if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
+          return [
+            { dedupKey: `viewer-legacy:ch-legacychannel:${ts1}:30` },
+            { dedupKey: `viewer-legacy:ch-legacychannel:${ts2}:30` },
+          ];
+        }
+        return [];
+      }),
+    };
+    (prisma.$transaction as jest.Mock).mockImplementation(
+      async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
+    );
+    const written = await flushHeartbeatBuffer();
+    expect(written).toHaveLength(1);
+    expect(written[0]!.watchSeconds).toBe(60);
+  });
+});
+
 describe("flushHeartbeatBuffer – interval union clipping (#6)", () => {
   // 時間戳對齊到整秒，避免毫秒抖動讓重疊秒數少 1 秒。
   const secondAlignedBase = () => Math.floor(Date.now() / 1000) * 1000;

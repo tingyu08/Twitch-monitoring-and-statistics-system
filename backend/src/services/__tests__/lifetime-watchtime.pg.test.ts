@@ -44,7 +44,7 @@ function at(daysAgo: number, hour: number, minute = 0): string {
 async function insertViewer(id: string, overrides = ""): Promise<void> {
   await pg.exec(
     `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
-     VALUES ($1, $2, $3, CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP) ${overrides}`,
+     VALUES ($1, $2, $3, CURRENT_TIMESTAMP - interval '30 days', 2, CURRENT_TIMESTAMP) ${overrides}`,
     [id, `twitch-${id}`, id]
   );
 }

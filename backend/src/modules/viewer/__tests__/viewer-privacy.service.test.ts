@@ -45,9 +45,13 @@ const mockUpdateConsent = privacyConsentService.updateConsent as jest.Mock;
 function makeTx() {
   return {
     privacyAuditLog: { create: jest.fn().mockResolvedValue({}) },
-    viewer: { update: jest.fn().mockResolvedValue({}) },
+    viewer: {
+      update: jest.fn().mockResolvedValue({}),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    },
     viewerPrivacyConsent: {
       upsert: jest.fn().mockResolvedValue({ consentVersion: "v2.0" }),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
   };
 }
@@ -124,6 +128,11 @@ describe("viewer-privacy.service", () => {
       where: { id: "viewer-1" },
       data: { consentedAt: expect.any(Date), consentVersion: 2 },
     });
+    // 每日開關原本為關時先條件蓋章重開界線，再 upsert 全開
+    expect(tx.viewerPrivacyConsent.updateMany).toHaveBeenCalledWith({
+      where: { viewerId: "viewer-1", collectDailyWatchTime: false },
+      data: { dailyWatchTimeResumedAt: expect.any(Date) },
+    });
     expect(tx.privacyAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ action: "consent_accepted" }),
     });
@@ -144,6 +153,31 @@ describe("viewer-privacy.service", () => {
     });
     expect(tx.privacyAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ action: "collection_paused" }),
+    });
+    // 暫停不蓋章界線
+    expect(tx.viewer.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("updateCollectionPausedWithAudit 恢復時條件蓋章界線", async () => {
+    const tx = makeTx();
+    mockTransaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) => fn(tx));
+
+    await updateCollectionPausedWithAudit("viewer-1", false, {
+      ipAddress: undefined,
+      userAgent: undefined,
+    });
+
+    // 只命中原本暫停的列：冪等重送恢復不推界線
+    expect(tx.viewer.updateMany).toHaveBeenCalledWith({
+      where: { id: "viewer-1", collectionPaused: true },
+      data: { collectionResumedAt: expect.any(Date) },
+    });
+    expect(tx.viewer.update).toHaveBeenCalledWith({
+      where: { id: "viewer-1" },
+      data: { collectionPaused: false },
+    });
+    expect(tx.privacyAuditLog.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ action: "collection_resumed" }),
     });
   });
 });

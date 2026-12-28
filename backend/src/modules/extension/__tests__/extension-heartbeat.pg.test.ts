@@ -36,7 +36,7 @@ async function seedViewerChannel(viewerId: string, channelId: string): Promise<s
   const channelName = `hb-${channelId}`;
   await pg.exec(
     `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
-     VALUES ($1, $2, $1, CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP)`,
+     VALUES ($1, $2, $1, CURRENT_TIMESTAMP - interval '30 days', 2, CURRENT_TIMESTAMP)`,
     [viewerId, `twitch-${viewerId}`]
   );
   await pg.exec(
@@ -256,5 +256,23 @@ describePg("extension 心跳 flush（PostgreSQL）", () => {
     const row = await dailyRow("viewer-hb-est", "channel-hb-est-b");
     expect(row.measuredWatchSeconds).toBe(60);
     expect(row.watchSeconds).toBe(60);
+  });
+
+  it("恢復界線前的暫存區段不補寫，界線後正常收", async () => {
+    const channelName = await seedViewerChannel("viewer-hb-bound", "channel-hb-bound");
+    // 30 分鐘前恢復收集；baseMs（一小時前）區段是暫停期間暫存的
+    await pg.exec(`UPDATE viewers SET "collectionResumedAt" = $1::timestamp WHERE id = $2`, [
+      new Date(baseMs + 1800_000).toISOString().replace("T", " ").slice(0, 19),
+      "viewer-hb-bound",
+    ]);
+    await postAndFlush("viewer-hb-bound", channelName, baseMs, 60);
+    const dropped = await pg.query(
+      `SELECT id FROM viewer_channel_daily_stats WHERE "viewerId" = $1`,
+      ["viewer-hb-bound"]
+    );
+    expect(dropped).toHaveLength(0);
+    // 界線後區段（恢復後 1 分鐘）正常入庫
+    await postAndFlush("viewer-hb-bound", channelName, baseMs + 1860_000, 60);
+    expect((await dailyRow("viewer-hb-bound", "channel-hb-bound")).measuredWatchSeconds).toBe(60);
   });
 });

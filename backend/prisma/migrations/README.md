@@ -108,7 +108,7 @@ cd ~/twitch && docker compose run --rm --no-deps \
 ```
 
 注意：上面第 6 步的 `migrate deploy` 會一次套完目錄內所有待套
-migration。待套清單含需分段套用者（見下方 10 支分段流程）時
+migration。待套清單含需分段套用者（見下方 11 支分段流程）時
 不要照跑，改用專用目錄分批套用。
 
 注意：`resolve` 之後不要再修改 `0_init/migration.sql`——checksum 已記錄，
@@ -166,8 +166,8 @@ migration 的角色，未必是 app 執行時的角色。後端啟動時
    **警告**：`~/twitch-release` 的內容是最後一次送進入入口的 tar，
    入口在檢查 migration 之前就換掉該目錄；待套清單含需分段套用者
    （刪欄、刪表等不可逆變更）時，照上面單一指令會一次套完所有
-   待套、跳過觀察期。現行 10 支待套必須分段，照下方
-   「10 支待套 migration 精確套用順序」用專用目錄分批套用，
+   待套、跳過觀察期。現行 11 支待套必須分段，照下方
+   「11 支待套 migration 精確套用順序」用專用目錄分批套用，
    不要照部署 log 印的單一指令執行。
 2. 確認套用完成後再 push／觸發部署。FM/HD/CR/RR（20261224020000_clear_cheer_event_messages）/SM（20261224030000_clear_audit_ip_ua_anonymized）清除型 migration
    若在舊碼仍寫入期間套用，上線後補跑一次其 UPDATE（可重跑）。
@@ -403,7 +403,7 @@ DEFAULT，本支才刪該欄；拆欄排在本支之後，套用順序不可顛�
    現況：含本支與拆欄的 commit 都已進 main 並 push，無法再靠
    分段 push 控制套用範圍（舊文件寫的 `git push origin
    <stage>:main` 會因非 fast-forward 被拒，不要照做）。
-   改用下方「10 支待套 migration 精確套用順序」的專用目錄
+   改用下方「11 支待套 migration 精確套用順序」的專用目錄
    分批套用：第一段只套前 8 支並手動部署不含本支的 commit，
    觀察期過後第二段才用只含本支、不含拆欄的專用目錄套第
    9 支並手動部署對應 commit，第三段才套拆欄。含本支的
@@ -451,7 +451,7 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 （第一個 schema 還在時重放第二個，斷言 FK 齊全且 phase 2
 死欄/死表已刪、日欄位為 date）。
 
-## 10 支待套 migration 精確套用順序（分三段，2026-12-27 現況版）
+## 11 支待套 migration 精確套用順序（分三段，2026-12-28 現況版）
 
 待套清單（依序，`prisma migrate deploy` 會照時間戳順序套用，
 不要逐支手動跑 SQL）：
@@ -468,6 +468,8 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
    日期轉型，不可逆）
 10. `20261227030000_watch_time_measured_estimated_split`（第三段，
     觀看時數拆欄，見「觀看時數拆欄」節）
+11. `20261228193000_collection_resume_bounds`（第三段，暫停/每日
+    開關恢復界線兩欄，見「恢復界線」節）
 
 ### 現況（先讀，不要照舊版文件做）
 
@@ -480,7 +482,7 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 - 部署中止時 log 印的單一指令掛 `~/twitch-release` 跑
   `migrate deploy`；該目錄內容是最後一次送進入入口的 tar
   （入口在檢查 migration 之前就換掉它），現行版本含全部
-  10 支，照跑會一次套完、跳過 phase 1 觀察期，phase 2
+  11 支，照跑會一次套完、跳過 phase 1 觀察期，phase 2
   刪欄刪表不可逆。**不要照 log 的指令套用**，分段期間一律
   不用 `~/twitch-release`，改用下方專用目錄分批套用。
   入口腳本 log 文案已改為先警告再給指令，但 VPS 上已安裝的
@@ -494,7 +496,7 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
   | --- | --- | --- |
   | 第一段 | 前 8 支 | `19eafcc709070f652384e001ea5a39124792cd23`（含前 8 支、不含 phase 2 與拆欄） |
   | 第二段 | 第 9 支 phase 2 | `e9f1088c2c77218aa6456134891bd8737cc8990f`（含第 9 支、不含拆欄） |
-  | 第三段 | 第 10 支拆欄 | main 最新版（同時帶明確同意、OAuth scope 拆分、容器非 root、刪帳匿名化預設啟用；專用目錄與 tar 用同一個 SHA） |
+  | 第三段 | 第 10 支拆欄＋第 11 支恢復界線 | main 最新版（同時帶明確同意、OAuth scope 拆分、容器非 root、刪帳匿名化預設啟用；專用目錄與 tar 用同一個 SHA） |
 
   第一段 commit 的樹有兩支測試檔過期（測試紅、非 runtime
   問題），第一、二段 commit 沒有單獨跑過完整 CI，第三段以
@@ -633,7 +635,7 @@ NAME=stage1
   case "$NAME" in
     stage1) want=20261227010000_fix_message_text_default_and_fk_guards; n=24 ;;
     stage2) want=20261227020000_dead_fields_phase2; n=25 ;;
-    stage3) want=20261227030000_watch_time_measured_estimated_split; n=26 ;;
+    stage3) want=20261228193000_collection_resume_bounds; n=27 ;;
     *) want=''; n=0 ;;
   esac
   list=$(ls "$dir" | grep -E '^(0_init$|[0-9]{14}_)' || true)
@@ -680,7 +682,7 @@ ssh "ubuntu@${VPS_HOST:?}" 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-${NAME:
 
 ```sh
 # VPS：看待套清單——第一段必須是前 8 支的尾段（已套幾支就少
-# 幾支），第二段必須只剩第 9 支，第三段必須只剩第 10 支；
+# 幾支），第二段必須只剩第 9 支，第三段必須只剩第 10、11 支；
 # 出現清單外的名字或順序不符就停下調查，不要 deploy。
 # 有待套時 migrate status exit 1 屬正常，看輸出內容即可。
 cd ~/twitch && docker compose run --rm --no-deps \
@@ -692,7 +694,7 @@ cd ~/twitch && docker compose run --rm --no-deps \
 
 ```sh
 # VPS：套用（一次性容器掛專用目錄；禁止用舊映像目錄或
-# ~/twitch-release，前者誤報無待套用、後者一次套完 10 支）
+# ~/twitch-release，前者誤報無待套用、後者一次套完 11 支）
 cd ~/twitch && docker compose run --rm --no-deps \
   -v "$HOME/twitch-migrate-${NAME:?}/backend/prisma:/src/backend/prisma:ro" \
   -w /src/backend twitch-backend npx prisma migrate deploy
@@ -783,7 +785,7 @@ cd ~/twitch && docker compose run --rm --no-deps \
 
 phase 2 已進 main 並 push，靠專用目錄分批套用控制範圍
 （見上方分段流程），不可與第一段或第三段拆欄同批套用
-（一次套完 10 支就跳過觀察期），也不要照部署 log 的
+（一次套完 11 支就跳過觀察期），也不要照部署 log 的
 單一指令套用。
 套用前全數滿足才做：
 
@@ -869,3 +871,16 @@ COMMIT;
 用 psql 調高 `statement_timeout` 手動跑 migration.sql 三個
 區塊，再 `resolve --applied` 同名。兩欄非負約束若因非法值
 未建立，清理後以 psql 補跑 migration.sql 第三個區塊。
+
+## 恢復界線（20261228193000）套用說明
+
+`20261228193000_collection_resume_bounds` 新增
+`viewers.collectionResumedAt` 與
+`viewer_privacy_consents.dailyWatchTimeResumedAt` 兩欄（nullable、
+無回填）：暫停→恢復、每日觀看時數關→開時蓋章，心跳 flush 與
+聊天推算重算據此（連同 `consentedAt` 取較晚者）拒收/排除界線前
+的觀看，堵 token 過期期間本機暫存、恢復或同意後補寫的紀錄。
+null＝從未轉換或本支上線前已轉換，不設界線。排第三段與拆欄
+同批：先套本支再部署新碼，舊碼不讀寫這兩欄，套用與換版之間
+無不一致；加欄 IF NOT EXISTS 可重跑，失敗照一般流程
+`migrate resolve --rolled-back` 後重跑。

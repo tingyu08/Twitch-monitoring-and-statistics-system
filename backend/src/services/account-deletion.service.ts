@@ -513,6 +513,8 @@ export class AccountDeletionService {
         consentedAt: null,
         consentVersion: null,
         collectionPaused: false,
+        // 恢復界線也是行為時間，匿名化一併清掉不留。
+        collectionResumedAt: null,
       },
     });
 

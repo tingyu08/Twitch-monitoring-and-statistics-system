@@ -4,6 +4,7 @@ jest.mock("../../db/prisma", () => ({
       findUnique: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       upsert: jest.fn(),
     },
   },
@@ -94,6 +95,20 @@ describe("PrivacyConsentService", () => {
       where: { viewerId },
       data: { collectRankings: false },
     });
+  });
+
+  it("updateConsent 每日開關開時先條件蓋章界線，關時不蓋", async () => {
+    (prisma.viewerPrivacyConsent.upsert as jest.Mock).mockResolvedValue(consentRow);
+
+    await service.updateConsent(viewerId, { collectDailyWatchTime: true });
+    expect(prisma.viewerPrivacyConsent.updateMany).toHaveBeenCalledWith({
+      where: { viewerId, collectDailyWatchTime: false },
+      data: { dailyWatchTimeResumedAt: expect.any(Date) },
+    });
+
+    (prisma.viewerPrivacyConsent.updateMany as jest.Mock).mockClear();
+    await service.updateConsent(viewerId, { collectDailyWatchTime: false });
+    expect(prisma.viewerPrivacyConsent.updateMany).not.toHaveBeenCalled();
   });
 
   it("getAllConsentStatus returns persisted consent values", async () => {

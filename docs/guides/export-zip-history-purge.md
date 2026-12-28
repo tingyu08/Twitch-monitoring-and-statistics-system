@@ -33,12 +33,12 @@ force-push 與 GitHub 端清理由操作者依本清單執行。
 順序不可顛倒。最大的回染來源是本機既有 clone 與 worktree：
 任何一份舊歷史被誤推，匯出檔就會回到遠端。
 
-1. **完成 push 後依三段套用與部署**，然後凍結：10 支待套
+1. **完成 push 後依三段套用與部署**，然後凍結：11 支待套
    migration 已全部進 main 並 push，不需要再推任何分段分支，
    套用分三段、不可一次套完（見
    `backend/prisma/migrations/README.md`
-   「10 支待套 migration 精確套用順序」）。第三段部署確認後
-   （10 支全套用、`REVISION` 為新版）才凍結並改寫：該節寫死
+   「11 支待套 migration 精確套用順序」）。第三段部署確認後
+   （11 支全套用、`REVISION` 為新版）才凍結並改寫：該節寫死
    第一、二段的 commit SHA，先改寫的話新歷史沒有這兩個
    commit，準備步驟會失敗。這次凍結涵蓋所有分支，與分段
    期間只凍結 main 的那次不同；到 force-push 與 push 後驗證

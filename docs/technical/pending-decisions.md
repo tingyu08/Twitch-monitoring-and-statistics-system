@@ -43,7 +43,8 @@
 
 ## #19 待套 migration 套用（VPS 操作）
 
-- 現況：10 支近期 migration 已全部進 main 並 push（含第 8、9、
+- 現況：11 支近期 migration 待套（前 10 支已進 main 並 push，
+  第 11 支 `20261228193000` 隨恢復界線修復進 main；含第 8、9、
   10 支 `20261227010000`、`20261227020000`、
   `20261227030000`），`deploy-backend` 被待套 migration 守衛
   擋下、後端仍是舊版；Vercel 前端不等 CI，正式站可能已是新
@@ -71,7 +72,9 @@
   盤點後另開離峰窗口，不與 phase 1 同批，排在前一支之後）、
   `20261227030000_watch_time_measured_estimated_split`（觀看時數
   拆欄，約束總數 64→66，見 #52；排在 phase 2 之後，套用後
-  盡快換版，換版後照 migrations README 跑一次補修 UPDATE）。
+  盡快換版，換版後照 migrations README 跑一次補修 UPDATE）、
+  `20261228193000_collection_resume_bounds`（暫停/每日開關恢復
+  界線兩欄，nullable 無回填，第三段與拆欄同批）。
 - 已備：`deploy/vps/deploy_entry.sh` 不跑 migration、換版前檢查未套用
   migration 並中止；production 健康檢查比對映像內 migrations 目錄與
   `_prisma_migrations`，有未套用時 `/api/health` 回 503 並自動回滾。
@@ -79,15 +82,15 @@
   盤點查詢與 `migrate resolve` 復原、phase 2 前置盤點與套用順序、
   拆欄補修 UPDATE）。
 - 待決選項：(a) 分三段——專用目錄分批套用（前 8 支、phase 2、
-  拆欄），中間段手動 tar 部署對應 commit（第一段
+  拆欄與恢復界線），中間段手動 tar 部署對應 commit（第一段
   `19eafcc7`、第二段 `e9f1088c`、第三段 main 最新版）確認
   穩定後才進下一段；(b) 分批套（先索引/佇列/family，CHECK
   兩支另開離峰窗口）；(c) 延後——但延後等於新碼不能部署
   （新版入口換版前中止；VPS 若還是舊入口則健康檢查擋下並
   回滾），且新前端配舊後端的窗口繼續拉長。套用做法只依
-  migrations README「10 支待套 migration 精確套用順序」；
+  migrations README「11 支待套 migration 精確套用順序」；
   不要照部署 log 的單一指令套用（掛 `~/twitch-release`
-  會一次套完 10 支、跳過觀察期，phase 2 不可逆）。
+  會一次套完 11 支、跳過觀察期，phase 2 不可逆）。
 - 建議：(a) 或 (b)，套用前先確認 #26 備份可用；CHECK 兩支套用前後依
   migrations README 盤點約束齊全（CHECK 兩支套完共 70 個，phase 2 後共 64 個，拆欄 migration 後共 66 個）。
 - 風險：`20261225120000` 上線後舊版無 fid/gen 的 refresh token 一律
@@ -98,12 +101,12 @@
   選擇）：選 (a) 分三段——第一段離峰以專用目錄套完前 8 支並
   手動 tar 部署 `19eafcc7` 確認 phase 1 穩定，第二段另開
   離峰套第 9 支 phase 2 並部署 `e9f1088c`，第三段套第
-  10 支觀看時數拆欄並部署 main 最新版。精確指令、順序、
+  10 支觀看時數拆欄與第 11 支恢復界線並部署 main 最新版。精確指令、順序、
   前置盤點、失敗復原與 phase 2 門檻見
   `backend/prisma/migrations/README.md`
-  「10 支待套 migration 精確套用順序」——重點：套用目錄用專用
+  「11 支待套 migration 精確套用順序」——重點：套用目錄用專用
   目錄（不要用 `~/twitch-release`，其內容是最後一次送入
-  入口的 tar、現行含 10 支，照套一次套完）、每段套前確認
+  入口的 tar、現行含 11 支，照套一次套完）、每段套前確認
   目錄含／不含該段 migration、`migrate status` 待套清單
   必須正是該段範圍、備份先行（#26；第一段後首個台北
   03:00 就執行不可逆清除，備份未就緒先設四個停用變數）、
@@ -464,7 +467,7 @@
   以 GitHub Actions 當下紀錄為準。
 - 待確認：下次 push 後的 CI 結果（audit、e2e、deploy-backend
   是否如預期被待套 migration 擋下）、
-  VPS `~/twitch/REVISION` 是否已更新為新版、#19 的 10 支 migration（分三段）
+  VPS `~/twitch/REVISION` 是否已更新為新版、#19 的 11 支 migration（分三段）
   是否已套用、VPS `.env` 與 env-schema 新增 strict 欄位是否相容
   （非法值會 fail-fast 中止部署）、deploy_entry.sh 是否需人工重裝
   （CI 不會自動更新入口）。health 回 200 不可單獨當部署成功證據

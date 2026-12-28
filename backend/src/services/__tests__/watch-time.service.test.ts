@@ -56,7 +56,7 @@ function segmentQueryCalls(): unknown[][] {
   );
 }
 
-function setupTxMock(eligible = true) {
+function setupTxMock(eligible = true, boundRow: Record<string, unknown> = {}) {
   const txMock = {
     // 讀取搬進 tx，tx client 委派同一組 mock
     streamSession: prisma.streamSession,
@@ -88,7 +88,7 @@ function setupTxMock(eligible = true) {
         });
         return [{ watchSeconds: values[3] }];
       }
-      return eligible ? [{ id: "viewer-1" }] : [];
+      return eligible ? [{ id: "viewer-1", ...boundRow }] : [];
     }),
     $executeRaw: jest.fn(async () => 1),
   };
@@ -839,6 +839,67 @@ describe("watch-time.service updateViewerWatchTime", () => {
     );
     expect(eligibilityCall).toBeDefined();
     expect(JSON.stringify(eligibilityCall![0])).toContain("FOR SHARE");
+  });
+
+  // 每日開關同日關→開：段查詢下界 = 重開界線（毫秒向上進位到秒），
+  // 關閉期間訊息不進重算；首則回推起點夾在界線；舊推算以 GREATEST
+  // 保留不被界線後重算抹掉。
+  it("bounds recalculation at dailyWatchTimeResumedAt", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
+    ]);
+    mockMessageSegments([new Date("2026-02-26T10:31:00.000Z")]);
+    const txMock = setupTxMock(true, {
+      consentedAt: new Date("2026-02-20T00:00:00.000Z"),
+      collectionResumedAt: null,
+      dailyWatchTimeResumedAt: new Date("2026-02-26T10:30:00.500Z"),
+    });
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    const segmentCall = segmentQueryCalls()[0]!;
+    expect(JSON.stringify(segmentCall)).toContain("2026-02-26 10:30:01");
+    // 起點夾界線 10:30:00.500（非回推的 10:26），終點 10:41，
+    // 推算約 659.5 秒四捨五入 660；無夾會是 900。
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ watchSeconds: 660, messageCount: 1 }),
+      })
+    );
+    const upsertCall = txMock.$queryRaw.mock.calls.find(([sql]) =>
+      JSON.stringify(sql).includes("INSERT INTO viewer_channel_daily_stats")
+    );
+    expect(JSON.stringify(upsertCall![0])).toContain("GREATEST");
+  });
+
+  // 暫停→恢復界線只夾回推起點，不排除暫停前同日合法訊息：
+  // 段查詢下界仍是當日開始。
+  it("clamps pre-message buffer at collectionResumedAt without excluding earlier messages", async () => {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T09:00:00.000Z"),
+        endedAt: new Date("2026-02-26T12:00:00.000Z"),
+      },
+    ]);
+    mockMessageSegments([new Date("2026-02-26T10:31:00.000Z")]);
+    setupTxMock(true, {
+      consentedAt: new Date("2026-02-20T00:00:00.000Z"),
+      collectionResumedAt: new Date("2026-02-26T10:30:00.000Z"),
+      dailyWatchTimeResumedAt: null,
+    });
+
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+
+    const segmentCall = segmentQueryCalls()[0]!;
+    expect(JSON.stringify(segmentCall)).toContain("2026-02-26 00:00:00");
+    expect(upsertSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ watchSeconds: 660, messageCount: 1 }),
+      })
+    );
   });
 
   it("skips the upsert when the viewer is ineligible (H2/M6)", async () => {

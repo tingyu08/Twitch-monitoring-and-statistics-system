@@ -197,9 +197,9 @@ log 內真正原因。處理方式：
 2. **不要直接照 log 的單一指令一次套完所有待套 migration。**
    該指令掛 `~/twitch-release`（內容是最後一次送進入入口的
    tar，入口在檢查前就換掉它），待套含刪欄、刪表等不可逆
-   變更或需分段觀察者時，照跑會跳過觀察期。現行 10 支待套
+   變更或需分段觀察者時，照跑會跳過觀察期。現行 11 支待套
    必須依 `backend/prisma/migrations/README.md`
-   「10 支待套 migration 精確套用順序」用專用目錄分批套用，
+   「11 支待套 migration 精確套用順序」用專用目錄分批套用，
    分段期間一律不用 `~/twitch-release`。確認待套清單可一次
    套完（無分段需求）才可用 log 的指令：
    `docker compose run --rm --no-deps -v <release>/backend/prisma:/src/backend/prisma:ro -w /src/backend <service> npx prisma migrate deploy`

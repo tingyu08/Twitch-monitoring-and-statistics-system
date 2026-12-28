@@ -50,6 +50,10 @@ model Viewer {
   isAnonymized   Boolean                  @default(false)
   anonymizedAt   DateTime?
   collectionPaused Boolean                @default(false) // 暫停收集獨立旗標（不再借用 isAnonymized）
+  // 最近一次暫停→恢復時刻。心跳 flush 拒收起點早於此（與 consentedAt
+  // 取較晚者）的區段，堵 token 過期期間本機暫存、恢復後補寫的紀錄。
+  // null＝從未恢復或欄位上線前已恢復，不設界線、不誤殺既有流量。
+  collectionResumedAt DateTime?
   consentedAt    DateTime?
   consentVersion Int?
   deletedAt      DateTime? // 軟刪除時間戳
@@ -491,6 +495,11 @@ model ViewerPrivacyConsent {
 
 // 觀看時數類別
   collectDailyWatchTime        Boolean @default(true)
+  // 最近一次 collectDailyWatchTime 關→開時刻。心跳與聊天推算重算
+  // 都拒收/排除早於此的觀看，避免關閉期間事後補進。欄名刻意不以
+  // collect 開頭：collect* 是十個 boolean 開關的保留前綴（稽核與
+  // 前端守衛都這樣假設）。null＝從未關閉後重開，不設界線。
+  dailyWatchTimeResumedAt      DateTime?
   collectWatchTimeDistribution Boolean @default(true)
   collectMonthlyAggregates     Boolean @default(true)
 

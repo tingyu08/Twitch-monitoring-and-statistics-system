@@ -69,12 +69,12 @@
   GitHub Actions run 結果、部署 log 的 `pending migrations:`
   與 VPS `~/twitch/REVISION` 是否為新版為準（health 回 200
   只代表執行中映像自洽，部署中止時舊容器照樣回 200，不可
-  單獨當證據）。近期 10 支 migration 待套（舊映像跑
+  單獨當證據）。近期 11 支 migration 待套（舊映像跑
   `prisma migrate status` 看不到映像之後新增的 migration、
   支數依映像版本而定，會誤報無待套用；分段 push 的舊做法
-  已無法執行，改以專用目錄分批套用前 8 支、phase 2、拆欄，
+  已無法執行，改以專用目錄分批套用前 8 支、phase 2、拆欄與恢復界線，
   中間段手動 tar 部署對應 commit，不要照部署 log 的單一
-  指令一次套完 10 支跳過觀察期，phase 2 不可逆），未套用
+  指令一次套完 11 支跳過觀察期，phase 2 不可逆），未套用
   部署會中止，詳見
   `docs/technical/pending-decisions.md` #19/#40：
   `20261225010000_drop_redundant_indexes`、
@@ -95,8 +95,10 @@
   `date`；須待 phase 1 版上線穩定、備份與唯讀盤點後，另開離峰
   窗口套用，不與 phase 1 同批，排在前一支之後）、
   `20261227030000_watch_time_measured_estimated_split`（觀看時數
-  measured/estimated 拆欄與回填，套用後盡快換版並跑補修 UPDATE）。
-  共 10 支，套用順序與復原步驟見
+  measured/estimated 拆欄與回填，套用後盡快換版並跑補修 UPDATE）、
+  `20261228193000_collection_resume_bounds`（暫停/每日開關恢復
+  界線兩欄，nullable 無回填，第三段與拆欄同批）。
+  共 11 支，套用順序與復原步驟見
   `backend/prisma/migrations/README.md`。
 - 下方「最新發布」起至歷史更新紀錄為 2026-02-14 以前的歷史紀錄，
   其中的百分比、時程與功能宣稱不代表現況（已逐處標示更正）。

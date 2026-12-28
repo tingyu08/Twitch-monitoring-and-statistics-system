@@ -252,7 +252,7 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
     const viewerId = "viewer-wt-elig-downward";
     await pg.exec(
       `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
-       VALUES ($1, $2, $1, CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP)`,
+       VALUES ($1, $2, $1, CURRENT_TIMESTAMP - interval '30 days', 2, CURRENT_TIMESTAMP)`,
       [viewerId, `twitch-${viewerId}`]
     );
     await pg.exec(
@@ -330,5 +330,53 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
       lifetime: 100,
       summary: 100,
     });
+  });
+
+  it("每日開關同日關→開：關閉期間訊息不補進，舊推算不下修", async () => {
+    const viewerId = "viewer-wt-elig-daily-bound";
+    await pg.exec(
+      `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
+       VALUES ($1, $2, $1, CURRENT_TIMESTAMP - interval '30 days', 2, CURRENT_TIMESTAMP)`,
+      [viewerId, `twitch-${viewerId}`]
+    );
+    // 昨日 10:30 重開每日開關；10:00 訊息在關閉期間、10:31 在重開後
+    await pg.exec(
+      `INSERT INTO viewer_privacy_consents
+         (id, "viewerId", "collectDailyWatchTime", "dailyWatchTimeResumedAt", "updatedAt")
+       VALUES ($1, $2, true, $3::timestamp, CURRENT_TIMESTAMP)`,
+      [`consent-${viewerId}`, viewerId, `${dayKey(1)} 10:30:00`]
+    );
+    for (const [id, time] of [
+      ["msg-daily-bound-closed", "10:00:00"],
+      ["msg-daily-bound-open", "10:31:00"],
+    ] as const) {
+      await pg.exec(
+        `INSERT INTO viewer_channel_messages
+           (id, "messageDedupKey", "viewerId", "channelId", "messageType", timestamp)
+         VALUES ($1, $2, $3, $4, 'CHAT', $5::timestamp)`,
+        [id, `dedup-${id}`, viewerId, CHANNEL, `${dayKey(1)} ${time}`]
+      );
+    }
+    // 關閉前已算好的推算 900 秒
+    await pg.exec(
+      `INSERT INTO viewer_channel_daily_stats
+         (id, "viewerId", "channelId", date, "watchSeconds", "estimatedWatchSeconds",
+          source, "updatedAt")
+       VALUES ($1, $2, $3, $4::timestamp, 900, 900, 'message', CURRENT_TIMESTAMP)`,
+      [`daily-${viewerId}`, viewerId, CHANNEL, `${dayKey(1)} 00:00:00`]
+    );
+
+    const ok = await updateViewerWatchTime(viewerId, CHANNEL, dayOffset(1), {
+      allowOverwrite: true,
+    });
+    expect(ok).toBe(true);
+    // 界線後重算只有 10:30-10:41 的 660 秒；舊 900 以 GREATEST 保留，
+    // 關閉期間訊息若被補進會算到 1560 秒而上升，兩者都擋下才停在 900。
+    const rows = await pg.query<{ watchSeconds: number; estimatedWatchSeconds: number }>(
+      `SELECT "watchSeconds", "estimatedWatchSeconds" FROM viewer_channel_daily_stats
+        WHERE "viewerId" = $1 AND "channelId" = $2`,
+      [viewerId, CHANNEL]
+    );
+    expect(rows).toEqual([{ watchSeconds: 900, estimatedWatchSeconds: 900 }]);
   });
 });

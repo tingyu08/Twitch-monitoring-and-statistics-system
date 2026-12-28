@@ -133,10 +133,12 @@ export class ViewerPrivacyController {
         viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
       }
 
+      // 整列回傳會外洩內部界線欄位，剔除後再回（回應形狀不變）。
+      const { dailyWatchTimeResumedAt: _dailyBound, ...settingsRow } = updatedConsent;
       res.json({
         success: true,
         message: "隱私設定已更新",
-        settings: updatedConsent,
+        settings: settingsRow,
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "更新隱私同意設定失敗:", error);
@@ -169,10 +171,11 @@ export class ViewerPrivacyController {
       // 登入時因未同意略過的追蹤同步立即補跑，不等整點 cron。
       void triggerFollowSyncAfterConsent(viewer.id);
 
+      const { dailyWatchTimeResumedAt: _dailyBound, ...consentRow } = consent;
       res.json({
         success: true,
         message: "已接受所有隱私同意",
-        consent,
+        consent: consentRow,
       });
     } catch (error) {
       logger.error("ViewerPrivacy", "接受隱私同意失敗:", error);

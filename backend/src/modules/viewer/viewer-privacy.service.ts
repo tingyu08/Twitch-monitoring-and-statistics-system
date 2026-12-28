@@ -58,6 +58,12 @@ export async function updateConsentWithAudit(
 /** 同意記錄、viewer 時間與稽核同 tx。 */
 export async function acceptAllConsentWithAudit(viewerId: string, audit: AuditContext) {
   return runConsentTx(async (tx) => {
+    // 每日開關原本為關時先蓋章重開界線（同 updateConsent 的條件
+    // 蓋章），否則接受全部重開後，關閉期間訊息會被重算補進。
+    await tx.viewerPrivacyConsent.updateMany({
+      where: { viewerId, collectDailyWatchTime: false },
+      data: { dailyWatchTimeResumedAt: new Date() },
+    });
     // 接受全部＝十項全開：既有自訂關閉也要覆寫，不能只建預設列。
     const created = await tx.viewerPrivacyConsent.upsert({
       where: { viewerId },
@@ -97,6 +103,14 @@ export async function updateCollectionPausedWithAudit(
   audit: AuditContext
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
+    // 恢復時先條件蓋章界線（只命中原本暫停的列，冪等重送恢復
+    // 不推界線），心跳 flush 據此拒收暫停期間本機暫存的舊區段。
+    if (!pauseCollection) {
+      await tx.viewer.updateMany({
+        where: { id: viewerId, collectionPaused: true },
+        data: { collectionResumedAt: new Date() },
+      });
+    }
     await tx.viewer.update({
       where: { id: viewerId },
       data: { collectionPaused: pauseCollection },

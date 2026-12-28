@@ -306,6 +306,12 @@ describePg("HTTP → 真 PostgreSQL 整合", () => {
       .set("Cookie", session.cookie)
       .send({ consented: true, consentVersion: 2 });
     expect(consent.status).toBe(200);
+    // 同意界線：起點早於 consentedAt 的區段會被 flush 拒收，
+    // 本案驗的是 11 分鐘前區段的落地，把同意時間回填到區段之前。
+    await prisma.viewer.update({
+      where: { id: session.viewerId },
+      data: { consentedAt: new Date(Date.now() - 86400_000) },
+    });
 
     // 種子：被追蹤的外部頻道（名稱小寫，heartbeat 查詢轉小寫精確比對）
     const channel = await prisma.channel.create({

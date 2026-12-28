@@ -69,6 +69,16 @@ export class PrivacyConsentService {
     client: Prisma.TransactionClient | typeof prisma = prisma
   ): Promise<ViewerPrivacyConsent> {
     try {
+      // 每日開關關→開先條件蓋章界線，再照舊 upsert：只命中原本
+      // 為關的列，冪等重送 true 不推界線誤殺。界線供心跳 flush 與
+      // 聊天推算重算排除關閉期間的觀看。呼叫端在 tx 內時蓋章與
+      // upsert 同交易、列鎖序列化；now 用應用程式時鐘。
+      if (settings.collectDailyWatchTime === true) {
+        await client.viewerPrivacyConsent.updateMany({
+          where: { viewerId, collectDailyWatchTime: false },
+          data: { dailyWatchTimeResumedAt: new Date() },
+        });
+      }
       return await client.viewerPrivacyConsent.upsert({
         where: { viewerId },
         create: { viewerId, consentVersion: "v1.0", ...settings },
