@@ -241,7 +241,7 @@ describe("SyncUserFollowsJob resilience", () => {
     ]);
     const tx = {
       channel: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
-      // bulk 關場次改 $queryRaw RETURNING，待辦入列走 $executeRaw（AIZ）
+      // bulk 關場次走 $queryRaw RETURNING，待辦入列走 $executeRaw
       $queryRaw: jest.fn().mockResolvedValue([{ id: "sess-1" }]),
       $executeRaw: jest.fn().mockResolvedValue(1),
     };
@@ -268,7 +268,7 @@ describe("SyncUserFollowsJob resilience", () => {
     expect(text).toContain("RETURNING s.id");
     // 上限版 SQL 帶 SESSION_END_CAP_MS 參數
     expect(sql.values).toEqual([1800000, "ch-live"]);
-    // 實際關閉的場次同交易排 watch-time 重算待辦（AIZ）
+    // 實際關閉的場次同交易排 watch-time 重算待辦
     expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
     const enqueueSql = tx.$executeRaw.mock.calls[0][0] as { strings: string[]; values: unknown[] };
     expect(enqueueSql.strings.join("?")).toContain("INSERT INTO watch_time_recalc_queue");

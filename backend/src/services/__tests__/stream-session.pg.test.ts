@@ -123,7 +123,7 @@ describePg("endOpenSessionsForDisabledChannels (WL)", () => {
     await insertSession("s-monitored", "ch-monitored", "NOW() - interval '3 days'", 10);
     await insertMetric("s-monitored", "NOW() - interval '3 days' + interval '55 minutes'", 40);
 
-    // AIZ：關台前窗口留言者排重算待辦。s-interrupted 上限結束在
+    // 關台前窗口留言者排重算待辦。s-interrupted 上限結束在
     // 開播後 55 分鐘：+50 分留言在窗口內、+44 分在窗口外（下界
     // +45 分）、上限後 +2 小時留言無上界也入列；s-normal 窗口內
     // 留言入列；監控中頻道場次未關、其留言者不入列。

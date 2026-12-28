@@ -350,7 +350,7 @@ describe("Sync User Follows Job", () => {
       // 關閉 session 走 stream-session 上限版 SQL（$queryRaw
       // RETURNING 實際關閉場次），avgViewers 以 stream_metrics
       // 真平均回寫、無 metrics 保留原值；關閉場次同交易排
-      // watch-time 重算待辦（AIZ，$executeRaw INSERT）
+      // watch-time 重算待辦（$executeRaw INSERT）
       const bulkCall = mockPrismaTransaction.$queryRaw.mock.calls.find(
         ([arg]: [{ strings?: string[] }]) =>
           arg.strings?.join("?").includes("UPDATE stream_sessions")

@@ -142,7 +142,7 @@ describe("stream-status wiring (AEG)", () => {
     );
     await endStreamSessionJob({ id: "s1", startedAt }, undefined, { id: "c1", streamerId: null });
     expect(guardMock.mock.calls.map((c) => c[0])).toEqual(["create-key", "update-key", "end-key"]);
-    // 結束成功喚醒 watch-time 待辦補撈（AIZ）
+    // 結束成功喚醒 watch-time 待辦補撈
     expect(wakePersistedWatchTimeTargets).toHaveBeenCalledTimes(1);
   });
 

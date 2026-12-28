@@ -1,5 +1,5 @@
 /**
- * watch-time 待辦喚醒註冊表（AIZ）：場次結束/重開路徑經此喚醒
+ * watch-time 待辦喚醒註冊表：場次結束/重開路徑經此喚醒
  * 記憶體佇列補撈，不直接 import viewer-message.repository。
  */
 
