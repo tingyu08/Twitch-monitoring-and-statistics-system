@@ -127,7 +127,8 @@ export async function runGracefulShutdown(
   }
 
   // 2. 斷聊天，不再收新訊息。disconnect 本身同步不卡，卡的是
-  // 分散模式 coordinator.stop() 的連串 DB 呼叫（pool timeout 各 10s），
+  // 分散模式 coordinator.stop() 的連串 DB 呼叫（各自 withTimeout
+  // API_TIMEOUT_MS.SHORT，含等連線池），
   // 須設上限並保證 drain 最少時間；逾時放棄的只是放鎖（鎖 TTL 到期
   // 後他實例接手，與 force-exit 現況相同），聊天連線已先斷。
   await runStepWithBudget(

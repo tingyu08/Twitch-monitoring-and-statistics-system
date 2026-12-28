@@ -16,9 +16,9 @@ import { withTimeout } from "../utils/timeout.utils";
 
 const JOB_STATUS_NAME = "watch-time-reconciliation";
 
-// 純唯讀 job，三查詢整包 withTimeout 讓卡住的輪次自己結束、
-// 記 failure，不需看門狗。全表 join 合法可能慢，每日 job 不急，
-// 門檻取 10 分鐘避免天天誤報；被放棄的查詢仍占連線池至 job 池
+// 純唯讀 job，三支查詢循序跑、各自 withTimeout，任一支逾時該輪
+// 就結束、記 failure，不需看門狗。全表 join 合法可能慢，每日 job
+// 不急，每支門檻取 10 分鐘避免天天誤報；被放棄的查詢仍占連線池至 job 池
 // statement_timeout 預設 9 分鐘封頂（刻意短於 10 分鐘
 // app 逾時讓 DB 先回 57014；逾時未生效或網路停滯時不受限）。
 const QUERY_TIMEOUT_MS = 10 * 60 * 1000;
@@ -105,7 +105,7 @@ function toTableReconciliation(
  * FLOOR(SUM(daily.watchSeconds)/60) 改單支查詢共用 daily_totals
  * CTE（多次引用 PG 會 materialize，daily 全表只掃一次、兩表同
  * 快照）；FULL JOIN 一次算出缺列數，省 NOT EXISTS 第二次掃描。
- * 原三支重查詢平行跑改循序（本函式與 zero-watch 各自 withTimeout）。
+ * 三支重查詢循序跑、各自 withTimeout（見 run()）。
  */
 async function reconcileTables(): Promise<{
   lifetime: WatchTimeTableReconciliation;

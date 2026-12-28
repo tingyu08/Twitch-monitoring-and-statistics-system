@@ -336,7 +336,8 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
       false
     );
     // totalEstimatedRevenue 已 deprecated、UI 不讀，缺欄放行；
-    // monthToDate 缺欄（舊後端）放行、null 放行、內層型別錯擋下
+    // monthToDate 缺欄（舊後端）放行、null 擋下；內層 subscriptionRevenue
+    // 可為 null，其餘缺欄或型別錯擋下
     expect(isRevenueOverview({ ...good, totalEstimatedRevenue: undefined })).toBe(true);
     const monthToDate = {
       startDate: "2026-03-01",

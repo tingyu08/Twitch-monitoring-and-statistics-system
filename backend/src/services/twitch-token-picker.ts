@@ -1,12 +1,9 @@
 /**
- * Shared "pick a usable streamer token" helper.
+ * Picks a usable streamer token for the chat connection (the only caller).
  *
- * The chat bot, the manual subscription sync and (previously) the game
- * search each picked a token with their own query; the chat bot's query
- * had no owner/status filter at all. One helper now, no scope filtering:
- * the scopes stored in the DB can be stale (tokens keep their old scopes
- * until the user re-logs in), and skipping a token on a stale scope list
- * is worse than trying it and moving on when auth fails.
+ * Scopes are not filtered here: the caller checks chat:read on the returned
+ * record (isBotScopeMissing) and, when it is missing, logs a re-authorization
+ * hint instead of connecting.
  *
  * The full record is returned (including `expiresAt`, `updatedAt` and the
  * streamer's channels): the chat bot needs `expiresAt` for
@@ -19,7 +16,7 @@ import { AccountType, TokenStatus } from "../types/db-values";
 
 export async function pickActiveStreamerToken(options: {
   /**
-   * Pin the bot/sync to one streamer (e.g. TWITCH_CHAT_BOT_STREAMER_ID).
+   * Pin the bot to one streamer (e.g. TWITCH_CHAT_BOT_STREAMER_ID).
    * 必填。統一登入下每位登入者的 token 都是 ownerType "streamer"，
    * 不指定擁有者等於「任挑一位使用者的 token」，會冒用該使用者身分連 IRC。
    */

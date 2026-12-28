@@ -281,7 +281,7 @@ export class ChatConnectionManager {
 
     if (isRetryable && timeoutAttempts < maxRetries - 1) {
       const attempt = timeoutAttempts + 1;
-      const delay = retryDelayMs * attempt; // 指數退避：5s, 10s
+      const delay = retryDelayMs * attempt; // 線性退避：5s, 10s
       // 歧義 auth 的 message 可能帶 refresh 明文，不印
       logger.warn(
         "Twurple Chat",
@@ -435,7 +435,8 @@ export class ChatConnectionManager {
 
     // 添加使用者的 Token（這是可能超時的步驟）
     // 包 15s 逾時，半開連線不卡 initializing
-    // 與啟動流程約 300 秒；逾時訊息含 timeout 走既有退避重試。
+    // 與啟動流程約 300 秒；逾時丟 TimeoutError，由 isRetryableInitError
+    // 以型別判定走既有退避重試。
     // expiresIn 為「剩餘秒數」，obtainmentTimestamp 必須配現在時刻，
     // Twurple 以 obtainment+expiresIn 推到期；配 updatedAt 會提早
     // (now-updatedAt) 到期、甚至誤判過期觸發立即 refresh（比照 helix）。

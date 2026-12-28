@@ -53,10 +53,11 @@ healthRoutes.get("/ping", (_req: Request, res: Response) => {
  *
  * 加 degraded 欄位，反映背景服務（Token 管理、Twitch、
  * EventSub）初始化是否失敗。只回布林值，不列元件與錯誤（公開端點）。
- * degraded 時仍回 200：deploy.sh 只看 r.ok，背景服務多半依賴外部
- * Twitch API／token，外部故障不該讓部署回滾成舊版（舊版一樣連不上），
- * 也不該讓 orchestrator 反覆重啟一個仍能服務 API 的容器。只有資料庫
- * 不通（真的無法服務）才回 503。
+ * degraded 時仍回 200：deploy_entry.sh 只看 r.ok，背景服務多半依賴
+ * 外部 Twitch API／token，外部故障不該讓部署回滾成舊版（舊版一樣
+ * 連不上），也不該讓 orchestrator 反覆重啟一個仍能服務 API 的容器。
+ * 只有資料庫檢查失敗（不通或逾時），或 production 有未套用／無法
+ * 確認的 migration 才回 503；後者讓部署回滾，不假成功。
  */
 healthRoutes.get("/", async (_req: Request, res: Response) => {
   try {
@@ -84,7 +85,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
     });
   } catch (error) {
     // 不回傳 error.message——PrismaPg 的錯誤訊息可能帶有
-    // DB 主機和埠；真正的錯誤只寫 log。deploy.sh 只看 r.ok，不受影響。
+    // DB 主機和埠；真正的錯誤只寫 log。deploy_entry.sh 只看 r.ok，不受影響。
     logger.error("Health", "基本健康檢查失敗", error);
     res.status(503).json({
       status: "unhealthy",
@@ -102,7 +103,7 @@ healthRoutes.get("/", async (_req: Request, res: Response) => {
  *
  * 列出頻道、instance、channel lock 等內部資訊，必須登入且為
  * 管理員（與 /api/admin/performance 相同模式）。/ 與 /ping 維持公開、
- * 不限流（deploy.sh 每 5 秒 poll /api/health，429 會觸發假 rollback）。
+ * 不限流（deploy_entry.sh 每 5 秒 poll /api/health，429 會觸發假 rollback）。
  */
 healthRoutes.get(
   "/detailed",

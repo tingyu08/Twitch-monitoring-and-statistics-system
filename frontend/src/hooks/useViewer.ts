@@ -161,10 +161,12 @@ export const CHANNELS_FULL_FETCH_INTERVAL_MS = 5 * 60 * 1000;
 export const CHANNELS_POLL_INTERVAL_MS = 20 * 1000;
 /**
  * socket 連線時開台/關台/觀眾數/留言增量已有推播，
- * 整份清單輪詢放寬到 60 秒（後端清單快取 180 秒，20 秒重抓多半拿同一份）；
+ * 輪詢放寬到 60 秒（多半只抓直播中頻道，整份清單約每 5 分鐘一次；
+ * 統計欄位的後端快取 180 秒，20 秒重抓多半拿同一份）；
  * 不再更長：socket 每連線只有 50 個頻道房間，房間外頻道的直播狀態
  * 與觀眾數只能靠輪詢（留言增量仍推到觀眾本人房間），
- * totalWatchMinutes 也只靠輪詢更新。斷線維持 20 秒。
+ * totalWatchMinutes 沒有推播，也只靠輪詢更新（離線頻道等整份抓取）。
+ * 斷線維持 20 秒。
  */
 export const CHANNELS_CONNECTED_POLL_INTERVAL_MS = 60 * 1000;
 /** 429 沒帶（或讀不到）Retry-After 時的退避時間 */

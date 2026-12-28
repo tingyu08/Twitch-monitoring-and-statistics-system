@@ -112,7 +112,8 @@ class App {
 
     // 0. 安全性標頭中介層 (Helmet)
     // 後端只回 JSON/檔案下載、不回 HTML，CSP 收緊為 default-src 'none'
-    // （頁面 CSP 由前端 next.config 負責，兩者互不影響）。
+    // （頁面 CSP 由前端 proxy.ts 每請求帶 nonce 強制送出，next.config
+    // 靜態版只作 proxy 覆蓋不到路徑的底線；與此處互不影響）。
     this.express.use(
       helmet({
         crossOriginResourcePolicy: { policy: "cross-origin" },

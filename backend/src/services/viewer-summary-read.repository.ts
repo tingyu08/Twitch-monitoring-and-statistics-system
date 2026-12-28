@@ -25,10 +25,9 @@ type DailyWatchAggregateRow = z.infer<typeof dailyWatchAggregateRowSchema>;
  * daily 全歷史加總拆成獨立快取，只掛 viewer tag。
  * 原本加總嵌在清單查詢裡，清單快取被 VIEWER_CHANNELS tag 清掉（開關台/
  * 換遊戲/換場）就重跑全歷史 SUM；拆開後直播狀態變動不再觸發加總，
- * 只在 viewer 資料變動（extension 上報、訊息 flush、隱私清除、刪帳皆清
- * viewer tag）或 TTL 到期時重算。少數寫入路徑（如 watch-time 心跳）
- * 本來就不清 tag、靠清單 TTL 兜底；加總快取同 TTL，最壞陳舊由約
- * 3 分鐘變約 6 分鐘。daily 為唯一權威來源（拆欄、有效值取較大），
+ * 只在 viewer 資料變動（心跳 flush、訊息 flush、觀看時數重算、
+ * 清除訊息、刪帳，寫入後都清 viewer tag）或 TTL 到期時重算；
+ * TTL 與清單相同，清 tag 失敗時靠它兜底。daily 為唯一權威來源（拆欄、有效值取較大），
  * 但 lifetime/summary 仍增量同步、歷史偏高待全量重算，讀取面
  * 維持 GREATEST 三方取大。
  * 不用「只算近期頻道」過濾：lifetime 不保證 ≥ daily 加總（心跳
