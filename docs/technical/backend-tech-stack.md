@@ -77,7 +77,7 @@
 
 ```
 backend/src/services/（Twitch 相關節錄；其餘服務見目錄本身）
-├── twurple-auth.service.ts      # Token 管理
+├── twurple-auth.service.ts      # App access token 提供者
 ├── twitch-helix.service.ts      # Helix API (使用 @twurple/api)
 ├── twitch-chat.service.ts       # 聊天監聽 (使用 @twurple/chat)
 ├── twurple-eventsub.service.ts  # EventSub facade (使用 @twurple/eventsub-http)
