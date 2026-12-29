@@ -97,6 +97,13 @@
       "serverConfig": "伺服器設定有誤，暫時無法登入，請聯絡網站管理員。",
       "unknown": "登入過程中發生未知錯誤。"
     },
+    "authorizationIncomplete": "Twitch 授權未完成",
+    "authErrorsLoggedIn": {
+      "generic": "這次授權逾時或失敗，您目前仍是登入狀態。請回實況主儀表板查看，若仍顯示升級提示再試一次。",
+      "cancelled": "您已取消授權，登入狀態不受影響。",
+      "serverConfig": "伺服器設定有誤，授權暫時無法完成，請聯絡網站管理員。您目前仍是登入狀態。",
+      "unknownState": "這次授權逾時或失敗，登入狀態確認中。請稍候再回實況主儀表板查看，若仍顯示升級提示再試一次。"
+    },
     "logoutPendingRetry": "登出尚未完成，請稍後再試。"
   },
   "viewer": {

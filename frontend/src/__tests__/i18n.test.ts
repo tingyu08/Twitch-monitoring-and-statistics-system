@@ -20,6 +20,17 @@ describe("i18n messages", () => {
     expect(enMessages.home.authErrors.accountStateChanged).toBeTruthy();
   });
 
+  // 已登入授權未完成提示文案兩語系都須非空，鍵集合一致擋不住兩邊同時漏加
+  it("defines logged-in authorization error copy in both locales", () => {
+    for (const messages of [zhMessages, enMessages]) {
+      expect(messages.home.authorizationIncomplete).toBeTruthy();
+      expect(messages.home.authErrorsLoggedIn.generic).toBeTruthy();
+      expect(messages.home.authErrorsLoggedIn.cancelled).toBeTruthy();
+      expect(messages.home.authErrorsLoggedIn.serverConfig).toBeTruthy();
+      expect(messages.home.authErrorsLoggedIn.unknownState).toBeTruthy();
+    }
+  });
+
   // viewer 背景失敗/首載等待/有資料離線文案兩語系
   // 非空且 refreshFailed 帶 {reason}
   it("defines viewer refreshFailed/loadWaiting/refreshWaiting copy in both locales (ADC/ADK)", () => {

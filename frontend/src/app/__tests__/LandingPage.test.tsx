@@ -16,10 +16,12 @@ jest.mock("@/lib/api/auth", () => ({
 
 // Mock next/navigation
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 const mockGet = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({
     push: mockPush,
+    replace: mockReplace,
   }),
   useSearchParams: () => ({
     get: mockGet,
@@ -256,5 +258,120 @@ describe("LandingPage", () => {
         expect(mockPush).toHaveBeenCalledWith("/en/dashboard/viewer");
       });
     });
+
+    it("已登入但錯誤代碼為空字串時照常導向觀眾儀表板", async () => {
+      mockGet.mockReturnValue("");
+      render(<LandingPage />);
+
+      await waitFor(() => {
+        expect(mockPush).toHaveBeenCalledWith("/en/dashboard/viewer");
+      });
+    });
+
+    // 升級授權交換逾時導回首頁時原登入還在：不可自動導向吞掉錯誤，
+    // 要先顯示授權未完成提示，等使用者自行前往儀表板確認
+    it("已登入帶 exchange_failed 時顯示授權未完成且不自動導向", async () => {
+      mockGet.mockReturnValue("exchange_failed");
+      render(<LandingPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("home.authorizationIncomplete")).toBeInTheDocument();
+        expect(screen.getByText("home.authErrorsLoggedIn.generic")).toBeInTheDocument();
+      });
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+      expect(screen.queryByText("home.loginFailed")).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "home.loginButton" })).not.toBeInTheDocument();
+      expect(mockPush).not.toHaveBeenCalled();
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it("已登入帶錯誤時按鈕以 replace 前往實況主與觀眾儀表板", async () => {
+      mockGet.mockReturnValue("exchange_failed");
+      render(<LandingPage />);
+
+      fireEvent.click(screen.getByRole("button", { name: "nav.streamerDashboard" }));
+      expect(mockReplace).toHaveBeenCalledWith("/en/dashboard/streamer");
+
+      fireEvent.click(screen.getByRole("button", { name: "nav.viewerDashboard" }));
+      expect(mockReplace).toHaveBeenCalledWith("/en/dashboard/viewer");
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it("已登入取消授權時顯示取消提示而非錯誤", async () => {
+      mockGet.mockReturnValue("access_denied");
+      render(<LandingPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("home.authErrorsLoggedIn.cancelled")).toBeInTheDocument();
+      });
+      expect(screen.getByRole("status")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+
+    it("已登入帶 server_config 與未知代碼時顯示對應提示", async () => {
+      mockGet.mockReturnValue("server_config");
+      const { rerender } = render(<LandingPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("home.authErrorsLoggedIn.serverConfig")).toBeInTheDocument();
+      });
+
+      mockGet.mockReturnValue("something_else");
+      rerender(<LandingPage />);
+
+      await waitFor(() => {
+        expect(screen.getByText("home.authErrorsLoggedIn.generic")).toBeInTheDocument();
+      });
+      expect(mockPush).not.toHaveBeenCalled();
+    });
+  });
+
+  // 交換逾時與登入狀態查詢失敗常同時發生：狀態未知時不可宣稱
+  // 登入失敗，改顯示中性的授權未完成文案
+  it("登入狀態未知帶錯誤代碼時顯示中性提示", async () => {
+    mockGet.mockReturnValue("exchange_failed");
+    mockUseAuthSession.mockReturnValue({
+      user: null,
+      loading: false,
+      error: "server error",
+      authUnknown: true,
+      authRateLimited: false,
+      logout: jest.fn(),
+      refresh: jest.fn(),
+      isStreamer: false,
+      isViewer: false,
+    });
+    render(<LandingPage />);
+
+    await waitFor(() => {
+      expect(screen.getByText("home.authorizationIncomplete")).toBeInTheDocument();
+      expect(screen.getByText("home.authErrorsLoggedIn.unknownState")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("home.loginFailed")).not.toBeInTheDocument();
+    expect(screen.queryByText("home.authErrors.exchangeFailed")).not.toBeInTheDocument();
+  });
+
+  // 未登入者帶錯誤參數重新登入時先清掉參數，成功後按上一頁
+  // 不可把舊錯誤當成新的授權未完成
+  it("未登入帶錯誤代碼按登入時先清掉錯誤參數", async () => {
+    mockGet.mockReturnValue("exchange_failed");
+    mockUseAuthSession.mockReturnValue({
+      user: null,
+      loading: false,
+      error: null,
+      logout: jest.fn(),
+      refresh: jest.fn(),
+      isStreamer: false,
+      isViewer: false,
+    });
+    const replaceState = jest.spyOn(window.history, "replaceState");
+    render(<LandingPage />);
+
+    fireEvent.click(screen.getByRole("button", { name: "home.loginButton" }));
+
+    await waitFor(() => expect(mockStartLoginRedirect).toHaveBeenCalled());
+    expect(replaceState).toHaveBeenCalledWith(null, "", window.location.pathname);
+    replaceState.mockRestore();
   });
 });
