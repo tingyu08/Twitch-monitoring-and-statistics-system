@@ -38,9 +38,12 @@ export interface HeartbeatRequestPayload {
   sentAt?: string;
 }
 
-/** 200 回應四種形狀（extension 只看狀態碼，形狀供後端/OpenAPI 鎖定）。 */
+/**
+ * 200 回應四種形狀。pending 去留只看狀態碼；paused 與未收錄頻道的
+ * message 另供 extension popup 標示未記錄，改字串須兩邊同步。
+ */
 export type HeartbeatSuccessResponse =
   | { success: true }
   | { success: true; ignored: "paused" | "stale" }
   | { success: true; deduped: true }
-  | { success: true; message: string };
+  | { success: true; message: "Channel not tracked" };

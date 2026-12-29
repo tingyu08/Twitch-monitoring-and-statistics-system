@@ -1,5 +1,9 @@
+import type { HeartbeatSuccessResponse } from "../heartbeat-contract";
+import type { NotRecordedReason } from "../messages";
+import { recordField } from "./record-fields";
+
 /**
- * popup「追蹤頻道」顯示判準：session 存在不等於正在追蹤。
+ * popup「目前觀看」顯示判準：session 存在不等於正在追蹤。
  * 關掉所有 Twitch 分頁後心跳停送，舊 session 卻還留著（送出只
  * 歸零次數、保留頻道供恢復觀看時沿用），直接顯示會一直掛著
  * 舊頻道。改以「最後一則計入心跳的新鮮度 + 還有 Twitch 分頁」
@@ -16,6 +20,7 @@ export interface TrackingSessionLike {
   channel: string;
   viewerId: string | null;
   lastHeartbeatAt?: number | undefined;
+  notRecorded?: NotRecordedReason | undefined;
 }
 
 /**
@@ -72,4 +77,61 @@ export async function trackedChannelNow(
   if (!trackedChannel(getSession(), Date.now(), true)) return null;
   const tabOpen = await hasTwitchTab();
   return trackedChannel(getSession(), Date.now(), tabOpen);
+}
+
+type UntrackedMessage = Extract<HeartbeatSuccessResponse, { message: string }>["message"];
+const UNTRACKED_MESSAGE: UntrackedMessage = "Channel not tracked";
+
+/**
+ * 由心跳 200 回應判讀這段觀看是否被記錄。後端對暫停收集與未收錄
+ * 頻道也回 200（不需重送），只看狀態碼會把沒記錄當成追蹤中。
+ * - 原因字串：收下但未記錄。
+ * - null：已接受。
+ * - undefined：stale、deduped（後端可能在查頻道前就判定）或形狀
+ *   不明，無法說明目前狀態，維持原顯示。
+ */
+export function notRecordedReason(body: unknown): NotRecordedReason | null | undefined {
+  if (recordField(body, "success") !== true) return undefined;
+  if (recordField(body, "ignored") === "paused") return "paused";
+  if (recordField(body, "message") === UNTRACKED_MESSAGE) return "channel-not-tracked";
+  const accepted = ["ignored", "deduped", "message"].every(
+    (key) => recordField(body, key) === undefined
+  );
+  return accepted ? null : undefined;
+}
+
+/** storage 讀回的值窄化；舊版沒有此欄位，視為尚未得知。 */
+export function parseNotRecordedReason(value: unknown): NotRecordedReason | undefined {
+  return value === "paused" || value === "channel-not-tracked" ? value : undefined;
+}
+
+/**
+ * 把上傳結果記在目前的 session 供 popup 標示。讀完 body 才取目前
+ * session 並比對頻道與歸屬：期間可能已切台或換帳號，晚到的結果
+ * 不可貼到別人身上。讀 body 或落盤失敗只影響顯示，必須吞掉，往外拋
+ * 會被 submitOnce 當成 transient，已成功的區段會被重送。
+ */
+export async function noteRecordResult(
+  response: Response,
+  submitted: TrackingSessionLike,
+  getSession: () => TrackingSessionLike | null,
+  persist: () => Promise<void>
+): Promise<void> {
+  try {
+    const reason = notRecordedReason(await response.json());
+    const current = getSession();
+    if (
+      reason === undefined ||
+      !current ||
+      current.channel !== submitted.channel ||
+      current.viewerId !== submitted.viewerId ||
+      (current.notRecorded ?? null) === reason
+    ) {
+      return;
+    }
+    current.notRecorded = reason ?? undefined;
+    await persist();
+  } catch {
+    // 維持原顯示，下一次上傳會再更新
+  }
 }

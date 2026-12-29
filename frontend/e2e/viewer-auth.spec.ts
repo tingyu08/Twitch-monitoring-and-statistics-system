@@ -271,7 +271,7 @@ test.describe("Viewer Dashboard", () => {
     await page.goto("/dashboard/viewer");
 
     // Wait for page to load
-    await expect(page.getByText("已追蹤的頻道")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText("追蹤、看過或留言過的頻道")).toBeVisible({ timeout: 5000 });
 
     // Verify search input exists
     const searchInput = page.getByPlaceholder("搜尋頻道...");
@@ -282,7 +282,7 @@ test.describe("Viewer Dashboard", () => {
     await page.goto("/dashboard/viewer");
 
     // Wait for channels to load
-    await expect(page.getByText("已追蹤的頻道")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText("追蹤、看過或留言過的頻道")).toBeVisible({ timeout: 5000 });
 
     // 先正向確認頻道真的出現，否則清單壞掉
     // 時「搜尋後消失」也會假綠。用 heading exact 避免同時命中

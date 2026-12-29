@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   isTrackingFresh,
+  notRecordedReason,
   trackedChannel,
   trackedChannelNow,
   TRACKING_FRESH_MS,
@@ -38,6 +39,25 @@ describe("trackedChannel", () => {
     expect(trackedChannel({ ...session, viewerId: null }, NOW, true)).toBeNull();
     expect(trackedChannel(session, NOW, false)).toBeNull();
     expect(trackedChannel(session, NOW + TRACKING_FRESH_MS + 1, true)).toBeNull();
+  });
+});
+
+describe("notRecordedReason", () => {
+  it("maps each 200 response shape to its recording state", () => {
+    expect(notRecordedReason({ success: true })).toBeNull();
+    expect(notRecordedReason({ success: true, ignored: "paused" })).toBe("paused");
+    expect(notRecordedReason({ success: true, message: "Channel not tracked" })).toBe(
+      "channel-not-tracked"
+    );
+  });
+
+  it("does not guess from stale, deduped, unknown or malformed bodies", () => {
+    expect(notRecordedReason({ success: true, ignored: "stale" })).toBeUndefined();
+    expect(notRecordedReason({ success: true, deduped: true })).toBeUndefined();
+    expect(notRecordedReason({ success: true, message: "something else" })).toBeUndefined();
+    expect(notRecordedReason({ error: "x" })).toBeUndefined();
+    expect(notRecordedReason(null)).toBeUndefined();
+    expect(notRecordedReason("ok")).toBeUndefined();
   });
 });
 

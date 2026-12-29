@@ -37,6 +37,26 @@ describe("PopupView (AEO)", () => {
     expect(html).not.toContain("前往登入");
   });
 
+  // 頻道與次數是本機偵測，後端可能收下但不記錄，不可宣稱追蹤中
+  it("labels the channel as locally detected and explains unrecorded uploads", () => {
+    const base = { isAuthenticated: true, currentChannel: "shroud", heartbeatCount: 2 };
+    const recorded = render(base);
+    expect(recorded).toContain("目前觀看");
+    expect(recorded).not.toContain("追蹤頻道");
+    expect(recorded).not.toContain("未記錄");
+
+    expect(render({ ...base, notRecordedReason: "paused" })).toContain(
+      "上次上傳未記錄：資料收集已暫停，或尚未同意隱私條款"
+    );
+    expect(render({ ...base, notRecordedReason: "channel-not-tracked" })).toContain(
+      "上次上傳未記錄：系統尚未收錄此頻道"
+    );
+    // 已停看（頻道顯示無）時不殘留舊原因
+    expect(render({ ...base, currentChannel: null, notRecordedReason: "paused" })).not.toContain(
+      "未記錄"
+    );
+  });
+
   it("shows login hint and no channel when unauthenticated", () => {
     const html = render({ isAuthenticated: false, currentChannel: null, heartbeatCount: 0 });
     expect(html).toContain("❌ 未登入");

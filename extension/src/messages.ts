@@ -51,11 +51,16 @@ export interface AuthSyncResponse {
   error?: string;
 }
 
+/** 後端回 200 但沒有記錄這段觀看的原因。 */
+export type NotRecordedReason = "paused" | "channel-not-tracked";
+
 /** GET_STATUS 回應（popup 顯示用）。 */
 export interface StatusResponse {
   isAuthenticated: boolean;
   currentChannel: string | null;
   heartbeatCount: number;
+  /** currentChannel 上次上傳未被記錄的原因；已記錄或尚未得知時不帶。 */
+  notRecordedReason?: NotRecordedReason | undefined;
 }
 
 /** BMAD_CONTENT_PING 回應。 */

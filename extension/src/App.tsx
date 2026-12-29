@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import "./App.css";
+import type { NotRecordedReason } from "./messages";
 import { subscribeStatus, type PopupStatus } from "./popup-status";
+
+const NOT_RECORDED_TEXT: Record<NotRecordedReason, string> = {
+  paused: "上次上傳未記錄：資料收集已暫停，或尚未同意隱私條款",
+  "channel-not-tracked": "上次上傳未記錄：系統尚未收錄此頻道",
+};
 
 /**
  * 畫面拆成 presentational PopupView，node 環境
@@ -37,10 +43,14 @@ export function PopupView({
           <span className="value">{status?.isAuthenticated ? "✅ 已連線" : "❌ 未登入"}</span>
         </div>
 
+        {/* 頻道與次數是本機偵測結果，不代表後端已記錄，不可寫成「追蹤」 */}
         <div className="status-item">
-          <span className="label">追蹤頻道</span>
+          <span className="label">目前觀看</span>
           <span className="value">{status?.currentChannel || "無"}</span>
         </div>
+        {status?.currentChannel && status.notRecordedReason && (
+          <p className="not-recorded">{NOT_RECORDED_TEXT[status.notRecordedReason]}</p>
+        )}
 
         <div className="status-item">
           <span className="label">

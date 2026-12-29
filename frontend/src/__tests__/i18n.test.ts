@@ -93,6 +93,30 @@ describe("i18n messages", () => {
     }
   });
 
+  // 標籤須對應實際計算口徑：Bits 全額只有訂閱打五折、cheers 是次數
+  // 不是 Bits 數、chatRatio 是聊天占全部訊息、sessionCount/avgSessionMinutes
+  // 以有觀看的日為單位、清單含看過或留言過但未追蹤的頻道、
+  // timeSeries 開關只管趨勢圖
+  it("labels metrics by what they actually count in both locales (AJU)", () => {
+    expect(zhMessages.streamer.revenue.revenueDisclaimer).toContain("訂閱以標準 50% 分潤計算");
+    expect(zhMessages.streamer.revenue.revenueDisclaimer).toContain("Bits 以每個 0.01 美元全額");
+    expect(enMessages.streamer.revenue.revenueDisclaimer).toContain(
+      "subscriptions at the standard 50% split, Bits at the full $0.01"
+    );
+    expect(zhMessages.stats.interactionTypes.cheer).toBe("小奇點贊助次數");
+    expect(enMessages.stats.interactionTypes.cheer).toBe("Cheer Events");
+    expect(zhMessages.footprint.chatRatio).toBe("其中聊天訊息占 {percent}%");
+    expect(enMessages.footprint.chatRatio).toBe("{percent}% are chat messages");
+    expect(zhMessages.stats.watchCount).toBe("觀看天數");
+    expect(enMessages.stats.watchCount).toBe("Days Watched");
+    expect(zhMessages.footprint.avgSession).toBe("觀看日平均時長");
+    expect(enMessages.footprint.avgSession).toBe("Avg per Day Watched");
+    expect(zhMessages.viewer.followedChannels).toBe("追蹤、看過或留言過的頻道");
+    expect(enMessages.viewer.followedChannels).toBe("Followed, Watched, or Chatted Channels");
+    expect(zhMessages.streamer.layout.timeSeriesDesc).not.toContain("熱力圖");
+    expect(enMessages.streamer.layout.timeSeriesDesc.toLowerCase()).not.toContain("heatmap");
+  });
+
   // ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到
   it("defines videos tab and noThumbnail copy in both locales (ABH)", () => {
     for (const messages of [zhMessages, enMessages]) {

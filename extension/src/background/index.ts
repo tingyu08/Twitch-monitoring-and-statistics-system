@@ -6,8 +6,9 @@
  * 2. 聚合 Heartbeat 並發送到後端 API
  */
 
+import { recordField, stringField } from "./record-fields";
 import { CONTENT_PING_MESSAGE, reinjectContentScripts } from "./reinject";
-import { trackedChannelNow } from "./tracking-status";
+import { noteRecordResult, parseNotRecordedReason, trackedChannelNow } from "./tracking-status";
 
 export { CONTENT_PING_MESSAGE, reinjectContentScripts };
 
@@ -26,6 +27,7 @@ import {
   type AckResponse,
   type AuthSyncResponse,
   type LogoutMessage,
+  type NotRecordedReason,
   type StatusResponse,
   type SyncTokenMessage,
 } from "../messages";
@@ -71,6 +73,7 @@ interface WatchSession {
    */
   viewerId: string | null;
   lastHeartbeatAt?: number | undefined; // 最後計入心跳時刻，顯示判準見 tracking-status
+  notRecorded?: NotRecordedReason | undefined; // 上次上傳未被記錄的原因，只供 popup 標示
 }
 
 interface PendingSession extends WatchSession {
@@ -130,16 +133,6 @@ function isPendingSessionExpired(session: PendingSession): boolean {
   return Date.now() - startMs > PENDING_SESSION_MAX_AGE_MS;
 }
 
-// chrome.storage / runtime message 回傳含 any，以 unknown 收下逐欄窄化。
-function recordField(value: unknown, key: string): unknown {
-  return value !== null && typeof value === "object"
-    ? (value as Record<string, unknown>)[key]
-    : undefined;
-}
-function stringField(value: unknown, key: string): string | undefined {
-  const field = recordField(value, key);
-  return typeof field === "string" ? field : undefined;
-}
 // pending 逐筆正規化：只要求 channel/startTime/heartbeatCount，其餘缺失給
 // 預設（舊版無 id、缺 pendingAttempts 照常保留）；rawCount 供 kept 比對清壞項目。
 async function readPendingSessions(): Promise<{ sessions: PendingSession[]; rawCount: number }> {
@@ -288,6 +281,7 @@ async function loadState(): Promise<void> {
       viewerId: typeof sessionViewerId === "string" ? sessionViewerId : null,
       lastHeartbeatAt:
         typeof sessionLastHeartbeatAt === "number" ? sessionLastHeartbeatAt : undefined,
+      notRecorded: parseNotRecordedReason(recordField(storedSession, "notRecorded")),
     };
     console.log("[Bmad BG] Session restored:", currentSession?.channel);
   }
@@ -503,6 +497,7 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
         currentChannel: await trackedChannelNow(() => currentSession),
         // 無法歸屬的 session 送出即丟棄，次數不算追蹤中
         heartbeatCount: currentSession?.viewerId ? currentSession.heartbeatCount : 0,
+        notRecordedReason: currentSession?.notRecorded,
       } satisfies StatusResponse);
     }
   })().catch((error) => {
@@ -747,6 +742,7 @@ async function submitOnce(session: WatchSession): Promise<SubmitStatus> {
 
     if (response.ok) {
       console.log(`[Bmad BG] Submitted ${durationSeconds}s for ${session.channel}`);
+      await noteRecordResult(response, session, () => currentSession, persistCurrentSession);
       return "success";
     }
 

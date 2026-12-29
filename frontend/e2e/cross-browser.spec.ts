@@ -207,7 +207,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
       await mockViewerDashboard(page);
       await page.goto("/dashboard/viewer");
       // viewer 頁載入中/錯誤分支也有 <main>，改等真內容標題
-      await expect(page.getByText("已追蹤的頻道")).toBeVisible({ timeout: 15000 });
+      await expect(page.getByText("追蹤、看過或留言過的頻道")).toBeVisible({ timeout: 15000 });
       // 唯一 main、唯一 banner（DashboardHeader 在 main 外）
       await expect(page.getByRole("main")).toHaveCount(1);
       await expect(page.getByRole("banner")).toHaveCount(1);
@@ -279,7 +279,7 @@ test.describe("跨瀏覽器兼容性測試", () => {
       await page.getByRole("button", { name: "觀眾", exact: true }).first().click();
       // 客戶端導航不觸發 load 事件，waitForURL 預設 waitUntil load 會逾時
       await expect(page).toHaveURL(/\/dashboard\/viewer/, { timeout: 10000 });
-      await expect(page.getByText("已追蹤的頻道")).toBeVisible({ timeout: 10000 });
+      await expect(page.getByText("追蹤、看過或留言過的頻道")).toBeVisible({ timeout: 10000 });
       console.log(`[${browserName}] 路由導航: streamer -> viewer`);
     });
 

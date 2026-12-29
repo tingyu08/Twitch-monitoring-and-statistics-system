@@ -123,7 +123,9 @@ describe("RevenueOverview", () => {
     // 免責小字須 gray-300（掃描鎖擋不住退回 gray-400）
     expect(await screen.findByText("本月至今預估收益")).toHaveClass("text-gray-300");
     expect(
-      screen.getByText("收益為預估值，基於標準 50% 分潤比例計算，實際收益可能因地區與合約而異。")
+      screen.getByText(
+        "收益為預估值：訂閱以標準 50% 分潤計算，Bits 以每個 0.01 美元全額計算，實際收益可能因地區與合約而異。"
+      )
     ).toHaveClass("text-gray-300");
     expect(screen.getByText("$100.00")).toBeInTheDocument();
 

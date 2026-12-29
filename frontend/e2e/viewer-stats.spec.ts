@@ -136,7 +136,7 @@ test.describe("Viewer Stats & Charts", () => {
   test("should load dashboard and show followed channels", async ({ page }) => {
     // 檢查標題
     await expect(page.getByText("歡迎回來，測試觀眾")).toBeVisible();
-    await expect(page.getByText("已追蹤的頻道")).toBeVisible();
+    await expect(page.getByText("追蹤、看過或留言過的頻道")).toBeVisible();
 
     // 檢查頻道卡片
     const channelCard = page.getByText("Shroud").first();

@@ -192,6 +192,10 @@ describe("BitsStats", () => {
     );
     expect(screen.queryByTestId("bits-chart")).not.toBeInTheDocument();
     expect(screen.getByText("$0.00")).toBeInTheDocument();
+    // Bits 以 totalBits * 0.01 全額計算，只有訂閱打五折，頁尾不可寫成整體 50%
+    expect(
+      screen.getByText(/訂閱以標準 50% 分潤計算，Bits 以每個 0\.01 美元全額計算/)
+    ).toBeInTheDocument();
   });
 
   it("shows the error state when only supporters fail", async () => {

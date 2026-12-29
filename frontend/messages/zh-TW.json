@@ -110,7 +110,7 @@
     "welcome": "歡迎回來，{name}",
     "welcomeGuest": "歡迎回來，觀眾",
     "subtitle": "追蹤你的觀看數據與互動紀錄",
-    "followedChannels": "已追蹤的頻道",
+    "followedChannels": "追蹤、看過或留言過的頻道",
     "channelCount": "{count} 個頻道",
     "pageInfo": "第 {current}/{total} 頁",
     "searchPlaceholder": "搜尋頻道...",
@@ -154,7 +154,7 @@
   },
   "stats": {
     "totalWatchHours": "總觀看時數",
-    "watchCount": "觀看次數",
+    "watchCount": "觀看天數",
     "totalMessages": "總留言數",
     "emotes": "表情符號",
     "dailyAvgMinutes": "日均分鐘",
@@ -181,7 +181,7 @@
     "interactionTypes": {
       "chat": "聊天",
       "sub": "訂閱",
-      "cheer": "小奇點",
+      "cheer": "小奇點贊助次數",
       "gift": "贈禮",
       "raid": "揪團"
     },
@@ -256,7 +256,7 @@
     "accumulatedMinutes": "累積觀看 {minutes} 分鐘",
     "watchTimeEstimateNote": "可能含依聊天訊息推估的時數",
     "totalMessages": "總留言數",
-    "chatRatio": "聊天參與率 {percent}%",
+    "chatRatio": "其中聊天訊息占 {percent}%",
     "days": "天",
     "since": "自 {date}",
     "streak": "連續活躍",
@@ -306,7 +306,7 @@
     "radarChart": "雷達圖",
     "mostActiveMonth": "最活躍月份",
     "activeDays": "活躍 {count} 天",
-    "avgSession": "平均每次觀看",
+    "avgSession": "觀看日平均時長",
     "minutes": "分鐘",
     "watchHours": "觀看時數",
     "totalWatchHours": "總觀看時數"
@@ -563,7 +563,7 @@
       "revenueBreakdown": "收益來源佔比",
       "conversionRate": "轉換比例",
       "noData": "尚無收益數據",
-      "revenueDisclaimer": "收益為預估值，基於標準 50% 分潤比例計算，實際收益可能因地區與合約而異。",
+      "revenueDisclaimer": "收益為預估值：訂閱以標準 50% 分潤計算，Bits 以每個 0.01 美元全額計算，實際收益可能因地區與合約而異。",
       "staleOverview": "最新查詢逾時，目前顯示上次成功取得的資料，可能不是最新。",
       "refreshFailed": "無法取得最新資料（{reason}），目前顯示的內容可能不是最新。"
     },
@@ -589,7 +589,7 @@
       "summaryCards": "概覽卡片",
       "summaryCardsDesc": "重要數據總覽",
       "timeSeries": "開台時間分析",
-      "timeSeriesDesc": "熱力圖與趨勢",
+      "timeSeriesDesc": "開台時數與場數趨勢",
       "heatmap": "時段分佈",
       "heatmapDesc": "開台時段熱力圖",
       "subs": "訂閱趨勢",

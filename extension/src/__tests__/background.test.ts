@@ -11,6 +11,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { HeartbeatSuccessResponse } from "../heartbeat-contract";
+import type { StatusResponse } from "../messages";
+
 // 改用 README 列出的正式網域
 const DASHBOARD_URL = "https://twitch-monitoring-and-statistics-sy.vercel.app/dashboard";
 const UNLISTED_DASHBOARD_URL =
@@ -40,7 +43,7 @@ type MessageListener = Parameters<typeof chrome.runtime.onMessage.addListener>[0
 type AlarmListener = Parameters<typeof chrome.alarms.onAlarm.addListener>[0];
 type StartupListener = Parameters<typeof chrome.runtime.onStartup.addListener>[0];
 type InstalledListener = Parameters<typeof chrome.runtime.onInstalled.addListener>[0];
-type FetchResponse = { ok: boolean; status: number };
+type FetchResponse = { ok: boolean; status: number; json?: () => Promise<unknown> };
 
 let store: Map<string, unknown>;
 let messageListener: MessageListener | null;
@@ -54,6 +57,8 @@ let alarms: Map<string, { name: string }>;
 let deferredGets: Array<{ snapshot: Record<string, unknown>; resolve: () => void }>;
 let deferNextGet: boolean;
 let failNextAlarmGet: boolean;
+// 回 true 的 storage.set 模擬配額不足而 reject
+let failSetWhen: ((items: Record<string, unknown>) => boolean) | null;
 let fetchImpl: ((url: string) => Promise<FetchResponse>) | null;
 // 記錄 fetch init 以斷言逾時 signal
 let fetchInits: Array<RequestInit | undefined>;
@@ -82,6 +87,7 @@ function installChromeMock(): void {
   deferredGets = [];
   deferNextGet = false;
   failNextAlarmGet = false;
+  failSetWhen = null;
   fetchImpl = null;
   fetchInits = [];
 
@@ -99,6 +105,7 @@ function installChromeMock(): void {
           return Promise.resolve(snapshot);
         }),
         set: vi.fn((items: Record<string, unknown>) => {
+          if (failSetWhen?.(items)) return Promise.reject(new Error("quota exceeded"));
           for (const [key, value] of Object.entries(items)) {
             store.set(key, structuredClone(value));
           }
@@ -235,7 +242,7 @@ function fileInjections(): Array<{ target: { tabId: number }; files?: string[] }
 
 /** Yield to the microtask queue only (safe under fake timers). */
 async function flush(): Promise<void> {
-  for (let i = 0; i < 50; i++) {
+  for (let i = 0; i < 200; i++) {
     await Promise.resolve();
   }
 }
@@ -1401,7 +1408,7 @@ describe("background service worker (stage Q)", () => {
       expect(fetchDurations()).toEqual([60]);
     });
   });
-  // popup「追蹤頻道」只在真的還在追蹤時顯示：停看後 session 還
+  // popup「目前觀看」只在真的還在追蹤時顯示：停看後 session 還
   // 留著（送出只歸零次數），靠最後心跳新鮮度與分頁存在判斷。
   describe("popup tracking channel display", () => {
     const BASE_TIME = new Date("2026-12-25T12:00:00.000Z").getTime();
@@ -1420,16 +1427,19 @@ describe("background service worker (stage Q)", () => {
       await flush();
     }
 
-    async function status(): Promise<{
-      isAuthenticated: boolean;
-      currentChannel: string | null;
-      heartbeatCount: number;
-    }> {
-      return (await sendMessage({ type: "GET_STATUS" })) as {
-        isAuthenticated: boolean;
-        currentChannel: string | null;
-        heartbeatCount: number;
-      };
+    async function status(): Promise<StatusResponse> {
+      return (await sendMessage({ type: "GET_STATUS" })) as StatusResponse;
+    }
+
+    function respondWith(body: HeartbeatSuccessResponse): void {
+      fetchImpl = () =>
+        Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+    }
+
+    // 讀回應 body 比只看狀態碼多幾輪 microtask，多 flush 一次等整條鏈跑完
+    async function submit(): Promise<void> {
+      await fireAlarm();
+      await flush();
     }
 
     async function startWatching(): Promise<void> {
@@ -1559,6 +1569,113 @@ describe("background service worker (stage Q)", () => {
       await startWatching();
       vi.setSystemTime(BASE_TIME - 60 * 60 * 1000);
       expect((await status()).currentChannel).toBeNull();
+    });
+
+    // 暫停收集時後端回 200 但不記錄：popup 須標示，且跨 worker 重啟
+    // 保留；恢復收集後的下一次上傳要清掉
+    it("reports paused collection from the submit response until a segment is accepted", async () => {
+      await startWatching();
+      respondWith({ success: true, ignored: "paused" });
+      await submit();
+      expect(await status()).toEqual({
+        isAuthenticated: true,
+        currentChannel: "ch1",
+        heartbeatCount: 0,
+        notRecordedReason: "paused",
+      });
+      // 仍是 200：不留 pending、不重送
+      expect(getPending()).toEqual([]);
+      expect(fetchInits).toHaveLength(1);
+
+      await importBackground();
+      await flush();
+      expect((await status()).notRecordedReason).toBe("paused");
+
+      vi.setSystemTime(BASE_TIME + 30_000);
+      await heartbeat("ch1");
+      respondWith({ success: true });
+      await submit();
+      expect((await status()).currentChannel).toBe("ch1");
+      expect((await status()).notRecordedReason).toBeUndefined();
+    });
+
+    // 切台時舊頻道的結果在新 session 建立後才回來，不可貼到新頻道
+    it("reports an untracked channel without leaking it to the next channel", async () => {
+      await startWatching();
+      respondWith({ success: true, message: "Channel not tracked" });
+      await submit();
+      expect((await status()).notRecordedReason).toBe("channel-not-tracked");
+
+      vi.setSystemTime(BASE_TIME + 30_000);
+      await heartbeat("ch1");
+      await heartbeat("ch2");
+      await flush();
+      expect(fetchInits).toHaveLength(2);
+      const switched = await status();
+      expect(switched.currentChannel).toBe("ch2");
+      expect(switched.notRecordedReason).toBeUndefined();
+    });
+
+    it("does not tag another viewer's session with a late response", async () => {
+      await startWatching();
+      let resolveBody: (body: unknown) => void = () => undefined;
+      fetchImpl = () =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            new Promise((resolve) => {
+              resolveBody = resolve;
+            }),
+        });
+      await submit();
+      expect(fetchInits).toHaveLength(1);
+      await sendMessage({ type: "SYNC_TOKEN", token: makeJwt(VIEWER_B) });
+      vi.setSystemTime(BASE_TIME + 30_000);
+      await heartbeat("ch1");
+      resolveBody({ success: true, ignored: "paused" } satisfies HeartbeatSuccessResponse);
+      await flush();
+      const other = await status();
+      expect(other.currentChannel).toBe("ch1");
+      expect(other.notRecordedReason).toBeUndefined();
+    });
+
+    // stale 只說明該區段過舊，不代表目前沒在記錄，也不代表已恢復
+    it("keeps the last known reason when the response is stale", async () => {
+      await startWatching();
+      respondWith({ success: true, ignored: "paused" });
+      await submit();
+      vi.setSystemTime(BASE_TIME + 30_000);
+      await heartbeat("ch1");
+      respondWith({ success: true, ignored: "stale" });
+      await submit();
+      expect(fetchInits).toHaveLength(2);
+      expect((await status()).notRecordedReason).toBe("paused");
+    });
+
+    // 顯示用的讀取/落盤失敗不可把已成功的提交變成 transient 重送
+    it("treats a 200 as submitted even when the body or its persistence fails", async () => {
+      await startWatching();
+      fetchImpl = () =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () => Promise.reject(new SyntaxError("bad json")),
+        });
+      await submit();
+      expect(getPending()).toEqual([]);
+      expect(fetchInits).toHaveLength(1);
+
+      vi.setSystemTime(BASE_TIME + 30_000);
+      await heartbeat("ch1");
+      failSetWhen = (items) => {
+        const session = items.bmadCurrentSession as { notRecorded?: string } | undefined;
+        return session?.notRecorded === "paused";
+      };
+      respondWith({ success: true, ignored: "paused" });
+      await submit();
+      expect(getPending()).toEqual([]);
+      expect(fetchInits).toHaveLength(2);
     });
   });
 });

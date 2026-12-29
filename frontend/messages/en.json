@@ -110,7 +110,7 @@
     "welcome": "Welcome back, {name}",
     "welcomeGuest": "Welcome back, Viewer",
     "subtitle": "Track your viewing data and interaction history",
-    "followedChannels": "Followed Channels",
+    "followedChannels": "Followed, Watched, or Chatted Channels",
     "channelCount": "{count} channels",
     "pageInfo": "Page {current}/{total}",
     "searchPlaceholder": "Search channels...",
@@ -154,7 +154,7 @@
   },
   "stats": {
     "totalWatchHours": "Total Watch Hours",
-    "watchCount": "Watch Count",
+    "watchCount": "Days Watched",
     "totalMessages": "Total Messages",
     "emotes": "Emotes",
     "dailyAvgMinutes": "Daily Avg Minutes",
@@ -181,7 +181,7 @@
     "interactionTypes": {
       "chat": "Chat",
       "sub": "Sub",
-      "cheer": "Bits",
+      "cheer": "Cheer Events",
       "gift": "Gift",
       "raid": "Raid"
     },
@@ -256,7 +256,7 @@
     "accumulatedMinutes": "Watched {minutes} minutes total",
     "watchTimeEstimateNote": "May include watch time estimated from chat messages",
     "totalMessages": "Total Messages",
-    "chatRatio": "Chat Participation {percent}%",
+    "chatRatio": "{percent}% are chat messages",
     "days": "Days",
     "since": "Since {date}",
     "streak": "Active Streak",
@@ -315,7 +315,7 @@
     "radarChart": "Radar Chart",
     "mostActiveMonth": "Most Active Month",
     "activeDays": "Active {count} days",
-    "avgSession": "Avg Session Duration",
+    "avgSession": "Avg per Day Watched",
     "minutes": "mins",
     "watchHours": "Watch Hours",
     "totalWatchHours": "Total Watch Hours"
@@ -572,7 +572,7 @@
       "revenueBreakdown": "Revenue Breakdown",
       "conversionRate": "Conversion Rate",
       "noData": "No revenue data yet",
-      "revenueDisclaimer": "Revenue is estimated based on standard 50% split. Actual earnings may vary by region and contract.",
+      "revenueDisclaimer": "Revenue is estimated: subscriptions at the standard 50% split, Bits at the full $0.01 per Bit. Actual earnings may vary by region and contract.",
       "staleOverview": "Latest query timed out; showing the last successful data, which may be outdated.",
       "refreshFailed": "Could not fetch the latest data ({reason}); what is shown may be outdated."
     },
@@ -598,7 +598,7 @@
       "summaryCards": "Summary Cards",
       "summaryCardsDesc": "Key metrics overview",
       "timeSeries": "Schedule Analysis",
-      "timeSeriesDesc": "Heatmap & Trends",
+      "timeSeriesDesc": "Stream hours and session count trends",
       "heatmap": "Time Distribution",
       "heatmapDesc": "Stream time heatmap",
       "subs": "Sub Trends",

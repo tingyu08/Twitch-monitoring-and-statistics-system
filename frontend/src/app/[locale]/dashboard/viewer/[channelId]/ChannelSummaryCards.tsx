@@ -29,7 +29,7 @@ export function ChannelSummaryCards({
           <Clock className="absolute -right-4 -bottom-4 w-20 h-20 sm:w-24 sm:h-24 text-blue-500/5 group-hover:text-blue-500/10 transition-colors rotate-12 hidden sm:block" />
         </div>
 
-        {/* 觀看次數 */}
+        {/* 觀看天數（sessionCount 是有觀看的日數，同日多場只算 1） */}
 
         <div className="relative overflow-hidden bg-cyan-50 dark:bg-cyan-500/10 backdrop-blur-sm rounded-xl border border-cyan-200 dark:border-cyan-500/20 p-3 sm:p-4 text-center group hover:border-cyan-400 dark:hover:border-cyan-500/40 transition-[color,background-color,border-color,box-shadow,transform,opacity]">
           <div className="relative z-10">
