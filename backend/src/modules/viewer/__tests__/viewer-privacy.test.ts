@@ -75,6 +75,9 @@ jest.mock("../../../db/prisma", () => ({
       deleteMany: jest.fn(),
       count: jest.fn(),
     },
+    userFollow: {
+      count: jest.fn(),
+    },
   },
 }));
 
@@ -278,9 +281,7 @@ describe("Viewer Privacy Routes", () => {
     it("should return data summary", async () => {
       (mockPrismaClient.viewerChannelMessage.count as jest.Mock).mockResolvedValue(100);
       (mockPrismaClient.viewerChannelMessageDailyAgg.count as jest.Mock).mockResolvedValue(10);
-      (mockPrismaClient.viewerChannelMessage.groupBy as jest.Mock).mockResolvedValue([
-        { channelId: "c1" },
-      ]);
+      (mockPrismaClient.userFollow.count as jest.Mock).mockResolvedValue(7);
       (mockPrismaClient.viewerChannelMessage.findFirst as jest.Mock).mockResolvedValue({
         timestamp: new Date(),
       });
@@ -289,6 +290,7 @@ describe("Viewer Privacy Routes", () => {
 
       expect(res.status).toBe(200);
       expect(res.body.totalMessages).toBe(100);
+      expect(res.body.channelCount).toBe(7);
     });
   });
 

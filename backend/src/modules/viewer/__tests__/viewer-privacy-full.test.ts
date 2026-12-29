@@ -85,6 +85,9 @@ jest.mock("../../../db/prisma", () => {
       deleteMany: jest.fn(),
       count: jest.fn(),
     },
+    userFollow: {
+      count: jest.fn(),
+    },
     // 清除訊息同 tx 連衍生統計一起清
     viewerChannelLifetimeStats: {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -1147,15 +1150,19 @@ describe("ViewerPrivacyController – full coverage", () => {
       (mockPrisma.viewerChannelMessageDailyAgg.count as jest.Mock).mockReset();
       (mockPrisma.viewerChannelMessage.groupBy as jest.Mock).mockReset();
       (mockPrisma.viewerChannelMessage.findFirst as jest.Mock).mockReset();
+      (mockPrisma.userFollow.count as jest.Mock).mockReset();
     });
 
     it("returns data summary with date range (happy path)", async () => {
       (mockPrisma.viewerChannelMessage.count as jest.Mock).mockResolvedValue(100);
       (mockPrisma.viewerChannelMessageDailyAgg.count as jest.Mock).mockResolvedValue(10);
+      // groupBy 誘餌 3 台、追蹤 120 台，結果須為 120
       (mockPrisma.viewerChannelMessage.groupBy as jest.Mock).mockResolvedValue([
         { channelId: "c1" },
         { channelId: "c2" },
+        { channelId: "c3" },
       ]);
+      (mockPrisma.userFollow.count as jest.Mock).mockResolvedValue(120);
       // oldest/newest 用不同時間且依 orderBy 回值，asc/desc 寫反會紅
       const oldest = new Date("2025-01-02T03:04:05.000Z");
       const newest = new Date("2026-06-07T08:09:10.000Z");
@@ -1170,7 +1177,7 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.body).toEqual({
         totalMessages: 100,
         totalAggregations: 10,
-        channelCount: 2,
+        channelCount: 120,
         dateRange: { oldest: oldest.toISOString(), newest: newest.toISOString() },
       });
       // 五支查詢參數精確鎖定（經真 service；service 測試另鎖短路與 throw）
@@ -1180,10 +1187,10 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(mockPrisma.viewerChannelMessageDailyAgg.count).toHaveBeenCalledWith({
         where: { viewerId: MOCK_VIEWER.id },
       });
-      expect(mockPrisma.viewerChannelMessage.groupBy).toHaveBeenCalledWith({
-        by: ["channelId"],
-        where: { viewerId: MOCK_VIEWER.id },
+      expect(mockPrisma.userFollow.count).toHaveBeenCalledWith({
+        where: { userId: MOCK_VIEWER.id, userType: "viewer" },
       });
+      expect(mockPrisma.viewerChannelMessage.groupBy).not.toHaveBeenCalled();
       expect(mockPrisma.viewerChannelMessage.findFirst).toHaveBeenCalledWith({
         where: { viewerId: MOCK_VIEWER.id },
         orderBy: { timestamp: "asc" },
@@ -1199,7 +1206,7 @@ describe("ViewerPrivacyController – full coverage", () => {
     it("handles null oldest/newest messages", async () => {
       (mockPrisma.viewerChannelMessage.count as jest.Mock).mockResolvedValue(0);
       (mockPrisma.viewerChannelMessageDailyAgg.count as jest.Mock).mockResolvedValue(0);
-      (mockPrisma.viewerChannelMessage.groupBy as jest.Mock).mockResolvedValue([]);
+      (mockPrisma.userFollow.count as jest.Mock).mockResolvedValue(0);
       (mockPrisma.viewerChannelMessage.findFirst as jest.Mock).mockResolvedValue(null);
 
       const res = await request(app).get("/api/viewer/privacy/data-summary");
@@ -1235,18 +1242,20 @@ describe("ViewerPrivacyController – full coverage", () => {
       const dbError = new Error(`fail-${failAt}`);
       const msgCount = mockPrisma.viewerChannelMessage.count as jest.Mock;
       const aggCount = mockPrisma.viewerChannelMessageDailyAgg.count as jest.Mock;
-      const groupBy = mockPrisma.viewerChannelMessage.groupBy as jest.Mock;
+      const followCount = mockPrisma.userFollow.count as jest.Mock;
       const findFirst = mockPrisma.viewerChannelMessage.findFirst as jest.Mock;
       msgCount.mockResolvedValue(1);
       aggCount.mockResolvedValue(1);
-      groupBy.mockResolvedValue([]);
+      followCount.mockResolvedValue(1);
       findFirst.mockResolvedValue(null);
-      [msgCount, aggCount, groupBy, findFirst][failAt - 1]!.mockReset().mockRejectedValue(dbError);
+      [msgCount, aggCount, followCount, findFirst]
+        [failAt - 1]!.mockReset()
+        .mockRejectedValue(dbError);
 
       const res = await request(app).get("/api/viewer/privacy/data-summary");
       expect(res.status).toBe(500);
       expect(logger.error).toHaveBeenCalledWith("ViewerPrivacy", "獲取資料統計失敗:", dbError);
-      const issued = [msgCount, aggCount, groupBy, findFirst].map((m) => m.mock.calls.length);
+      const issued = [msgCount, aggCount, followCount, findFirst].map((m) => m.mock.calls.length);
       // 失敗支被呼叫一次，其後皆 0；findFirst 在 failAt=4 時只發 asc 一支
       expect(issued.slice(failAt)).toEqual(issued.slice(failAt).map(() => 0));
       expect(issued[failAt - 1]).toBe(1);

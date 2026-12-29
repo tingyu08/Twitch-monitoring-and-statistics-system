@@ -57,7 +57,8 @@ export const CacheTags = {
 /** 自訂日期範圍與 days 參數的上限（天數）共用，
  * 避免一端改、另一端漏。 */
 export const MAX_STATS_RANGE_DAYS = 365;
-// 原始訊息保留天數共用常數（聚合重建下限與 data-retention 清除須一致）
+// 原始訊息保留天數共用常數（聚合重建下限與 data-retention 清除須一致）；
+// 改天數須同步設定頁資料摘要三格「近 90 天」文案（messages zh-TW/en）
 export const RAW_MESSAGE_RETENTION_DAYS = 90;
 
 // ---------------------------------------------------------------------------

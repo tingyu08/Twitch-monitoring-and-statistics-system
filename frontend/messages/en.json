@@ -382,10 +382,10 @@
     },
     "dataSummary": {
       "title": "Your Data Summary",
-      "totalMessages": "Total Messages",
+      "totalMessages": "Messages (Last 90 Days)",
       "followedChannels": "Followed Channels",
-      "oldestRecord": "Oldest Record",
-      "newestRecord": "Newest Record"
+      "oldestRecord": "Oldest Message (Last 90 Days)",
+      "newestRecord": "Newest Message (Last 90 Days)"
     },
     "dataManagement": {
       "title": "Data Management & Danger Zone",

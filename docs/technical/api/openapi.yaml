@@ -3094,10 +3094,15 @@ components:
       type: object
       required: [totalMessages, totalAggregations, channelCount, dateRange]
       properties:
-        totalMessages: { type: integer }
+        totalMessages:
+          type: integer
+          description: 原始訊息保留期（近 90 天）內的訊息筆數，非歷來總數
         totalAggregations: { type: integer }
-        channelCount: { type: integer }
+        channelCount:
+          type: integer
+          description: 追蹤清單（user_follows、觀眾型）筆數，非留言過的頻道數
         dateRange:
+          description: 原始訊息保留期（近 90 天）內最早/最近一則訊息時間
           type: object
           required: [oldest, newest]
           properties:

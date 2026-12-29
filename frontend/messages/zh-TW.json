@@ -373,10 +373,10 @@
     },
     "dataSummary": {
       "title": "您的資料統計",
-      "totalMessages": "總訊息數",
+      "totalMessages": "訊息數（近 90 天）",
       "followedChannels": "追蹤頻道",
-      "oldestRecord": "最早記錄",
-      "newestRecord": "最近記錄"
+      "oldestRecord": "最早訊息（近 90 天）",
+      "newestRecord": "最近訊息（近 90 天）"
     },
     "dataManagement": {
       "title": "資料管理與危險區域",

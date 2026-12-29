@@ -27,5 +27,7 @@ describe("DataSummarySection 對比 token（ACD）", () => {
     expect(label).not.toHaveClass("text-blue-300/70");
     const pinkLabel = screen.getByText("settings.dataSummary.oldestRecord", { exact: false });
     expect(pinkLabel).toBeInTheDocument();
+    // channelCount 與 followedChannels 標籤同格（數字是追蹤數）
+    expect(channels.parentElement).toHaveTextContent("settings.dataSummary.followedChannels");
   });
 });

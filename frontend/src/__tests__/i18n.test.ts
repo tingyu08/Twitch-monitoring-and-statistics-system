@@ -61,6 +61,18 @@ describe("i18n messages", () => {
     }
   });
 
+  // 資料摘要：訊息三格標近 90 天、追蹤格不標，zh 不寫「總」
+  it("labels data summary message cells as last 90 days in both locales (AJO)", () => {
+    for (const messages of [zhMessages, enMessages]) {
+      const ds = messages.settings.dataSummary;
+      expect(ds.totalMessages).toContain("90");
+      expect(ds.oldestRecord).toContain("90");
+      expect(ds.newestRecord).toContain("90");
+      expect(ds.followedChannels).not.toContain("90");
+    }
+    expect(zhMessages.settings.dataSummary.totalMessages).not.toContain("總");
+  });
+
   // ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到
   it("defines videos tab and noThumbnail copy in both locales (ABH)", () => {
     for (const messages of [zhMessages, enMessages]) {

@@ -8,6 +8,7 @@ jest.mock("../../../db/prisma", () => ({
     $transaction: jest.fn(),
     viewerChannelMessage: { count: jest.fn(), groupBy: jest.fn(), findFirst: jest.fn() },
     viewerChannelMessageDailyAgg: { count: jest.fn() },
+    userFollow: { count: jest.fn() },
   },
 }));
 
@@ -232,13 +233,18 @@ describe("getViewerDataSummary（ZX）", () => {
   const msgCount = prisma.viewerChannelMessage.count as jest.Mock;
   const aggCount = prisma.viewerChannelMessageDailyAgg.count as jest.Mock;
   const groupBy = prisma.viewerChannelMessage.groupBy as jest.Mock;
+  const followCount = prisma.userFollow.count as jest.Mock;
   const findFirst = prisma.viewerChannelMessage.findFirst as jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
     msgCount.mockReset().mockResolvedValue(100);
     aggCount.mockReset().mockResolvedValue(10);
-    groupBy.mockReset().mockResolvedValue([{ channelId: "c1" }, { channelId: "c2" }]);
+    // groupBy 是誘餌：追蹤 120、留言頻道 3，結果須為 120
+    groupBy
+      .mockReset()
+      .mockResolvedValue([{ channelId: "c1" }, { channelId: "c2" }, { channelId: "c3" }]);
+    followCount.mockReset().mockResolvedValue(120);
     findFirst.mockReset().mockImplementation(async (args: { orderBy: { timestamp: string } }) => ({
       timestamp:
         args.orderBy.timestamp === "asc"
@@ -253,7 +259,7 @@ describe("getViewerDataSummary（ZX）", () => {
     expect(result).toEqual({
       totalMessages: 100,
       totalAggregations: 10,
-      channelCount: 2,
+      channelCount: 120,
       dateRange: {
         oldest: new Date("2025-01-02T03:04:05.000Z"),
         newest: new Date("2026-06-07T08:09:10.000Z"),
@@ -261,10 +267,10 @@ describe("getViewerDataSummary（ZX）", () => {
     });
     expect(msgCount).toHaveBeenCalledWith({ where: { viewerId: "viewer-1" } });
     expect(aggCount).toHaveBeenCalledWith({ where: { viewerId: "viewer-1" } });
-    expect(groupBy).toHaveBeenCalledWith({
-      by: ["channelId"],
-      where: { viewerId: "viewer-1" },
+    expect(followCount).toHaveBeenCalledWith({
+      where: { userId: "viewer-1", userType: "viewer" },
     });
+    expect(groupBy).not.toHaveBeenCalled();
     expect(findFirst).toHaveBeenNthCalledWith(1, {
       where: { viewerId: "viewer-1" },
       orderBy: { timestamp: "asc" },
@@ -282,7 +288,7 @@ describe("getViewerDataSummary（ZX）", () => {
   it("空資料 dateRange 兩欄為 null 不消失", async () => {
     msgCount.mockResolvedValue(0);
     aggCount.mockResolvedValue(0);
-    groupBy.mockResolvedValue([]);
+    followCount.mockResolvedValue(0);
     findFirst.mockResolvedValue(null);
 
     await expect(getViewerDataSummary("viewer-1")).resolves.toEqual({
@@ -293,13 +299,34 @@ describe("getViewerDataSummary（ZX）", () => {
     });
   });
 
+  it("追蹤 120、訊息 0：channelCount 為 120、日期 null（AJO）", async () => {
+    msgCount.mockResolvedValue(0);
+    aggCount.mockResolvedValue(0);
+    findFirst.mockResolvedValue(null);
+    await expect(getViewerDataSummary("viewer-1")).resolves.toEqual({
+      totalMessages: 0,
+      totalAggregations: 0,
+      channelCount: 120,
+      dateRange: { oldest: null, newest: null },
+    });
+  });
+
+  it("追蹤 0、訊息 100：channelCount 為 0，不退回留言頻道數（AJO）", async () => {
+    followCount.mockResolvedValue(0);
+    const result = await getViewerDataSummary("viewer-1");
+    expect(result.channelCount).toBe(0);
+    expect(groupBy).not.toHaveBeenCalled();
+  });
+
   // 循序短路：第 n 支失敗後面的不發出（Promise.all 化會紅）
   it.each([1, 2, 3, 4])("第 %i 支查詢失敗時短路且原樣 throw", async (failAt) => {
     const dbError = new Error(`fail-${failAt}`);
-    [msgCount, aggCount, groupBy, findFirst][failAt - 1]!.mockReset().mockRejectedValue(dbError);
+    [msgCount, aggCount, followCount, findFirst]
+      [failAt - 1]!.mockReset()
+      .mockRejectedValue(dbError);
 
     await expect(getViewerDataSummary("viewer-1")).rejects.toBe(dbError);
-    const issued = [msgCount, aggCount, groupBy, findFirst].map((m) => m.mock.calls.length);
+    const issued = [msgCount, aggCount, followCount, findFirst].map((m) => m.mock.calls.length);
     expect(issued[failAt - 1]).toBe(1);
     expect(issued.slice(failAt)).toEqual(issued.slice(failAt).map(() => 0));
     if (failAt < 4) expect(findFirst).not.toHaveBeenCalled();

@@ -4056,9 +4056,12 @@ export interface components {
             consentGivenAt: string | null;
         };
         DataSummaryResponse: {
+            /** @description 原始訊息保留期（近 90 天）內的訊息筆數，非歷來總數 */
             totalMessages: number;
             totalAggregations: number;
+            /** @description 追蹤清單（user_follows、觀眾型）筆數，非留言過的頻道數 */
             channelCount: number;
+            /** @description 原始訊息保留期（近 90 天）內最早/最近一則訊息時間 */
             dateRange: {
                 /** Format: date-time */
                 oldest: string | null;

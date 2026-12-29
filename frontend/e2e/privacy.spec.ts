@@ -147,7 +147,7 @@ test.describe("Viewer Privacy Settings", () => {
 
     // Verify Data Summary (Mocked to 100)
     await expect(page.getByText("100")).toBeVisible();
-    await expect(page.getByText("總訊息數")).toBeVisible();
+    await expect(page.getByText("訊息數（近 90 天）")).toBeVisible();
   });
 
   test("should toggle privacy switch", async ({ page }) => {

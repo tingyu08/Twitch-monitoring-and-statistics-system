@@ -14,7 +14,7 @@ import {
   privacyConsentService,
   type PrivacySettingsUpdate,
 } from "../../services/privacy-consent.service";
-import { PrivacyAuditAction } from "../../types/db-values";
+import { AccountType, PrivacyAuditAction } from "../../types/db-values";
 import { omitUndefined } from "../../utils/omit-undefined";
 
 // tx 內撞 P2002 後整個 tx 中止，方法內後備無效；重跑整個 tx 一次
@@ -162,10 +162,14 @@ export interface ViewerDataSummary {
 
 /**
  * 資料統計。
- * 五支查詢維持循序逐字搬移：第一支失敗後面的不發出（短路與連線池
- * 壓力為現行行為），不改 Promise.all、不加 tx（快照一致性與平行化
- * 列殘餘）。回傳即 response shape（先例 getViewerMessageStats），
+ * 五支查詢維持循序：第一支失敗後面的不發出（短路與連線池壓力為
+ * 現行行為），不改 Promise.all、不加 tx（快照一致性與平行化列
+ * 殘餘）。回傳即 response shape（先例 getViewerMessageStats），
  * 日期不轉 ISO、|| null 照搬（空資料欄位不可從 JSON 消失）。
+ * channelCount 是追蹤清單（userFollow、觀眾型）筆數，不是留言過
+ * 的頻道數；其餘訊息查詢只涵蓋原始訊息保留期（近 90 天，
+ * RAW_MESSAGE_RETENTION_DAYS），畫面標籤須標明，不另加時間過濾
+ * （清除 job 未跑時實際存著的資料不可被藏起）。
  */
 export async function getViewerDataSummary(viewerId: string): Promise<ViewerDataSummary> {
   const messageCount = await prisma.viewerChannelMessage.count({
@@ -176,9 +180,8 @@ export async function getViewerDataSummary(viewerId: string): Promise<ViewerData
     where: { viewerId },
   });
 
-  const channelCount = await prisma.viewerChannelMessage.groupBy({
-    by: ["channelId"],
-    where: { viewerId },
+  const channelCount = await prisma.userFollow.count({
+    where: { userId: viewerId, userType: AccountType.VIEWER },
   });
 
   const oldestMessage = await prisma.viewerChannelMessage.findFirst({
@@ -196,7 +199,7 @@ export async function getViewerDataSummary(viewerId: string): Promise<ViewerData
   return {
     totalMessages: messageCount,
     totalAggregations: aggCount,
-    channelCount: channelCount.length,
+    channelCount,
     dateRange: {
       oldest: oldestMessage?.timestamp || null,
       newest: newestMessage?.timestamp || null,
