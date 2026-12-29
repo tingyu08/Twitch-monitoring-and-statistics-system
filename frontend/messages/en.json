@@ -282,7 +282,8 @@
     "badgeStatus": {
       "locked": "Locked",
       "unlocked": "Unlocked",
-      "progress": "Progress"
+      "progress": "Progress",
+      "summary": "{name}, {status}. {desc}. Progress {progress}%"
     },
     "badgeItems": {
       "newcomer": { "name": "Newcomer", "desc": "Watched < 10 hours" },

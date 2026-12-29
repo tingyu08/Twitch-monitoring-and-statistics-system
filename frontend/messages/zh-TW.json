@@ -282,7 +282,8 @@
     "badgeStatus": {
       "locked": "未解鎖",
       "unlocked": "已獲得",
-      "progress": "進度"
+      "progress": "進度",
+      "summary": "{name}，{status}。{desc}。進度 {progress}%"
     },
     "badgeItems": {
       "newcomer": { "name": "新人觀眾", "desc": "累積觀看未滿 10 小時" },

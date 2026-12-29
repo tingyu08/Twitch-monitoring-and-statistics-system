@@ -1,4 +1,5 @@
-import { useState, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { FocusEvent } from "react";
 import { useTranslations } from "next-intl";
 import { BADGE_CONFIG } from "../config/badges.config";
 import { Badge } from "@/lib/api/lifetime-stats";
@@ -10,12 +11,103 @@ interface BadgeDisplayProps {
   showName?: boolean;
 }
 
+// tooltip 開關狀態：hover 與鍵盤 focus 各自獨立，任一成立就顯示，
+// mouseLeave／blur 只清自己那份，兩者同時成立時離開一方不會誤關。
+// Esc 與外部 pointerdown 直接兩份都清（觸控點開後點空白處也要關得掉），
+// 之後重新 hover 仍會再開，不留 dismissed 狀態卡住。
+function useBadgeTooltip() {
+  const [isHovered, setIsHovered] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [tooltipPosition, setTooltipPosition] = useState<"top" | "bottom">("top");
+  const badgeRef = useRef<HTMLDivElement>(null);
+  const isOpen = isHovered || isFocused;
+
+  // Determine tooltip position based on available space
+  const updatePosition = () => {
+    if (badgeRef.current) {
+      const rect = badgeRef.current.getBoundingClientRect();
+      const spaceAbove = rect.top;
+      const tooltipHeight = 120; // Approximate tooltip height
+
+      // If not enough space above, show below
+      setTooltipPosition(spaceAbove < tooltipHeight ? "bottom" : "top");
+    }
+  };
+
+  const handleMouseEnter = () => {
+    updatePosition();
+    setIsHovered(true);
+  };
+
+  const handleMouseLeave = () => {
+    setIsHovered(false);
+  };
+
+  const handleFocus = (event: FocusEvent<HTMLButtonElement>) => {
+    // 滑鼠點擊也會讓按鈕取得焦點，若照樣開啟，移開後 tooltip 會殘留，
+    // 再 hover 別枚就同時出現兩個；只有鍵盤 focus（focus-visible）才開啟。
+    let focusVisible = true;
+    try {
+      focusVisible = event.currentTarget.matches(":focus-visible");
+    } catch {
+      // 不支援 :focus-visible 的環境退回一律開啟，寧可多顯示也不要鍵盤看不到
+      focusVisible = true;
+    }
+    if (focusVisible) {
+      updatePosition();
+      setIsFocused(true);
+    }
+  };
+
+  const handleBlur = () => {
+    setIsFocused(false);
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const close = () => {
+      setIsHovered(false);
+      setIsFocused(false);
+    };
+    // 只有 hover 時焦點不在徽章上，元素收不到 keydown，Esc 必須掛 document；
+    // 只在開啟期間掛，且不 preventDefault／stopPropagation，不干擾其他 Esc 處理。
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    const handlePointerDown = (event: PointerEvent) => {
+      if (badgeRef.current && !badgeRef.current.contains(event.target as Node)) close();
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("pointerdown", handlePointerDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
+    };
+  }, [isOpen]);
+
+  return {
+    badgeRef,
+    isOpen,
+    tooltipPosition,
+    handleMouseEnter,
+    handleMouseLeave,
+    handleFocus,
+    handleBlur,
+  };
+}
+
 export const BadgeDisplay = ({ badge, size = "md", showName = true }: BadgeDisplayProps) => {
   const t = useTranslations("footprint");
   const config = BADGE_CONFIG[badge.id];
-  const [isHovered, setIsHovered] = useState(false);
-  const [tooltipPosition, setTooltipPosition] = useState<"top" | "bottom">("top");
-  const badgeRef = useRef<HTMLDivElement>(null);
+  const {
+    badgeRef,
+    isOpen,
+    tooltipPosition,
+    handleMouseEnter,
+    handleMouseLeave,
+    handleFocus,
+    handleBlur,
+  } = useBadgeTooltip();
 
   if (!config) return null;
 
@@ -24,67 +116,78 @@ export const BadgeDisplay = ({ badge, size = "md", showName = true }: BadgeDispl
   // Use translations for name and description
   const badgeName = t(`badgeItems.${badge.id}.name`);
   const badgeDesc = t(`badgeItems.${badge.id}.desc`);
-
-  // Determine tooltip position based on available space
-  const handleMouseEnter = () => {
-    setIsHovered(true);
-    if (badgeRef.current) {
-      const rect = badgeRef.current.getBoundingClientRect();
-      const spaceAbove = rect.top;
-      const tooltipHeight = 120; // Approximate tooltip height
-
-      // If not enough space above, show below
-      if (spaceAbove < tooltipHeight) {
-        setTooltipPosition("bottom");
-      } else {
-        setTooltipPosition("top");
-      }
-    }
-  };
-
-  const handleMouseLeave = () => {
-    setIsHovered(false);
-  };
+  const statusText = t(isLocked ? "badgeStatus.locked" : "badgeStatus.unlocked");
+  // 完整資訊（名稱／狀態／條件／進度）全放進按鈕的 aria-label 一次播報，
+  // tooltip 只負責視覺並 aria-hidden，否則名稱與狀態會被重複播報。
+  const summary = t("badgeStatus.summary", {
+    name: badgeName,
+    status: statusText,
+    desc: badgeDesc,
+    progress: Math.floor(badge.progress),
+  });
 
   return (
     <div
       ref={badgeRef}
       className={cn(
         "flex flex-col items-center relative cursor-help transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-200",
-        isHovered && "z-[100]" // Elevate z-index when hovered
+        isOpen && "z-[100]" // Elevate z-index when tooltip is open
       )}
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
     >
-      <div
-        className={cn(
-          "rounded-full flex items-center justify-center bg-slate-800 border transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-300",
-          isLocked
-            ? "border-slate-700 text-slate-500 opacity-50 grayscale"
-            : `${config.color} border-current/30`,
-          size === "sm" && "w-8 h-8 text-sm",
-          size === "md" && "w-10 h-10 lg:w-12 lg:h-12 text-xl lg:text-2xl",
-          size === "lg" && "w-16 h-16 text-3xl",
-          !isLocked && isHovered && "scale-105 shadow-[0_0_15px_rgba(255,255,255,0.1)]"
-        )}
+      <button
+        type="button"
+        aria-label={summary}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        className="flex flex-col items-center rounded-xl cursor-help focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900"
       >
-        {config.icon}
-      </div>
-
-      {showName && (
-        <span
-          className={cn(
-            "text-[10px] text-slate-400 mt-1 max-w-[60px] text-center truncate transition-colors",
-            isLocked && "opacity-50",
-            isHovered && "text-white opacity-100"
-          )}
-        >
-          {badgeName}
+        <span className="relative">
+          <span
+            aria-hidden="true"
+            className={cn(
+              "rounded-full flex items-center justify-center bg-slate-800 border transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-300",
+              isLocked
+                ? "border-slate-700 text-slate-500 opacity-50 grayscale"
+                : `${config.color} border-current/30`,
+              size === "sm" && "w-8 h-8 text-sm",
+              size === "md" && "w-10 h-10 lg:w-12 lg:h-12 text-xl lg:text-2xl",
+              size === "lg" && "w-16 h-16 text-3xl",
+              !isLocked && isOpen && "scale-105 shadow-[0_0_15px_rgba(255,255,255,0.1)]"
+            )}
+          >
+            {config.icon}
+          </span>
+          {/* 狀態文字標籤疊在圖示角落（不佔版面高度）：鎖定與否不能只靠
+              透明度／灰階區分；放在灰階層外面，否則會一起變淡看不清。 */}
+          <span
+            className={cn(
+              "absolute -top-1 -right-2 whitespace-nowrap rounded-full border px-1 py-0.5 text-[9px] leading-none",
+              isLocked
+                ? "bg-slate-800 border-slate-500 text-slate-200"
+                : "bg-emerald-950 border-emerald-700 text-emerald-300"
+            )}
+          >
+            {statusText}
+          </span>
         </span>
-      )}
 
-      {/* Tooltip */}
-      {isHovered && (
+        {showName && (
+          <span
+            className={cn(
+              "text-[10px] text-slate-400 mt-1 max-w-[60px] text-center truncate transition-colors",
+              // 鎖定名稱不加 opacity：slate-400 再半透明對比不足 AA
+              isOpen && "text-white"
+            )}
+          >
+            {badgeName}
+          </span>
+        )}
+      </button>
+
+      {/* Tooltip：純視覺，資訊已在按鈕 aria-label，整塊對報讀隱藏避免重複 */}
+      {isOpen && (
         <BadgeTooltip
           badge={badge}
           badgeName={badgeName}
@@ -118,9 +221,13 @@ function BadgeTooltip({
 
   return (
     <div
+      aria-hidden="true"
       className={cn(
         "absolute left-1/2 transform -translate-x-1/2 w-48 p-3 bg-slate-950/95 backdrop-blur-md border border-slate-700/50 rounded-xl shadow-2xl text-xs",
-        tooltipPosition === "top" ? "bottom-full mb-2" : "top-full mt-2"
+        // before 偽元素補滿與徽章間的 8px 間隙，滑鼠移進 tooltip 不會先斷 hover
+        tooltipPosition === "top"
+          ? "bottom-full mb-2 before:absolute before:inset-x-0 before:top-full before:h-2 before:content-['']"
+          : "top-full mt-2 before:absolute before:inset-x-0 before:bottom-full before:h-2 before:content-['']"
       )}
       style={{ zIndex: 9999 }}
     >
