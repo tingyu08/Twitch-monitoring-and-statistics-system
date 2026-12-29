@@ -35,7 +35,7 @@ describe("viewer DateRangePicker chunk 失敗", () => {
     render(<DateRangePicker onRangeSelect={jest.fn()} />);
     await user.click(screen.getByRole("button", { name: "selectRange" }));
     const card = screen.getByRole("alert");
-    expect(card).toHaveClass("h-[340px]", "w-[288px]");
+    expect(card).toHaveClass("h-[340px]", "w-[288px]", "max-w-[calc(100vw-50px)]");
     expect(screen.getByText("error.title")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "error.retry" }));
     expect(mockReload).toHaveBeenCalledTimes(1);

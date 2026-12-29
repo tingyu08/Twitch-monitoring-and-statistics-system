@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Request } from "@playwright/test";
 
 import type { components } from "../src/lib/api/openapi-types";
 
@@ -79,6 +79,14 @@ const mockLifetimeStats = {
   },
   hiddenSections: [],
 } satisfies Schemas["LifetimeStatsResponse"];
+
+function isLayoutSave(request: Request): boolean {
+  return request.method() === "POST" && request.url().endsWith("/api/viewer/dashboard-layout");
+}
+
+function savedLayout(request: Request) {
+  return (request.postDataJSON() as { layout: Schemas["DashboardLayoutItem"][] }).layout;
+}
 
 test.describe("Viewer Footprint Dashboard", () => {
   test.beforeEach(async ({ page }) => {
@@ -176,5 +184,68 @@ test.describe("Viewer Footprint Dashboard", () => {
 
     // Verify badges card is visible
     await expect(page.getByText("成就徽章")).toBeVisible();
+  });
+
+  // 卡片不透明且固定列高，內容超出就被下一列蓋住；DOM 可見性斷言
+  // 抓不到遮擋，須查該座標最上層的元素。768px 是桌機版面最窄處。
+  test("should not cover the longest streak in the default layout", async ({ page }) => {
+    for (const width of [1280, 768, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/dashboard/viewer/footprint/ch_1");
+
+      const longest = page.locator('[data-card-id="streak"]').getByText("45", { exact: true });
+      await expect(longest).toBeVisible({ timeout: 30000 });
+      await expect
+        .poll(
+          () =>
+            longest.evaluate((el) => {
+              el.scrollIntoView({ block: "center" });
+              const rect = el.getBoundingClientRect();
+              return document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 1) === el;
+            }),
+          { message: `最長連續天數在 ${width}px 寬被蓋住` }
+        )
+        .toBe(true);
+    }
+  });
+
+  test("should move and resize a card with the keyboard", async ({ page }) => {
+    await page.goto("/dashboard/viewer/footprint/ch_1");
+    const handle = page.getByRole("button", { name: "移動或縮放「連續活躍」卡片" });
+    await expect(handle).toBeVisible({ timeout: 30000 });
+
+    const saved = page.waitForRequest(isLayoutSave);
+    await handle.focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Shift+ArrowDown");
+    await expect(page.getByText("第 1 列、第 9 欄，寬 3 格、高 2 格")).toBeAttached();
+    await expect(handle).toBeFocused();
+
+    // 存檔內容經過真格線，格線若另外搬動卡片，這裡的座標會不同
+    const layout = savedLayout(await saved);
+    expect(layout.find(({ i }) => i === "streak")).toMatchObject({ x: 8, y: 0, w: 3, h: 2 });
+    expect(layout.find(({ i }) => i === "tracking-days")).toMatchObject({ x: 6, y: 2 });
+    expect(layout.find(({ i }) => i === "badges")).toMatchObject({ x: 6, y: 3 });
+  });
+
+  // 把手為了鍵盤改成 button，滑鼠拖曳須照常、且不留下焦點
+  test("should still drag a card by its handle with the mouse", async ({ page }) => {
+    await page.goto("/dashboard/viewer/footprint/ch_1");
+    const handle = page.getByRole("button", { name: "移動或縮放「連續活躍」卡片" });
+    await handle.hover();
+    const box = await handle.boundingBox();
+    if (!box) throw new Error("card handle has no box");
+
+    const saved = page.waitForRequest(isLayoutSave);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - box.width, y, { steps: 10 });
+    await page.mouse.up();
+
+    const streak = savedLayout(await saved).find(({ i }) => i === "streak");
+    expect(streak?.x).toBeLessThan(9);
+    await expect(handle).not.toBeFocused();
   });
 });

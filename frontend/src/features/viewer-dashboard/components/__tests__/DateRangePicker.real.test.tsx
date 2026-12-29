@@ -98,6 +98,28 @@ describe("viewer DateRangePicker (real DayPicker)", () => {
     expect(dayButton(container, lastAllowed)).not.toBeDisabled();
     expect(onRangeSelect).not.toHaveBeenCalled();
   });
+
+  // 手機上靠 trigger 右緣定位會把日曆推出畫面左側；實際尺寸由
+  // e2e/viewer-stats.spec.ts 驗證，這裡鎖定位基準與窄螢幕縮格
+  it("anchors the popup to the outer selector on phones and shrinks day cells", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<DateRangePicker onRangeSelect={jest.fn()} />);
+    await user.click(screen.getByRole("button", { name: "selectRange" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("left-0", "sm:left-auto", "sm:right-0", "sm:min-w-[320px]");
+    expect(dialog).not.toHaveClass("right-0");
+    expect(dialog).not.toHaveClass("min-w-[320px]");
+    expect(dialog.parentElement).toHaveClass("sm:relative");
+    expect(dialog.parentElement).not.toHaveClass("relative");
+
+    const rules = Array.from(container.querySelector("style")?.sheet?.cssRules ?? []);
+    const root = rules.find((rule) => (rule as CSSStyleRule).selectorText === ".rdp-root");
+    const style = (root as CSSStyleRule | undefined)?.style;
+    expect(style?.getPropertyValue("--rdp-day-width")).toContain("100vw");
+    expect(style?.getPropertyValue("--rdp-day_button-width")).toContain("100vw");
+  });
+
   // 舊深色規則用 :global（一般 style 內瀏覽器整條丟棄）＋v8 class 名，
   // 從未生效。逐條驗 selector 在真 DayPicker DOM 上命中（:global/v8 名/未來改名
   // 都會紅），並驗深色月份標題 computed color 真的變亮。

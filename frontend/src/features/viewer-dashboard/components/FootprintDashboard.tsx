@@ -15,6 +15,7 @@ import {
   resetDashboardLayout,
 } from "@/lib/api/dashboard-layout";
 
+import { CardGridFrame, GRID_COLS } from "./CardGridFrame";
 import { TotalWatchTimeCard } from "./cards/TotalWatchTimeCard";
 import { TotalMessagesCard } from "./cards/TotalMessagesCard";
 import { TrackingDaysCard } from "./cards/TrackingDaysCard";
@@ -160,7 +161,7 @@ const GridLayoutAny = GridLayout as unknown as React.ComponentType<{
 }>;
 
 // 由 FootprintDashboard 抽出（行為不變）。以 id 找容器元素，
-// id 由主元件 JSX 的 dashboard-container 提供，兩處須同步。
+// id 由 CardGridFrame 的 dashboard-container 提供，兩處須同步。
 function useDashboardViewport(): ViewportState {
   const [viewport, setViewport] = useState<ViewportState>({
     width: 1200,
@@ -346,11 +347,11 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
         onReset={handleReset}
       />
 
-      <div id="dashboard-container" className="w-full relative min-h-[500px]">
+      <CardGridFrame enabled={!isMobile} layout={visibleLayout} onLayoutChange={handleLayoutChange}>
         <GridLayoutAny
           className="layout"
           layout={isMobile ? mobileLayout : visibleLayout}
-          cols={isMobile ? 1 : 12}
+          cols={isMobile ? 1 : GRID_COLS}
           rowHeight={100}
           width={viewport.width}
           isDraggable={viewport.isDraggable}
@@ -360,23 +361,23 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
           margin={[16, 16]}
           compactType="vertical"
         >
-          <div key="total-watch-time" className="h-full">
+          <div key="total-watch-time" data-card-id="total-watch-time" className="h-full">
             <TotalWatchTimeCard minutes={stats.lifetimeStats.watchTime.totalMinutes} />
           </div>
-          <div key="total-messages" className="h-full">
+          <div key="total-messages" data-card-id="total-messages" className="h-full">
             <TotalMessagesCard
               count={stats.lifetimeStats.messages.totalMessages}
               chatCount={stats.lifetimeStats.messages.chatMessages}
               hideChatRatio={hiddenSections.includes("interactions")}
             />
           </div>
-          <div key="tracking-days" className="h-full">
+          <div key="tracking-days" data-card-id="tracking-days" className="h-full">
             <TrackingDaysCard
               days={stats.lifetimeStats.loyalty.trackingDays}
               startDate={stats.lifetimeStats.watchTime.firstWatchedAt}
             />
           </div>
-          <div key="streak" className="h-full">
+          <div key="streak" data-card-id="streak" className="h-full">
             <StreakCard
               current={stats.lifetimeStats.loyalty.currentStreakDays}
               longest={stats.lifetimeStats.loyalty.longestStreakDays}
@@ -384,18 +385,18 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
           </div>
 
           {!isCardHidden("radar-chart") && (
-            <div key="radar-chart" className="h-full">
+            <div key="radar-chart" data-card-id="radar-chart" className="h-full">
               <RadarChartCard scores={stats.radarScores} />
             </div>
           )}
           {!isCardHidden("badges") && (
-            <div key="badges" className="h-full">
+            <div key="badges" data-card-id="badges" className="h-full">
               <BadgesCard badges={stats.badges} />
             </div>
           )}
 
           {!isCardHidden("most-active-month") && (
-            <div key="most-active-month" className="h-full">
+            <div key="most-active-month" data-card-id="most-active-month" className="h-full">
               <MostActiveMonthCard
                 month={stats.lifetimeStats.activity.mostActiveMonth}
                 count={stats.lifetimeStats.activity.mostActiveMonthCount}
@@ -403,18 +404,18 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
             </div>
           )}
           {!isCardHidden("ranking") && (
-            <div key="ranking" className="h-full">
+            <div key="ranking" data-card-id="ranking" className="h-full">
               <RankingCard
                 watchPercentile={stats.lifetimeStats.rankings.watchTimePercentile}
                 msgPercentile={stats.lifetimeStats.rankings.messagePercentile}
               />
             </div>
           )}
-          <div key="avg-session" className="h-full">
+          <div key="avg-session" data-card-id="avg-session" className="h-full">
             <AvgSessionCard minutes={stats.lifetimeStats.watchTime.avgSessionMinutes} />
           </div>
         </GridLayoutAny>
-      </div>
+      </CardGridFrame>
     </div>
   );
 };

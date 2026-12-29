@@ -62,6 +62,16 @@ describe("viewer dashboard cards", () => {
     expect(screen.queryByText("🔥")).not.toBeInTheDocument();
   });
 
+  // 卡片預設高一列，最長天數另起一行大字就會被下一列卡片蓋住；
+  // 實際遮擋由 e2e/viewer-footprint.spec.ts 驗證，這裡擋排版退回兩段式
+  it("StreakCard 最長天數與標籤同一行，目前天數不留額外行高", () => {
+    render(<StreakCard current={5} longest={12} />);
+    const longestRow = screen.getByText("12").parentElement;
+    expect(longestRow).toHaveTextContent("longestStreak12daysUnit");
+    expect(longestRow).toHaveClass("text-xs");
+    expect(screen.getByText("5")).toHaveClass("leading-none");
+  });
+
   it("MostActiveMonthCard month=null 顯示破折號", () => {
     const { rerender } = render(<MostActiveMonthCard month="2026-05" count={21} />);
     expect(screen.getByText("2026-05")).toBeInTheDocument();

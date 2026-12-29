@@ -200,4 +200,28 @@ test.describe("Viewer Stats & Charts", () => {
     // 驗證 90 天被選取
     await expect(page.getByRole("radio", { name: /90 天/ })).toBeChecked({ timeout: 5000 });
   });
+
+  // 超出畫面左側的內容捲不到。英文按鈕較寬會換行，位置與中文不同，
+  // 兩種語言都要驗；中文先跑，/en 會寫入語言 cookie。
+  test("should keep the custom date calendar inside narrow screens", async ({ page }) => {
+    for (const { path, name } of [
+      { path: "/dashboard/viewer/ch_1", name: "選擇自訂日期範圍" },
+      { path: "/en/dashboard/viewer/ch_1", name: "Select custom date range" },
+    ]) {
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(path);
+        await page.getByRole("button", { name }).click();
+
+        const dialog = page.getByRole("dialog", { name });
+        await expect(dialog.getByRole("grid")).toBeVisible({ timeout: 15000 });
+        const { left, right } = await dialog.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return { left: rect.left, right: rect.right };
+        });
+        expect(left, `${path} ${width}px 左側`).toBeGreaterThanOrEqual(0);
+        expect(right, `${path} ${width}px 右側`).toBeLessThanOrEqual(width);
+      }
+    }
+  });
 });

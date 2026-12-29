@@ -33,9 +33,16 @@ export function DateRangeCalendar({
           格子映射列殘餘待同意）。月份箭頭深淺色補 hover（只寫在 :hover
           規則內、靜態外觀零變化，不違反淺色不變）；v9 箭頭停用用
           aria-disabled 而非 disabled（Nav 原始碼核對），排除條件用前者；
-          深色 hover 同時把 accent 調亮，否則紫箭頭疊 #374151 對比不足。 */}
+          深色 hover 同時把 accent 調亮，否則紫箭頭疊 #374151 對比不足。
+          日期格預設 44px，七欄共 308px；358px 以下的螢幕按寬度縮小，
+          50px 是頁面左右留白 32px 加彈出層內距與邊框 18px。 */}
       <style>
         {`
+              .rdp-root {
+                --rdp-day-width: min(44px, calc((100vw - 50px) / 7));
+                --rdp-day_button-width: min(42px, calc((100vw - 64px) / 7));
+                --rdp-day_button-height: var(--rdp-day_button-width);
+              }
               .rdp-caption_label { color: #111827; font-weight: 600; }
               .rdp-button_previous:hover:not([aria-disabled="true"]),
               .rdp-button_next:hover:not([aria-disabled="true"]) {

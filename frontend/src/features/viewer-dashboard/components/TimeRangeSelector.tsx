@@ -89,8 +89,9 @@ export function TimeRangeSelector({
   };
 
   return (
+    // relative 是手機上日曆彈出層的定位基準（見 DateRangePicker）
     <div
-      className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3"
+      className="relative flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3"
       role="group"
       aria-label={t("label")}
     >

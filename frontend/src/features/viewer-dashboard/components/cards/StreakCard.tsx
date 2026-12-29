@@ -17,19 +17,19 @@ export const StreakCard = React.forwardRef<
 
   return (
     <DashboardCardWrapper ref={ref} title={t("streak")} {...props}>
-      <div className="flex flex-col justify-start gap-2">
-        <div>
-          <div className="text-xs text-slate-400">{t("currentStreak")}</div>
-          <div className="text-2xl lg:text-3xl font-bold text-orange-400 flex items-center gap-2">
-            {current} <span className="text-sm text-slate-400 font-normal">{t("daysUnit")}</span>
-            {current > 0 && <span className="animate-pulse">🔥</span>}
-          </div>
+      {/* 卡片預設高一列（100px），超出的部分會被下一列不透明的卡片
+          蓋住。最長天數須與標籤同一行、目前天數不留額外行高，兩組
+          數字才放得進一列；手機不能調整大小，不能靠使用者拉高。 */}
+      <div className="flex flex-col justify-start">
+        <div className="text-xs text-slate-400">{t("currentStreak")}</div>
+        <div className="text-2xl leading-none font-bold text-orange-400 flex items-center gap-2">
+          {current} <span className="text-sm text-slate-400 font-normal">{t("daysUnit")}</span>
+          {current > 0 && <span className="animate-pulse">🔥</span>}
         </div>
-        <div>
-          <div className="text-xs text-slate-400">{t("longestStreak")}</div>
-          <div className="text-lg font-semibold text-slate-300">
-            {longest} <span className="text-xs text-slate-500 font-normal">{t("daysUnit")}</span>
-          </div>
+        <div className="flex flex-wrap gap-x-1 text-xs text-slate-400">
+          <span>{t("longestStreak")}</span>
+          <span className="font-semibold text-slate-300">{longest}</span>
+          <span>{t("daysUnit")}</span>
         </div>
       </div>
     </DashboardCardWrapper>

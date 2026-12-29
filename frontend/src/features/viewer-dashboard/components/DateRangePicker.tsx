@@ -22,11 +22,13 @@ import { ChunkErrorCard } from "@/components/ChunkErrorCard";
 // DayPicker 與 date-fns locale。loading 固定尺寸避免彈出層跳動；
 // chunk 失敗由局部 boundary 接住並顯示同尺寸錯誤卡（重新整理），
 // 彈出層外殼與 Esc/焦點還原仍在，不可只留空白方塊。
+// 寬度上限扣掉頁面左右留白與彈出層內距、邊框（共 50px），窄螢幕不超出。
+const CALENDAR_BOX_CLASS = "h-[340px] w-[288px] max-w-[calc(100vw-50px)]";
 const DateRangeCalendar = dynamic(
   () => import("./DateRangeCalendar").then((mod) => mod.DateRangeCalendar),
   {
     ssr: false,
-    loading: () => <div role="status" aria-label="loading" className="h-[340px] w-[288px]" />,
+    loading: () => <div role="status" aria-label="loading" className={CALENDAR_BOX_CLASS} />,
   }
 );
 
@@ -253,8 +255,11 @@ export function DateRangePicker({
         ? { from: appliedRange.startDate, to: appliedRange.endDate }
         : undefined;
 
+  // 彈出層比 trigger 寬，640px 以上靠 trigger 右緣往左展開；手機沒有足夠
+  // 左側空間，改以外層選擇器（TimeRangeSelector 的 relative）左緣定位，
+  // 否則日曆左側會落在畫面外且捲不到。
   return (
-    <div className="relative" ref={containerRef} onKeyDown={handleKeyDown} onBlur={handleBlur}>
+    <div className="sm:relative" ref={containerRef} onKeyDown={handleKeyDown} onBlur={handleBlur}>
       <DateRangeTrigger
         range={shownRange}
         disabled={disabled}
@@ -271,11 +276,11 @@ export function DateRangePicker({
           role="dialog"
           aria-label={t("selectRange")}
           tabIndex={-1}
-          className="absolute z-50 mt-2 right-0 bg-white dark:bg-[#1a1b26] border border-purple-200 dark:border-white/10 rounded-lg shadow-xl p-4 min-w-[320px] outline-none"
+          className="absolute z-50 mt-2 left-0 sm:left-auto sm:right-0 bg-white dark:bg-[#1a1b26] border border-purple-200 dark:border-white/10 rounded-lg shadow-xl p-2 sm:p-4 w-max sm:min-w-[320px] outline-none"
         >
           <SectionErrorBoundary
             section="date-range-calendar"
-            fallback={<ChunkErrorCard className="h-[340px] w-[288px]" />}
+            fallback={<ChunkErrorCard className={CALENDAR_BOX_CLASS} />}
           >
             <DateRangeCalendar
               range={range}

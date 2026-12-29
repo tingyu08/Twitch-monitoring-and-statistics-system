@@ -1,6 +1,11 @@
-import React, { ReactNode } from "react";
+import React, { ReactNode, useContext } from "react";
+import { useTranslations } from "next-intl";
 import { cn } from "@/lib/utils/cn";
 import type { DashboardLayoutItem } from "@/lib/api/dashboard-layout";
+import { CardHandleContext } from "./CardGridFrame";
+
+const HANDLE_CLASS =
+  "drag-handle h-6 w-full cursor-grab active:cursor-grabbing bg-slate-800 flex justify-center items-center hover:bg-slate-700/50 transition-colors group";
 
 interface DashboardCardWrapperProps extends React.HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
@@ -16,6 +21,12 @@ interface DashboardCardWrapperProps extends React.HTMLAttributes<HTMLDivElement>
 
 export const DashboardCardWrapper = React.forwardRef<HTMLDivElement, DashboardCardWrapperProps>(
   ({ children, title, className, style, ...props }, ref) => {
+    const t = useTranslations("footprint");
+    const handle = useContext(CardHandleContext);
+    const grip = (
+      <div className="w-8 h-1 bg-slate-600 rounded-full group-hover:bg-slate-500 transition-colors" />
+    );
+
     return (
       <div
         ref={ref}
@@ -26,9 +37,24 @@ export const DashboardCardWrapper = React.forwardRef<HTMLDivElement, DashboardCa
         )}
         {...props}
       >
-        <div className="drag-handle h-6 w-full cursor-grab active:cursor-grabbing bg-slate-800 flex justify-center items-center hover:bg-slate-700/50 transition-colors group">
-          <div className="w-8 h-1 bg-slate-600 rounded-full group-hover:bg-slate-500 transition-colors" />
-        </div>
+        {handle ? (
+          <button
+            type="button"
+            aria-label={t("cardHandle", { card: title ?? "" })}
+            aria-describedby={handle.helpId}
+            onKeyDown={handle.onKeyDown}
+            // 滑鼠按下不取得焦點：否則拖完卡片想用方向鍵捲頁，會變成移動卡片
+            onMouseDown={(event) => event.preventDefault()}
+            className={cn(
+              HANDLE_CLASS,
+              "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-500"
+            )}
+          >
+            {grip}
+          </button>
+        ) : (
+          <div className={HANDLE_CLASS}>{grip}</div>
+        )}
         <div className="flex-1 p-4 overflow-visible relative flex flex-col">
           {title && (
             <h3 className="text-slate-400 text-xs font-medium mb-1 uppercase tracking-wider">

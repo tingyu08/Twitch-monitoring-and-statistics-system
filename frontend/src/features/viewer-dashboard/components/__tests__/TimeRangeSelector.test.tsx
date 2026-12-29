@@ -67,6 +67,18 @@ describe("TimeRangeSelector", () => {
     expect(screen.getByText("label")).toBeInTheDocument();
   });
 
+  // 手機上日曆彈出層以選擇器左緣定位，少了 relative 會改對齊整頁
+  it("is the positioning anchor for the calendar popup", () => {
+    render(
+      <TimeRangeSelector
+        currentRange="30"
+        onRangeChange={mockOnRangeChange}
+        onCustomRangeChange={jest.fn()}
+      />
+    );
+    expect(screen.getByRole("group", { name: "label" })).toHaveClass("relative");
+  });
+
   it("highlights the current selected range", () => {
     render(
       <TimeRangeSelector

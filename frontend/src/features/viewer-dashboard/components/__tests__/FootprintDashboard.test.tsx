@@ -551,6 +551,12 @@ describe("FootprintDashboard", () => {
       (child) => (child as React.ReactElement).key
     );
     expect(childKeys).toEqual(props.layout.map((item) => item.i));
+    // 鍵盤移動靠 data-card-id 認卡片，寫錯會移到別張或毫無反應
+    const cardIds = React.Children.map(
+      props.children,
+      (child) => (child as React.ReactElement<{ "data-card-id"?: string }>).props["data-card-id"]
+    );
+    expect(cardIds).toEqual(childKeys);
   });
 
   it("observes the dashboard container element", () => {
