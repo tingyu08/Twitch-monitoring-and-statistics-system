@@ -64,8 +64,15 @@ describe("ViewerMessageRepository flush batch emits", () => {
   const txExecuteRaw = jest.fn();
   const txQueryRaw = jest.fn();
 
+  // 假 DB 不執行 SQL：不合格觀眾只在資格查詢真的帶有對應條件時才排除。
+  // 不可寫死排除，否則條件被刪掉、那位觀眾該漏進來時測試仍會過。
+  const conditionExcluding = new Map([
+    ["viewer-paused", '"collectionPaused" = false'],
+    ["viewer-anonymized", '"isAnonymized" = false'],
+  ]);
+
   // tx 內的 $queryRaw 依 SQL 文字分流。資格查詢回傳 IN 清單裡
-  // 的 id（viewer-paused 除外，見測試）；INSERT 回傳足夠的 dedup key
+  // 的 id（扣掉上表被 SQL 條件排除者）；INSERT 回傳足夠的 dedup key
   //（測試批最多 4 則，10 個一定夠，persistedBatch 走整批分支）。
   function collectBareWords(value: unknown, out: string[] = []): string[] {
     if (typeof value === "string") {
@@ -121,8 +128,12 @@ describe("ViewerMessageRepository flush batch emits", () => {
     txQueryRaw.mockImplementation(async (...args: unknown[]) => {
       const sqlText = JSON.stringify(args);
       if (sqlText.includes("FROM viewers")) {
+        const eligibilitySql = (args[0] as { strings: string[] }).strings.join("?");
         return collectBareWords(args)
-          .filter((id) => id !== "viewer-paused")
+          .filter((id) => {
+            const condition = conditionExcluding.get(id);
+            return condition === undefined || !eligibilitySql.includes(condition);
+          })
           .map((id) => ({ id }));
       }
       if (sqlText.includes("INSERT INTO viewer_channel_messages")) {
@@ -567,8 +578,9 @@ describe("ViewerMessageRepository flush batch emits", () => {
   it("flushBatch filters out paused/anonymized viewers at flush time (#8)", async () => {
     const repo = new ViewerMessageRepository();
     const ts = new Date("2026-02-26T10:00:00.000Z");
-    // 兩則訊息都已帶 viewerId（saveMessage 時就寫入）：resolveViewerIds 不會
-    // 再查 DB；資格檢查改在 tx 內以 FOR SHARE 鎖 viewer 列。
+    // 每則訊息都已帶 viewerId（saveMessage 時就寫入）：resolveViewerIds 不會
+    // 再查 DB；資格檢查改在 tx 內以 FOR SHARE 鎖 viewer 列。五道條件的完整
+    // 語意由 viewer-message-flush.pg.test.ts 在真 DB 驗。
 
     const ok = await repo["flushBatch"]([
       {
@@ -591,6 +603,16 @@ describe("ViewerMessageRepository flush batch emits", () => {
         emoteCount: 0,
         retryCount: 0,
       },
+      {
+        viewerId: "viewer-anonymized",
+        channelId: "c1",
+        messageText: "should be dropped too",
+        messageType: "CHAT" as const,
+        timestamp: ts,
+        bitsAmount: null,
+        emoteCount: 0,
+        retryCount: 0,
+      },
     ]);
 
     expect(ok).toBe(true);
@@ -599,13 +621,14 @@ describe("ViewerMessageRepository flush batch emits", () => {
     const txSql = JSON.stringify((txQueryRaw as jest.Mock).mock.calls);
     expect(txSql).toContain("FOR SHARE");
     // 只有合格 viewer 的訊息被寫入。資格查詢本身必須把整批 viewer id（含
-    // viewer-paused）放進 IN 清單，所以只檢查 INSERT 那一個呼叫。
+    // 不合格者）放進 IN 清單，所以只檢查 INSERT 那一個呼叫。
     const insertCalls = (txQueryRaw as jest.Mock).mock.calls
       .map((call) => JSON.stringify(call))
       .filter((sql) => sql.includes("INSERT INTO viewer_channel_messages"));
     expect(insertCalls).toHaveLength(1);
     expect(insertCalls[0]).toContain("viewer-ok");
     expect(insertCalls[0]).not.toContain("viewer-paused");
+    expect(insertCalls[0]).not.toContain("viewer-anonymized");
   });
 
   it("flushBatch does not write messages for viewers who opted out of collectChatMessages (H1)", async () => {

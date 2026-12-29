@@ -1506,6 +1506,18 @@ describe("DataExportService", () => {
         updatedAt: now,
         privacyConsent: null,
       });
+      // 依實際收到的擁有者條件回傳：條件被刪或帶錯人時，他人的 IP 與瀏覽器
+      // 資訊會漏進匯出內容，由下方哨兵值抓到。固定回傳本人紀錄測不出來。
+      const auditLogs = [
+        { viewerId: "viewer-12345678", ipAddress: "203.0.113.10", userAgent: "OwnBrowser" },
+        { viewerId: "viewer-b", ipAddress: "SENTINEL_OTHER_IP", userAgent: "SENTINEL_OTHER_UA" },
+      ];
+      (prisma.privacyAuditLog.findMany as jest.Mock).mockImplementation(
+        async (args: { where?: { viewerId?: string } }) => {
+          const owner = args.where?.viewerId;
+          return auditLogs.filter((log) => owner === undefined || log.viewerId === owner);
+        }
+      );
       (prisma.streamer.findUnique as jest.Mock).mockResolvedValue({ id: "streamer-1" });
       (prisma.userFollow.findMany as jest.Mock).mockResolvedValue([
         { userType: "viewer", channel: { channelName: "ch-1" }, followedAt: now, createdAt: now },
@@ -1637,6 +1649,7 @@ describe("DataExportService", () => {
       expect(produced.sort()).toEqual([...expected].sort());
       // 關鍵新涵蓋真的有內容（mock 空陣列假綠防護）
       expect(allContents).toContain('"collectionPaused": true');
+      expect(allContents).toContain('"ipAddress": "203.0.113.10"');
       expect(allContents).toContain('"messageType": "CHAT"');
       expect(allContents).toContain('"durationSeconds": 60');
       expect(allContents).toContain('"status": "pending"');
@@ -1654,6 +1667,8 @@ describe("DataExportService", () => {
         "SENTINEL_HB",
         "SENTINEL_CREATOR",
         "SENTINEL_CREATOR_ID",
+        "SENTINEL_OTHER_IP",
+        "SENTINEL_OTHER_UA",
       ]) {
         expect(allContents).not.toContain(sentinel);
       }

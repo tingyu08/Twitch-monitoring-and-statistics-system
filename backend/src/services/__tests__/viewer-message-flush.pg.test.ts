@@ -252,4 +252,84 @@ describePg("訊息 flush + 每日重算（PostgreSQL）", () => {
     expect(second).toEqual({ processedDays: 1, insertedRows: 0 });
     expect(await aggRow()).toEqual(expected);
   });
+
+  // 資格查詢五道條件都要在真 DB 驗：單元測試的假 DB 不執行 SQL，條件寫錯
+  // （AND/OR、子查詢關聯）照樣綠。每位不合格者只違反一項，刪掉任一條件就
+  // 只有對應那位漏進來；合格者同批，交易整批失敗時不會假綠。
+  it("暫停/匿名化/未同意/舊版同意/關聊天開關者已進 buffer 的訊息不寫入", async () => {
+    const okId = "viewer-flush-elig-ok";
+    const ineligible: Array<{ viewerId: string; disqualifySql: string }> = [
+      {
+        viewerId: "viewer-flush-elig-paused",
+        disqualifySql: `UPDATE viewers SET "collectionPaused" = true WHERE id = $1`,
+      },
+      {
+        viewerId: "viewer-flush-elig-anon",
+        disqualifySql: `UPDATE viewers SET "isAnonymized" = true WHERE id = $1`,
+      },
+      {
+        // 同意版本維持現行值，只缺同意時刻：刪掉同意時刻條件才測得出來
+        viewerId: "viewer-flush-elig-noconsent",
+        disqualifySql: `UPDATE viewers SET "consentedAt" = NULL WHERE id = $1`,
+      },
+      {
+        viewerId: "viewer-flush-elig-oldversion",
+        disqualifySql: `UPDATE viewers SET "consentVersion" = 1 WHERE id = $1`,
+      },
+      {
+        viewerId: "viewer-flush-elig-optout",
+        disqualifySql: `INSERT INTO viewer_privacy_consents
+             (id, "viewerId", "collectChatMessages", "updatedAt")
+           VALUES ('consent-' || $1::text, $1::text, false, CURRENT_TIMESTAMP)`,
+      },
+    ];
+    const allIds = [okId, ...ineligible.map(({ viewerId }) => viewerId)];
+    for (const viewerId of allIds) {
+      await pg.exec(
+        `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
+         VALUES ($1, $2, 'FlushElig', CURRENT_TIMESTAMP, 2, CURRENT_TIMESTAMP)`,
+        [viewerId, `twitch-${viewerId}`]
+      );
+    }
+
+    // 先全員合格進 buffer 再改狀態，模擬訊息已在途。必須確認每則都已帶
+    // viewerId：沒帶的會在 flush 解析時就被濾掉，走不到這裡要驗的資格查詢。
+    const eligRepo = new ViewerMessageRepository();
+    await Promise.all(
+      allIds.map((viewerId) =>
+        eligRepo.saveMessage(
+          CHANNEL_NAME,
+          message({
+            twitchUserId: `twitch-${viewerId}`,
+            twitchMessageId: `msg-${viewerId}`,
+            timestamp: at(12, 0),
+          })
+        )
+      )
+    );
+    const bufferedIds = eligRepo["buffer"].messageBuffer.map((msg) => msg.viewerId);
+    expect(bufferedIds.sort()).toEqual([...allIds].sort());
+    for (const { viewerId, disqualifySql } of ineligible) {
+      await pg.exec(disqualifySql, [viewerId]);
+    }
+
+    await eligRepo.flushPendingMessages();
+
+    // 原始訊息與三張聚合表都只能有合格者
+    for (const table of [
+      "viewer_channel_messages",
+      "viewer_channel_message_daily_aggs",
+      "viewer_channel_daily_stats",
+      "viewer_channel_lifetime_stats",
+    ]) {
+      const rows = await pg.query<{ viewerId: string }>(
+        `SELECT "viewerId" FROM ${table} WHERE "viewerId" = ANY($1::text[])`,
+        [allIds]
+      );
+      expect({ table, viewerIds: rows.map((row) => row.viewerId) }).toEqual({
+        table,
+        viewerIds: [okId],
+      });
+    }
+  });
 });

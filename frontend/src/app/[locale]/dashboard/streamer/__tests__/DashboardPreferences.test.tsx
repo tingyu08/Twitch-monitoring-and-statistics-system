@@ -134,6 +134,7 @@ describe("StreamerDashboard - preferences gating", () => {
     expect(screen.queryByTestId("timeseries-section")).not.toBeInTheDocument();
     expect(screen.queryByTestId("heatmap-section")).not.toBeInTheDocument();
     expect(screen.queryByTestId("subscription-section")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("game-stats-section")).not.toBeInTheDocument();
     expect(screen.getByText("allHidden")).toBeInTheDocument();
   });
 });

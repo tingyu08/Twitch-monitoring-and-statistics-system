@@ -5,7 +5,7 @@
  * 而非正式 app.ts：正式 app 的 CSP/CORS 改壞（或拿掉）測試仍綠。
  * 本版直接載入正式 app（default export），所有斷言打真路由：
  * - 標頭/CORS 打公開根路由 GET /；
- * - auth/RBAC 打 /api/admin/performance/slow（requireAuth(["streamer"])
+ * - auth/RBAC 逐條打 ADMIN_ROUTES 列出的管理路由（requireAuth(["streamer"])
  *   + requireAdmin 兩層），以白名單 env 區分兩層各自的拒絕。
  * Redis 三變數清空避免本機 .env 建 BullMQ 連線（同 openapi 真 app 測試）。
  */
@@ -25,7 +25,9 @@ const { signAccessToken } =
   require("../../utils/jwt.utils") as typeof import("../../utils/jwt.utils");
 
 const ADMIN_ID = "admin-streamer-1";
-const ADMIN_ROUTE = "/api/admin/performance/slow";
+// 兩組路由在 app.ts 各自掛守衛，漏掛只影響該組，必須逐組驗。各挑一條
+// 不碰 DB 的 GET：守衛放行就回 200，拿掉守衛時 403 案例才會紅。
+const ADMIN_ROUTES = ["/api/admin/performance/slow", "/api/admin/tokens/last-validation"];
 
 function cookieFor(role: "streamer" | "viewer", twitchUserId: string): string {
   return `auth_token=${signAccessToken({
@@ -98,7 +100,7 @@ describe("正式 app CORS", () => {
   });
 });
 
-describe("正式 app JWT 驗證與 RBAC（/api/admin/performance/slow）", () => {
+describe.each(ADMIN_ROUTES)("正式 app JWT 驗證與 RBAC（%s）", (adminRoute) => {
   const originalAdminIds = process.env.ADMIN_TWITCH_USER_IDS;
 
   beforeAll(() => {
@@ -114,37 +116,39 @@ describe("正式 app JWT 驗證與 RBAC（/api/admin/performance/slow）", () =>
   });
 
   it("無 token 回 401 UNAUTHORIZED", async () => {
-    const res = await request(app).get(ADMIN_ROUTE);
+    const res = await request(app).get(adminRoute);
     expect(res.status).toBe(401);
     expect(res.body.code).toBe("UNAUTHORIZED");
     expect(res.body.error).toBe("Unauthorized");
   });
 
   it("無效 token 回 401 AUTH_TOKEN_INVALID", async () => {
-    const res = await request(app).get(ADMIN_ROUTE).set("Cookie", "auth_token=invalid-token");
+    const res = await request(app).get(adminRoute).set("Cookie", "auth_token=invalid-token");
     expect(res.status).toBe(401);
     expect(res.body.code).toBe("AUTH_TOKEN_INVALID");
   });
 
   it("viewer token 即使 ID 在 admin 白名單也回 403（RBAC 層先擋）", async () => {
-    const res = await request(app).get(ADMIN_ROUTE).set("Cookie", cookieFor("viewer", ADMIN_ID));
+    const res = await request(app).get(adminRoute).set("Cookie", cookieFor("viewer", ADMIN_ID));
     expect(res.status).toBe(403);
     expect(res.body.code).toBe("FORBIDDEN");
   });
 
   it("streamer 非 admin 白名單回 403（requireAdmin 層擋）", async () => {
     const res = await request(app)
-      .get(ADMIN_ROUTE)
+      .get(adminRoute)
       .set("Cookie", cookieFor("streamer", "streamer-not-admin"));
     expect(res.status).toBe(403);
     expect(res.body.code).toBe("FORBIDDEN");
   });
 
   it("streamer 且在 admin 白名單回 200（兩層皆放行）", async () => {
-    const res = await request(app).get(ADMIN_ROUTE).set("Cookie", cookieFor("streamer", ADMIN_ID));
+    const res = await request(app).get(adminRoute).set("Cookie", cookieFor("streamer", ADMIN_ID));
     expect(res.status).toBe(200);
   });
+});
 
+describe("正式 app viewer 路由 RBAC", () => {
   it("streamer 打 viewer 路由不被 RBAC 擋（super role，驗證層回 400）", async () => {
     // PATCH /api/viewer/pref/status 帶未知欄位在 validateRequest 被擋，
     // 不碰 DB；回 400 而非 403 證明 streamer 通過 viewer RBAC。

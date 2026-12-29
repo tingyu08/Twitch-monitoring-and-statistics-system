@@ -198,6 +198,7 @@ test.describe("Display Preferences", () => {
     await expect(page.getByTestId("timeseries-section")).not.toBeVisible();
     await expect(page.getByTestId("heatmap-section")).not.toBeVisible();
     await expect(page.getByTestId("subscription-section")).not.toBeVisible();
+    await expect(page.getByTestId("game-stats-section")).not.toBeVisible();
 
     // Should show empty state message
     await expect(page.getByText("所有圖表都被隱藏")).toBeVisible();
@@ -227,6 +228,7 @@ test.describe("Display Preferences", () => {
     await expect(page.getByTestId("timeseries-section")).toBeVisible();
     await expect(page.getByTestId("heatmap-section")).toBeVisible();
     await expect(page.getByTestId("subscription-section")).toBeVisible();
+    await expect(page.getByTestId("game-stats-section")).toBeVisible();
 
     // Button should show (5/5)
     await expect(page.getByTestId("display-preferences-button")).toContainText("(5/5)");

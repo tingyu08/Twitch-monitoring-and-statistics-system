@@ -571,6 +571,30 @@ describe("StreamerDashboardPage", () => {
     expect(screen.queryByTestId("user-avatar")).not.toBeInTheDocument();
   });
 
+  // 斷言區塊容器而非圖表文字：圖表是懶載入，chunk 未到時文字本來就不在，
+  // 隱藏失效也測不出來。先確認開啟時容器在，testid 改名才不會變恆真。
+  it("hides only the game stats section when its preference is off", async () => {
+    const { rerender } = render(<StreamerDashboard />);
+    await waitFor(() => {
+      expect(screen.getByText("summary-enabled")).toBeInTheDocument();
+    });
+    expect(screen.getByTestId("game-stats-section")).toBeInTheDocument();
+
+    mockUiPreferences = {
+      ...mockUiPreferences,
+      preferences: { ...mockUiPreferences.preferences, showGameStatsChart: false },
+      visibleCount: 4,
+    };
+    rerender(<StreamerDashboard />);
+
+    expect(screen.queryByTestId("game-stats-section")).not.toBeInTheDocument();
+    expect(screen.getByTestId("summary-section")).toBeInTheDocument();
+    expect(screen.getByTestId("timeseries-section")).toBeInTheDocument();
+    expect(screen.getByTestId("heatmap-section")).toBeInTheDocument();
+    expect(screen.getByTestId("subscription-section")).toBeInTheDocument();
+    expect(screen.queryByText("allHidden")).not.toBeInTheDocument();
+  });
+
   it("covers bootstrap null summary and remaining chart states", async () => {
     (global.fetch as jest.Mock).mockResolvedValueOnce({
       ok: true,
