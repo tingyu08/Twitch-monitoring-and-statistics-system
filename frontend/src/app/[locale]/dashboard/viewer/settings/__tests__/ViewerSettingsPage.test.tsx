@@ -102,7 +102,11 @@ describe("ViewerSettingsPage", () => {
         return Promise.resolve({ success: true });
       }
       if (url === "/api/viewer/privacy/export" && options?.method === "POST") {
-        return Promise.resolve({ jobId: "job-1", status: "completed" });
+        return Promise.resolve({
+          jobId: "job-1",
+          status: "completed",
+          expiresAt: "2026-12-30T06:03:00.000Z",
+        });
       }
       if (url === "/api/viewer/privacy/delete-account" && options?.method === "POST") {
         return Promise.resolve({ scheduledAt: "2025-01-08T00:00:00.000Z" });
@@ -399,10 +403,12 @@ describe("ViewerSettingsPage", () => {
         screen.getByRole("button", { name: "📥 settings.dataManagement.download" })
       ).toBeInTheDocument();
     });
-    expect(screen.getByText("settings.dataManagement.exportCompleted")).toBeInTheDocument();
+    // POST 直接回 completed 是沿用既有匯出檔，不得顯示匯出完成
+    expect(screen.queryByText("settings.dataManagement.exportCompleted")).not.toBeInTheDocument();
+    expect(screen.getByText("settings.dataManagement.exportReusedNote")).toBeInTheDocument();
     // status/alert region 常駐，成功只進 status、alert 為空
     const statusRegion = screen.getByRole("status");
-    expect(statusRegion).toHaveTextContent("settings.dataManagement.exportCompleted");
+    expect(statusRegion).toHaveTextContent("settings.dataManagement.exportReused");
     expect(screen.getByRole("alert")).toBeEmptyDOMElement();
 
     await user.click(screen.getByRole("button", { name: "📥 settings.dataManagement.download" }));
@@ -954,13 +960,15 @@ describe("ViewerSettingsPage", () => {
       screen.getByRole("button", { name: "📤 settings.dataManagement.exportButton" })
     );
     await waitFor(() => {
-      expect(screen.getByText("settings.dataManagement.exportCompleted")).toBeInTheDocument();
+      expect(screen.getByText("settings.dataManagement.exportReused")).toBeInTheDocument();
     });
 
     jest.advanceTimersByTime(3000);
     await waitFor(() => {
-      expect(screen.queryByText("settings.dataManagement.exportCompleted")).not.toBeInTheDocument();
+      expect(screen.queryByText("settings.dataManagement.exportReused")).not.toBeInTheDocument();
     });
+    // 橫幅清除後，下載鈕旁的舊檔說明仍在
+    expect(screen.getByText("settings.dataManagement.exportReusedNote")).toBeInTheDocument();
 
     await user.click(
       screen.getByRole("button", { name: "🗑️ settings.dataManagement.deleteButton" })
@@ -1165,6 +1173,8 @@ describe("settings.dataManagement status message keys", () => {
     "settingsSaved",
     "settingsSaveFailed",
     "exportCompleted",
+    "exportReused",
+    "exportReusedNote",
     "exportProcessing",
     "downloading",
     "exportFailed",
@@ -1212,6 +1222,8 @@ describe("settings.dataManagement status message keys", () => {
     for (const key of STATUS_KEYS) {
       expect(typeof messages.settings.dataManagement[key]).toBe("string");
     }
+    // 少了時刻，使用者不知道何時再匯出才會拿到新檔
+    expect(messages.settings.dataManagement.exportReusedNote).toContain("{time}");
     if (locale === "en") {
       for (const key of STATUS_KEYS) {
         expect(messages.settings.dataManagement[key]).not.toMatch(/[一-鿿]/);

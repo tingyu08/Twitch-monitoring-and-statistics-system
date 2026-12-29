@@ -395,6 +395,8 @@
       "settingsSaved": "設定已儲存",
       "settingsSaveFailed": "儲存設定失敗，請稍後再試",
       "exportCompleted": "資料匯出完成！",
+      "exportReused": "已有先前產生的匯出檔，可直接下載",
+      "exportReusedNote": "這是先前產生的匯出檔，不含產生之後的新資料；{time} 後再次匯出會重新產生",
       "exportProcessing": "資料匯出處理中，請稍候…",
       "exportFailed": "匯出失敗，請稍後再試",
       "exportDownloadFailed": "下載失敗，請稍後再試",

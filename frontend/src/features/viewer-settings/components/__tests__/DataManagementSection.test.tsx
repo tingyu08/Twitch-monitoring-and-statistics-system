@@ -22,6 +22,38 @@ function renderSection(overrides: Partial<Parameters<typeof DataManagementSectio
   return props;
 }
 
+// 沿用既有匯出檔時，下載鈕旁要標明是舊檔與何時能重新產生
+describe("DataManagementSection reused export note", () => {
+  const NOTE = "settings.dataManagement.exportReusedNote";
+
+  it("shows the note with the expiry formatted in the active locale", () => {
+    const localeSpy = jest.spyOn(Date.prototype, "toLocaleString");
+    renderSection({
+      exportStatus: {
+        isExporting: false,
+        jobId: "job-1",
+        downloadReady: true,
+        reusedUntil: "2026-12-30T06:03:00.000Z",
+      },
+    });
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(localeSpy).toHaveBeenCalledWith("en", { dateStyle: "medium", timeStyle: "short" });
+    localeSpy.mockRestore();
+  });
+
+  it("hides the note for a freshly generated export", () => {
+    renderSection();
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+
+  it.each([null, "not-a-date"])("hides the note when the expiry is %s", (reusedUntil) => {
+    renderSection({
+      exportStatus: { isExporting: false, jobId: "job-1", downloadReady: true, reusedUntil },
+    });
+    expect(screen.queryByText(NOTE)).not.toBeInTheDocument();
+  });
+});
+
 describe("DataManagementSection download button (ABM)", () => {
   it("shows downloading copy and aria-disables the button while a download is in flight", () => {
     const props = renderSection({ isDownloading: true });

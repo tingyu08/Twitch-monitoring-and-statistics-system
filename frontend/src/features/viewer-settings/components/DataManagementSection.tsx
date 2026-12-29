@@ -1,11 +1,17 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
+import { parseDateOrNull } from "@/lib/utils/format-date";
 import { PENDING_DELETION_MESSAGE_ID } from "./PendingDeletionBanner";
 import type { DeletionStatus } from "../types";
 
 interface DataManagementSectionProps {
-  exportStatus: { isExporting: boolean; jobId?: string; downloadReady?: boolean };
+  exportStatus: {
+    isExporting: boolean;
+    jobId?: string;
+    downloadReady?: boolean;
+    reusedUntil?: string | null;
+  };
   isDownloading: boolean;
   onExport: () => void;
   onDownload: () => void;
@@ -15,6 +21,24 @@ interface DataManagementSectionProps {
   /** 刪除/撤銷送出中（對話框關閉到 refresh 完成之間防重開）。 */
   deletionActionInFlight?: boolean;
   onRequestDelete: () => void;
+}
+
+/**
+ * 沿用既有匯出檔的說明，與下載鈕同時存在。頁首橫幅 3 秒後清除，
+ * 只靠橫幅的話，使用者按下載時已看不到這份檔案不含新資料。
+ */
+function ReusedExportNote({ until }: { until: string | null | undefined }) {
+  const t = useTranslations();
+  const locale = useLocale();
+  const date = parseDateOrNull(until);
+  if (!date) return null;
+  return (
+    <p className="text-sm theme-text-secondary mt-1">
+      {t("settings.dataManagement.exportReusedNote", {
+        time: date.toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" }),
+      })}
+    </p>
+  );
 }
 
 export function DataManagementSection({
@@ -45,6 +69,7 @@ export function DataManagementSection({
           <div>
             <p className="font-medium theme-text-primary">{t("settings.dataManagement.export")}</p>
             <p className="text-sm theme-text-muted">{t("settings.dataManagement.exportDesc")}</p>
+            <ReusedExportNote until={exportStatus.reusedUntil} />
           </div>
           <button
             // busy 用 aria-disabled 而非原生 disabled

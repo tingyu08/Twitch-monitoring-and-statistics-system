@@ -38,7 +38,7 @@ jest.mock("@/lib/api/httpClient", () => ({
 
 const SAVED = { type: "success", text: "settings.dataManagement.settingsSaved" };
 const PROCESSING = { type: "success", text: "settings.dataManagement.exportProcessing" };
-const COMPLETED = { type: "success", text: "settings.dataManagement.exportCompleted" };
+const REUSED = { type: "success", text: "settings.dataManagement.exportReused" };
 const DELETE_REQUESTED = { type: "success", text: "settings.dataManagement.deleteRequested" };
 const LATER: SettingsMessage = { type: "error", text: "later-message" };
 
@@ -178,7 +178,7 @@ describe("settings message clear timers (ABM)", () => {
     (createExportJob as jest.Mock).mockResolvedValue({ jobId: "job-1", status: "completed" });
     const { result } = setup();
     await run(() => result.current.exportJob.handleExport());
-    expect(result.current.message).toEqual(COMPLETED);
+    expect(result.current.message).toEqual(REUSED);
 
     await advance(1000);
     await run(() => result.current.privacy.handleToggle("collectChatMessages"));

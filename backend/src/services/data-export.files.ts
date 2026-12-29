@@ -1,12 +1,15 @@
 /**
  * Data Export JSON 檔案生成（自 data-export.service 拆出）。
  */
-import type { RefreshTokenFamily } from "@prisma/client";
+import type { Prisma, RefreshTokenFamily } from "@prisma/client";
 
 import { prisma } from "../db/prisma";
 import * as fs from "fs";
 import * as path from "path";
+import { hashLogId } from "../utils/log-hash";
+import { logger } from "../utils/logger";
 import type { ExportStreamWriter, ExportViewerData } from "./data-export.shared";
+import { lifetimeStatsAggregator } from "./lifetime-stats-aggregator.service";
 
 /**
  * 生成 JSON 檔案
@@ -142,6 +145,38 @@ export async function generateCheerEventsJson(
   );
 }
 
+type LifetimeStatsRow = Prisma.ViewerChannelLifetimeStatsGetPayload<{
+  include: { channel: { select: { channelName: true } } };
+}>;
+
+/**
+ * 首次觀看或留言時心跳與訊息 flush 建的列只有總量，活躍天數、連續
+ * 天數與最活躍月份留 0/NULL，要等每日 job 才補齊。匯出比照足跡頁
+ * （viewer-lifetime-stats.service 的同一判定）就地彙總，否則當天的
+ * 匯出會有總量卻顯示活躍 0 天。彙總失敗記 log 後匯出現值，不讓
+ * 單一頻道擋掉整份個資匯出。
+ */
+async function completeLifetimeStats(
+  viewerId: string,
+  stat: LifetimeStatsRow
+): Promise<LifetimeStatsRow> {
+  if (stat.trackingDays !== 0 && stat.mostActiveMonth !== null) return stat;
+  try {
+    const aggregated = await lifetimeStatsAggregator.aggregateStatsWithChannel(
+      viewerId,
+      stat.channelId
+    );
+    return aggregated ?? stat;
+  } catch (error) {
+    logger.warn(
+      "DataExport",
+      `全時段統計補算失敗，改匯出現值 (viewer=${hashLogId(viewerId)})`,
+      error
+    );
+    return stat;
+  }
+}
+
 export async function generateLifetimeStatsJson(
   exportDir: string,
   viewerId: string,
@@ -167,7 +202,8 @@ export async function generateLifetimeStatsJson(
         break;
       }
 
-      for (const stat of batch) {
+      for (const storedStat of batch) {
+        const stat = await completeLifetimeStats(viewerId, storedStat);
         const row = {
           channelName: stat.channel?.channelName,
           totalWatchTimeMinutes: stat.totalWatchTimeMinutes,

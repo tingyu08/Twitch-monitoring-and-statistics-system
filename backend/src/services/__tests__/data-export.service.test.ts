@@ -90,6 +90,11 @@ import * as path from "path";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { DataExportService, EXPORT_FILE_MANIFEST } from "../data-export.service";
+import { lifetimeStatsAggregator } from "../lifetime-stats-aggregator.service";
+
+type AggregatedLifetimeStats = Awaited<
+  ReturnType<typeof lifetimeStatsAggregator.aggregateStatsWithChannel>
+>;
 
 type MockWritable = fs.WriteStream & {
   getContents: () => string;
@@ -941,6 +946,132 @@ describe("DataExportService", () => {
       );
       expect(json).toContain('"channelName": "ch-1"');
       expect(json).toContain('"totalWatchTimeMinutes": 5');
+
+      await fs.promises.rm(exportDir, { recursive: true, force: true });
+    });
+
+    // 首次觀看或留言當天的列只有總量、天數欄位是 0/NULL：匯出必須就地
+    // 補算，否則檔案有總量卻活躍 0 天。已完整彙總的列不得重算。
+    it("completes half-initialized lifetime rows before writing them", async () => {
+      const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-life-fill-"));
+      await fs.promises.mkdir(path.join(exportDir, "json"), { recursive: true });
+      (prisma.viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValueOnce([
+        {
+          id: "life-1",
+          channelId: "ch-first-day",
+          channel: { channelName: "first-day" },
+          totalWatchTimeMinutes: 42,
+          trackingDays: 0,
+          longestStreakDays: 0,
+          currentStreakDays: 0,
+          mostActiveMonth: null,
+        },
+        {
+          id: "life-2",
+          channelId: "ch-no-month",
+          channel: { channelName: "no-month" },
+          totalWatchTimeMinutes: 42,
+          trackingDays: 3,
+          longestStreakDays: 3,
+          currentStreakDays: 3,
+          mostActiveMonth: null,
+        },
+        {
+          id: "life-3",
+          channelId: "ch-complete",
+          channel: { channelName: "complete" },
+          totalWatchTimeMinutes: 300,
+          trackingDays: 5,
+          longestStreakDays: 4,
+          currentStreakDays: 2,
+          mostActiveMonth: "2026-02",
+        },
+      ]);
+      const aggregateSpy = jest
+        .spyOn(lifetimeStatsAggregator, "aggregateStatsWithChannel")
+        .mockImplementation(async (_viewerId, channelId) =>
+          fake<AggregatedLifetimeStats>({
+            channelId,
+            channel: { channelName: `aggregated-${channelId}` },
+            totalWatchTimeMinutes: 42,
+            trackingDays: 1,
+            longestStreakDays: 1,
+            currentStreakDays: 1,
+            mostActiveMonth: "2026-02",
+          })
+        );
+
+      await service["generateLifetimeStatsJson"](exportDir, "viewer-1");
+
+      expect(aggregateSpy.mock.calls).toEqual([
+        ["viewer-1", "ch-first-day"],
+        ["viewer-1", "ch-no-month"],
+      ]);
+      const rows = JSON.parse(
+        await fs.promises.readFile(path.join(exportDir, "json", "lifetime-stats.json"), "utf8")
+      ) as Array<Record<string, unknown>>;
+      expect(rows).toEqual([
+        expect.objectContaining({
+          channelName: "aggregated-ch-first-day",
+          totalWatchTimeMinutes: 42,
+          trackingDays: 1,
+          longestStreakDays: 1,
+          currentStreakDays: 1,
+        }),
+        expect.objectContaining({
+          channelName: "aggregated-ch-no-month",
+          mostActiveMonth: "2026-02",
+        }),
+        expect.objectContaining({
+          channelName: "complete",
+          trackingDays: 5,
+          longestStreakDays: 4,
+          currentStreakDays: 2,
+        }),
+      ]);
+
+      await fs.promises.rm(exportDir, { recursive: true, force: true });
+    });
+
+    // 補算是盡力而為：單一頻道彙總失敗或列已被並行刪除時匯出現值，
+    // 不讓整份個資匯出失敗。
+    it.each<{ name: string; aggregate: () => Promise<null>; warnings: number }>([
+      {
+        name: "aggregation fails",
+        aggregate: () => Promise.reject(new Error("lock timeout")),
+        warnings: 1,
+      },
+      {
+        name: "the row is gone after aggregation",
+        aggregate: () => Promise.resolve(null),
+        warnings: 0,
+      },
+    ])("exports the stored lifetime row when $name", async ({ aggregate, warnings }) => {
+      const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-life-keep-"));
+      await fs.promises.mkdir(path.join(exportDir, "json"), { recursive: true });
+      (prisma.viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValueOnce([
+        {
+          id: "life-1",
+          channelId: "ch-first-day",
+          channel: { channelName: "first-day" },
+          totalWatchTimeMinutes: 42,
+          trackingDays: 0,
+          mostActiveMonth: null,
+        },
+      ]);
+      jest
+        .spyOn(lifetimeStatsAggregator, "aggregateStatsWithChannel")
+        .mockImplementation(aggregate);
+
+      await service["generateLifetimeStatsJson"](exportDir, "viewer-1");
+
+      const rows = JSON.parse(
+        await fs.promises.readFile(path.join(exportDir, "json", "lifetime-stats.json"), "utf8")
+      ) as Array<Record<string, unknown>>;
+      expect(rows).toEqual([
+        expect.objectContaining({ channelName: "first-day", totalWatchTimeMinutes: 42 }),
+      ]);
+      expect(logger.warn).toHaveBeenCalledTimes(warnings);
 
       await fs.promises.rm(exportDir, { recursive: true, force: true });
     });

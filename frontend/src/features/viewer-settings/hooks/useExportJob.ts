@@ -128,6 +128,8 @@ export function useExportJob(setMessage: SetSettingsMessage) {
     isExporting: boolean;
     jobId?: string;
     downloadReady?: boolean;
+    /** 沿用既有匯出檔時的到期時刻，此前再匯出都拿到同一份。 */
+    reusedUntil?: string | null;
   }>({ isExporting: false });
 
   // 元件卸載時中止匯出輪詢迴圈（effect 主體重設，相容 StrictMode 重掛）。
@@ -178,8 +180,16 @@ export function useExportJob(setMessage: SetSettingsMessage) {
       if (unmountedRef.current) return;
 
       if (data.status === "completed") {
-        setExportStatus({ isExporting: false, jobId: data.jobId, downloadReady: true });
-        tailMessage = { type: "success", text: t("settings.dataManagement.exportCompleted") };
+        // 新建 job 一律是 processing，POST 直接回 completed 只有後端
+        // 沿用有效期內既有檔一種情況：內容停在當時，不能顯示匯出
+        // 完成，須告知是舊檔與何時才能重新產生。
+        setExportStatus({
+          isExporting: false,
+          jobId: data.jobId,
+          downloadReady: true,
+          reusedUntil: data.expiresAt,
+        });
+        tailMessage = { type: "success", text: t("settings.dataManagement.exportReused") };
         setMessage(tailMessage);
       } else {
         // 新建 job 是 processing，不能顯示完成；

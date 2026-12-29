@@ -21,6 +21,8 @@ jest.mock("@/lib/api/httpClient", () => ({
 
 const PROCESSING = { type: "success", text: "settings.dataManagement.exportProcessing" };
 const COMPLETED = { type: "success", text: "settings.dataManagement.exportCompleted" };
+// POST 直接回 completed 是沿用既有匯出檔，文案與輪詢到完成的新檔不同
+const REUSED = { type: "success", text: "settings.dataManagement.exportReused" };
 const FAILED = { type: "error", text: "settings.dataManagement.exportFailed" };
 const STILL = { type: "error", text: "settings.dataManagement.exportStillProcessing" };
 const DOWNLOAD_FAILED = { type: "error", text: "settings.dataManagement.exportDownloadFailed" };
@@ -190,11 +192,40 @@ describe("useExportJob characterization (ABC)", () => {
       jobId: "job-1",
       downloadReady: true,
     });
-    expect(messages).toEqual([COMPLETED]);
+    expect(messages).toEqual([REUSED]);
     await advance(2999);
-    expect(messages).toEqual([COMPLETED]);
+    expect(messages).toEqual([REUSED]);
     await advance(1);
-    expect(messages).toEqual([COMPLETED, null]);
+    expect(messages).toEqual([REUSED, null]);
+  });
+
+  // 有效期內再匯出拿到的是舊檔：狀態須帶到期時刻供畫面標示，
+  // 輪詢到完成的新檔不得帶，否則新檔會被標成舊檔。
+  it("marks a reused export with its expiry and drops the mark for a fresh one", async () => {
+    const expiresAt = "2026-12-30T06:03:00.000Z";
+    create().mockResolvedValueOnce({ jobId: "job-old", status: "completed", expiresAt });
+    const { result, messages } = setup();
+
+    await finish(start(result));
+    expect(result.current.exportStatus).toEqual({
+      isExporting: false,
+      jobId: "job-old",
+      downloadReady: true,
+      reusedUntil: expiresAt,
+    });
+    expect(messages).toEqual([REUSED]);
+
+    create().mockResolvedValueOnce({ jobId: "job-new", status: "processing", expiresAt });
+    poll().mockResolvedValue(job("completed", true));
+    const done = start(result);
+    await advance(2000);
+    await finish(done);
+    expect(result.current.exportStatus).toEqual({
+      isExporting: false,
+      jobId: "job-new",
+      downloadReady: true,
+    });
+    expect(messages).toEqual([REUSED, PROCESSING, COMPLETED]);
   });
 
   it.each([
@@ -599,7 +630,7 @@ describe("useExportJob message timer / unmount / download (ABI)", () => {
     expect(messages).toEqual([FAILED, null]);
     resolveCreate({ jobId: "job-1", status: "completed" });
     await finish(done);
-    expect(messages).toEqual([FAILED, null, COMPLETED]);
+    expect(messages).toEqual([FAILED, null, REUSED]);
   });
 
   it("gives a second failure its own full 3 seconds", async () => {
@@ -632,12 +663,12 @@ describe("useExportJob message timer / unmount / download (ABI)", () => {
     act(() => {
       done = result.current.handleDownload();
     });
-    expect(messages).toEqual([COMPLETED, DOWNLOADING]);
+    expect(messages).toEqual([REUSED, DOWNLOADING]);
     unmount();
     rejectDownload(new Error("boom"));
     await finish(done);
     await advance(10000);
-    expect(messages).toEqual([COMPLETED, DOWNLOADING]);
+    expect(messages).toEqual([REUSED, DOWNLOADING]);
   });
 
   it("completed-message timer does not re-clear after a download starts", async () => {
@@ -649,9 +680,9 @@ describe("useExportJob message timer / unmount / download (ABI)", () => {
     act(() => {
       void result.current.handleDownload();
     });
-    expect(messages).toEqual([COMPLETED, DOWNLOADING]);
+    expect(messages).toEqual([REUSED, DOWNLOADING]);
     await advance(10000);
-    expect(messages).toEqual([COMPLETED, DOWNLOADING]);
+    expect(messages).toEqual([REUSED, DOWNLOADING]);
   });
 
   it.each([
@@ -677,17 +708,17 @@ describe("useExportJob message timer / unmount / download (ABI)", () => {
       });
       expect(blob).not.toHaveBeenCalled();
       expect(result.current.exportStatus).toEqual(expectedStatus);
-      expect(messages).toEqual([COMPLETED, DOWNLOADING, failure]);
+      expect(messages).toEqual([REUSED, DOWNLOADING, failure]);
       await advance(1999);
-      expect(messages).toEqual([COMPLETED, DOWNLOADING, failure]);
+      expect(messages).toEqual([REUSED, DOWNLOADING, failure]);
       await advance(1); // 舊完成訊息的清除點：身分不符不清
-      expect(messages).toEqual([COMPLETED, DOWNLOADING, failure]);
+      expect(messages).toEqual([REUSED, DOWNLOADING, failure]);
       await advance(999);
-      expect(messages).toEqual([COMPLETED, DOWNLOADING, failure]);
+      expect(messages).toEqual([REUSED, DOWNLOADING, failure]);
       await advance(1); // 下載失敗訊息自己的 3 秒
-      expect(messages).toEqual([COMPLETED, DOWNLOADING, failure, null]);
+      expect(messages).toEqual([REUSED, DOWNLOADING, failure, null]);
       await advance(5000);
-      expect(messages).toEqual([COMPLETED, DOWNLOADING, failure, null]);
+      expect(messages).toEqual([REUSED, DOWNLOADING, failure, null]);
     }
   );
 });
@@ -739,7 +770,7 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
       jobId: "job-1",
       downloadReady: true,
     });
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, DOWNLOAD_FAILED]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, DOWNLOAD_FAILED]);
   });
 
   it("shows download-failed copy when reading the blob fails and keeps the job", async () => {
@@ -761,7 +792,7 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
       jobId: "job-1",
       downloadReady: true,
     });
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, DOWNLOAD_FAILED]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, DOWNLOAD_FAILED]);
     expect(result.current.isDownloading).toBe(false);
   });
 
@@ -780,7 +811,7 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
     expect(download()).toHaveBeenCalledTimes(1);
     expect(result.current.isDownloading).toBe(true);
     // 開始訊息只送一次（setMessage 在防重入檢查之後）
-    expect(messages).toEqual([COMPLETED, DOWNLOADING]);
+    expect(messages).toEqual([REUSED, DOWNLOADING]);
 
     resolveDownload({ ok: true, blob: async () => new Blob(["x"]) });
     await finish(first);
@@ -803,7 +834,7 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
     act(() => {
       pending = result.current.handleDownload();
     });
-    expect(messages).toEqual([COMPLETED, DOWNLOADING]);
+    expect(messages).toEqual([REUSED, DOWNLOADING]);
 
     create().mockResolvedValue({ jobId: "job-2", status: "completed" });
     let exported!: Promise<void>;
@@ -816,7 +847,7 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
       jobId: "job-2",
       downloadReady: true,
     });
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, COMPLETED]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, REUSED]);
 
     resolveDownload({ ok: false, status: 404, blob: jest.fn() });
     await finish(pending);
@@ -825,10 +856,10 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
       jobId: "job-2",
       downloadReady: true,
     });
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, COMPLETED]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, REUSED]);
     expect(result.current.isDownloading).toBe(false);
     await advance(3000);
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, COMPLETED, null]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, REUSED, null]);
   });
 
   // 下載開始/成功訊息播報（原成功不送訊息、開始只清不播）。
@@ -840,11 +871,11 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
     await act(async () => {
       await result.current.handleDownload();
     });
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, DOWNLOAD_COMPLETED]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, DOWNLOAD_COMPLETED]);
     await advance(2999);
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, DOWNLOAD_COMPLETED]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, DOWNLOAD_COMPLETED]);
     await advance(1);
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, DOWNLOAD_COMPLETED, null]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, DOWNLOAD_COMPLETED, null]);
   });
 
   it("stays silent when a download succeeds after unmount, but still saves the file", async () => {
@@ -858,13 +889,13 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
     act(() => {
       done = result.current.handleDownload();
     });
-    expect(messages).toEqual([COMPLETED, DOWNLOADING]);
+    expect(messages).toEqual([REUSED, DOWNLOADING]);
     unmount();
     resolveDownload({ ok: true, blob: async () => new Blob(["x"]) });
     await finish(done);
     // 守衛只包訊息不包 click：檔案照存、不送完成訊息
     expect(click).toHaveBeenCalledTimes(1);
-    expect(messages).toEqual([COMPLETED, DOWNLOADING]);
+    expect(messages).toEqual([REUSED, DOWNLOADING]);
     click.mockRestore();
   });
 
@@ -885,12 +916,12 @@ describe("useExportJob download copy / re-entry (ABM)", () => {
       exported = result.current.handleExport();
     });
     await finish(exported);
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, COMPLETED]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, REUSED]);
 
     resolveDownload({ ok: true, blob: async () => new Blob(["x"]) });
     await finish(pending);
     expect(click).toHaveBeenCalledTimes(1);
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, COMPLETED]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, REUSED]);
     click.mockRestore();
   });
 });
@@ -946,7 +977,7 @@ describe("useExportJob download auth copy / export re-entry (ABR)", () => {
       jobId: "job-1",
       downloadReady: true,
     });
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, SESSION_EXPIRED]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, SESSION_EXPIRED]);
 
     // 重新登入後同 jobId 直接重試下載成功
     download().mockResolvedValueOnce({ ok: true, blob: async () => new Blob(["x"]) });
@@ -969,7 +1000,7 @@ describe("useExportJob download auth copy / export re-entry (ABR)", () => {
       await result.current.handleDownload();
     });
     expect(result.current.exportStatus).toEqual({ isExporting: false });
-    expect(messages).toEqual([COMPLETED, DOWNLOADING, EXPORT_UNAVAILABLE]);
+    expect(messages).toEqual([REUSED, DOWNLOADING, EXPORT_UNAVAILABLE]);
   });
 
   it.each([429, 503])(
@@ -987,7 +1018,7 @@ describe("useExportJob download auth copy / export re-entry (ABR)", () => {
         jobId: "job-1",
         downloadReady: true,
       });
-      expect(messages).toEqual([COMPLETED, DOWNLOADING, DOWNLOAD_FAILED]);
+      expect(messages).toEqual([REUSED, DOWNLOADING, DOWNLOAD_FAILED]);
     }
   );
 
@@ -1020,7 +1051,7 @@ describe("useExportJob download auth copy / export re-entry (ABR)", () => {
 
     resolveCreate({ jobId: "job-1", status: "completed" });
     await finish(first);
-    expect(messages).toEqual([COMPLETED]);
+    expect(messages).toEqual([REUSED]);
 
     // 完成後可再匯出（ref 已放開）
     create().mockResolvedValue({ jobId: "job-2", status: "completed" });
@@ -1195,6 +1226,6 @@ describe("useExportJob poll session expiry (ABV)", () => {
       jobId: "job-1",
       downloadReady: true,
     });
-    expect(messages).toEqual([PROCESSING, SESSION_EXPIRED, COMPLETED]);
+    expect(messages).toEqual([PROCESSING, SESSION_EXPIRED, REUSED]);
   });
 });

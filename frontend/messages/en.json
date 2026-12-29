@@ -404,6 +404,8 @@
       "settingsSaved": "Settings saved",
       "settingsSaveFailed": "Failed to save settings. Please try again later.",
       "exportCompleted": "Data export completed!",
+      "exportReused": "An earlier export is still available and ready to download.",
+      "exportReusedNote": "This file comes from an earlier export and does not include data added since then. Export again after {time} to generate a new one.",
       "exportProcessing": "Data export in progress, please wait...",
       "exportFailed": "Export failed. Please try again later.",
       "exportDownloadFailed": "Download failed. Please try again later.",

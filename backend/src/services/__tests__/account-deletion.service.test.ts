@@ -217,11 +217,11 @@ describe("AccountDeletionService", () => {
           executionScheduledAt: new Date("2026-03-05T10:00:00.000Z"),
         },
       });
-      expect(prisma.privacyAuditLog.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ viewerId, action: "deletion_requested" }),
-        })
-      );
+      // 欄位逐一鎖定：隱私政策寫明刪除帳號的稽核不含 IP 與 User-Agent，
+      // 多寫欄位須先改政策文案
+      expect(prisma.privacyAuditLog.create).toHaveBeenCalledWith({
+        data: { viewerId, action: "deletion_requested", details: expect.any(String) },
+      });
       expect(prisma.dataRetentionLog.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -326,11 +326,9 @@ describe("AccountDeletionService", () => {
         where: { viewerId, status: "pending" },
         data: { status: "cancelled" },
       });
-      expect(prisma.privacyAuditLog.create).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({ viewerId, action: "deletion_cancelled" }),
-        })
-      );
+      expect(prisma.privacyAuditLog.create).toHaveBeenCalledWith({
+        data: { viewerId, action: "deletion_cancelled", details: expect.any(String) },
+      });
       expect(prisma.dataRetentionLog.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ viewerId, action: "user_cancel" }),
