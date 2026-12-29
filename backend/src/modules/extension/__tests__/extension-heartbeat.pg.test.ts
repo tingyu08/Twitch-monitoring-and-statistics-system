@@ -258,21 +258,58 @@ describePg("extension 心跳 flush（PostgreSQL）", () => {
     expect(row.watchSeconds).toBe(60);
   });
 
-  it("恢復界線前的暫存區段不補寫，界線後正常收", async () => {
-    const channelName = await seedViewerChannel("viewer-hb-bound", "channel-hb-bound");
-    // 30 分鐘前恢復收集；baseMs（一小時前）區段是暫停期間暫存的
-    await pg.exec(`UPDATE viewers SET "collectionResumedAt" = $1::timestamp WHERE id = $2`, [
-      new Date(baseMs + 1800_000).toISOString().replace("T", " ").slice(0, 19),
-      "viewer-hb-bound",
-    ]);
-    await postAndFlush("viewer-hb-bound", channelName, baseMs, 60);
+  // 三條收集界線（同意／暫停恢復／每日開關重開）都要在真 DB 驗：
+  // 單元測試的假 DB 自己造回傳列，資格查詢漏取某欄或子查詢別名寫錯時照樣綠。
+  it.each([
+    {
+      label: "同意",
+      suffix: "consent",
+      applyBound: async (viewerId: string, bound: string) => {
+        await pg.exec(`UPDATE viewers SET "consentedAt" = $1::timestamp WHERE id = $2`, [
+          bound,
+          viewerId,
+        ]);
+      },
+    },
+    {
+      label: "暫停恢復",
+      suffix: "bound",
+      applyBound: async (viewerId: string, bound: string) => {
+        await pg.exec(`UPDATE viewers SET "collectionResumedAt" = $1::timestamp WHERE id = $2`, [
+          bound,
+          viewerId,
+        ]);
+      },
+    },
+    {
+      label: "每日開關重開",
+      suffix: "daily-bound",
+      applyBound: async (viewerId: string, bound: string) => {
+        await pg.exec(
+          `INSERT INTO viewer_privacy_consents
+             (id, "viewerId", "collectDailyWatchTime", "dailyWatchTimeResumedAt", "updatedAt")
+           VALUES ($1, $2, true, $3::timestamp, CURRENT_TIMESTAMP)`,
+          [`consent-${viewerId}`, viewerId, bound]
+        );
+      },
+    },
+  ])("$label界線前的暫存區段不補寫，界線後正常收", async ({ suffix, applyBound }) => {
+    const viewerId = `viewer-hb-${suffix}`;
+    const channelId = `channel-hb-${suffix}`;
+    const channelName = await seedViewerChannel(viewerId, channelId);
+    // 界線在 baseMs 後 30 分鐘；baseMs（一小時前）區段是界線前暫存的
+    await applyBound(
+      viewerId,
+      new Date(baseMs + 1800_000).toISOString().replace("T", " ").slice(0, 19)
+    );
+    await postAndFlush(viewerId, channelName, baseMs, 60);
     const dropped = await pg.query(
       `SELECT id FROM viewer_channel_daily_stats WHERE "viewerId" = $1`,
-      ["viewer-hb-bound"]
+      [viewerId]
     );
     expect(dropped).toHaveLength(0);
-    // 界線後區段（恢復後 1 分鐘）正常入庫
-    await postAndFlush("viewer-hb-bound", channelName, baseMs + 1860_000, 60);
-    expect((await dailyRow("viewer-hb-bound", "channel-hb-bound")).measuredWatchSeconds).toBe(60);
+    // 界線後區段（界線後 1 分鐘）正常入庫
+    await postAndFlush(viewerId, channelName, baseMs + 1860_000, 60);
+    expect((await dailyRow(viewerId, channelId)).measuredWatchSeconds).toBe(60);
   });
 });

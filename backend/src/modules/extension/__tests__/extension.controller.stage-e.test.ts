@@ -447,21 +447,44 @@ describe("flushHeartbeatBuffer – viewer eligibility filter (#8)", () => {
 describe("flushHeartbeatBuffer – collection bound filter", () => {
   // 界線 = max(consentedAt, collectionResumedAt, dailyWatchTimeResumedAt)
   // + 10 秒時鐘邊際；起點早於界線整段拒收，界線後正常收。
-  async function flushWithBound(boundRow: Record<string, unknown>) {
+  // 假 DB 的 dedup INSERT 依「實際送入的鍵」回傳（鍵有出現在 SQL 參數裡才回），
+  // 不能寫死只回界線後那段的鍵——那樣刪掉界線過濾也會過，測試無鑑別力。
+  // 三欄界線全部填值（受測欄 -30 分鐘、另兩欄 -24 小時），順便驗證取最晚者：
+  // 若實作改成固定優先序而非 max，至少一個案例會讓界線前區段漏進來。
+  async function flushWithBound(
+    boundRow: Record<string, unknown>,
+    startOffsetsMs: [number, number] = [-3600_000, -60_000]
+  ) {
     const base = Math.floor(Date.now() / 1000) * 1000;
-    const oldTs = new Date(base - 3600_000).toISOString();
-    const newTs = new Date(base - 60_000).toISOString();
-    await sendHeartbeat("viewer-bound", "boundchannel", 60, oldTs);
-    await sendHeartbeat("viewer-bound", "boundchannel", 60, newTs);
+    const [rejectedStartMs, acceptedStartMs] = startOffsetsMs.map((offset) => base + offset) as [
+      number,
+      number,
+    ];
+    const rejectedTs = new Date(rejectedStartMs).toISOString();
+    const acceptedTs = new Date(acceptedStartMs).toISOString();
+    const rejectedKey = `viewer-bound:ch-boundchannel:${rejectedTs}:60`;
+    const acceptedKey = `viewer-bound:ch-boundchannel:${acceptedTs}:60`;
+    // 先確認兩段都真的進了 buffer，否則界線前那段沒送入也會假綠
+    for (const ts of [rejectedTs, acceptedTs]) {
+      const res = await sendHeartbeat("viewer-bound", "boundchannel", 60, ts);
+      expect(res.json as jest.Mock).toHaveBeenCalledWith({ success: true });
+    }
+    const insertSqlTexts: string[] = [];
     const txMock = {
       $executeRaw: jest.fn().mockResolvedValue(1),
       $queryRaw: jest.fn(async (...args: unknown[]) => {
         const sqlText = JSON.stringify(args[0]);
         if (sqlText.includes("FROM viewers")) {
+          // 資格查詢必須把三欄界線都取回，漏取一欄該條界線就失效
+          expect(sqlText).toContain('SELECT id, \\"consentedAt\\", \\"collectionResumedAt\\"');
+          expect(sqlText).toContain('AS \\"dailyWatchTimeResumedAt\\"');
           return [{ id: "viewer-bound", ...boundRow }];
         }
         if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
-          return [{ dedupKey: `viewer-bound:ch-boundchannel:${newTs}:60` }];
+          insertSqlTexts.push(sqlText);
+          return [rejectedKey, acceptedKey]
+            .filter((key) => sqlText.includes(key))
+            .map((dedupKey) => ({ dedupKey }));
         }
         return [];
       }),
@@ -469,35 +492,64 @@ describe("flushHeartbeatBuffer – collection bound filter", () => {
     (prisma.$transaction as jest.Mock).mockImplementation(
       async (cb: (tx: typeof txMock) => Promise<unknown>) => cb(txMock)
     );
-    return flushHeartbeatBuffer();
+    const written = await flushHeartbeatBuffer();
+    // 界線前區段連 dedup 明細都不能寫入；INSERT 誤用未過濾清單時在這裡抓到
+    expect(insertSqlTexts.join("")).toContain(acceptedKey);
+    expect(insertSqlTexts.join("")).not.toContain(rejectedKey);
+    return { written, acceptedStartMs };
+  }
+
+  // 聚合後長度恆為 1（同 viewer/channel/日合併），只驗長度擋不住漏段：
+  // 漏段時秒數變 100（本檔每日上限）且時間戳變成界線前那段的起點，兩者都要驗。
+  function expectOnlyAcceptedSegment(
+    written: Awaited<ReturnType<typeof flushHeartbeatBuffer>>,
+    acceptedStartMs: number
+  ) {
+    expect(written).toHaveLength(1);
+    expect(written[0]!.watchSeconds).toBe(60);
+    expect(written[0]!.heartbeatTimestamp.getTime()).toBe(acceptedStartMs);
   }
 
   it("drops segments starting before consentedAt, keeps later ones", async () => {
-    const written = await flushWithBound({
+    const { written, acceptedStartMs } = await flushWithBound({
       consentedAt: new Date(Date.now() - 1800_000),
-      collectionResumedAt: null,
-      dailyWatchTimeResumedAt: null,
+      collectionResumedAt: new Date(Date.now() - 86400_000),
+      dailyWatchTimeResumedAt: new Date(Date.now() - 86400_000),
     });
-    expect(written).toHaveLength(1);
-    expect(written[0]!.watchSeconds).toBe(60);
+    expectOnlyAcceptedSegment(written, acceptedStartMs);
   });
 
   it("drops segments starting before collectionResumedAt (pause backfill)", async () => {
-    const written = await flushWithBound({
+    const { written, acceptedStartMs } = await flushWithBound({
       consentedAt: new Date(Date.now() - 86400_000),
       collectionResumedAt: new Date(Date.now() - 1800_000),
-      dailyWatchTimeResumedAt: null,
+      dailyWatchTimeResumedAt: new Date(Date.now() - 86400_000),
     });
-    expect(written).toHaveLength(1);
+    expectOnlyAcceptedSegment(written, acceptedStartMs);
   });
 
   it("drops segments starting before dailyWatchTimeResumedAt", async () => {
-    const written = await flushWithBound({
+    const { written, acceptedStartMs } = await flushWithBound({
       consentedAt: new Date(Date.now() - 86400_000),
-      collectionResumedAt: null,
+      collectionResumedAt: new Date(Date.now() - 86400_000),
       dailyWatchTimeResumedAt: new Date(Date.now() - 1800_000),
     });
-    expect(written).toHaveLength(1);
+    expectOnlyAcceptedSegment(written, acceptedStartMs);
+  });
+
+  it("applies the 10s clock margin on top of the bound", async () => {
+    // 界線在 -1800 秒：起點在界線後 9,999ms 仍拒收（邊際內），
+    // 恰好界線後 10,000ms 收下。門檻寫字面值：靜態 import config 會早於
+    // 檔頭 env 設定，弄壞本檔的小上限。
+    const { written, acceptedStartMs } = await flushWithBound(
+      {
+        consentedAt: new Date(Date.now() - 86400_000),
+        collectionResumedAt: new Date(Date.now() - 1800_000),
+        dailyWatchTimeResumedAt: new Date(Date.now() - 86400_000),
+      },
+      [-1800_000 + 9_999, -1800_000 + 10_000]
+    );
+    expectOnlyAcceptedSegment(written, acceptedStartMs);
   });
 
   it("keeps all segments when bounds are null (legacy rows)", async () => {
