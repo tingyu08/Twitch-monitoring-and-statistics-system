@@ -3267,14 +3267,29 @@ components:
               - radar
     GameStats:
       type: object
+      description: >-
+        以每場最後記錄到的分類歸類：整場時數、平均與峰值觀眾全歸該分類，
+        場中換分類不拆分，不等於各分類的實際時數。
       required: [gameName, totalHours, avgViewers, peakViewers, streamCount, percentage]
       properties:
-        gameName: { type: string }
-        totalHours: { type: number }
-        avgViewers: { type: number }
-        peakViewers: { type: number }
-        streamCount: { type: integer }
-        percentage: { type: number }
+        gameName:
+          type: string
+          description: 最後記錄到的分類；未設定或未取得時為 Uncategorized
+        totalHours:
+          type: number
+          description: 歸入此分類的場次整場時數合計
+        avgViewers:
+          type: number
+          description: 歸入場次的整場平均觀眾，依整場時長加權
+        peakViewers:
+          type: number
+          description: 歸入場次的整場峰值觀眾最大值，可能發生在其他分類期間
+        streamCount:
+          type: integer
+          description: 以此分類為最後記錄分類的場次數，只在場中播過的不計
+        percentage:
+          type: number
+          description: totalHours 占全部歸入時數的百分比，分母含 Uncategorized
     ViewerTrendPoint:
       type: object
       required: [date, title, avgViewers, peakViewers, durationHours, category]
@@ -3287,7 +3302,9 @@ components:
         avgViewers: { type: number }
         peakViewers: { type: number }
         durationHours: { type: number }
-        category: { type: string }
+        category:
+          type: string
+          description: 該場最後記錄到的分類，非整場唯一分類；未取得時為 Uncategorized
     HourlyViewerStat:
       type: object
       required: [timestamp, viewers]

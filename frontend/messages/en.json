@@ -142,6 +142,7 @@
     "sessionCount": "{count} streams",
     "daySessionsTitle": "Stream List",
     "daySessionsDesc": "{count} streams on this day. Select one to view details.",
+    "lastCategory": "Last category: {category}",
     "hours": "hours"
   },
   "stats": {
@@ -657,8 +658,9 @@
         "estimate": "Estimated"
       },
       "gameStats": "Game & Category Stats",
+      "gameStatsBasis": "Each stream's full duration counts toward its last recorded category. Mid-stream changes aren't split out, so this isn't actual time per category.",
       "gameSelection": "Popular Games",
-      "totalHours": "Total Hours",
+      "totalHours": "Full-stream hours",
       "noGameStats": "No Game Statistics",
       "noGameStatsDesc": "No game statistics available for the selected range",
       "gameStatsLoadFailed": "Failed to load game statistics, please retry"

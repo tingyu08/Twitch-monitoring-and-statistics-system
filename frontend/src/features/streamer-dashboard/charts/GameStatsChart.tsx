@@ -75,39 +75,44 @@ export function GameStatsChart({
         </h3>
       </div>
 
-      <div className="w-full h-[250px] text-gray-600 dark:text-gray-300">
-        <SafeResponsiveContainer width="100%" height="100%">
-          <BarChart
-            layout="vertical"
-            data={chartData}
-            margin={{ top: 5, right: 30, left: 40, bottom: 5 }}
-          >
-            <XAxis type="number" hide />
-            <YAxis
-              type="category"
-              dataKey="gameName"
-              width={100}
-              tick={{ fill: "currentColor", fontSize: 12 }}
-              interval={0}
-            />
-            <Tooltip
-              cursor={{ fill: "transparent" }}
-              contentStyle={{
-                backgroundColor: "#1f2937",
-                borderColor: "#374151",
-                color: "#e5e7eb", // gray-200 for title
-                borderRadius: "8px",
-              }}
-              itemStyle={{ color: "#c084fc" }} // purple-400 for value text
-              formatter={(value) => [`${value ?? 0} hrs`, t("totalHours")]}
-            />
-            <Bar dataKey="totalHours" radius={[0, 4, 4, 0]} barSize={20}>
-              {chartData.map((entry, index) => (
-                <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length] ?? "#8884d8"} />
-              ))}
-            </Bar>
-          </BarChart>
-        </SafeResponsiveContainer>
+      {/* 口徑說明常駐可見（非 hover）：整場歸最後記錄到的分類。
+          放進既有 250px 區、圖表 flex-1 收縮，卡片總高維持不變。 */}
+      <div className="flex w-full h-[250px] flex-col text-gray-600 dark:text-gray-300">
+        <p className="mb-2 text-xs theme-text-muted">{t("gameStatsBasis")}</p>
+        <div className="min-h-0 flex-1">
+          <SafeResponsiveContainer width="100%" height="100%">
+            <BarChart
+              layout="vertical"
+              data={chartData}
+              margin={{ top: 5, right: 30, left: 40, bottom: 5 }}
+            >
+              <XAxis type="number" hide />
+              <YAxis
+                type="category"
+                dataKey="gameName"
+                width={100}
+                tick={{ fill: "currentColor", fontSize: 12 }}
+                interval={0}
+              />
+              <Tooltip
+                cursor={{ fill: "transparent" }}
+                contentStyle={{
+                  backgroundColor: "#1f2937",
+                  borderColor: "#374151",
+                  color: "#e5e7eb", // gray-200 for title
+                  borderRadius: "8px",
+                }}
+                itemStyle={{ color: "#c084fc" }} // purple-400 for value text
+                formatter={(value) => [`${value ?? 0} hrs`, t("totalHours")]}
+              />
+              <Bar dataKey="totalHours" radius={[0, 4, 4, 0]} barSize={20}>
+                {chartData.map((entry, index) => (
+                  <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length] ?? "#8884d8"} />
+                ))}
+              </Bar>
+            </BarChart>
+          </SafeResponsiveContainer>
+        </div>
       </div>
     </div>
   );

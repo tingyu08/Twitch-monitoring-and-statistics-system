@@ -4171,12 +4171,19 @@ export interface components {
             /** @description 隱私顯示開關關閉而遮罩的區塊；對應數值為佔位（0/[]/null），前端只看此欄位決定隱藏 */
             hiddenSections: ("watchTimeDistribution" | "monthlyAggregates" | "interactions" | "interactionFrequency" | "badges" | "footprint" | "rankings" | "radar")[];
         };
+        /** @description 以每場最後記錄到的分類歸類：整場時數、平均與峰值觀眾全歸該分類， 場中換分類不拆分，不等於各分類的實際時數。 */
         GameStats: {
+            /** @description 最後記錄到的分類；未設定或未取得時為 Uncategorized */
             gameName: string;
+            /** @description 歸入此分類的場次整場時數合計 */
             totalHours: number;
+            /** @description 歸入場次的整場平均觀眾，依整場時長加權 */
             avgViewers: number;
+            /** @description 歸入場次的整場峰值觀眾最大值，可能發生在其他分類期間 */
             peakViewers: number;
+            /** @description 以此分類為最後記錄分類的場次數，只在場中播過的不計 */
             streamCount: number;
+            /** @description totalHours 占全部歸入時數的百分比，分母含 Uncategorized */
             percentage: number;
         };
         ViewerTrendPoint: {
@@ -4187,6 +4194,7 @@ export interface components {
             avgViewers: number;
             peakViewers: number;
             durationHours: number;
+            /** @description 該場最後記錄到的分類，非整場唯一分類；未取得時為 Uncategorized */
             category: string;
         };
         HourlyViewerStat: {

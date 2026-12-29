@@ -68,6 +68,8 @@ describe("GameStatsChart", () => {
     expect(screen.getByTestId("bar-chart")).toBeInTheDocument();
     // 軸字 #9ca3af 改 currentColor＋容器淺/深色
     expect(screen.getByTestId("y-axis")).toHaveAttribute("data-tick-fill", "currentColor");
+    // 口徑說明常駐可見，非 hover 才出現
+    expect(screen.getByText("gameStatsBasis")).toBeInTheDocument();
   });
 
   it("externalLoading=true 時顯示 loading 狀態", () => {

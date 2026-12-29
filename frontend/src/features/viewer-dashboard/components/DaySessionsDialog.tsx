@@ -86,7 +86,7 @@ export function DaySessionsDialog({ open, onOpenChange, date, sessions, onSelect
                   </span>
                   {session.category && (
                     <span className="bg-gray-100 dark:bg-white/10 px-1.5 py-0.5 rounded">
-                      {session.category}
+                      {t("charts.lastCategory", { category: session.category })}
                     </span>
                   )}
                 </div>

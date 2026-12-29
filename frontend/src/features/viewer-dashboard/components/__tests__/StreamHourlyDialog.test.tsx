@@ -403,3 +403,30 @@ describe("StreamHourlyDialog dialog behavior (AAN)", () => {
     });
   });
 });
+
+describe("DaySessionsDialog 分類標籤", () => {
+  it("場次分類標為最後分類，不冒充整場唯一分類", () => {
+    render(
+      <DaySessionsDialog
+        open
+        onOpenChange={jest.fn()}
+        date="2026-03-10"
+        sessions={
+          [
+            {
+              date: "2026-03-10T02:00:00.000Z",
+              title: "Morning stream",
+              avgViewers: 100,
+              peakViewers: 200,
+              durationHours: 2.5,
+              category: "Minecraft",
+              sessionId: "sess-a",
+            },
+          ] as unknown as ViewerTrendPoint[]
+        }
+        onSelectSession={jest.fn()}
+      />
+    );
+    expect(screen.getByText("charts.lastCategory")).toBeInTheDocument();
+  });
+});

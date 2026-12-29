@@ -27,6 +27,10 @@ commit message（`fix(review-r6-XX): …`，查法見
 
 ### Changed
 
+- 遊戲統計標明計算口徑：每場整場時數計入該場最後記錄到的分類，
+  場中換分類不拆分；場次列表同步標為「最後分類」。計算方式
+  未變，數字與先前相同。
+
 - Twitch 上游錯誤改映射為 502/429，不再一律 500。
 - 狀態變更端點加 CSRF Origin 檢查（`FRONTEND_URL` 須等於實際
   dashboard origin，否則帶 cookie 的寫入會被拒）。

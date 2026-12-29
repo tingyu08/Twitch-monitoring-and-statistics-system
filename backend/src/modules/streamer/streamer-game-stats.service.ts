@@ -35,6 +35,13 @@ interface SessionAnalyticsRow {
   category: string | null;
 }
 
+/**
+ * 統計口徑：場次只保存單一分類，輪詢／事件更新時覆寫為當下分類，
+ * 因此每場整場時數、平均與峰值觀眾全歸「最後記錄到的分類」，
+ * 場中換分類不拆分；介面與 OpenAPI 皆以此口徑標明，不宣稱
+ * 各分類實際時數。正確分段需新增分類時段紀錄，歷史場次
+ * 未保存換分類時點、無法回補。
+ */
 async function getGameStatsByChannelId(
   channelId: string,
   cutoffDate: Date,

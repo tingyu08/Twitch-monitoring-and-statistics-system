@@ -142,6 +142,7 @@
     "sessionCount": "{count} 場直播",
     "daySessionsTitle": "直播列表",
     "daySessionsDesc": "當天共 {count} 場直播，請選擇要查看的場次",
+    "lastCategory": "最後分類：{category}",
     "hours": "小時"
   },
   "stats": {
@@ -648,8 +649,9 @@
         "estimate": "估算"
       },
       "gameStats": "遊戲與分類統計",
+      "gameStatsBasis": "整場時數都計入該場最後記錄到的分類，中途換分類不會拆分，因此不等於各分類的實際時數。",
       "gameSelection": "熱門遊戲",
-      "totalHours": "總時數",
+      "totalHours": "整場時數合計",
       "noGameStats": "暫無遊戲統計",
       "noGameStatsDesc": "選定範圍內沒有遊戲統計資料",
       "gameStatsLoadFailed": "遊戲統計載入失敗，請重試"
