@@ -1,4 +1,4 @@
-> 文件現況：現行（2026-12-27）；歷史尚未改寫，執行完成後更新本文件狀態。
+> 文件現況：現行（2026-12-29）；歷史尚未改寫，執行完成後更新本文件狀態。
 
 # 匯出檔 git 歷史清除指南
 
@@ -33,13 +33,16 @@ force-push 與 GitHub 端清理由操作者依本清單執行。
 順序不可顛倒。最大的回染來源是本機既有 clone 與 worktree：
 任何一份舊歷史被誤推，匯出檔就會回到遠端。
 
-1. **完成 push 後依三段套用與部署**，然後凍結：11 支待套
-   migration 已全部進 main 並 push，不需要再推任何分段分支，
-   套用分三段、不可一次套完（見
+1. **完成 push 後依三段加 stage4 套用與部署**，然後凍結：
+   前 10 支待套 migration 已進 main 並 push（`80145f84`），
+   第 11 支恢復界線不在該 SHA 內、隨後續 commit push 進
+   main；不需要再推任何分段分支，套用分三段（第三段固定
+   部署 `80145f84` 只套前 10 支）、第 11 支以 stage4 部署
+   凍結後的 main 單獨補套，不可一次套完（見
    `backend/prisma/migrations/README.md`
-   「11 支待套 migration 精確套用順序」）。第三段部署確認後
+   「11 支待套 migration 精確套用順序」）。stage4 部署確認後
    （11 支全套用、`REVISION` 為新版）才凍結並改寫：該節寫死
-   第一、二段的 commit SHA，先改寫的話新歷史沒有這兩個
+   第一、二、三段的 commit SHA，先改寫的話新歷史沒有這三個
    commit，準備步驟會失敗。這次凍結涵蓋所有分支，與分段
    期間只凍結 main 的那次不同；到 force-push 與 push 後驗證
    完成前，不再 push、不再開新批次，並暫停會自動 commit/push
@@ -60,7 +63,8 @@ force-push 與 GitHub 端清理由操作者依本清單執行。
    的放行方式，push 後還原原設定。
 5. **確認沒有待套 migration**：force-push 後 CI 的後端變更
    偵測找不到舊基準 commit 時會走直接部署分支，Vercel 也
-   可能重新部署。掛第三段專用目錄 `~/twitch-migrate-stage3`
+   可能重新部署。掛 stage4 專用目錄 `~/twitch-migrate-stage4`
+   （含全部 11 支；第三段目錄只有前 10 支，會漏看第 11 支）
    跑 `migrate status`
    （不要用舊映像），顯示 up to date 才可 force-push；仍有
    待套就回第 1 項。

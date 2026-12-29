@@ -451,7 +451,7 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 （第一個 schema 還在時重放第二個，斷言 FK 齊全且 phase 2
 死欄/死表已刪、日欄位為 date）。
 
-## 11 支待套 migration 精確套用順序（分三段，2026-12-28 現況版）
+## 11 支待套 migration 精確套用順序（三段加 stage4 補套，2026-12-29 現況版）
 
 待套清單（依序，`prisma migrate deploy` 會照時間戳順序套用，
 不要逐支手動跑 SQL）：
@@ -468,12 +468,17 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
    日期轉型，不可逆）
 10. `20261227030000_watch_time_measured_estimated_split`（第三段，
     觀看時數拆欄，見「觀看時數拆欄」節）
-11. `20261228193000_collection_resume_bounds`（第三段，暫停/每日
-    開關恢復界線兩欄，見「恢復界線」節）
+11. `20261228193000_collection_resume_bounds`（stage4 單獨補套，
+    暫停/每日開關恢復界線兩欄，見「恢復界線」節；不在第三段
+    固定 SHA `80145f84` 內）
 
 ### 現況（先讀，不要照舊版文件做）
 
-- 含 phase 2 與拆欄的 commit 已全部進 main 並 push。舊文件寫的
+- 含 phase 2 與拆欄（前 10 支）的 commit 已進 main 並 push
+  （`80145f84`）；第 11 支恢復界線不在該 SHA 內，隨後續
+  commit push 進 main 後，第三段仍固定部署 `80145f84` 只套
+  前 10 支，再以 stage4 部署凍結後的 main 補第 11 支。
+  舊文件寫的
   分段分支、`git push origin <stage>:main` 已無法執行（非
   fast-forward 被拒），不要照做，也不需要再推任何分段分支。
 - `deploy-backend` 執行被待套 migration 守衛擋下，後端仍是舊版；
@@ -481,8 +486,10 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
   清單第 3 項，先核對）。
 - 部署中止時 log 印的單一指令掛 `~/twitch-release` 跑
   `migrate deploy`；該目錄內容是最後一次送進入入口的 tar
-  （入口在檢查 migration 之前就換掉它），現行版本含全部
-  11 支，照跑會一次套完、跳過 phase 1 觀察期，phase 2
+  （入口在檢查 migration 之前就換掉它），送入的版本含幾支
+  就一次套幾支（第三段 tar 含前 10 支、stage4 tar 含 11 支；
+  push 觸發的 CI 也會把含 11 支的 main tar 送進入入口覆寫該
+  目錄），照跑會跳過 phase 1 觀察期，phase 2
   刪欄刪表不可逆。**不要照 log 的指令套用**，分段期間一律
   不用 `~/twitch-release`，改用下方專用目錄分批套用。
   入口腳本 log 文案已改為先警告再給指令，但 VPS 上已安裝的
@@ -496,11 +503,13 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
   | --- | --- | --- |
   | 第一段 | 前 8 支 | `19eafcc709070f652384e001ea5a39124792cd23`（含前 8 支、不含 phase 2 與拆欄） |
   | 第二段 | 第 9 支 phase 2 | `e9f1088c2c77218aa6456134891bd8737cc8990f`（含第 9 支、不含拆欄） |
-  | 第三段 | 第 10 支拆欄＋第 11 支恢復界線 | main 最新版（同時帶明確同意、OAuth scope 拆分、容器非 root、刪帳匿名化預設啟用；專用目錄與 tar 用同一個 SHA） |
+  | 第三段 | 第 10 支拆欄 | origin/main `80145f84`（同時帶明確同意、OAuth scope 拆分、容器非 root、刪帳匿名化預設啟用；專用目錄與 tar 用同一個 SHA） |
+  | stage4（push 後補套） | 第 11 支恢復界線 | 凍結後的 main 最新版（含第 11 支；專用目錄與 tar 用同一個 SHA） |
 
   第一段 commit 的樹有兩支測試檔過期（測試紅、非 runtime
   問題），第一、二段 commit 沒有單獨跑過完整 CI，第三段以
-  凍結後 main 的 GitHub Actions 結果為準；每段套用前先做
+  `80145f84` 的 GitHub Actions 結果為準，stage4 以凍結後
+  main 的結果為準；每段套用前先做
   目錄檢查（看到 OK）再送該段 tar 做預檢，確認映像建得
   起來、env-schema 嚴格欄位合法、待套清單正確，再套
   migration。預檢不載入 `config/env.ts`，production 必填值
@@ -532,7 +541,7 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
    commit 本身在 `backend/` 內，push 後會觸發一次部署嘗試
    並被守衛中止；順序：push 文件 → 等該次 CI 中止 →
    重裝入口 → 分段期間凍結 main（不再 push，避免每次中止
-   覆寫 `previous` 映像、也避免第三段 SHA 漂移）→ 第一段。
+   覆寫 `previous` 映像、也避免 stage4 SHA 漂移）→ 第一段。
 3. **Vercel 與 token 核對（第一段前）**：確認 Vercel 正式站
    部署的 commit。若已是新前端配舊後端，這段期間走過一般
    登入的實況主與 bot 帳號，寬權限 token 可能已被縮減
@@ -547,7 +556,7 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
    軟體點連結屬跨站導航、會被降成 viewer 反而縮減 token。
    登入抽測不要用 bot 或實況主帳號走一般登入。替代方案：
    第一段前先把 Vercel 退回 scope 拆分前的部署（能否退回
-   先確認），第三段後端確認後再 promote 新前端。
+   先確認），stage4 後端確認後再 promote main 最新版前端。
 4. **CHECK 兩支唯讀盤點（第一段前）**：照上方兩節的盤點查詢
    跑完（拆欄兩欄在第 10 支套用前不存在，daily 那行用不含
    兩欄的版本），有非法既有值先由人決定清理，不要自動
@@ -559,9 +568,10 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
    pg_dump 與長交易後面，等待期間該表後續讀寫都跟著排隊；
    第 3、4 支的新表 FK 會鎖被參照的 viewers（第 4 支另含
    channels），不與 pg_dump 衝突，但要等進行中的寫入交易
-   結束，等待期間擋住後續寫入。CHECK 兩支與第 8、9、10 支
-   等鎖 5 秒就失敗，第 10 支回填期間擋 daily 寫入（最長
-   30 秒）。
+   結束，等待期間擋住後續寫入。CHECK 兩支與第 8、9、10、11
+   支等鎖 5 秒就失敗，第 10 支回填期間擋 daily 寫入（最長
+   30 秒）；第 11 支加欄會鎖 `viewers` 與
+   `viewer_privacy_consents`。
    第 9 支套完到換版之間的空窗，刪帳、匯出與孤兒頻道清除
    都會因死表已刪而失敗，空窗壓到最短。
 6. **告警（第一段前）**：第一、二段版本 `ALERT_ENABLED`
@@ -593,7 +603,7 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 
 ### 每段共通步驟
 
-三段都照下面做，只改 `NAME` 一個值，`SHA` 由 `NAME` 推出，
+三段與 stage4 都照下面做，只改 `NAME` 一個值，`SHA` 由 `NAME` 推出，
 不要分開手填：填錯段時預檢的 tar 沒有待套 migration，入口
 不會中止、會直接把舊版部署上線。順序不可顛倒：本機準備 →
 VPS 目錄檢查看到 OK → VPS 留映像標籤 → 本機預檢 → VPS 看
@@ -602,7 +612,7 @@ VPS 目錄檢查看到 OK → VPS 留映像標籤 → 本機預檢 → VPS 看
 整段貼上前先停在檢查輸出核對，不要連同套用指令一起貼。
 
 ```sh
-# 本機：只改 NAME（stage1|stage2|stage3）與 VPS_HOST
+# 本機：只改 NAME（stage1|stage2|stage3|stage4）與 VPS_HOST
 NAME=stage1
 VPS_HOST=在此填VPS主機
 (
@@ -610,9 +620,12 @@ VPS_HOST=在此填VPS主機
   case "$NAME" in
     stage1) SHA=19eafcc709070f652384e001ea5a39124792cd23 ;;
     stage2) SHA=e9f1088c2c77218aa6456134891bd8737cc8990f ;;
-    stage3) git fetch origin main; SHA=$(git rev-parse origin/main) ;;
+    stage3) SHA=80145f847365284021f5f5b5cd4a0df2f61f598a ;;
+    stage4) git fetch origin main; SHA=$(git rev-parse origin/main) ;;
     *) echo "STOP NAME=$NAME"; exit 1 ;;
   esac
+  # stage4 前提：第 11 支已 push 進 origin/main；未 push 時
+  # 下方目錄檢查 n 不符會 STOP，不要改 n 硬套。
   wt="/tmp/twitch-$NAME"
   git worktree remove --force "$wt" 2>/dev/null || true
   git worktree add --detach "$wt" "$SHA"
@@ -635,7 +648,8 @@ NAME=stage1
   case "$NAME" in
     stage1) want=20261227010000_fix_message_text_default_and_fk_guards; n=24 ;;
     stage2) want=20261227020000_dead_fields_phase2; n=25 ;;
-    stage3) want=20261228193000_collection_resume_bounds; n=27 ;;
+    stage3) want=20261227030000_watch_time_measured_estimated_split; n=26 ;;
+    stage4) want=20261228193000_collection_resume_bounds; n=27 ;;
     *) want=''; n=0 ;;
   esac
   list=$(ls "$dir" | grep -E '^(0_init$|[0-9]{14}_)' || true)
@@ -682,7 +696,8 @@ ssh "ubuntu@${VPS_HOST:?}" 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-${NAME:
 
 ```sh
 # VPS：看待套清單——第一段必須是前 8 支的尾段（已套幾支就少
-# 幾支），第二段必須只剩第 9 支，第三段必須只剩第 10、11 支；
+# 幾支），第二段必須只剩第 9 支，第三段必須只剩第 10 支，
+# stage4 必須只剩第 11 支；
 # 出現清單外的名字或順序不符就停下調查，不要 deploy。
 # 有待套時 migrate status exit 1 屬正常，看輸出內容即可。
 cd ~/twitch && docker compose run --rm --no-deps \
@@ -694,19 +709,20 @@ cd ~/twitch && docker compose run --rm --no-deps \
 
 ```sh
 # VPS：套用（一次性容器掛專用目錄；禁止用舊映像目錄或
-# ~/twitch-release，前者誤報無待套用、後者一次套完 11 支）
+# ~/twitch-release，前者誤報無待套用、後者一次套完該版全部）
 cd ~/twitch && docker compose run --rm --no-deps \
   -v "$HOME/twitch-migrate-${NAME:?}/backend/prisma:/src/backend/prisma:ro" \
   -w /src/backend twitch-backend npx prisma migrate deploy
 cd ~/twitch && docker compose run --rm --no-deps \
   -v "$HOME/twitch-migrate-${NAME:?}/backend/prisma:/src/backend/prisma:ro" \
   -w /src/backend twitch-backend npx prisma migrate status
-# 預期 up to date（以專用目錄為準；第三段後才是全部套完）
+# 預期 up to date（以專用目錄為準；stage4 後才是 11 支全套完）
 ```
 
 ```sh
 # 本機：套完立刻部署本段 commit（手動 tar，入口照常檢查；
-# 第三段也優先手動 tar，workflow_dispatch 要等全部 job 綠、
+# 第三段只能手動 tar（workflow_dispatch 部署 main 最新版、含
+# 第 11 支會被守衛擋）；stage4 也優先手動 tar，該入口要等全部 job 綠、
 # 與套完盡快換版衝突；重跑非 main 最新提交的舊 CI run 會被
 # latest-main 守衛略過，不要用那招部署中間段）
 ssh "ubuntu@${VPS_HOST:?}" 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-${NAME:?}.tar"
@@ -741,6 +757,15 @@ curl -fsS http://127.0.0.1:8080/api/health
   一般登入不再縮減寬 token）。首個 03:00 前再次確認備份
   就緒，或前置第 1 項的四個變數仍在（匿名化第三段起
   預設啟用、不可逆）。
+- **stage4 前**：確認含第 11 支的 commit 已 push 進
+  origin/main、第三段已套完（待套清單只剩第 11 支），再照
+  共通步驟以 `NAME=stage4` 執行（目錄檢查 n=27、want 為
+  `20261228193000_collection_resume_bounds`）；部署後確認
+  `REVISION` 為 push 後的 main 最新版、health 正常，11 支
+  才算全套完。未 push 前不要執行 stage4，也不要改目錄檢查
+  的 n 硬套。第三段的 `80145f84` 已預設明確同意但沒有界線
+  程式，重新同意後仍可能補寫同意前的心跳；第三段確認後
+  盡快做 stage4，不另設觀察期。
 
 ### 套後驗證
 
@@ -753,8 +778,10 @@ curl -fsS http://127.0.0.1:8080/api/health
 2. 部署新碼後：`~/twitch/REVISION` 為新版、
    `curl -fsS http://127.0.0.1:8080/api/health` 回 200 且
    `degraded: false`、登入抽測（全員重登屬預期；bot 與
-   實況主帳號不要走一般登入，見前置清單第 3 項）、第三段
-   後比對 Vercel 部署 commit 與 REVISION 一致。
+   實況主帳號不要走一般登入，見前置清單第 3 項）、stage4
+   後比對 Vercel 部署 commit 與 REVISION 一致（第三段
+   REVISION 固定 `80145f84`，Vercel 跟 main 最新版，不一致
+   屬預期）。
 3. 套用與換版間隔要短：CHECK 已套、舊碼還在跑的窗口內，
    舊碼未夾負時長的關台寫入可能被 CHECK 擋下。
 4. 第三段換版後跑「觀看時數拆欄」節補修 UPDATE（兩句、同一交易），隔天看
@@ -765,7 +792,7 @@ curl -fsS http://127.0.0.1:8080/api/health
 `migrate deploy` 停在第一支失敗：先看 PostgreSQL log 找
 真正原因（等鎖逾時 55P03、掃描逾時 57014 常被 25P02 蓋掉），
 只對失敗的那一支執行，掛失敗那段的專用目錄
-（`~/twitch-migrate-stage1`、`stage2` 或 `stage3`，與上方
+（`~/twitch-migrate-stage1`、`stage2`、`stage3` 或 `stage4`，與上方
 共通步驟建立的目錄相同）：
 
 ```sh
@@ -877,10 +904,18 @@ COMMIT;
 `20261228193000_collection_resume_bounds` 新增
 `viewers.collectionResumedAt` 與
 `viewer_privacy_consents.dailyWatchTimeResumedAt` 兩欄（nullable、
-無回填）：暫停→恢復、每日觀看時數關→開時蓋章，心跳 flush 與
-聊天推算重算據此（連同 `consentedAt` 取較晚者）拒收/排除界線前
-的觀看，堵 token 過期期間本機暫存、恢復或同意後補寫的紀錄。
-null＝從未轉換或本支上線前已轉換，不設界線。排第三段與拆欄
-同批：先套本支再部署新碼，舊碼不讀寫這兩欄，套用與換版之間
-無不一致；加欄 IF NOT EXISTS 可重跑，失敗照一般流程
-`migrate resolve --rolled-back` 後重跑。
+無回填）：暫停→恢復、每日觀看時數關→開時蓋章。心跳 flush 以
+`consentedAt` 與兩欄的較晚者為界（另加 10 秒時鐘邊際），整段
+拒收起點早於界線的補寫區段，堵 token 過期期間本機暫存、恢復
+或同意後才補寫的紀錄。聊天推算重算讀伺服器端訊息，分工不同：
+三者較晚者只夾界線後首段的回推起點，不排除界線前的訊息，
+界線前已合法累積的時數保留、不因恢復或重新同意被抹掉；只有
+每日界線另外排除界線前的訊息，且舊推算只升不降（僅界線當日、
+取較大不相加，當日可能少算）。null＝從未轉換或本支上線前已
+轉換，不設界線。本支不在第三段的固定 SHA `80145f84` 內：
+第三段部署該 SHA 只套前 10 支，本支隨含它的 commit push 進
+main 後照 stage4 單獨補套（目錄檢查 n=27、want 為本支，見
+「11 支待套 migration 精確套用順序」）；先套本支再部署新碼，
+舊碼不
+讀寫這兩欄，套用與換版之間無不一致；加欄 IF NOT EXISTS 可
+重跑，失敗照一般流程 `migrate resolve --rolled-back` 後重跑。
