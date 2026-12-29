@@ -1,11 +1,11 @@
 /**
  * @jest-environment node
  *
- * reloadPage 本體測試：呼叫端都 mock 掉它，逐檔覆蓋基準只有 49。
+ * reloadPage/replacePage 本體測試：呼叫端都 mock 掉它們。
  * jsdom 的 window.location 不可重新定義，改在 node 環境 stub
- * globalThis.window，只驗 reload 被呼叫。
+ * globalThis.window，只驗 reload/replace 被呼叫。
  */
-import { reloadPage } from "../reload-page";
+import { reloadPage, replacePage } from "../reload-page";
 
 describe("reloadPage", () => {
   it("呼叫 window.location.reload 一次", () => {
@@ -18,5 +18,20 @@ describe("reloadPage", () => {
       globalThis.window = original;
     }
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("replacePage", () => {
+  it("以傳入網址呼叫 window.location.replace 一次", () => {
+    const replace = jest.fn();
+    const original = globalThis.window;
+    globalThis.window = { location: { replace } } as unknown as Window & typeof globalThis;
+    try {
+      replacePage("/en/dashboard/viewer?a=1#top");
+    } finally {
+      globalThis.window = original;
+    }
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith("/en/dashboard/viewer?a=1#top");
   });
 });
