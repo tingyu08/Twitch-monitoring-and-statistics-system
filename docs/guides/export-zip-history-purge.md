@@ -33,15 +33,10 @@ force-push 與 GitHub 端清理由操作者依本清單執行。
 順序不可顛倒。最大的回染來源是本機既有 clone 與 worktree：
 任何一份舊歷史被誤推，匯出檔就會回到遠端。
 
-1. **完成 stage4 補套與部署**，然後凍結：前三段已於
-   2026-12-29 套用、`80145f84` 已部署；第 11 支恢復界線
-   不在該 SHA 內，已於同日進 origin/main，待以 stage4 部署
-   凍結後的 main 單獨補套，不可一次套完（見
-   `backend/prisma/migrations/README.md`
-   「migration 分段套用順序（三段加 stage4）」）。stage4 部署確認後
-   （11 支全套用、`REVISION` 為新版）才凍結並改寫：該節寫死
-   第一、二、三段的 commit SHA，先改寫的話新歷史沒有這三個
-   commit，準備步驟會失敗。這次凍結涵蓋所有分支，與分段
+1. **凍結所有分支**。原本的前置（分段套用 migration）已完成：
+   11 支已全套、`b150d9c2` 已於 2026-12-30 部署，不需要也不要
+   再跑 `backend/prisma/migrations/README.md` 的分段流程。這次
+   凍結涵蓋所有分支，與分段
    期間只凍結 main 的那次不同；到 force-push 與 push 後驗證
    完成前，不再 push、不再開新批次，並暫停會自動 commit/push
    的排程與 agent。期間遠端分支有更新，腳本驗證或
@@ -62,12 +57,15 @@ force-push 與 GitHub 端清理由操作者依本清單執行。
 5. **確認沒有待套 migration**：force-push 後 CI 的後端變更
    偵測找不到舊基準 commit 時會走直接部署分支，Vercel 也
    可能重新部署。掛 stage4 專用目錄 `~/twitch-migrate-stage4`
-   （含全部 11 支；第三段目錄只有前 10 支，會漏看第 11 支）
+   （含截至 2026-12-30 的全部 11 支；第三段目錄只有前 10 支，
+   會漏看第 11 支；之後若又新增 migration，改掛含新支的目錄）
    跑 `migrate status`
-   （不要用舊映像），顯示 up to date 才可 force-push；仍有
-   待套就回第 1 項。
+   （不要用舊映像），顯示 up to date 才可 force-push；有
+   待套就先依 `deploy/vps/README.md`
+   「未套用 migration 會中止部署」處理完。
 6. **盤點寫死的 commit hash**：`.git-blame-ignore-revs` 與
-   文件內的 commit 引用不會自動更新，改寫後依 commit-map
+   文件內的 commit 引用（含 migrations README 各段寫死的 SHA）
+   不會自動更新，改寫後依 commit-map
    補一筆修正 commit。VPS 上的 `REVISION` 在下次部署前會
    指向不存在的 SHA，人工回滾要靠 commit-map 對照。
 7. 安裝工具：`pip install git-filter-repo`（需支援

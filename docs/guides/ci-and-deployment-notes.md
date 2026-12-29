@@ -52,11 +52,10 @@ testing（push main 且相關路徑變更時 visual 與 mutation 都跑，排程
 main，CI 容器比對結果以 GitHub Actions 為準、仍待確認：
 本機系統字型與 CI 容器備援字型不同，若比對因字型環境紅燈，
 照下方 dispatch 程序以 CI 容器重產 baseline，不要在本機
-反覆洗圖；重產的 baseline 提交會觸發部署嘗試。第 11 支已於
-2026-12-29 隨 push 進 origin/main；stage4 凍結期間不要再
-提交 baseline，等 stage4 部署確認後才提交。前三段已於
-2026-12-29 套用、`80145f84` 已部署，第一、二段只手動 tar
-部署、不跑 CI，visual baseline 以 main 現行首頁為準。
+反覆洗圖；重產的 baseline 提交會觸發部署嘗試。migration
+分段套用期間的 main 凍結已隨 stage4 完成（2026-12-30）解除，
+可以提交 baseline；清除匯出檔歷史的凍結期間例外（見
+`export-zip-history-purge.md`）。visual baseline 以 main 現行首頁為準。
 設定 `updateSnapshots: none` 禁止 CI 自動洗基準；門檻
 `maxDiffPixelRatio` 0.01 在 1280x720 約 9216 像素，更小的文字
 回歸可能仍在門檻內，CI 基準穩定後再收緊。

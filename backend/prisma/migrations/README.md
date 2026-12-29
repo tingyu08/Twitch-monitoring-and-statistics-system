@@ -166,8 +166,8 @@ migration 的角色，未必是 app 執行時的角色。後端啟動時
    **警告**：`~/twitch-release` 的內容是最後一次送進入入口的 tar，
    入口在檢查 migration 之前就換掉該目錄；待套清單含需分段套用者
    （刪欄、刪表等不可逆變更）時，照上面單一指令會一次套完所有
-   待套、跳過分段。前 10 支已分三段套用、第 11 支待
-   stage4 補套，照下方
+   待套、跳過分段。現有 11 支已全套、沒有待套；日後新增需分段
+   套用者時，比照下方
    「migration 分段套用順序（三段加 stage4）」用專用目錄分批套用，
    不要照部署 log 印的單一指令執行。
 2. 確認套用完成後再 push／觸發部署。FM/HD/CR/RR（20261224020000_clear_cheer_event_messages）/SM（20261224030000_clear_audit_ip_ua_anonymized）清除型 migration
@@ -453,10 +453,10 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 （第一個 schema 還在時重放第二個，斷言 FK 齊全且 phase 2
 死欄/死表已刪、日欄位為 date）。
 
-## migration 分段套用順序（三段加 stage4，2026-12-29 現況版）
+## migration 分段套用順序（三段加 stage4，2026-12-30 已全部完成）
 
 清單（依序，`prisma migrate deploy` 會照時間戳順序套用，
-不要逐支手動跑 SQL；前 10 支已套，只剩第 11 支待套）：
+不要逐支手動跑 SQL；11 支已全套，沒有待套）：
 
 1. `20261225010000_drop_redundant_indexes`
 2. `20261225110000_drop_unused_indexes_add_clips_composite`
@@ -476,26 +476,30 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 
 ### 現況（先讀，不要照舊版文件做）
 
-- 前三段已於 2026-12-29 完成：前 10 支已套、`80145f84`
-  已部署正式環境。第 11 支恢復界線不在該 SHA 內，已於
-  2026-12-29 隨 push 進 origin/main，待以 stage4 部署凍結
-  後的 main 補套；是否已套以掛
-  `~/twitch-migrate-stage4` 跑 `migrate status` 為準。
-  第一至三段不要重跑。
-  舊文件寫的
+- **11 支已全套、目前沒有待套 migration，四段都不要重跑。**
+  前 10 支於 2026-12-29 分三段套用，第 11 支恢復界線於
+  2026-12-30 以 stage4 補套並部署 `b150d9c2`（約束共 66 個）。
+  本節其餘內容是當時的流程，保留供稽核、日後新增需分段的
+  migration 時比照。
+- 重跑的後果：共通步驟的「預檢」靠待套 migration 讓入口
+  中止。沒有待套時入口不會中止，送出的 tar 直接建置上線、
+  跳過 CI；入口每次都先把執行中映像標成
+  `twitch-backend:previous`，照流程再送一次 tar，`previous`
+  就變成剛上線的版本本身，沒有上一版映像可回滾。
+- 平常部署走 CI（push main、needs 全綠後 `deploy-backend`
+  自動部署），不走本節；CI 紅燈的緊急部署見
+  `deploy/vps/README.md`「手動重新部署」。
+- 日後新增 migration：不需分段者照上方「部署限制」套用；
+  需分段者才比照本節，先在共通步驟的兩個 case 加上新段名
+  （固定 SHA、`want`、`n`），不要沿用 stage1 到 stage4。
+- 舊文件寫的
   分段分支、`git push origin <stage>:main` 已無法執行（非
   fast-forward 被拒），不要照做，也不需要再推任何分段分支。
-- 含第 11 支的版本在 stage4 補套前，`deploy-backend` 會被
-  待套 migration 守衛擋下，後端維持 `80145f84`；Vercel
-  前端不等 CI，push 後到 stage4 完成前正式站是新前端配
-  `80145f84` 後端（見前置清單第 3 項，先核對）。
 - 部署中止時 log 印的單一指令掛 `~/twitch-release` 跑
   `migrate deploy`；該目錄內容是最後一次送進入入口的 tar
-  （入口在檢查 migration 之前就換掉它），送入的版本含幾支
-  就一次套幾支（第三段 tar 含前 10 支、stage4 tar 含 11 支；
-  push 觸發的 CI 也會把含 11 支的 main tar 送進入入口覆寫該
-  目錄）。**不要照 log 的指令套用**，stage4 完成前一律
-  不用 `~/twitch-release`，改用下方專用目錄分批套用。
+  （入口在檢查 migration 之前就換掉它，push 觸發的 CI 也會
+  覆寫它），送入的版本含幾支就一次套幾支。待套清單需分段時
+  **不要照 log 的指令套用**，改用專用目錄分批套用。
   入口腳本 log 文案已改為先警告再給指令，但 VPS 上已安裝的
   入口要人工重裝才會印新文案（見前置清單第 2 項）；重裝前
   看到舊指令一樣不要照做。
@@ -508,19 +512,22 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
   | 第一段 | 前 8 支 | `19eafcc709070f652384e001ea5a39124792cd23`（含前 8 支、不含 phase 2 與拆欄） |
   | 第二段 | 第 9 支 phase 2 | `e9f1088c2c77218aa6456134891bd8737cc8990f`（含第 9 支、不含拆欄） |
   | 第三段 | 第 10 支拆欄 | origin/main `80145f84`（同時帶明確同意、OAuth scope 拆分、容器非 root、刪帳匿名化預設啟用；專用目錄與 tar 用同一個 SHA） |
-  | stage4（已進 main、待補套） | 第 11 支恢復界線 | 凍結後的 main 最新版（含第 11 支；專用目錄與 tar 用同一個 SHA） |
+  | stage4 | 第 11 支恢復界線 | `b150d9c2a1c4a99e6744f7ac344589ad73549885`（當時凍結後的 main，含第 11 支；專用目錄與 tar 用同一個 SHA） |
 
   第一段 commit 的樹有兩支測試檔過期（測試紅、非 runtime
   問題），第一、二段 commit 沒有單獨跑過完整 CI，第三段以
-  `80145f84` 的 GitHub Actions 結果為準，stage4 以凍結後
-  main 的結果為準；每段套用前先做
-  目錄檢查（看到 OK）再送該段 tar 做預檢，確認映像建得
+  `80145f84`、stage4 以 `b150d9c2` 的 GitHub Actions 結果
+  為準；每段套用前先做
+  目錄檢查（看到 OK）、確認真的有待套，再送該段 tar 做預檢，確認映像建得
   起來、env-schema 嚴格欄位合法、待套清單正確，再套
   migration。預檢不載入 `config/env.ts`，production 必填值
   與密鑰長度／佔位值等檢查要正式啟動才驗（詳見下方預檢
   步驟註解），預檢通過不代表密鑰合法。
 
-### 前置清單（整合待執行項，標明時機）
+### 前置清單（分段套用當時的執行項，標明時機）
+
+各段時機都已過；仍待辦或待回報的項目以
+`docs/technical/pending-decisions.md` 各節為準。
 
 1. **備份先行（第一段前，缺一不可）**：依
    `deploy/vps/README.md`「DB 備份與還原」啟用每日備份並
@@ -602,23 +609,26 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
    重新部署前端、登入一次確認後端 log 驗簽生效，最後才在
    VPS 開 `EXCHANGE_CLIENT_IP_SECRET_REQUIRED=true` 並重建
    容器；順序詳見 deploy README 部署前檢查清單。
-10. **CSP 標頭（第三段後）**：以 curl 確認正式站回應只有
-    一份 `Content-Security-Policy` 且為 nonce 版（Vercel
-    靜態版與後端版何者勝出未驗過）。
+10. **CSP 標頭（第三段後，已驗過）**：正式站回應只有
+    一份 `Content-Security-Policy` 且為 nonce 版。
 
 ### 每段共通步驟
 
-現行只跑 stage4（前三段已完成、不要重跑；下方對照表保留供稽核），只改 `NAME` 一個值，`SHA` 由 `NAME` 推出，
+**目前沒有待套 migration，不要執行本節**（後果見上方現況）。
+下方 `NAME` 刻意留空，誤貼會停住、不會送出 tar；case 內的
+stage1 到 stage4 已完成，只供稽核。日後有新段時，只改 `NAME`
+一個值，`SHA` 由 `NAME` 推出，
 不要分開手填：填錯段時預檢的 tar 沒有待套 migration，入口
 不會中止、會直接把舊版部署上線。順序不可顛倒：本機準備 →
-VPS 目錄檢查看到 OK → VPS 留映像標籤 → 本機預檢 → VPS 看
-待套清單 → 套用 → 部署。本機指令先設 `VPS_HOST` 為實際
+VPS 目錄檢查看到 OK → VPS 看待套清單（沒有待套就停）→ VPS
+留映像標籤 → 本機預檢 → 套用 → 部署。本機指令先設 `VPS_HOST` 為實際
 主機（不要留佔位字面，shell 會把 `<...>` 當重導向）；
 整段貼上前先停在檢查輸出核對，不要連同套用指令一起貼。
 
 ```sh
-# 本機：只改 NAME 與 VPS_HOST；前三段已完成、不要重跑，現行只跑 stage4
-NAME=stage4
+# 本機：只改 NAME 與 VPS_HOST；NAME 填新段名，不要填已完成的
+# stage1 到 stage4
+NAME=
 VPS_HOST=在此填VPS主機
 (
   set -eu
@@ -626,10 +636,9 @@ VPS_HOST=在此填VPS主機
     stage1) SHA=19eafcc709070f652384e001ea5a39124792cd23 ;;
     stage2) SHA=e9f1088c2c77218aa6456134891bd8737cc8990f ;;
     stage3) SHA=80145f847365284021f5f5b5cd4a0df2f61f598a ;;
-    stage4) git fetch origin main; SHA=$(git rev-parse origin/main) ;;
+    stage4) SHA=b150d9c2a1c4a99e6744f7ac344589ad73549885 ;;
     *) echo "STOP NAME=$NAME"; exit 1 ;;
   esac
-  # stage4 前提：第 11 支已於 2026-12-29 進 origin/main；
   # 目錄檢查 n 不符會 STOP，不要改 n 硬套。
   wt="/tmp/twitch-$NAME"
   git worktree remove --force "$wt" 2>/dev/null || true
@@ -646,8 +655,8 @@ VPS_HOST=在此填VPS主機
 migration；tar 的 `REVISION` 已驗等於本段 SHA）。
 
 ```sh
-# VPS：目錄檢查，NAME 必須與本機準備那段相同（現行 stage4）
-NAME=stage4
+# VPS：目錄檢查，NAME 必須與本機準備那段相同
+NAME=
 (
   dir="$HOME/twitch-migrate-$NAME/backend/prisma/migrations"
   case "$NAME" in
@@ -669,9 +678,22 @@ NAME=stage4
 )
 ```
 
-只有看到 `OK stage4`（現行只剩 stage4）才可往下；看到 STOP、
+只有看到 `OK` 加本段段名才可往下；看到 STOP、
 錯誤或沒輸出就不要 deploy，先調查（支數 `n` 含 `0_init`，
 最後一支必須是本段的 `want`，多一支或少一支都會 STOP）。
+
+```sh
+# VPS：看待套清單——必須正好是本段要套的 migration（當時第一段
+# 是前 8 支的尾段，已套幾支就少幾支；第二段只剩第 9 支、第三段
+# 只剩第 10 支、stage4 只剩第 11 支）。
+# 顯示 up to date 代表沒有待套：立刻停，不要往下送預檢 tar，
+# 入口不會中止、會直接上線。
+# 出現清單外的名字或順序不符就停下調查，不要 deploy。
+# 有待套時 migrate status exit 1 屬正常，看輸出內容即可。
+cd ~/twitch && docker compose run --rm --no-deps \
+  -v "$HOME/twitch-migrate-${NAME:?}/backend/prisma:/src/backend/prisma:ro" \
+  -w /src/backend twitch-backend npx prisma migrate status
+```
 
 ```sh
 # VPS：預檢前留映像標籤（已存在就不覆寫，避免重跑時標籤
@@ -699,18 +721,8 @@ docker image inspect "twitch-backend:before-${NAME:?}" >/dev/null 2>&1 ||
 ssh "ubuntu@${VPS_HOST:?}" 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-${NAME:?}.tar"
 ```
 
-```sh
-# VPS：看待套清單——第一段必須是前 8 支的尾段（已套幾支就少
-# 幾支），第二段必須只剩第 9 支，第三段必須只剩第 10 支，
-# stage4 必須只剩第 11 支；
-# 出現清單外的名字或順序不符就停下調查，不要 deploy。
-# 有待套時 migrate status exit 1 屬正常，看輸出內容即可。
-cd ~/twitch && docker compose run --rm --no-deps \
-  -v "$HOME/twitch-migrate-${NAME:?}/backend/prisma:/src/backend/prisma:ro" \
-  -w /src/backend twitch-backend npx prisma migrate status
-```
-
-確認目錄檢查 OK 與待套清單都正確後，才執行套用與部署：
+確認目錄檢查 OK、待套清單正確、預檢如預期中止後，才執行
+套用與部署：
 
 ```sh
 # VPS：套用（一次性容器掛專用目錄；禁止用舊映像目錄或
@@ -726,8 +738,8 @@ cd ~/twitch && docker compose run --rm --no-deps \
 
 ```sh
 # 本機：套完立刻部署本段 commit（手動 tar，入口照常檢查；
-# 第三段只能手動 tar（workflow_dispatch 部署 main 最新版、含
-# 第 11 支會被守衛擋）；stage4 也優先手動 tar，該入口要等全部 job 綠、
+# 第三段當時只能手動 tar（workflow_dispatch 部署 main 最新版、含
+# 未套的第 11 支會被守衛擋）；stage4 當時也優先手動 tar，因 CI 要等全部 job 綠、
 # 與套完盡快換版衝突；重跑非 main 最新提交的舊 CI run 會被
 # latest-main 守衛略過，不要用那招部署中間段）
 ssh "ubuntu@${VPS_HOST:?}" 'sh ~/bin/twitch-deploy-entry' < "/tmp/twitch-${NAME:?}.tar"
@@ -763,15 +775,13 @@ curl -fsS http://127.0.0.1:8080/api/health
   一般登入不再縮減寬 token）。首個 03:00 前再次確認備份
   就緒，或前置第 1 項的四個變數仍在（匿名化第三段起
   預設啟用、不可逆）。
-- **stage4 前**：第 11 支已於 2026-12-29 進 origin/main、
-  第三段已套完（待套清單只剩第 11 支）；執行前先凍結 main、
-  手動備份並驗證可讀、確認入口腳本版本，再照共通步驟以
-  `NAME=stage4` 執行（目錄檢查 n=27、want 為
-  `20261228193000_collection_resume_bounds`）；部署後確認
-  `REVISION` 等於準備步驟 READY 印出的 SHA、health 正常，
-  11 支才算全套完。不要改目錄檢查的 n 硬套。第三段的 `80145f84` 已預設明確同意但沒有界線
-  程式，重新同意後仍可能補寫同意前的心跳；第三段確認後
-  盡快做 stage4，不另設觀察期。
+- **stage4（已完成，不要重跑）**：第 11 支已於 2026-12-30
+  補套並部署 `b150d9c2`，11 支全套完。套用當時的要求是
+  凍結 main、手動備份並驗證可讀、確認入口腳本版本，目錄
+  檢查 n=27、want 為
+  `20261228193000_collection_resume_bounds`。第三段的
+  `80145f84` 已預設明確同意但沒有界線程式，第三段到
+  stage4 之間重新同意者，可能已補寫了同意前的心跳。
 
 ### 套後驗證
 
@@ -802,8 +812,8 @@ curl -fsS http://127.0.0.1:8080/api/health
 共通步驟建立的目錄相同）：
 
 ```sh
-# VPS：NAME 改成失敗那段（現行只剩 stage4，FAILED 只會是第 11 支）
-NAME=stage4
+# VPS：NAME 填失敗那段的段名（11 支已全套，目前沒有要復原的段）
+NAME=
 FAILED=在此填失敗的migration名
 cd ~/twitch && docker compose run --rm --no-deps \
   -v "$HOME/twitch-migrate-${NAME:?}/backend/prisma:/src/backend/prisma:ro" \
@@ -918,9 +928,8 @@ COMMIT;
 恢復或重新同意被抹掉；只有每日界線另外排除界線前的訊息，且舊
 推算只升不降（僅界線當日、取較大不相加，當日可能少算）。
 null＝從未轉換或本支上線前已轉換，不設界線。本支不在第三段的
-固定 SHA `80145f84` 內：第三段部署該 SHA 只套前 10 支，本支已
-於 2026-12-29 進 origin/main，照 stage4 單獨補套（目錄檢查
-n=27、want 為本支，見「migration 分段套用順序（三段加 stage4）」）；
+固定 SHA `80145f84` 內，已於 2026-12-30 以 stage4 單獨補套並
+部署 `b150d9c2`（見「migration 分段套用順序（三段加 stage4）」）；
 先套本支再部署新碼，舊碼不讀寫這兩欄，套用與換版之間無不
 一致；加欄 IF NOT EXISTS 可重跑，失敗照一般流程
 `migrate resolve --rolled-back` 後重跑。

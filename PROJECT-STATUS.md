@@ -37,8 +37,8 @@
   `docs/technical/watch-time-single-source.md`）、
   主動告警已定案預設啟用（log 通道；webhook URL 與外部 uptime
   待使用者設定，見 pending-decisions #63）、
-  CSP 已轉強制 nonce（Vercel preview 須確認只有一份 CSP 標頭，
-  見 pending-decisions #22）、OAuth scope 已定案依 mode 拆分
+  CSP 已轉強制 nonce（已驗過只有一份 nonce 版標頭；GA 同意後
+  有無違規待確認，見 pending-decisions #22）、OAuth scope 已定案依 mode 拆分
   （聊天 bot 建議以 mode=bot 重新授權移除 chat:edit、失效後必須
   用 mode=bot 恢復，見 pending-decisions #24）、登入逾時已定案後端 35 秒/
   前端 75 秒（Vercel 函式上限與 VPS 代理 120 秒建議待使用者
@@ -57,30 +57,23 @@
   但不比原 30 秒差；viewer 匯出 zip 下載前端上限 180 秒（client
   兜底）同理，Vercel 路由層與 VPS 反向代理會不會提早切斷
   慢速下載待確認（代理先切走既有下載失敗文案、非靜默損壞）。
-- 11 支 migration 已全套：前 10 支於 2026-12-29 分三段套用、
-  第 11 支於 2026-12-30 以 stage4 補套並部署 `b150d9c2`
-  （健康、約束 66）；以下分段敘述為套用當時紀錄。
-- 前 10 支 migration 已於 2026-12-29 分三段套用、
-  `80145f84` 已部署正式環境；第 11 支恢復界線不在該版內，
-  已於 2026-12-29 隨 push 進 origin/main，待以 stage4 補套
-  並部署凍結後的 main。stage4 完成前，正式站是新前端配
-  `80145f84` 後端（Vercel 不等 CI，先核對正式站部署
-  commit）。本地若領先 origin/main（以
+- 11 支 migration 已全套、目前沒有待套：前 10 支於
+  2026-12-29 分三段套用並部署 `80145f84`，第 11 支於
+  2026-12-30 以 stage4 補套並部署 `b150d9c2`（健康、約束
+  66）。不要再照分段流程操作，沒有待套時預檢不會中止、會
+  直接上線並跳過 CI（見 `backend/prisma/migrations/README.md`
+  「migration 分段套用順序（三段加 stage4）」現況）。
+- 本地若領先 origin/main（以
   `git rev-list --count origin/main..HEAD` 當下結果為準，
   非 0 時那些 commit 尚未 push、無 CI 結果），push 後以
-  GitHub Actions 為準。前 10 支已套、`80145f84` 已部署為
-  已知事實；待確認的只有 stage4：第 11 支是否已套以掛
-  `~/twitch-migrate-stage4` 跑 `migrate status` 為準，其後
-  部署以 GitHub Actions run 結果、部署 log 的
-  `pending migrations:` 與 VPS `~/twitch/REVISION` 是否等於
-  stage4 準備步驟 READY 印出的 SHA 為準（health 回 200
+  GitHub Actions 為準。部署是否成功看 GitHub Actions run
+  結果、部署 log 的 `pending migrations:` 與 VPS
+  `~/twitch/REVISION`（health 回 200
   只代表執行中映像自洽，部署中止時舊容器照樣回 200，不可
-  單獨當證據）。只剩第 11 支待 stage4 補套（舊映像跑
+  單獨當證據）。日後新增 migration 未套用時部署會中止；舊映像跑
   `prisma migrate status` 看不到映像之後新增的 migration、
-  支數依映像版本而定，會誤報無待套用；不要照部署 log 的
-  單一指令掛 `~/twitch-release` 套用，改掛 stage4 專用
-  目錄），未套用部署會中止，詳見
-  `docs/technical/pending-decisions.md` #19/#40；以下 11 支中前 10 支已套、只剩第 11 支待套：
+  支數依映像版本而定，會誤報無待套用。詳見
+  `docs/technical/pending-decisions.md` #19/#40。已套的 11 支：
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
   `20261225120000_add_refresh_token_families`（上線後舊 refresh token
@@ -101,7 +94,7 @@
   measured/estimated 拆欄與回填，套用後盡快換版並跑補修 UPDATE）、
   `20261228193000_collection_resume_bounds`（暫停/每日開關恢復
   界線兩欄，nullable 無回填，stage4 單獨補套）。
-  共 11 支（前 10 支已套），套用順序與復原步驟見
+  當時的套用順序與復原步驟見
   `backend/prisma/migrations/README.md`。
 - 下方「最新發布」起至歷史更新紀錄為 2026-02-14 以前的歷史紀錄，
   其中的百分比、時程與功能宣稱不代表現況（已逐處標示更正）。

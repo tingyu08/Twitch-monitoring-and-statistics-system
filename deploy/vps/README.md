@@ -118,7 +118,8 @@ CI 紅燈一時修不好又必須上線後端時，用個人 SSH 手動餵 tar �
 部署不是 main 最新版的中間段 commit（例如 migration 分段套用
 期間）也走手動 tar，但不要照上面指令自己組：段名與 SHA 必須
 成對、tar 要驗 `REVISION`，一律照
-`backend/prisma/migrations/README.md`「每段共通步驟」做。
+`backend/prisma/migrations/README.md`「每段共通步驟」做
+（該節現有各段已全部完成、不要重跑，有新的分段才用）。
 
 ## CI 只部署 main 最新提交（第 6 輪審查 CE／CF）
 
@@ -201,11 +202,13 @@ log 內真正原因。處理方式：
 2. **不要直接照 log 的單一指令一次套完所有待套 migration。**
    該指令掛 `~/twitch-release`（內容是最後一次送進入入口的
    tar，入口在檢查前就換掉它），待套含刪欄、刪表等不可逆
-   變更或需分段觀察者時，照跑會跳過觀察期。前 10 支已於
-   2026-12-29 分三段套用、`80145f84` 已部署；第 11 支待
-   stage4 補套，必須依 `backend/prisma/migrations/README.md`
-   「migration 分段套用順序（三段加 stage4）」用專用目錄套用，
-   分段期間一律不用 `~/twitch-release`。確認待套清單可一次
+   變更或需分段觀察者時，照跑會跳過觀察期，要改用專用目錄
+   分段套用、分段期間一律不用 `~/twitch-release`，做法比照
+   `backend/prisma/migrations/README.md`
+   「migration 分段套用順序（三段加 stage4）」。該節的
+   stage1 到 stage4 已於 2026-12-30 全部完成（11 支全套、
+   目前沒有待套），只供比照，不要重跑：沒有待套時預檢不會
+   中止，會直接上線。確認待套清單可一次
    套完（無分段需求）才可用 log 的指令：
    `docker compose run --rm --no-deps -v <release>/backend/prisma:/src/backend/prisma:ro -w /src/backend <service> npx prisma migrate deploy`
    （掛新 release 的 prisma 目錄，不要用舊目錄，否則誤報
