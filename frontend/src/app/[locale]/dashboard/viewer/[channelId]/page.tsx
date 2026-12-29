@@ -40,7 +40,7 @@ export default function ViewerChannelStatsPage() {
     pageError,
     timeRange,
     customRange,
-    displayDays,
+    shownRange,
     selectorResetKey,
     rangeError,
     handleRangeChange,
@@ -147,7 +147,9 @@ export default function ViewerChannelStatsPage() {
           selectorResetKey={selectorResetKey}
           timeRange={timeRange}
           customRange={customRange}
-          displayDays={displayDays}
+          shownTimeRange={shownRange.timeRange}
+          shownCustomRange={shownRange.customRange}
+          shownDisplayDays={shownRange.displayDays}
           rangeError={rangeError}
           loading={loading}
           onRangeChange={handleRangeChange}
@@ -168,8 +170,9 @@ export default function ViewerChannelStatsPage() {
           <ChannelWatchTrend
             t={t}
             chartData={chartData}
-            timeRange={timeRange}
-            displayDays={displayDays}
+            timeRange={shownRange.timeRange}
+            customRange={shownRange.customRange}
+            displayDays={shownRange.displayDays}
           />
         )}
 

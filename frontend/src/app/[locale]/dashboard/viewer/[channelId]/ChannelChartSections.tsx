@@ -6,7 +6,10 @@ import { MessageStatsSummary } from "@/features/viewer-dashboard/components/Mess
 // 直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
 import { ChartLoading } from "@/features/streamer-dashboard/charts/ChartStates";
 import { withChartBoundary } from "@/features/streamer-dashboard/charts/ChartChunkBoundary";
-import type { TimeRange } from "@/features/viewer-dashboard/components/TimeRangeSelector";
+import type {
+  CustomDateRange,
+  TimeRange,
+} from "@/features/viewer-dashboard/components/TimeRangeSelector";
 import type { GameStats, ViewerMessageStatsResponse } from "@/lib/api/viewer";
 
 // 圖表元件含 recharts，改 dynamic 懶載入，避免進頁面首載 chunk。
@@ -135,21 +138,29 @@ export function ChannelWatchTrend({
   t,
   chartData,
   timeRange,
+  customRange,
   displayDays,
 }: {
   t: (key: string, values?: Record<string, string | number | Date>) => string;
   chartData: { date: string; watchHours: number; messageCount: number; emoteCount: number }[];
   timeRange: TimeRange;
+  customRange: CustomDateRange | null;
   displayDays: number;
 }) {
+  // 標題須跟圖表實際範圍一致：自訂範圍不是「過去 N 天」；
+  // 「全部」實際查的是過去 365 天（後端上限），照實寫天數。
+  // custom 但 customRange 為 null 時查詢退回過去 30 天，
+  // 維持 pastDays（與 ChannelTimeRangeBar 同一守衛）。
+  const rangeLabel =
+    timeRange === "custom" && customRange
+      ? t("timeRange.customRange", { days: displayDays })
+      : t("stats.pastDays", { days: displayDays });
   return (
     <div className="theme-card p-6 mb-8">
       <h2 className="text-lg font-semibold mb-6 theme-text-gradient">
         {t("stats.watchTrend")}
 
-        {timeRange === "all"
-          ? `（${t("stats.allData")}）`
-          : `（${t("stats.pastDays", { days: displayDays })}）`}
+        {`（${rangeLabel}）`}
       </h2>
 
       <div className="h-80">

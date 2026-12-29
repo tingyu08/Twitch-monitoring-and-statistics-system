@@ -11,7 +11,9 @@ export function ChannelTimeRangeBar({
   selectorResetKey,
   timeRange,
   customRange,
-  displayDays,
+  shownTimeRange,
+  shownCustomRange,
+  shownDisplayDays,
   rangeError,
   loading,
   onRangeChange,
@@ -21,7 +23,11 @@ export function ChannelTimeRangeBar({
   selectorResetKey: number;
   timeRange: TimeRange;
   customRange: CustomDateRange | null;
-  displayDays: number;
+  // 圖表目前顯示的範圍（載入中為上一個成功範圍），天數文字用它，
+  // 不用選擇器剛選的新範圍，否則載入期間文字與圖表互相矛盾。
+  shownTimeRange: TimeRange;
+  shownCustomRange: CustomDateRange | null;
+  shownDisplayDays: number;
   rangeError: string | null;
   loading: boolean;
   onRangeChange: (range: TimeRange) => void;
@@ -40,10 +46,10 @@ export function ChannelTimeRangeBar({
       />
 
       <span className="text-sm theme-text-muted">
-        {timeRange === "custom" && customRange ? (
-          <>{t("timeRange.customRange", { days: displayDays })}</>
+        {shownTimeRange === "custom" && shownCustomRange ? (
+          <>{t("timeRange.customRange", { days: shownDisplayDays })}</>
         ) : (
-          <>{t("timeRange.showingDays", { days: displayDays })}</>
+          <>{t("timeRange.showingDays", { days: shownDisplayDays })}</>
         )}
       </span>
 

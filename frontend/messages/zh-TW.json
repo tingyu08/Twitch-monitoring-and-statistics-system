@@ -166,7 +166,6 @@
     "sectionUnavailable": "此區塊資料載入失敗，請稍後重新整理。",
     "chatAnalysis": "聊天互動分析",
     "watchTrend": "觀看時數趨勢",
-    "allData": "全部資料",
     "pastDays": "過去 {days} 天",
     "totalInPeriod": "選定期間內的總計",
     "avgPerStream": "平均每場",

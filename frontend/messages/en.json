@@ -166,7 +166,6 @@
     "sectionUnavailable": "This section failed to load. Please refresh later.",
     "chatAnalysis": "Chat Interaction Analysis",
     "watchTrend": "Watch Hours Trend",
-    "allData": "All Data",
     "pastDays": "Past {days} days",
     "totalInPeriod": "Total in selected period",
     "avgPerStream": "Avg per stream",

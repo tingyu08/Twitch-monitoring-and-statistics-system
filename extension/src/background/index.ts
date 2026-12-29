@@ -7,6 +7,7 @@
  */
 
 import { CONTENT_PING_MESSAGE, reinjectContentScripts } from "./reinject";
+import { trackedChannelNow } from "./tracking-status";
 
 export { CONTENT_PING_MESSAGE, reinjectContentScripts };
 
@@ -69,6 +70,7 @@ interface WatchSession {
    * 送出時直接丟棄，絕不上傳給下一個登入者。
    */
   viewerId: string | null;
+  lastHeartbeatAt?: number | undefined; // 最後計入心跳時刻，顯示判準見 tracking-status
 }
 
 interface PendingSession extends WatchSession {
@@ -278,11 +280,14 @@ async function loadState(): Promise<void> {
     // 不要用現有 token 去補章：舊 session 不一定屬於目前這個 token 的主人，
     // 因為 SYNC_TOKEN 以前是靜默換 token 的。
     const sessionViewerId = recordField(storedSession, "viewerId");
+    const sessionLastHeartbeatAt = recordField(storedSession, "lastHeartbeatAt");
     currentSession = {
       channel: sessionChannel,
       startTime: sessionStartTime,
       heartbeatCount: sessionHeartbeatCount,
       viewerId: typeof sessionViewerId === "string" ? sessionViewerId : null,
+      lastHeartbeatAt:
+        typeof sessionLastHeartbeatAt === "number" ? sessionLastHeartbeatAt : undefined,
     };
     console.log("[Bmad BG] Session restored:", currentSession?.channel);
   }
@@ -494,8 +499,10 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
     if (messageType === "GET_STATUS") {
       sendResponse({
         isAuthenticated: !!authToken,
-        currentChannel: currentSession?.channel || null,
-        heartbeatCount: currentSession?.heartbeatCount || 0,
+        // 停看後 session 還留著，顯示判準（新鮮度/分頁/歸屬）見 tracking-status
+        currentChannel: await trackedChannelNow(() => currentSession),
+        // 無法歸屬的 session 送出即丟棄，次數不算追蹤中
+        heartbeatCount: currentSession?.viewerId ? currentSession.heartbeatCount : 0,
       } satisfies StatusResponse);
     }
   })().catch((error) => {
@@ -629,6 +636,7 @@ async function handleHeartbeat(channel: string, timestamp: string) {
       startTime: timestamp,
       heartbeatCount: 1,
       viewerId: bmadViewerId,
+      lastHeartbeatAt: now,
     };
     console.log(`[Bmad BG] New session: ${channel}`);
 
@@ -654,9 +662,11 @@ async function handleHeartbeat(channel: string, timestamp: string) {
     // startTime 要從這次 heartbeat 重新起算。
     currentSession.startTime = timestamp;
     currentSession.heartbeatCount = 1;
+    currentSession.lastHeartbeatAt = now;
     console.log(`[Bmad BG] Heartbeat #1 for ${channel} (resumed)`);
   } else {
     currentSession.heartbeatCount++;
+    currentSession.lastHeartbeatAt = now;
     console.log(`[Bmad BG] Heartbeat #${currentSession.heartbeatCount} for ${channel}`);
   }
 

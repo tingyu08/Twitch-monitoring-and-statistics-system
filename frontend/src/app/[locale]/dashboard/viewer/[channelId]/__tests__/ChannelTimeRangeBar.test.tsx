@@ -12,7 +12,9 @@ const baseProps = {
   selectorResetKey: 0,
   timeRange: "30" as const,
   customRange: null,
-  displayDays: 30,
+  shownTimeRange: "30" as const,
+  shownCustomRange: null,
+  shownDisplayDays: 30,
   loading: false,
   onRangeChange: jest.fn(),
   onCustomRangeChange: jest.fn(),
@@ -40,5 +42,35 @@ describe("ChannelTimeRangeBar rangeError 播報（ACN）", () => {
     const { unmount } = render(<ChannelTimeRangeBar {...baseProps} rangeError={null} />);
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     unmount();
+  });
+});
+
+// 天數文字跟圖表目前顯示的範圍走，不跟選擇器剛選的新範圍走：
+// 載入中圖表還是舊範圍，文字先換會與圖表互相矛盾。
+describe("ChannelTimeRangeBar 天數文字跟顯示範圍", () => {
+  it("shows custom range text from the shown range", () => {
+    render(
+      <ChannelTimeRangeBar
+        {...baseProps}
+        rangeError={null}
+        shownTimeRange="custom"
+        shownCustomRange={{ startDate: new Date(2026, 0, 1), endDate: new Date(2026, 0, 8) }}
+        shownDisplayDays={8}
+      />
+    );
+    expect(screen.getByText("timeRange.customRange")).toBeInTheDocument();
+  });
+
+  it("keeps past-days text while a custom range is still loading", () => {
+    render(
+      <ChannelTimeRangeBar
+        {...baseProps}
+        rangeError={null}
+        timeRange="custom"
+        customRange={{ startDate: new Date(2026, 0, 1), endDate: new Date(2026, 0, 8) }}
+      />
+    );
+    expect(screen.getByText("timeRange.showingDays")).toBeInTheDocument();
+    expect(screen.queryByText("timeRange.customRange")).not.toBeInTheDocument();
   });
 });

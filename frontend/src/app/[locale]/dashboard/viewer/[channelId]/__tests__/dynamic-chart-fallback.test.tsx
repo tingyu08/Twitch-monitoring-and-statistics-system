@@ -58,7 +58,9 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
   });
 
   it("WatchTimeTrend fallback h-80", () => {
-    render(<ChannelWatchTrend t={t} chartData={[]} timeRange="30" displayDays={30} />);
+    render(
+      <ChannelWatchTrend t={t} chartData={[]} timeRange="30" customRange={null} displayDays={30} />
+    );
     expect(screen.getByText("loading").parentElement?.parentElement).toHaveClass("h-80");
   });
 
@@ -131,7 +133,7 @@ describe("ABQ dynamic chart fallback（channel 頁）", () => {
   it("chunk 失敗時 WatchTime h-80、GameStats theme-card 352、ViewerTrends theme-card 422 錯誤卡", () => {
     mockChunkFails = true;
     const { rerender } = render(
-      <ChannelWatchTrend t={t} chartData={[]} timeRange="30" displayDays={30} />
+      <ChannelWatchTrend t={t} chartData={[]} timeRange="30" customRange={null} displayDays={30} />
     );
     expect(screen.getByRole("alert")).toHaveClass("h-80");
 
@@ -270,5 +272,59 @@ describe("StreamHourlyDialog boundary key (ACB)", () => {
     expect(screen.getByText("stats.sectionUnavailable")).toBeInTheDocument();
     rerender(<ChannelGameSection t={t} gameStats={[]} loading={false} />);
     expect(screen.queryByText("stats.sectionUnavailable")).not.toBeInTheDocument();
+  });
+});
+
+// 圖表標題須與實際查詢範圍一致：自訂範圍不能寫「過去 N 天」，
+// 「全部」實際查過去 365 天照實寫，custom 未選範圍時查詢退回
+// 過去 30 天、標題維持 pastDays。
+describe("ChannelWatchTrend 標題範圍標示", () => {
+  const tWithDays = (key: string, values?: Record<string, string | number | Date>) =>
+    values ? `${key}:${values.days}` : key;
+  const customRange = { startDate: new Date(2026, 0, 1), endDate: new Date(2026, 0, 8) };
+
+  it("custom range heading says custom range with its day count", () => {
+    render(
+      <ChannelWatchTrend
+        t={tWithDays}
+        chartData={[]}
+        timeRange="custom"
+        customRange={customRange}
+        displayDays={8}
+      />
+    );
+    const heading = screen.getByRole("heading", { name: /stats\.watchTrend/ });
+    expect(heading).toHaveTextContent("timeRange.customRange:8");
+    expect(heading).not.toHaveTextContent("stats.pastDays");
+  });
+
+  it("custom without a chosen range falls back to past days", () => {
+    render(
+      <ChannelWatchTrend
+        t={tWithDays}
+        chartData={[]}
+        timeRange="custom"
+        customRange={null}
+        displayDays={30}
+      />
+    );
+    expect(screen.getByRole("heading", { name: /stats\.watchTrend/ })).toHaveTextContent(
+      "stats.pastDays:30"
+    );
+  });
+
+  it("all range heading states the actual 365 days queried", () => {
+    render(
+      <ChannelWatchTrend
+        t={tWithDays}
+        chartData={[]}
+        timeRange="all"
+        customRange={null}
+        displayDays={365}
+      />
+    );
+    const heading = screen.getByRole("heading", { name: /stats\.watchTrend/ });
+    expect(heading).toHaveTextContent("stats.pastDays:365");
+    expect(heading).not.toHaveTextContent("stats.allData");
   });
 });

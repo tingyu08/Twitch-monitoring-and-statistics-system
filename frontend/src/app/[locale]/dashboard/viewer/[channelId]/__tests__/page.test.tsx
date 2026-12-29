@@ -587,7 +587,7 @@ describe("ViewerChannelStatsPage characterization (AAE)", () => {
     expect(mockPush).toHaveBeenCalledWith("/dashboard/viewer");
   });
 
-  it("hides LIVE badge when offline and shows all-data heading for all range", async () => {
+  it("hides LIVE badge when offline and states 365 days for all range", async () => {
     const user = userEvent.setup();
     mockGetChannelDetailAll.mockResolvedValue(makeDetail(12));
 
@@ -596,8 +596,56 @@ describe("ViewerChannelStatsPage characterization (AAE)", () => {
     expect(screen.queryByText("LIVE")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: "all" }));
-    expect(await screen.findByText(/stats.allData/)).toBeInTheDocument();
+    // 「全部」實際查過去 365 天，標題照實寫天數、不宣稱全部資料
+    await waitFor(() => expect(mockGetChannelDetailAll).toHaveBeenLastCalledWith("ch1", 365, null));
+    const heading = screen.getByRole("heading", { name: /stats\.watchTrend/ });
+    expect(heading).toHaveTextContent("stats.pastDays");
+    expect(heading).not.toHaveTextContent("stats.allData");
   });
+
+  // 自訂範圍載入中圖表還是上一個範圍，標題須維持舊標示，
+  // 載入完成才換自訂範圍；直接寫「過去 N 天」是標示不符。
+  it("keeps the shown-range heading while a custom range loads, then switches", async () => {
+    const user = userEvent.setup();
+    let resolveCustom: (() => void) | null = null;
+    mockGetChannelDetailAll.mockImplementation(
+      (_id: string, _days: number, customRange?: { startDate: Date; endDate: Date } | null) =>
+        customRange
+          ? new Promise((resolve) => {
+              resolveCustom = () => resolve(makeDetail(12));
+            })
+          : Promise.resolve(makeDetail(12))
+    );
+    const { container } = renderPage();
+    expect(await screen.findByText("12")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /stats\.watchTrend/ })).toHaveTextContent(
+      "stats.pastDays"
+    );
+
+    await user.click(screen.getByRole("button", { name: "selectRange" }));
+    await user.click(dayButton(container, DAY_A));
+    await user.click(dayButton(container, DAY_B));
+    await waitFor(() => expect(resolveCustom).not.toBeNull());
+    // 載入中：圖表仍是過去 30 天資料，標題不可先寫自訂範圍
+    expect(screen.getByRole("heading", { name: /stats\.watchTrend/ })).toHaveTextContent(
+      "stats.pastDays"
+    );
+    expect(screen.getByRole("heading", { name: /stats\.watchTrend/ })).not.toHaveTextContent(
+      "timeRange.customRange"
+    );
+
+    await act(async () => {
+      resolveCustom?.();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: /stats\.watchTrend/ })).toHaveTextContent(
+        "timeRange.customRange"
+      )
+    );
+    expect(screen.getByRole("heading", { name: /stats\.watchTrend/ })).not.toHaveTextContent(
+      "stats.pastDays"
+    );
+  }, 15000);
 
   it("renders chat/game/trends sections and opens hourly dialog directly for a single session", async () => {
     const user = userEvent.setup();

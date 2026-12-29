@@ -19,6 +19,45 @@ function displayDaysFor(timeRange: TimeRange, customRange: CustomDateRange | nul
   return getRangeDays(timeRange);
 }
 
+interface LastGoodRange {
+  timeRange: TimeRange;
+  customRange: CustomDateRange | null;
+  channelId: string | undefined;
+  result: NonNullable<ReturnType<typeof useChannelDetail>["data"]>;
+}
+
+// 圖表目前顯示的範圍：換範圍載入中（placeholder）與失敗退回那一幀，
+// 畫面是上一個成功範圍的資料，標題與天數文字須跟著它，不能先寫
+// 新範圍；載入完成或同範圍重抓時就是目前範圍。模組層純函式，
+// 不佔 hook 複雜度（比照 displayDaysFor）。
+function shownRangeFor({
+  isPlaceholderData,
+  revertingAfterError,
+  lastGoodRange,
+  channelId,
+  timeRange,
+  customRange,
+}: {
+  isPlaceholderData: boolean;
+  revertingAfterError: boolean;
+  lastGoodRange: LastGoodRange | null;
+  channelId: string | undefined;
+  timeRange: TimeRange;
+  customRange: CustomDateRange | null;
+}): { timeRange: TimeRange; customRange: CustomDateRange | null; displayDays: number } {
+  const shown =
+    (isPlaceholderData || revertingAfterError) &&
+    lastGoodRange &&
+    lastGoodRange.channelId === channelId
+      ? lastGoodRange
+      : { timeRange, customRange };
+  return {
+    timeRange: shown.timeRange,
+    customRange: shown.customRange,
+    displayDays: displayDaysFor(shown.timeRange, shown.customRange),
+  };
+}
+
 // 模組層純函式算 hasData，不佔 hook 複雜度（比照 displayDaysFor）
 function hasChannelStats(result: ReturnType<typeof useChannelDetail>["data"]): boolean {
   return !!result?.channelStats;
@@ -45,12 +84,7 @@ export function useChannelDetailRange(
   // 一併存 result 與 channelId——失敗退回那一幀要用上一個成功資料
   // 繼續渲染（見 revertingAfterError），不可整頁 spinner 卸載選擇器；
   // channelId 防跨頻道誤用別台資料（比照 useChannelDetail placeholder 防護）。
-  const [lastGoodRange, setLastGoodRange] = useState<{
-    timeRange: TimeRange;
-    customRange: CustomDateRange | null;
-    channelId: string | undefined;
-    result: NonNullable<ReturnType<typeof useChannelDetail>["data"]>;
-  } | null>(null);
+  const [lastGoodRange, setLastGoodRange] = useState<LastGoodRange | null>(null);
   const [rangeError, setRangeError] = useState<string | null>(null);
   // 退回時遞增 resetKey 清掉自訂日期選擇器內的舊選取與去重狀態，失敗的範圍
   // 可再重選（原 key 重掛會遺失焦點還原 pending，改 prop 傳遞）。
@@ -79,6 +113,14 @@ export function useChannelDetailRange(
     !result?.channelStats;
   const shown = revertingAfterError ? lastGoodRange.result : result;
   const loading = isLoading || isPlaceholderData || revertingAfterError;
+  const shownRange = shownRangeFor({
+    isPlaceholderData,
+    revertingAfterError,
+    lastGoodRange,
+    channelId,
+    timeRange,
+    customRange,
+  });
 
   // 解構資料（reverting 幀取 lastGood，其餘取當前 result）
   const stats = shown?.channelStats || null;
@@ -160,6 +202,7 @@ export function useChannelDetailRange(
     timeRange,
     customRange,
     displayDays,
+    shownRange,
     selectorResetKey,
     rangeError,
     handleRangeChange,

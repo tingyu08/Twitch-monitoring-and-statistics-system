@@ -360,6 +360,7 @@ describe("background service worker (stage Q)", () => {
         expect(session?.viewerId).toBe(VIEWER_A);
       });
 
+      openTabs = [{ id: 1, url: "https://www.twitch.tv/live1" }];
       const status = await sendMessage({ type: "GET_STATUS" });
       expect(status).toEqual({ isAuthenticated: true, currentChannel: "live1", heartbeatCount: 1 });
     });
@@ -1368,6 +1369,7 @@ describe("background service worker (stage Q)", () => {
       await heartbeat("ch1");
       await flush();
       expect(fetchDurations()).toEqual([30]);
+      openTabs = [{ id: 1, url: "https://www.twitch.tv/ch2" }];
       const status = (await sendMessage({ type: "GET_STATUS" })) as {
         currentChannel: string | null;
         heartbeatCount: number;
@@ -1397,6 +1399,166 @@ describe("background service worker (stage Q)", () => {
       await heartbeat("ch2");
       await flush();
       expect(fetchDurations()).toEqual([60]);
+    });
+  });
+  // popup「追蹤頻道」只在真的還在追蹤時顯示：停看後 session 還
+  // 留著（送出只歸零次數），靠最後心跳新鮮度與分頁存在判斷。
+  describe("popup tracking channel display", () => {
+    const BASE_TIME = new Date("2026-12-25T12:00:00.000Z").getTime();
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(BASE_TIME);
+    });
+
+    async function heartbeat(channel: string): Promise<void> {
+      await sendMessage({
+        type: "HEARTBEAT",
+        channel,
+        timestamp: new Date().toISOString(),
+      });
+      await flush();
+    }
+
+    async function status(): Promise<{
+      isAuthenticated: boolean;
+      currentChannel: string | null;
+      heartbeatCount: number;
+    }> {
+      return (await sendMessage({ type: "GET_STATUS" })) as {
+        isAuthenticated: boolean;
+        currentChannel: string | null;
+        heartbeatCount: number;
+      };
+    }
+
+    async function startWatching(): Promise<void> {
+      seedViewerA();
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await importBackground();
+      await flush();
+      openTabs = [{ id: 1, url: "https://www.twitch.tv/ch1" }];
+      await heartbeat("ch1");
+    }
+
+    it("keeps showing the channel right after submit, hides it once heartbeats go stale", async () => {
+      await startWatching();
+      expect(await status()).toEqual({
+        isAuthenticated: true,
+        currentChannel: "ch1",
+        heartbeatCount: 1,
+      });
+
+      // 週期送出歸零次數但還在看：下一則心跳到之前不可閃成無
+      await fireAlarm();
+      await flush();
+      expect(await status()).toEqual({
+        isAuthenticated: true,
+        currentChannel: "ch1",
+        heartbeatCount: 0,
+      });
+
+      // 停看後心跳停送：90 秒邊界內仍顯示，超過就顯示無
+      vi.setSystemTime(BASE_TIME + 90_000);
+      expect((await status()).currentChannel).toBe("ch1");
+      vi.setSystemTime(BASE_TIME + 90_001);
+      expect(await status()).toEqual({
+        isAuthenticated: true,
+        currentChannel: null,
+        heartbeatCount: 0,
+      });
+    });
+
+    it("hides the channel immediately when every Twitch tab is closed", async () => {
+      await startWatching();
+      openTabs = [];
+      const closed = await status();
+      expect(closed.currentChannel).toBeNull();
+      // 未送出的次數是真的，照回
+      expect(closed.heartbeatCount).toBe(1);
+
+      openTabs = [{ id: 2, url: "https://www.twitch.tv/ch1" }];
+      expect((await status()).currentChannel).toBe("ch1");
+    });
+
+    it("hides the channel when watching stops before the next submit, keeping the count", async () => {
+      await startWatching();
+      vi.setSystemTime(BASE_TIME + 91_000);
+      const stale = await status();
+      expect(stale.currentChannel).toBeNull();
+      expect(stale.heartbeatCount).toBe(1);
+    });
+
+    it("resumed heartbeat after submit refreshes the display", async () => {
+      await startWatching();
+      await fireAlarm();
+      await flush();
+      vi.setSystemTime(BASE_TIME + 80_000);
+      await heartbeat("ch1");
+      // 距第一則已 100 秒、距恢復那則 20 秒：仍在追蹤
+      vi.setSystemTime(BASE_TIME + 100_000);
+      const resumed = await status();
+      expect(resumed.currentChannel).toBe("ch1");
+      expect(resumed.heartbeatCount).toBe(1);
+    });
+
+    it("counted heartbeat refreshes the display", async () => {
+      await startWatching();
+      vi.setSystemTime(BASE_TIME + 30_000);
+      await heartbeat("ch1");
+      vi.setSystemTime(BASE_TIME + 100_000);
+      const counted = await status();
+      expect(counted.currentChannel).toBe("ch1");
+      expect(counted.heartbeatCount).toBe(2);
+    });
+
+    it("does not claim tracking before login", async () => {
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await importBackground();
+      await flush();
+      openTabs = [{ id: 1, url: "https://www.twitch.tv/ch1" }];
+      await heartbeat("ch1");
+      // 無法歸屬的 session 送出即丟棄，不顯示追蹤中
+      expect(await status()).toEqual({
+        isAuthenticated: false,
+        currentChannel: null,
+        heartbeatCount: 0,
+      });
+    });
+
+    it("restores freshness across a service worker restart", async () => {
+      await startWatching();
+      // 同一 storage 重新載入模組，模擬 worker 被殺後被喚醒
+      await importBackground();
+      await flush();
+      openTabs = [{ id: 1, url: "https://www.twitch.tv/ch1" }];
+      vi.setSystemTime(BASE_TIME + 20_000);
+      expect((await status()).currentChannel).toBe("ch1");
+      vi.setSystemTime(BASE_TIME + 91_000);
+      expect((await status()).currentChannel).toBeNull();
+    });
+
+    it("treats a stored session without the freshness field as stale", async () => {
+      seedViewerA();
+      store.set("bmadCurrentSession", {
+        channel: "ch1",
+        startTime: new Date(BASE_TIME).toISOString(),
+        heartbeatCount: 2,
+        viewerId: VIEWER_A,
+      });
+      fetchImpl = () => Promise.resolve({ ok: true, status: 200 });
+      await importBackground();
+      await flush();
+      openTabs = [{ id: 1, url: "https://www.twitch.tv/ch1" }];
+      const restored = await status();
+      expect(restored.currentChannel).toBeNull();
+      expect(restored.heartbeatCount).toBe(2);
+    });
+
+    it("clock rollback does not keep a stale channel fresh forever", async () => {
+      await startWatching();
+      vi.setSystemTime(BASE_TIME - 60 * 60 * 1000);
+      expect((await status()).currentChannel).toBeNull();
     });
   });
 });
