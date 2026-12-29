@@ -24,10 +24,11 @@ export const revenueDaysQuerySchema = {
   }),
 };
 
-// GET /api/streamer/revenue/top-supporters?limit=10
-export const revenueLimitQuerySchema = {
+// GET /api/streamer/revenue/top-supporters?limit=10&days=30（days 省略＝30，與 /bits 一致）
+export const revenueTopSupportersQuerySchema = {
   query: z.strictObject({
     limit: z.string().optional(),
+    days: z.string().optional(),
   }),
 };
 
@@ -41,5 +42,5 @@ export const revenueExportQuerySchema = {
 
 // DTO 由 Zod schema 推導單一來源，handler 以此標註 req，不手寫形狀。
 export type RevenueDaysQuery = QueryOf<typeof revenueDaysQuerySchema>;
-export type RevenueLimitQuery = QueryOf<typeof revenueLimitQuerySchema>;
+export type RevenueTopSupportersQuery = QueryOf<typeof revenueTopSupportersQuerySchema>;
 export type RevenueExportQuery = QueryOf<typeof revenueExportQuerySchema>;

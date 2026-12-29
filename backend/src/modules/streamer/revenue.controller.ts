@@ -160,7 +160,7 @@ export class RevenueController {
   }
 
   /**
-   * GET /api/streamer/revenue/top-supporters?limit=10 - Top 贊助者
+   * GET /api/streamer/revenue/top-supporters?limit=10&days=30 - 近 days 天 Top 贊助者
    */
   async getTopSupporters(req: AuthRequest, res: Response) {
     try {
@@ -175,9 +175,18 @@ export class RevenueController {
       if (limit === null) {
         return sendError(res, 400, "BAD_REQUEST", "Invalid limit parameter");
       }
+      const days = parseIntParam(
+        req.query.days,
+        QUERY_LIMITS.DEFAULT_DAYS,
+        QUERY_LIMITS.MIN_DAYS,
+        QUERY_LIMITS.MAX_DAYS
+      );
+      if (days === null) {
+        return sendError(res, 400, "BAD_REQUEST", "Invalid days parameter");
+      }
       // 比照 overview/subscriptions/bits 加外層 25 秒上限（同一
       // 代理假設、前端 client 給 30 秒）。service 內不另加 20 秒：
-      // 單條全歷史聚合查詢，內層逾時會讓快取 factory reject、晚到
+      // 單條期間聚合查詢，內層逾時會讓快取 factory reject、晚到
       // 結果不寫快取且重試疊加查詢；只包外層時底層繼續跑、完成後
       // 寫快取（期間 tag 失效則丟棄），重試可命中。查詢若真卡死，
       // 同 key 請求併入同一 pending、各等 25 秒回 504，直到查詢
@@ -185,7 +194,7 @@ export class RevenueController {
       // 預設 60 秒封頂，57014 使 factory reject、pending 清除；
       // env 設 0 且 role 無預設或網路停滯時仍可能久占）。
       const supporters = await withTimeout(
-        revenueService.getTopSupporters(streamerId, limit),
+        revenueService.getTopSupporters(streamerId, limit, days),
         QUERY_TIMEOUT_MS,
         "QUERY_TIMEOUT",
         "QUERY_TIMEOUT"

@@ -62,14 +62,14 @@ function BitsSummaryCards({ totalBits, totalRevenue, totalEvents }: BitsSummary)
   );
 }
 
-function TopSupportersCard({ supporters }: { supporters: TopSupporter[] }) {
+function TopSupportersCard({ supporters, days }: { supporters: TopSupporter[]; days: number }) {
   const t = useTranslations("streamer.revenue");
 
   return (
     <div className="bg-gray-800/50 rounded-xl p-6 border border-gray-700/50">
       <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
         <Trophy className="w-5 h-5 text-yellow-400" />
-        {t("topSupporters")}
+        {t("topSupporters", { days })}
       </h3>
       {supporters.length > 0 ? (
         <div className="space-y-3">
@@ -127,10 +127,10 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
     ...revenueQueryOptions,
   });
   const supportersQuery = useQuery({
-    // key 帶 days：遷移前 days 變更時兩支請求一起重抓，任一失敗顯示
-    // 錯誤；不帶 days 時 supporters 的舊錯誤會卡住換區間後的畫面。
-    queryKey: [...revenueKeys.topSupporters(5), days],
-    queryFn: ({ signal }) => getTopSupporters(5, signal),
+    // 排行與每日圖/摘要卡同期間（days 一併送後端），key 帶 days
+    // 使換區間時兩支請求一起重抓。
+    queryKey: revenueKeys.topSupporters(5, days),
+    queryFn: ({ signal }) => getTopSupporters(5, days, signal),
     ...revenueQueryOptions,
   });
   const data = bitsQuery.data ?? [];
@@ -222,7 +222,7 @@ export function BitsStats({ days = 30 }: BitsStatsProps) {
         </div>
 
         {/* Top 贊助者排行榜 */}
-        <TopSupportersCard supporters={topSupporters} />
+        <TopSupportersCard supporters={topSupporters} days={days} />
       </div>
 
       {/* 注意事項 */}

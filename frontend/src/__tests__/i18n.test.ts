@@ -58,6 +58,8 @@ describe("i18n messages", () => {
       expect(layout.heatmapDesc).toBeTruthy();
       expect(layout.subs).toBeTruthy();
       expect(layout.subsDesc).toBeTruthy();
+      expect(layout.gameStats).toBeTruthy();
+      expect(layout.gameStatsDesc).toBeTruthy();
     }
   });
 
@@ -71,6 +73,17 @@ describe("i18n messages", () => {
       expect(ds.followedChannels).not.toContain("90");
     }
     expect(zhMessages.settings.dataSummary.totalMessages).not.toContain("總");
+  });
+
+  // 忠誠徽章以累積活躍天數解鎖（trackingDays），文案不可寫追蹤期間
+  it("labels loyalty badges by active days, not follow duration (AJP)", () => {
+    expect(zhMessages.footprint.badgeItems["long-term"].desc).toBe("累積活躍 30 天");
+    expect(zhMessages.footprint.badgeItems["die-hard"].desc).toBe("累積活躍 365 天");
+    expect(zhMessages.footprint.badgeItems["new-follower"].name).toBe("初次活躍");
+    expect(enMessages.footprint.badgeItems["long-term"].desc).toBe("Active on 30 days total");
+    expect(zhMessages.footprint.trackingDays).toBe("累積活躍天數");
+    expect(zhMessages.streamer.revenue.topSupporters).toContain("{days}");
+    expect(enMessages.streamer.revenue.topSupporters).toContain("{days}");
   });
 
   // ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到

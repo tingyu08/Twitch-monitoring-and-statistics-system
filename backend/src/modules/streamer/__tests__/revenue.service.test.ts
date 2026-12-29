@@ -59,7 +59,8 @@ jest.mock("../../../utils/cache-manager", () => ({
     ),
     revenueOverview: jest.fn((streamerId: string) => `revenue:overview:${streamerId}`),
     revenueTopSupporters: jest.fn(
-      (streamerId: string, limit: number) => `revenue:${streamerId}:top-supporters:${limit}`
+      (streamerId: string, limit: number, days: number) =>
+        `revenue:${streamerId}:top-supporters:${limit}:${days}d`
     ),
   },
   CacheTTL: {
@@ -338,6 +339,9 @@ describe("RevenueService", () => {
     await expect(service.getTopSupporters("streamer-1", 0)).rejects.toThrow(
       "Limit must be between"
     );
+    await expect(service.getTopSupporters("streamer-1", 10, 0)).rejects.toThrow(
+      "Days must be between"
+    );
 
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([
       { userName: null, totalBits: BigInt(0), eventCount: BigInt(2) },
@@ -357,9 +361,11 @@ describe("RevenueService", () => {
     const sql = (prisma.$queryRaw as jest.Mock).mock.calls[0][0].join("?");
     expect(sql).toContain("GROUP BY");
     expect(sql).toContain("LEFT JOIN LATERAL");
+    // 排行限定期間（cheeredDate 與每日圖同欄同起點），非全歷史
+    expect(sql).toContain('"cheeredDate" >=');
     // 3 分鐘快取（MEDIUM=180），tag 掛 streamer 供既有失效路徑清除
     expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
-      "revenue:streamer-1:top-supporters:10",
+      "revenue:streamer-1:top-supporters:10:30d",
       expect.any(Function),
       180,
       ["streamer:streamer-1", "revenue:top-supporters"],
@@ -1673,7 +1679,7 @@ describe("RevenueService", () => {
     const rows = await service.getTopSupporters("streamer-1");
     expect(rows).toEqual([]);
     expect(cacheManager.getOrSetWithTags).toHaveBeenCalledWith(
-      "revenue:streamer-1:top-supporters:10",
+      "revenue:streamer-1:top-supporters:10:30d",
       expect.any(Function),
       180,
       ["streamer:streamer-1", "revenue:top-supporters"],

@@ -25,6 +25,7 @@ describe("DisplayPreferences derived count (ADL)", () => {
       showTimeSeriesChart: true,
       showHeatmapChart: true,
       showSubscriptionChart: true,
+      showGameStatsChart: true,
     };
     render(<DisplayPreferences preferences={prefs} onToggle={jest.fn()} />);
     expect(screen.getByText(/\(3\/3\)/)).toBeInTheDocument();

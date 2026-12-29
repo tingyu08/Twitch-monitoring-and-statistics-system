@@ -11,7 +11,7 @@ import { validateRequest } from "../../middlewares/validate.middleware";
 import {
   revenueDaysQuerySchema,
   revenueExportQuerySchema,
-  revenueLimitQuerySchema,
+  revenueTopSupportersQuerySchema,
   syncRevenueSchema,
 } from "./revenue.schema";
 
@@ -66,8 +66,8 @@ router.get("/bits", validateRequest(revenueDaysQuerySchema), (req, res) =>
   revenueController.getBitsStats(req, res)
 );
 
-// GET /api/streamer/revenue/top-supporters?limit=10 - Top 贊助者
-router.get("/top-supporters", validateRequest(revenueLimitQuerySchema), (req, res) =>
+// GET /api/streamer/revenue/top-supporters?limit=10&days=30 - Top 贊助者（近 days 天）
+router.get("/top-supporters", validateRequest(revenueTopSupportersQuerySchema), (req, res) =>
   revenueController.getTopSupporters(req, res)
 );
 

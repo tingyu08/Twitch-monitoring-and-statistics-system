@@ -51,6 +51,17 @@ const GameStatsChart = withChartBoundary(
   ["range"]
 );
 
+// 遊戲分類圖比照其他區塊受顯示偏好控制（原無開關，
+// visibleCount=0 顯示「所有圖表都被隱藏」時它仍在畫面上）。
+function GameStatsSection({ show, range }: { show: boolean; range: ChartRange }) {
+  if (!show) return null;
+  return (
+    <div className="mb-8 min-h-[352px]" data-testid="game-stats-section">
+      <GameStatsChart range={range} />
+    </div>
+  );
+}
+
 // 設定編輯器只在點「管理設定」後才需要，懶載入移出 first-load；
 // 首次開啟才掛載、之後保持掛載（關閉動畫與內部狀態行為不變）。
 // loading 須可見，否則慢網路下點了沒反應；chunk 失敗由局部
@@ -207,9 +218,7 @@ export default function StreamerDashboard() {
         {/* Category Performance */}
         {/* min-h 預留最終卡片高（p-6+標題 mb-6+圖 250+邊框 2=352），
             載入中（300）到完成不推動下方內容；error/empty 亦 300 留白 52 */}
-        <div className="mb-8 min-h-[352px]">
-          <GameStatsChart range={chartRange} />
-        </div>
+        <GameStatsSection show={preferences.showGameStatsChart} range={chartRange} />
 
         {visibleCount === 0 && (
           <div className="mb-8 p-6 rounded-2xl border border-dashed border-purple-300 dark:border-white/20 bg-white/40 dark:bg-white/5 text-center text-purple-700 dark:text-purple-200">

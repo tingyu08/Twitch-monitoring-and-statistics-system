@@ -115,6 +115,7 @@ describe("StreamerDashboard - preferences gating", () => {
         showTimeSeriesChart: false,
         showHeatmapChart: false,
         showSubscriptionChart: false,
+        showGameStatsChart: false,
       },
       togglePreference: jest.fn(),
       isLoaded: true,

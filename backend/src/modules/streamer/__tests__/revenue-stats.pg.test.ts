@@ -205,31 +205,33 @@ describePg("收益/統計 raw SQL（PostgreSQL）", () => {
       userName: string | null,
       bits: number,
       isAnonymous: boolean,
-      cheeredAt: string
+      offsetDays: number
     ): Promise<void> => {
+      const at = new Date(Date.now() - offsetDays * 86_400_000);
       await pg.exec(
         `INSERT INTO cheer_events
-           (id, "streamerId", "twitchUserId", "userName", bits, "isAnonymous", "cheeredAt")
-         VALUES ($1, $2, $3, $4, $5, $6, $7::timestamp)`,
-        [id, streamerId, twitchUserId, userName, bits, isAnonymous, cheeredAt]
+           (id, "streamerId", "twitchUserId", "userName", bits, "isAnonymous", "cheeredAt", "cheeredDate")
+         VALUES ($1, $2, $3, $4, $5, $6, $7::timestamp, $7::date)`,
+        [id, streamerId, twitchUserId, userName, bits, isAnonymous, at.toISOString()]
       );
     };
     // u1 改名：舊名 100 + 新名 50，顯示最新名稱、合併一列
-    await cheer("top-u1-old", "u1", "OldName", 100, false, "2026-01-01 10:00:00");
-    await cheer("top-u1-new", "u1", "NewName", 50, false, "2026-01-02 10:00:00");
+    await cheer("top-u1-old", "u1", "OldName", 100, false, 2);
+    await cheer("top-u1-new", "u1", "NewName", 50, false, 1);
     // u2 只有匿名事件：不進排行榜
-    await cheer("top-u2-anon", "u2", "Anon", 9999, true, "2026-01-03 10:00:00");
+    await cheer("top-u2-anon", "u2", "Anon", 9999, true, 1);
     // 無 twitchUserId：不進排行榜
-    await cheer("top-null", null, "NoId", 8888, false, "2026-01-03 11:00:00");
-    // u3 無名稱：顯示 Unknown
-    await cheer("top-u3", "u3", null, 10, false, "2026-01-03 12:00:00");
+    await cheer("top-null", null, "NoId", 8888, false, 1);
+    // u3 無名稱：顯示 Unknown；40 天前的舊贊助在近 7 天排行不計
+    await cheer("top-u3", "u3", null, 10, false, 1);
+    await cheer("top-u3-old", "u3", null, 7777, false, 40);
 
     const service = new RevenueService();
-    await expect(service.getTopSupporters(streamerId, 10)).resolves.toEqual([
+    await expect(service.getTopSupporters(streamerId, 10, 7)).resolves.toEqual([
       { userName: "NewName", totalBits: 150, eventCount: 2 },
       { userName: "Unknown", totalBits: 10, eventCount: 1 },
     ]);
-    await expect(service.getTopSupporters(streamerId, 1)).resolves.toEqual([
+    await expect(service.getTopSupporters(streamerId, 1, 7)).resolves.toEqual([
       { userName: "NewName", totalBits: 150, eventCount: 2 },
     ]);
   });

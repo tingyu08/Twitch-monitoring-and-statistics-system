@@ -19,6 +19,7 @@ const defaultPrefs: UiPreferences = {
   showTimeSeriesChart: true,
   showHeatmapChart: true,
   showSubscriptionChart: true,
+  showGameStatsChart: true,
 };
 
 describe("DisplayPreferences", () => {
@@ -26,7 +27,7 @@ describe("DisplayPreferences", () => {
     render(<DisplayPreferences preferences={defaultPrefs} onToggle={jest.fn()} />);
     // 計數 span 在 bg-gray-800/hover
     // gray-700 鈕內，gray-400 hover 僅 3.96，須 gray-300
-    expect(screen.getByText(/\(4\/4\)/)).toHaveClass("text-gray-300");
+    expect(screen.getByText(/\(5\/5\)/)).toHaveClass("text-gray-300");
   });
 
   it("should open dropdown when button is clicked", async () => {
@@ -81,6 +82,7 @@ describe("DisplayPreferences", () => {
       showTimeSeriesChart: false,
       showHeatmapChart: false,
       showSubscriptionChart: false,
+      showGameStatsChart: false,
     };
 
     render(<DisplayPreferences preferences={partialPrefs} onToggle={onToggle} />);
@@ -96,6 +98,7 @@ describe("DisplayPreferences", () => {
       ["showTimeSeriesChart"],
       ["showHeatmapChart"],
       ["showSubscriptionChart"],
+      ["showGameStatsChart"],
     ]);
   });
 
@@ -111,12 +114,13 @@ describe("DisplayPreferences", () => {
     // 同上，鎖 hideAll 文字與行為綁定
     await user.click(screen.getByRole("button", { name: /hideAll/ }));
 
-    // All 4 items are visible, so onToggle called for each, in item order
+    // All 5 items are visible, so onToggle called for each, in item order
     expect(onToggle.mock.calls).toEqual([
       ["showSummaryCards"],
       ["showTimeSeriesChart"],
       ["showHeatmapChart"],
       ["showSubscriptionChart"],
+      ["showGameStatsChart"],
     ]);
   });
 
@@ -128,6 +132,7 @@ describe("DisplayPreferences", () => {
       showTimeSeriesChart: true,
       showHeatmapChart: true,
       showSubscriptionChart: false,
+      showGameStatsChart: false,
     };
 
     render(<DisplayPreferences preferences={partialPrefs} onToggle={onToggle} />);
@@ -177,13 +182,14 @@ describe("DisplayPreferences", () => {
     );
   });
 
-  it("renders all four toggles with checked state matching preferences", async () => {
+  it("renders all five toggles with checked state matching preferences", async () => {
     const user = userEvent.setup();
     const mixedPrefs: UiPreferences = {
       showSummaryCards: true,
       showTimeSeriesChart: false,
       showHeatmapChart: true,
       showSubscriptionChart: false,
+      showGameStatsChart: false,
     };
 
     render(<DisplayPreferences preferences={mixedPrefs} onToggle={jest.fn()} />);
@@ -199,13 +205,14 @@ describe("DisplayPreferences", () => {
     expect(screen.getByText("streamer.layout.showAll")).toBeInTheDocument();
     expect(screen.getByText("streamer.layout.hideAll")).toBeInTheDocument();
     expect(screen.getByText("streamer.layout.showHide")).toBeInTheDocument();
-    expect(screen.getByText(/\(2\/4\)/)).toBeInTheDocument();
+    expect(screen.getByText(/\(2\/5\)/)).toBeInTheDocument();
 
     const expected: Array<[string, boolean]> = [
       ["summaryCards", true],
       ["timeSeries", false],
       ["heatmap", true],
       ["subs", false],
+      ["gameStats", false],
     ];
     for (const [labelKey, checked] of expected) {
       expect(screen.getByText(`streamer.layout.${labelKey}`)).toBeInTheDocument();
@@ -223,7 +230,7 @@ describe("DisplayPreferences", () => {
   // 比照 streamer/page 接線（不可用 useState 代替：本案價值是驗同一
   // 事件連續 toggle 4 次靠 hook 的 functional update，頁面測試全
   // mock hook、hook 自家測試無批次切換）。
-  it("real hook integration: hide-all reaches (0/4) and show-all returns to (4/4)", async () => {
+  it("real hook integration: hide-all reaches (0/5) and show-all returns to (5/5)", async () => {
     localStorage.clear();
     const user = userEvent.setup();
 
@@ -233,19 +240,19 @@ describe("DisplayPreferences", () => {
     }
     render(<Harness />);
 
-    expect(screen.getByText(/\(4\/4\)/)).toBeInTheDocument();
+    expect(screen.getByText(/\(5\/5\)/)).toBeInTheDocument();
     await user.click(screen.getByTestId("display-preferences-button"));
     await user.click(screen.getByTestId("hide-all-button"));
 
-    expect(screen.getByText(/\(0\/4\)/)).toBeInTheDocument();
+    expect(screen.getByText(/\(0\/5\)/)).toBeInTheDocument();
     expect(screen.getByTestId("display-preferences-panel")).toBeInTheDocument();
-    for (const labelKey of ["summaryCards", "timeSeries", "heatmap", "subs"]) {
+    for (const labelKey of ["summaryCards", "timeSeries", "heatmap", "subs", "gameStats"]) {
       expect(screen.getByLabelText(`streamer.layout.${labelKey}`)).not.toBeChecked();
     }
 
     await user.click(screen.getByTestId("show-all-button"));
-    expect(screen.getByText(/\(4\/4\)/)).toBeInTheDocument();
-    for (const labelKey of ["summaryCards", "timeSeries", "heatmap", "subs"]) {
+    expect(screen.getByText(/\(5\/5\)/)).toBeInTheDocument();
+    for (const labelKey of ["summaryCards", "timeSeries", "heatmap", "subs", "gameStats"]) {
       expect(screen.getByLabelText(`streamer.layout.${labelKey}`)).toBeChecked();
     }
     localStorage.clear();
@@ -315,7 +322,7 @@ describe("DisplayPreferences", () => {
     const user = userEvent.setup();
     render(<DisplayPreferences preferences={defaultPrefs} onToggle={jest.fn()} />);
     await user.click(screen.getByTestId("display-preferences-button"));
-    for (const labelKey of ["summaryCards", "timeSeries", "heatmap", "subs"]) {
+    for (const labelKey of ["summaryCards", "timeSeries", "heatmap", "subs", "gameStats"]) {
       expect(screen.getByLabelText(`streamer.layout.${labelKey}`)).toHaveAccessibleDescription(
         `streamer.layout.${labelKey}Desc`
       );

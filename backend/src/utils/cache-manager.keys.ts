@@ -21,8 +21,8 @@ export const CacheKeys = {
   revenueOverview: (streamerId: string) => `revenue:${streamerId}:overview`,
   revenueSubscriptions: (streamerId: string, days: number) => `revenue:${streamerId}:subs:${days}d`,
   revenueBits: (streamerId: string, days: number) => `revenue:${streamerId}:bits:${days}d`,
-  revenueTopSupporters: (streamerId: string, limit: number) =>
-    `revenue:${streamerId}:top-supporters:${limit}`,
+  revenueTopSupporters: (streamerId: string, limit: number, days: number) =>
+    `revenue:${streamerId}:top-supporters:${limit}:${days}d`,
 
   // 系統快取
   liveChannels: () => "system:live_channels",

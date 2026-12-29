@@ -38,6 +38,7 @@ const PREFERENCE_TRANSLATION_KEYS: Record<keyof UiPreferences, string> = {
   showTimeSeriesChart: "timeSeries",
   showHeatmapChart: "heatmap",
   showSubscriptionChart: "subs",
+  showGameStatsChart: "gameStats",
 };
 
 /**

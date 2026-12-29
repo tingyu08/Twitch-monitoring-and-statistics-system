@@ -346,7 +346,8 @@ export class RevenueStats {
    */
   async getTopSupporters(
     streamerId: string,
-    limit: number = 10
+    limit: number = 10,
+    days: number = 30
   ): Promise<Array<{ userName: string; totalBits: number; eventCount: number }>> {
     // 參數驗證
     if (!streamerId?.trim()) {
@@ -357,6 +358,12 @@ export class RevenueStats {
         `Limit must be between ${QUERY_LIMITS.MIN_LIMIT} and ${QUERY_LIMITS.MAX_LIMIT}`
       );
     }
+    if (days < QUERY_LIMITS.MIN_DAYS || days > QUERY_LIMITS.MAX_DAYS) {
+      throw new Error(`Days must be between ${QUERY_LIMITS.MIN_DAYS} and ${QUERY_LIMITS.MAX_DAYS}`);
+    }
+    // 與 getBitsStats 同口徑：含今天共 days 個 UTC 日曆日，排行與
+    // 每日圖/摘要卡同期間（舊版無日期條件，選 7 天仍列全歷史排行）。
+    const startDateKey = toUtcDateKey(startOfUtcDay(addUtcDays(new Date(), -(days - 1))));
 
     // 原本每次彙總全歷史再逐人查最新名稱
     // （limit 上限 100 人 = 101 條查詢）且無快取。改一條 SQL：先以
@@ -365,7 +372,7 @@ export class RevenueStats {
     // 3 分鐘（CacheTTL.MEDIUM），tag 比照其他 revenue 查詢掛 streamer
     // tag，deleteRevenueCache / invalidateTag 都清得到。
     return cacheManager.getOrSetWithTags(
-      CacheKeys.revenueTopSupporters(streamerId, limit),
+      CacheKeys.revenueTopSupporters(streamerId, limit, days),
       async () => {
         // LEFT JOIN LATERAL 無列時 userName null；SUM/COUNT 回 bigint。
         const rows = parseRawRows(
@@ -389,6 +396,7 @@ export class RevenueStats {
             WHERE "streamerId" = ${streamerId}
               AND "isAnonymous" = false
               AND "twitchUserId" IS NOT NULL
+              AND "cheeredDate" >= ${startDateKey}::date
             GROUP BY "twitchUserId"
             ORDER BY "totalBits" DESC, "twitchUserId" ASC
             LIMIT ${limit}

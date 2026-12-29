@@ -3,7 +3,7 @@
  *
  * - CHEER_IDENTITY_RETENTION_DAYS（預設 365，0 停用）：過期 cheer
  *   明細把贊助者身分（twitchUserId/userName）清 null 並標匿名，
- *   bits 與列保留（收益彙總不變；但 Top 贊助者排行變成近 N 天）。
+ *   bits 與列保留（收益彙總不變；Top 贊助者排行只計所選期間，且身分僅保留近 N 天）。
  *   message 現行寫入已固定 null，不在此處理。
  * - PRIVACY_AUDIT_IP_RETENTION_DAYS（預設 90，0 停用）：過期稽核
  *   列清 ipAddress/userAgent，action/timestamp 稽核本身保留。

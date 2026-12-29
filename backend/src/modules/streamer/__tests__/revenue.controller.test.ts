@@ -400,7 +400,7 @@ describe("RevenueController", () => {
       const res = makeRes();
       await revenueController.getTopSupporters(req, res);
 
-      expect(revenueService.getTopSupporters).toHaveBeenCalledWith("streamer1", 10);
+      expect(revenueService.getTopSupporters).toHaveBeenCalledWith("streamer1", 10, 30);
       expect(res.json).toHaveBeenCalledWith(mockSupporters);
     });
 
@@ -412,11 +412,11 @@ describe("RevenueController", () => {
       ];
       (revenueService.getTopSupporters as jest.Mock).mockResolvedValue(mockSupporters);
 
-      const req = makeReq({ query: { limit: "3" } });
+      const req = makeReq({ query: { limit: "3", days: "7" } });
       const res = makeRes();
       await revenueController.getTopSupporters(req, res);
 
-      expect(revenueService.getTopSupporters).toHaveBeenCalledWith("streamer1", 3);
+      expect(revenueService.getTopSupporters).toHaveBeenCalledWith("streamer1", 3, 7);
       expect(res.json).toHaveBeenCalledWith(mockSupporters);
     });
 

@@ -183,7 +183,13 @@ describe("BitsStats", () => {
     render(<BitsStats days={30} />);
 
     expect(await screen.findByText("尚無 Bits 數據")).toBeInTheDocument();
-    expect(screen.getByText("尚無贊助者")).toBeInTheDocument();
+    expect(screen.getByText("此期間尚無贊助者")).toBeInTheDocument();
+    // 排行標題標期間，且請求帶 days（與每日圖同期間，非全歷史）
+    expect(screen.getByText("Top 贊助者（近 30 天）")).toBeInTheDocument();
+    expect(mockHttpClient).toHaveBeenCalledWith(
+      "/api/streamer/revenue/top-supporters?limit=5&days=30",
+      expect.objectContaining({ timeout: 30_000 })
+    );
     expect(screen.queryByTestId("bits-chart")).not.toBeInTheDocument();
     expect(screen.getByText("$0.00")).toBeInTheDocument();
   });

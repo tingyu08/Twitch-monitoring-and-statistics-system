@@ -247,10 +247,11 @@ describe("StreamerDashboardPage", () => {
         showTimeSeriesChart: true,
         showHeatmapChart: true,
         showSubscriptionChart: true,
+        showGameStatsChart: true,
       },
       togglePreference: mockTogglePreference,
       isLoaded: true,
-      visibleCount: 4,
+      visibleCount: 5,
     };
     mockTimeSeries = { data: [{ x: 1 }], isLoading: false, error: null, refresh: jest.fn() };
     mockHeatmap = {
@@ -459,6 +460,7 @@ describe("StreamerDashboardPage", () => {
       showTimeSeriesChart: true,
       showHeatmapChart: true,
       showSubscriptionChart: true,
+      showGameStatsChart: true,
     });
     await user.click(screen.getByRole("button", { name: "toggle-pref" }));
     expect(mockTogglePreference).toHaveBeenCalledWith("showSummaryCards");
@@ -555,6 +557,7 @@ describe("StreamerDashboardPage", () => {
       showTimeSeriesChart: false,
       showHeatmapChart: false,
       showSubscriptionChart: false,
+      showGameStatsChart: false,
     };
     mockUiPreferences.visibleCount = 0;
 

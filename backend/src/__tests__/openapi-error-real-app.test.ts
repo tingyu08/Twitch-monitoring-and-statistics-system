@@ -447,6 +447,7 @@ describe("revenue 五 GET 錯誤回應符合 openapi schema（YV）", () => {
     ["/api/streamer/revenue/subscriptions?days=0", "/api/streamer/revenue/subscriptions"],
     ["/api/streamer/revenue/bits?days=abc", "/api/streamer/revenue/bits"],
     ["/api/streamer/revenue/top-supporters?limit=0", "/api/streamer/revenue/top-supporters"],
+    ["/api/streamer/revenue/top-supporters?days=0", "/api/streamer/revenue/top-supporters"],
   ])("GET %s 參數不合法回 400 BAD_REQUEST", async (url, pathName) => {
     const res = await request(app).get(url).set("Cookie", streamerCookie);
     expect(res.status).toBe(400);

@@ -251,7 +251,7 @@
     "saveLayoutError": "Failed to save layout; it may revert after refresh",
     "resetLayoutError": "Failed to reset layout, please retry",
     "confirmReset": "Are you sure you want to reset the dashboard layout?",
-    "trackingDays": "Tracking Days",
+    "trackingDays": "Total Active Days",
     "hours": "Hours",
     "accumulatedMinutes": "Watched {minutes} minutes total",
     "watchTimeEstimateNote": "May include watch time estimated from chat messages",
@@ -259,10 +259,10 @@
     "chatRatio": "Chat Participation {percent}%",
     "days": "Days",
     "since": "Since {date}",
-    "streak": "Watch Streak",
+    "streak": "Active Streak",
     "daysUnit": "days",
     "currentStreak": "Current Streak",
-    "longestStreak": "Longest Watch Streak",
+    "longestStreak": "Longest Active Streak",
     "ranking": "Ranking",
     "engagementRanking": "Engagement Ranking",
     "watchRank": "Watch Time",
@@ -295,21 +295,21 @@
       "chatty": { "name": "Chatty", "desc": "Sent 100 messages" },
       "influencer": { "name": "Influencer", "desc": "Sent 500 messages" },
       "super-chatty": { "name": "Super Chatty", "desc": "Sent 1000 messages" },
-      "new-follower": { "name": "New Follower", "desc": "Just followed" },
-      "long-term": { "name": "Long Term", "desc": "Followed 1 month" },
-      "og-fan": { "name": "OG Fan", "desc": "Followed 3 months" },
-      "die-hard": { "name": "Die Hard", "desc": "Followed 1 year" },
+      "new-follower": { "name": "First Active Day", "desc": "Active on 1 day total" },
+      "long-term": { "name": "Long Term", "desc": "Active on 30 days total" },
+      "og-fan": { "name": "OG Fan", "desc": "Active on 90 days total" },
+      "die-hard": { "name": "Die Hard", "desc": "Active on 365 days total" },
       "streak-7": {
         "name": "7 Days Streak",
-        "desc": "Watched 7 days continuously"
+        "desc": "Active 7 days in a row"
       },
       "streak-30": {
         "name": "30 Days Streak",
-        "desc": "Watched 30 days continuously"
+        "desc": "Active 30 days in a row"
       },
       "streak-90": {
         "name": "90 Days Streak",
-        "desc": "Watched 90 days continuously"
+        "desc": "Active 90 days in a row"
       }
     },
     "radarChart": "Radar Chart",
@@ -457,7 +457,7 @@
     "noSubData": "No subscription data",
     "noSubDataDesc": "System hasn't started collecting sub data yet, please try again later",
     "subDataHint": "Sub data needs daily sync, ensure permissions granted",
-    "allHidden": "All charts hidden, please enable sections in Display Preferences.",
+    "allHidden": "All charts hidden, please enable sections in Display Settings.",
     "accountInfo": "Account Info",
     "displayName": "Display Name",
     "twitchId": "Twitch ID",
@@ -544,8 +544,8 @@
       "cheerEvents": "Cheer Events",
       "dailyBits": "Daily Bits",
       "noBitsData": "No Bits data yet",
-      "topSupporters": "Top Supporters",
-      "noSupporters": "No supporters yet",
+      "topSupporters": "Top Supporters (last {days} days)",
+      "noSupporters": "No supporters in this period",
       "cheers": "cheers",
       "days7": "7 Days",
       "days30": "30 Days",
@@ -602,7 +602,9 @@
       "heatmap": "Time Distribution",
       "heatmapDesc": "Stream time heatmap",
       "subs": "Sub Trends",
-      "subsDesc": "Subscription growth analysis"
+      "subsDesc": "Subscription growth analysis",
+      "gameStats": "Game Category Stats",
+      "gameStatsDesc": "Stream hours by game category"
     },
     "datePicker": {
       "recent7": "Last 7 days",

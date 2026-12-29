@@ -42,7 +42,7 @@ Chrome 會先停用擴充功能，直到使用者重新同意授權才恢復。
 2. 開 `chrome://extensions`，開啟右上角「開發人員模式」。
 3. 「載入未封裝項目」選 `extension/dist/`。
 4. 開 dashboard 登入一次，讓 token 同步進擴充功能；再開 Twitch 直播
-   頁面，點工具列圖示（popup）應顯示追蹤狀態與心跳次數。
+   頁面，點工具列圖示（popup）應顯示追蹤狀態與本輪心跳次數（約每分鐘上傳後重新計算）。
 5. 改程式後重新建置，再到 `chrome://extensions` 按擴充功能的重新載入；
    已開啟的 Twitch/dashboard 分頁會由 background 重新注入 content
    script，若 popup 顯示未同步，重新整理 dashboard 分頁即可。

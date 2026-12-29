@@ -1533,8 +1533,8 @@ paths:
   /api/streamer/revenue/top-supporters:
     get:
       tags: [Streamer]
-      summary: 主要支持者
-      description: 錯誤回應：400 limit 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
+      summary: 主要支持者（近 days 天，含今天 UTC）
+      description: 錯誤回應：400 limit/days 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
       security:
         - cookieAuth: []
       parameters:
@@ -1543,6 +1543,11 @@ paths:
           required: false
           schema: { type: integer, minimum: 1, maximum: 100, default: 10 }
           description: 回傳人數
+        - name: days
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 365, default: 30 }
+          description: 統計天數（含今天，與 Bits 每日圖同口徑）
       responses:
         "200":
           description: 成功

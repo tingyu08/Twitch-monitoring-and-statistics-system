@@ -43,7 +43,10 @@ export function PopupView({
         </div>
 
         <div className="status-item">
-          <span className="label">本次心跳</span>
+          <span className="label">
+            本輪心跳
+            <small className="label-note">約每分鐘上傳後重新計算</small>
+          </span>
           <span className="value">{status?.heartbeatCount || 0} 次</span>
         </div>
       </div>

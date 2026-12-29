@@ -134,7 +134,7 @@ test.describe("Display Preferences", () => {
     const prefsButton = page.getByTestId("display-preferences-button");
     await expect(prefsButton).toBeVisible({ timeout: 15000 });
     await expect(prefsButton).toContainText("顯示設定");
-    await expect(prefsButton).toContainText("(4/4)"); // All 4 sections visible by default
+    await expect(prefsButton).toContainText("(5/5)"); // All 5 sections visible by default
   });
 
   test("should open dropdown panel when clicking preferences button", async ({ page }) => {
@@ -157,6 +157,7 @@ test.describe("Display Preferences", () => {
     await expect(panel.locator('label[for="pref-showTimeSeriesChart"]')).toBeVisible();
     await expect(panel.locator('label[for="pref-showHeatmapChart"]')).toBeVisible();
     await expect(panel.locator('label[for="pref-showSubscriptionChart"]')).toBeVisible();
+    await expect(panel.locator('label[for="pref-showGameStatsChart"]')).toBeVisible();
   });
 
   test("should toggle section visibility when clicking toggle", async ({ page }) => {
@@ -176,8 +177,8 @@ test.describe("Display Preferences", () => {
     // Summary section should be hidden
     await expect(page.getByTestId("summary-section")).not.toBeVisible({ timeout: 5000 });
 
-    // Button should show (3/4)
-    await expect(page.getByTestId("display-preferences-button")).toContainText("(3/4)");
+    // Button should show (4/5)
+    await expect(page.getByTestId("display-preferences-button")).toContainText("(4/5)");
   });
 
   test('should hide all sections when clicking "全部隱藏"', async ({ page }) => {
@@ -201,8 +202,8 @@ test.describe("Display Preferences", () => {
     // Should show empty state message
     await expect(page.getByText("所有圖表都被隱藏")).toBeVisible();
 
-    // Button should show (0/4)
-    await expect(page.getByTestId("display-preferences-button")).toContainText("(0/4)");
+    // Button should show (0/5)
+    await expect(page.getByTestId("display-preferences-button")).toContainText("(0/5)");
   });
 
   test('should show all sections when clicking "全部顯示"', async ({ page }) => {
@@ -227,8 +228,8 @@ test.describe("Display Preferences", () => {
     await expect(page.getByTestId("heatmap-section")).toBeVisible();
     await expect(page.getByTestId("subscription-section")).toBeVisible();
 
-    // Button should show (4/4)
-    await expect(page.getByTestId("display-preferences-button")).toContainText("(4/4)");
+    // Button should show (5/5)
+    await expect(page.getByTestId("display-preferences-button")).toContainText("(5/5)");
   });
 
   test("should close dropdown when clicking outside", async ({ page }) => {
@@ -273,8 +274,9 @@ test.describe("Display Preferences", () => {
     expect(prefs.showTimeSeriesChart).toBe(true);
     expect(prefs.showHeatmapChart).toBe(true);
     expect(prefs.showSubscriptionChart).toBe(true);
+    expect(prefs.showGameStatsChart).toBe(true);
 
-    // Button should show (3/4)
-    await expect(page.getByTestId("display-preferences-button")).toContainText("(3/4)");
+    // Button should show (4/5)
+    await expect(page.getByTestId("display-preferences-button")).toContainText("(4/5)");
   });
 });

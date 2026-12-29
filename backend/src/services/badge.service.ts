@@ -83,10 +83,10 @@ export class BadgeService {
       thresholdMessages: 1000,
     },
 
-    // 忠誠度 (天數)
+    // 忠誠度 (累積活躍天數：trackingDays 為有觀看或留言活動的不同日期數，非追蹤期間)
     {
       id: "new-follower",
-      name: "新追蹤者",
+      name: "初次活躍",
       category: "loyalty",
       thresholdDays: 1,
     },

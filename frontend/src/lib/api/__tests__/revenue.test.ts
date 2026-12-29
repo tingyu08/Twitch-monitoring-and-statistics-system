@@ -37,7 +37,7 @@ describe("revenue api", () => {
     await getRevenueOverview(signal);
     await getRevenueSubscriptions(7, signal);
     await getRevenueBits(90, signal);
-    await getTopSupporters(5, signal);
+    await getTopSupporters(5, 7, signal);
 
     expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/revenue/overview", {
       signal,
@@ -54,11 +54,14 @@ describe("revenue api", () => {
       timeout: 30_000,
       validate: expect.any(Function),
     });
-    expect(mockHttpClient).toHaveBeenCalledWith("/api/streamer/revenue/top-supporters?limit=5", {
-      signal,
-      timeout: 30_000,
-      validate: expect.any(Function),
-    });
+    expect(mockHttpClient).toHaveBeenCalledWith(
+      "/api/streamer/revenue/top-supporters?limit=5&days=7",
+      {
+        signal,
+        timeout: 30_000,
+        validate: expect.any(Function),
+      }
+    );
   });
 
   it("syncs with POST and 70s timeout", async () => {
@@ -170,6 +173,12 @@ describe("revenue api", () => {
     expect(revenueKeys.overview.slice(0, 2)).toEqual(["streamer", "revenue"]);
     expect(revenueKeys.subscriptions(30)).toEqual(["streamer", "revenue", "subscriptions", 30]);
     expect(revenueKeys.bits(30)).toEqual(["streamer", "revenue", "bits", 30]);
-    expect(revenueKeys.topSupporters(5)).toEqual(["streamer", "revenue", "top-supporters", 5]);
+    expect(revenueKeys.topSupporters(5, 7)).toEqual([
+      "streamer",
+      "revenue",
+      "top-supporters",
+      5,
+      7,
+    ]);
   });
 });

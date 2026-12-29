@@ -40,7 +40,8 @@ export const revenueKeys = {
   overview: ["streamer", "revenue", "overview"] as const,
   subscriptions: (days: number) => ["streamer", "revenue", "subscriptions", days] as const,
   bits: (days: number) => ["streamer", "revenue", "bits", days] as const,
-  topSupporters: (limit: number) => ["streamer", "revenue", "top-supporters", limit] as const,
+  topSupporters: (limit: number, days: number) =>
+    ["streamer", "revenue", "top-supporters", limit, days] as const,
 };
 
 /**
@@ -203,9 +204,13 @@ export function getRevenueBits(
   });
 }
 
-export function getTopSupporters(limit = 5, signal?: AbortSignal): Promise<TopSupporter[]> {
+export function getTopSupporters(
+  limit = 5,
+  days = 30,
+  signal?: AbortSignal
+): Promise<TopSupporter[]> {
   return httpClient<TopSupporter[]>(
-    getApiUrl(`/api/streamer/revenue/top-supporters?limit=${limit}`),
+    getApiUrl(`/api/streamer/revenue/top-supporters?limit=${limit}&days=${days}`),
     {
       ...(signal ? { signal } : {}),
       timeout: REVENUE_QUERY_TIMEOUT_MS,

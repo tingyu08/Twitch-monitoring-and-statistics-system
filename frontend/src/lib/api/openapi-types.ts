@@ -2124,14 +2124,16 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 主要支持者
-         * @description 錯誤回應：400 limit 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
+         * 主要支持者（近 days 天，含今天 UTC）
+         * @description 錯誤回應：400 limit/days 不合法（BAD_REQUEST）、未知或重複 query 參數（VALIDATION_ERROR）；403 非實況主（FORBIDDEN）；504 查詢逾時（QUERY_TIMEOUT）
          */
         get: {
             parameters: {
                 query?: {
                     /** @description 回傳人數 */
                     limit?: number;
+                    /** @description 統計天數（含今天，與 Bits 每日圖同口徑） */
+                    days?: number;
                 };
                 header?: never;
                 path?: never;

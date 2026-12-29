@@ -32,6 +32,8 @@ export interface UiPreferences {
   showHeatmapChart: boolean;
   /** 是否顯示訂閱數趨勢 */
   showSubscriptionChart: boolean;
+  /** 是否顯示遊戲分類統計圖 */
+  showGameStatsChart: boolean;
 }
 
 /**
@@ -43,6 +45,7 @@ const DEFAULT_PREFERENCES: UiPreferences = {
   showTimeSeriesChart: true,
   showHeatmapChart: true,
   showSubscriptionChart: true,
+  showGameStatsChart: true,
 };
 
 /**
@@ -180,5 +183,11 @@ export const PREFERENCE_ITEMS: Array<{
     label: "訂閱數趨勢",
     description: "訂閱總數與淨變化趨勢",
     icon: "💜",
+  },
+  {
+    key: "showGameStatsChart",
+    label: "遊戲分類統計",
+    description: "各遊戲分類的開台時數",
+    icon: "🎮",
   },
 ];

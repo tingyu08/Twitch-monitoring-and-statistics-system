@@ -19,8 +19,9 @@ describe("useUiPreferences", () => {
       showTimeSeriesChart: true,
       showHeatmapChart: true,
       showSubscriptionChart: true,
+      showGameStatsChart: true,
     });
-    expect(result.current.visibleCount).toBe(4);
+    expect(result.current.visibleCount).toBe(5);
   });
 
   it("should merge stored preferences and keep defaults for missing fields", async () => {
@@ -38,8 +39,9 @@ describe("useUiPreferences", () => {
       showTimeSeriesChart: true,
       showHeatmapChart: false,
       showSubscriptionChart: true,
+      showGameStatsChart: true,
     });
-    expect(result.current.visibleCount).toBe(2);
+    expect(result.current.visibleCount).toBe(3);
   });
 
   it("should persist changes when toggling preferences", async () => {
@@ -61,9 +63,10 @@ describe("useUiPreferences", () => {
         showTimeSeriesChart: true,
         showHeatmapChart: true,
         showSubscriptionChart: true,
+        showGameStatsChart: true,
       });
     });
-    expect(result.current.visibleCount).toBe(3);
+    expect(result.current.visibleCount).toBe(4);
 
     act(() => {
       result.current.togglePreference("showSummaryCards");
@@ -75,9 +78,10 @@ describe("useUiPreferences", () => {
         showTimeSeriesChart: true,
         showHeatmapChart: true,
         showSubscriptionChart: true,
+        showGameStatsChart: true,
       });
     });
-    expect(result.current.visibleCount).toBe(4);
+    expect(result.current.visibleCount).toBe(5);
   });
 
   it("should handle localStorage parse error gracefully", async () => {
@@ -93,6 +97,7 @@ describe("useUiPreferences", () => {
       showTimeSeriesChart: true,
       showHeatmapChart: true,
       showSubscriptionChart: true,
+      showGameStatsChart: true,
     });
 
     warnSpy.mockRestore();
@@ -109,6 +114,7 @@ describe("useUiPreferences", () => {
       showTimeSeriesChart: true,
       showHeatmapChart: true,
       showSubscriptionChart: true,
+      showGameStatsChart: true,
     });
 
     expect(warnSpy).toHaveBeenCalled();
@@ -124,6 +130,7 @@ describe("useUiPreferences", () => {
       showTimeSeriesChart: true,
       showHeatmapChart: true,
       showSubscriptionChart: true,
+      showGameStatsChart: true,
     });
 
     hasWindowSpy.mockRestore();
@@ -138,6 +145,7 @@ describe("useUiPreferences", () => {
       showTimeSeriesChart: true,
       showHeatmapChart: true,
       showSubscriptionChart: true,
+      showGameStatsChart: true,
     });
 
     expect(setItemSpy).not.toHaveBeenCalled();
@@ -145,7 +153,7 @@ describe("useUiPreferences", () => {
   });
 
   // localStorage 未知舊 key 不多算（原 Object.values 會算進去，
-  // 四項全 false 加未知 true 時 visibleCount 變 1、page 空狀態提示消失）
+  // 五項全 false 加未知 true 時 visibleCount 變 1、page 空狀態提示消失）
   it("ignores unknown stored keys in visibleCount", async () => {
     localStorage.setItem(
       STORAGE_KEY,
@@ -154,6 +162,7 @@ describe("useUiPreferences", () => {
         showTimeSeriesChart: false,
         showHeatmapChart: false,
         showSubscriptionChart: false,
+        showGameStatsChart: false,
         removedLegacyPreference: true,
       })
     );

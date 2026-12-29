@@ -58,6 +58,7 @@ jest.mock("@/features/streamer-dashboard/hooks/useUiPreferences", () => ({
       showTimeSeriesChart: false,
       showHeatmapChart: false,
       showSubscriptionChart: false,
+      showGameStatsChart: true,
     },
     togglePreference: jest.fn(),
     isLoaded: true,

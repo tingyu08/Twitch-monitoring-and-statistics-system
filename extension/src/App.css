@@ -48,6 +48,13 @@
   color: #9ca3af;
 }
 
+.status-item .label-note {
+  display: block;
+  font-size: 10px;
+  color: #6b7280;
+  margin-top: 2px;
+}
+
 .status-item .value {
   font-size: 14px;
   font-weight: 500;

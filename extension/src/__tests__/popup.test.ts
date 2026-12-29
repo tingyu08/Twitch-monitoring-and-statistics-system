@@ -29,6 +29,9 @@ describe("PopupView (AEO)", () => {
     const html = render({ isAuthenticated: true, currentChannel: "shroud", heartbeatCount: 7 });
     expect(html).toContain("✅ 已連線");
     expect(html).toContain("shroud");
+    expect(html).toContain("本輪心跳");
+    expect(html).toContain("約每分鐘上傳後重新計算");
+    expect(html).not.toContain("本次心跳");
     expect(html).toContain("7 次");
     expect(html).toContain("v1.0.0");
     expect(html).not.toContain("前往登入");

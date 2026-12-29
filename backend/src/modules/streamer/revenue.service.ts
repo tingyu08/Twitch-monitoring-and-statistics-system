@@ -62,9 +62,10 @@ export class RevenueService {
 
   async getTopSupporters(
     streamerId: string,
-    limit: number = 10
+    limit: number = 10,
+    days: number = 30
   ): Promise<Array<{ userName: string; totalBits: number; eventCount: number }>> {
-    return this.stats.getTopSupporters(streamerId, limit);
+    return this.stats.getTopSupporters(streamerId, limit, days);
   }
 }
 

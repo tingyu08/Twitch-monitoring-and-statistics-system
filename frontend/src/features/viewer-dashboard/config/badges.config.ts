@@ -61,28 +61,28 @@ export const BADGE_CONFIG: Record<
     color: "text-red-400",
   },
 
-  // 忠誠度
+  // 忠誠度（累積活躍天數，非追蹤期間）
   "new-follower": {
-    name: "新追蹤者",
-    description: "剛開始追蹤",
+    name: "初次活躍",
+    description: "累積活躍 1 天",
     icon: "📅",
     color: "text-gray-300",
   },
   "long-term": {
     name: "長期支持者",
-    description: "追蹤滿 1 個月",
+    description: "累積活躍 30 天",
     icon: "🔖",
     color: "text-indigo-400",
   },
   "og-fan": {
     name: "元老粉絲",
-    description: "追蹤滿 3 個月",
+    description: "累積活躍 90 天",
     icon: "🏅",
     color: "text-yellow-500",
   },
   "die-hard": {
     name: "老鐵",
-    description: "追蹤滿 1 年",
+    description: "累積活躍 365 天",
     icon: "🦅",
     color: "text-red-500",
   },
@@ -90,19 +90,19 @@ export const BADGE_CONFIG: Record<
   // 連續簽到
   "streak-7": {
     name: "連續 7 天",
-    description: "連續觀看 7 天",
+    description: "連續活躍 7 天",
     icon: "🔥",
     color: "text-orange-500",
   },
   "streak-30": {
     name: "連續 30 天",
-    description: "連續觀看 30 天",
+    description: "連續活躍 30 天",
     icon: "⚡",
     color: "text-yellow-300",
   },
   "streak-90": {
     name: "連續 90 天",
-    description: "連續觀看 90 天",
+    description: "連續活躍 90 天",
     icon: "🌈",
     color: "text-pink-500",
   },

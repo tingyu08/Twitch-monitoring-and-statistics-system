@@ -52,7 +52,8 @@ jest.mock("../utils/cache-manager", () => ({
     revenueSubscriptions: (id: string, days: number) => `revenue:subscriptions:${id}:${days}`,
     revenueBits: (id: string, days: number) => `revenue:bits:${id}:${days}`,
     revenueOverview: (id: string) => `revenue:overview:${id}`,
-    revenueTopSupporters: (id: string, limit: number) => `revenue:${id}:top-supporters:${limit}`,
+    revenueTopSupporters: (id: string, limit: number, days: number) =>
+      `revenue:${id}:top-supporters:${limit}:${days}d`,
   },
   CacheTTL: { SHORT: 30, MEDIUM: 180 },
   getAdaptiveTTL: jest.fn().mockReturnValue(60),

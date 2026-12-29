@@ -24,7 +24,8 @@ jest.mock("../../../utils/cache-manager", () => ({
     ),
     revenueOverview: jest.fn((streamerId: string) => `revenue:overview:${streamerId}`),
     revenueTopSupporters: jest.fn(
-      (streamerId: string, limit: number) => `revenue:${streamerId}:top-supporters:${limit}`
+      (streamerId: string, limit: number, days: number) =>
+        `revenue:${streamerId}:top-supporters:${limit}:${days}d`
     ),
   },
   CacheTTL: { SHORT: 30, MEDIUM: 180 },
