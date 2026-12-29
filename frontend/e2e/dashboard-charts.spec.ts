@@ -216,7 +216,7 @@ test.describe("Dashboard Charts and Data Visualization", () => {
     // Look for heatmap container using data-testid（dynamic chunk 冷編譯慢）
     const heatmapContainer = page.getByTestId("heatmap-chart");
     await expect(heatmapContainer).toBeVisible({ timeout: 30000 });
-    // dynamic fallback 有固定高（320）後外層容器在 chunk 到達前
+    // dynamic fallback 有固定高（360）後外層容器在 chunk 到達前
     // 就可見，只斷言容器會假綠；補斷言真圖表（figure role=img）渲染。
     await expect(heatmapContainer.getByRole("img")).toBeVisible({ timeout: 30000 });
 

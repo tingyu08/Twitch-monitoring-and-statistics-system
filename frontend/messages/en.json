@@ -630,6 +630,9 @@
         "peak": ", most active: {day} {hour}:00 ({hours} hrs)",
         "cellTooltip": "{day} {hour}:00 - {hours} hrs",
         "cellAria": "{day} {hour}:00, streamed {hours} hrs",
+        "tableToggle": "Hours by time slot (table)",
+        "tableCaption": "Stream hours by weekday and time slot (unit: hours)",
+        "tableHour": "Time",
         "ariaLabel": "Heatmap: {summary}",
         "figcaption": "Heatmap showing stream time distribution by day and hour."
       },
@@ -668,6 +671,7 @@
       },
       "gameStats": "Game & Category Stats",
       "gameStatsBasis": "Each stream's full duration counts toward its last recorded category. Mid-stream changes aren't split out, so this isn't actual time per category.",
+      "gameStatsTop": "Top {count} by hours only. Bar labels are in hours.",
       "gameSelection": "Popular Games",
       "totalHours": "Full-stream hours",
       "noGameStats": "No Game Statistics",

@@ -621,6 +621,9 @@
         "peak": "，最活躍時段為 {day} {hour}:00 ({hours} 小時)",
         "cellTooltip": "{day} {hour}:00 - {hours} 小時",
         "cellAria": "{day} {hour}:00，開台 {hours} 小時",
+        "tableToggle": "各時段時數表格",
+        "tableCaption": "各時段開台時數（單位：小時）",
+        "tableHour": "時段",
         "ariaLabel": "開台時段熱力圖：{summary}",
         "figcaption": "顯示每週每個時段的開台時間分布熱力圖，顏色越深代表該時段開台時間越長"
       },
@@ -659,6 +662,7 @@
       },
       "gameStats": "遊戲與分類統計",
       "gameStatsBasis": "整場時數都計入該場最後記錄到的分類，中途換分類不會拆分，因此不等於各分類的實際時數。",
+      "gameStatsTop": "僅列時數前 {count} 名，長條旁數字為小時。",
       "gameSelection": "熱門遊戲",
       "totalHours": "整場時數合計",
       "noGameStats": "暫無遊戲統計",

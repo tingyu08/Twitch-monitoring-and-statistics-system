@@ -86,6 +86,13 @@ describe("i18n messages", () => {
     expect(enMessages.streamer.revenue.topSupporters).toContain("{days}");
   });
 
+  // 名次由元件帶入，漏掉 {count} 時畫面不會報錯，只會少了「前幾名」
+  it("states the category limit in the game stats note in both locales", () => {
+    for (const messages of [zhMessages, enMessages]) {
+      expect(messages.streamer.charts.gameStatsTop).toContain("{count}");
+    }
+  });
+
   // ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到
   it("defines videos tab and noThumbnail copy in both locales (ABH)", () => {
     for (const messages of [zhMessages, enMessages]) {

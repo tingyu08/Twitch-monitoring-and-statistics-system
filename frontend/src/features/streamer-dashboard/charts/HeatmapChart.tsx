@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { ChevronDown } from "lucide-react";
 import type { HeatmapCell } from "@/lib/api/streamer";
 import { useTranslations } from "next-intl";
 
@@ -10,6 +11,8 @@ interface HeatmapChartProps {
 }
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
+// 顯示順序為週一至週日（dayOfWeek 0 為週日），與 DAYS 文案陣列同序
+const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
 const BASE_LEGEND_BINS = [0, 0.2, 0.4, 0.6, 0.8, 1] as const;
 const BIN_COLORS = [
   "#1f2937", // 0
@@ -94,6 +97,70 @@ function summarizeHeatmap(localData: HeatmapCell[]): HeatmapSummary | null {
   };
 }
 
+interface HeatmapHoursTableProps {
+  days: string[];
+  hoursByCell: Map<string, number>;
+}
+
+// 色塊圖的每格時數只在滑鼠提示裡，且 role="img" 的子孫不會暴露給報讀；
+// 觸控、鍵盤與報讀改從這張表格取得相同數值。必須放在 figure 之外，
+// 否則按鈕與表格同樣會被 role="img" 遮掉。
+function HeatmapHoursTable({ days, hoursByCell }: HeatmapHoursTableProps) {
+  const t = useTranslations("streamer.charts.heatmap");
+  const [isOpen, setIsOpen] = React.useState(false);
+  const tableId = React.useId();
+
+  return (
+    <div className="mt-2 text-xs text-gray-600 dark:text-gray-300">
+      <button
+        type="button"
+        onClick={() => setIsOpen((open) => !open)}
+        aria-expanded={isOpen}
+        aria-controls={tableId}
+        className="flex items-center gap-1 py-2 hover:text-gray-900 dark:hover:text-white"
+      >
+        {t("tableToggle")}
+        <ChevronDown
+          aria-hidden="true"
+          className={`w-4 h-4 transition-transform ${isOpen ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {isOpen && (
+        <table id={tableId} className="w-full mt-2 border-collapse text-center tabular-nums">
+          <caption className="mb-2 text-left">{t("tableCaption")}</caption>
+          <thead>
+            <tr>
+              <th scope="col" className="py-1 font-medium">
+                {t("tableHour")}
+              </th>
+              {days.map((day) => (
+                <th key={day} scope="col" className="py-1 font-medium">
+                  {day}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {HOURS.map((hour) => (
+              <tr key={hour} className="border-t border-gray-200 dark:border-gray-700">
+                <th scope="row" className="py-1 font-medium">
+                  {`${hour}:00`}
+                </th>
+                {DAY_ORDER.map((dayOfWeek) => (
+                  <td key={dayOfWeek} className="py-1">
+                    {(hoursByCell.get(`${dayOfWeek}-${hour}`) || 0).toFixed(1)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 export function HeatmapChart({ data, range = "30d" }: HeatmapChartProps) {
   const t = useTranslations("streamer.charts.heatmap");
 
@@ -155,86 +222,89 @@ export function HeatmapChart({ data, range = "30d" }: HeatmapChartProps) {
   };
 
   return (
-    <figure
-      className="w-full overflow-x-auto"
-      role="img"
-      aria-label={t("ariaLabel", { summary: generateDataSummary() })}
-    >
-      <div className="min-w-[600px] md:min-w-0">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300" id="heatmap-title">
-            {t("title")}
-          </h3>
-          <div
-            className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
-            aria-hidden="true"
-          >
-            {legendItems.map((item) => {
-              return (
-                <div key={item.key} className="flex items-center gap-1">
-                  <div
-                    className="w-4 h-4 rounded"
-                    style={{ backgroundColor: item.isZero ? "#1f2937" : getColor(item.value) }}
-                  ></div>
-                  <span>{item.label}</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-[auto_repeat(24,1fr)] gap-1">
-          <div className="h-8"></div>
-
-          {HOURS.map((hour) => (
+    <>
+      <figure
+        className="w-full overflow-x-auto"
+        role="img"
+        aria-label={t("ariaLabel", { summary: generateDataSummary() })}
+      >
+        <div className="min-w-[600px] md:min-w-0">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-sm font-medium text-gray-700 dark:text-gray-300" id="heatmap-title">
+              {t("title")}
+            </h3>
             <div
-              key={hour}
-              className="text-xs text-gray-600 dark:text-gray-300 text-center flex items-center justify-center h-8"
+              className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
+              aria-hidden="true"
             >
-              {hour}
-            </div>
-          ))}
-
-          {[1, 2, 3, 4, 5, 6, 0].map((dayOfWeek, dayIndex) => (
-            <React.Fragment key={`row-${dayOfWeek}`}>
-              <div className="text-xs text-gray-600 dark:text-gray-300 flex items-center justify-end pr-2 h-8">
-                {DAYS[dayIndex]}
-              </div>
-
-              {HOURS.map((hour) => {
-                const key = `${dayOfWeek}-${hour}`;
-                const hours = dataMap.get(key) || 0;
-                const color = getColor(hours);
-
+              {legendItems.map((item) => {
                 return (
-                  <div
-                    key={`${dayOfWeek}-${hour}`}
-                    className="heatmap-cell h-8 rounded hover:ring-2 hover:ring-blue-400 cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-300 ease-in-out hover:scale-105"
-                    style={
-                      {
-                        backgroundColor: color,
-                        "--heatmap-delay": `${(dayIndex * 24 + hour) * 10}ms`,
-                      } as React.CSSProperties
-                    }
-                    title={t("cellTooltip", {
-                      day: DAYS[dayIndex] ?? "",
-                      hour: hour,
-                      hours: hours.toFixed(1),
-                    })}
-                    role="gridcell"
-                    aria-label={t("cellAria", {
-                      day: DAYS[dayIndex] ?? "",
-                      hour: hour,
-                      hours: hours.toFixed(1),
-                    })}
-                  />
+                  <div key={item.key} className="flex items-center gap-1">
+                    <div
+                      className="w-4 h-4 rounded"
+                      style={{ backgroundColor: item.isZero ? "#1f2937" : getColor(item.value) }}
+                    ></div>
+                    <span>{item.label}</span>
+                  </div>
                 );
               })}
-            </React.Fragment>
-          ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-[auto_repeat(24,1fr)] gap-1">
+            <div className="h-8"></div>
+
+            {HOURS.map((hour) => (
+              <div
+                key={hour}
+                className="text-xs text-gray-600 dark:text-gray-300 text-center flex items-center justify-center h-8"
+              >
+                {hour}
+              </div>
+            ))}
+
+            {DAY_ORDER.map((dayOfWeek, dayIndex) => (
+              <React.Fragment key={`row-${dayOfWeek}`}>
+                <div className="text-xs text-gray-600 dark:text-gray-300 flex items-center justify-end pr-2 h-8">
+                  {DAYS[dayIndex]}
+                </div>
+
+                {HOURS.map((hour) => {
+                  const key = `${dayOfWeek}-${hour}`;
+                  const hours = dataMap.get(key) || 0;
+                  const color = getColor(hours);
+
+                  return (
+                    <div
+                      key={`${dayOfWeek}-${hour}`}
+                      className="heatmap-cell h-8 rounded hover:ring-2 hover:ring-blue-400 cursor-pointer transition-[color,background-color,border-color,box-shadow,transform,opacity] duration-300 ease-in-out hover:scale-105"
+                      style={
+                        {
+                          backgroundColor: color,
+                          "--heatmap-delay": `${(dayIndex * 24 + hour) * 10}ms`,
+                        } as React.CSSProperties
+                      }
+                      title={t("cellTooltip", {
+                        day: DAYS[dayIndex] ?? "",
+                        hour: hour,
+                        hours: hours.toFixed(1),
+                      })}
+                      role="gridcell"
+                      aria-label={t("cellAria", {
+                        day: DAYS[dayIndex] ?? "",
+                        hour: hour,
+                        hours: hours.toFixed(1),
+                      })}
+                    />
+                  );
+                })}
+              </React.Fragment>
+            ))}
+          </div>
         </div>
-      </div>
-      <figcaption className="sr-only">{t("figcaption")}</figcaption>
-    </figure>
+        <figcaption className="sr-only">{t("figcaption")}</figcaption>
+      </figure>
+      <HeatmapHoursTable days={DAYS} hoursByCell={dataMap} />
+    </>
   );
 }

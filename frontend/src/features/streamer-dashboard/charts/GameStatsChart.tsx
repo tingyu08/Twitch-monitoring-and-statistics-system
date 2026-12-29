@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { getStreamerGameStats, type GameStats } from "@/lib/api/streamer";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, Cell } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, Cell, LabelList } from "recharts";
 import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveContainer";
 import { ChartLoading, ChartError, ChartEmpty } from "./ChartStates";
 import { useTranslations } from "next-intl";
@@ -14,6 +14,7 @@ interface Props {
 }
 
 const COLORS = ["#8b5cf6", "#d946ef", "#f43f5e", "#ec4899", "#a855f7"];
+const TOP_CATEGORY_COUNT = 5;
 
 export function GameStatsChart({
   range = "30d",
@@ -64,8 +65,8 @@ export function GameStatsChart({
     );
   if (displayData.length === 0) return <ChartEmpty description={t("noGameStatsDesc")} />;
 
-  // Take top 5
-  const chartData = displayData.slice(0, 5);
+  // 後端已依時數由高到低排序，取前幾筆即為時數最多的分類
+  const chartData = displayData.slice(0, TOP_CATEGORY_COUNT);
 
   return (
     <div className="theme-card p-6">
@@ -78,13 +79,17 @@ export function GameStatsChart({
       {/* 口徑說明常駐可見（非 hover）：整場歸最後記錄到的分類。
           放進既有 250px 區、圖表 flex-1 收縮，卡片總高維持不變。 */}
       <div className="flex w-full h-[250px] flex-col text-gray-600 dark:text-gray-300">
-        <p className="mb-2 text-xs theme-text-muted">{t("gameStatsBasis")}</p>
+        <p className="mb-1 text-xs theme-text-muted">{t("gameStatsBasis")}</p>
+        <p className="mb-2 text-xs theme-text-muted">
+          {t("gameStatsTop", { count: TOP_CATEGORY_COUNT })}
+        </p>
         <div className="min-h-0 flex-1">
           <SafeResponsiveContainer width="100%" height="100%">
             <BarChart
               layout="vertical"
               data={chartData}
-              margin={{ top: 5, right: 30, left: 40, bottom: 5 }}
+              // 右側留給長條末端的時數標籤，太窄會被 SVG 邊界裁掉
+              margin={{ top: 5, right: 48, left: 40, bottom: 5 }}
             >
               <XAxis type="number" hide />
               <YAxis
@@ -109,6 +114,13 @@ export function GameStatsChart({
                 {chartData.map((entry, index) => (
                   <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length] ?? "#8884d8"} />
                 ))}
+                {/* 數值必須常駐：X 軸隱藏，只靠提示框時觸控與鍵盤讀不到時數 */}
+                <LabelList
+                  dataKey="totalHours"
+                  position="right"
+                  fill="currentColor"
+                  fontSize={12}
+                />
               </Bar>
             </BarChart>
           </SafeResponsiveContainer>

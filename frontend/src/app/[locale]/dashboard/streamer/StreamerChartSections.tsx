@@ -45,12 +45,13 @@ const HeatmapChart = withChartBoundary(
   dynamic(
     () =>
       import("@/features/streamer-dashboard/charts/HeatmapChart").then((mod) => mod.HeatmapChart),
-    // 標題列 text-sm+mb-4≈36 + grid 8 列 h-8 gap-1（8*32+7*4=284）= 320
+    // 標題列 text-sm+mb-4≈36 + grid 8 列 h-8 gap-1（8*32+7*4=284）
+    // + 表格切換鈕 mt-2+py-2+圖示 16（8+32=40）= 360
     // （窄螢幕橫向捲軸可能再加約 8，殘餘）
-    { ssr: false, loading: () => <ChartLoading className="h-[320px]" /> }
+    { ssr: false, loading: () => <ChartLoading className="h-[360px]" /> }
   ),
   "heatmap",
-  "h-[320px]",
+  "h-[360px]",
   ["data"]
 );
 
@@ -175,8 +176,8 @@ export function StreamerHeatmapSection({
           {t("timeDistribution")}
         </h2>
         {heatmap.isLoading || (!bootstrapLoaded && heatmap.data.length === 0) ? (
-          // 與 dynamic fallback 同高（320），資料到達不跳
-          <ChartLoading message={t("loadingCharts")} className="h-[320px]" />
+          // 與 dynamic fallback 同高（360），資料到達不跳
+          <ChartLoading message={t("loadingCharts")} className="h-[360px]" />
         ) : heatmap.error ? (
           <ChartError error={heatmap.error} onRetry={heatmap.refresh} />
         ) : heatmap.data.length === 0 ? (

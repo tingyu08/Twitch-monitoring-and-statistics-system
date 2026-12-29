@@ -83,13 +83,15 @@ export function ManageTemplatesDialog({
                 templates.map((tpl) => (
                   <div
                     key={tpl.id}
-                    className="flex items-center justify-between p-3 bg-gray-800 rounded-lg group"
+                    className="flex items-center justify-between p-3 bg-gray-800 rounded-lg"
                   >
                     <div className="overflow-hidden">
                       <p className="font-medium text-white truncate">{tpl.templateName}</p>
                       <p className="text-xs text-gray-400 truncate">{tpl.title ?? "—"}</p>
                     </div>
-                    <div className="flex items-center gap-2 opacity-0 group-hover:opacity-100 has-[:focus-visible]:opacity-100 transition-opacity">
+                    {/* 按鈕必須常駐可見：觸控裝置沒有 hover，靠 hover 才顯示
+                        會完全看不到，而刪除模板只有這一個入口。 */}
+                    <div className="flex items-center gap-2">
                       <button
                         onClick={() => loadTemplate(tpl)}
                         className="p-1.5 text-gray-400 hover:text-purple-400"

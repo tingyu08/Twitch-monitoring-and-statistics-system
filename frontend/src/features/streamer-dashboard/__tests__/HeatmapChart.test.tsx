@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HeatmapChart } from "../charts/HeatmapChart";
 import type { HeatmapCell } from "@/lib/api/streamer";
 import zhMessages from "../../../../messages/zh-TW.json";
@@ -301,6 +302,77 @@ describe("HeatmapChart", () => {
     expect((cells[0] as HTMLElement).style.getPropertyValue("--heatmap-delay")).toBe("0ms");
     expect((cells[25] as HTMLElement).style.getPropertyValue("--heatmap-delay")).toBe("250ms");
     expect((cells[167] as HTMLElement).style.getPropertyValue("--heatmap-delay")).toBe("1670ms");
+  });
+
+  // 色塊的時數只在滑鼠提示裡，role="img" 的子孫報讀也讀不到；
+  // 表格是觸控、鍵盤與報讀取得每格時數的唯一途徑。
+  describe("hours table", () => {
+    const toggle = () => screen.getByRole("button", { name: "各時段時數表格" });
+    const tableRows = () => {
+      const table = screen.getByRole("table", { name: "各時段開台時數（單位：小時）" });
+      return Array.from((table as HTMLTableElement).rows, (row) =>
+        Array.from(row.cells, (cell) => cell.textContent)
+      );
+    };
+
+    it("opens from the keyboard and lists the hours of every slot", async () => {
+      const user = userEvent.setup();
+      render(<HeatmapChart data={mockData} />);
+
+      expect(toggle()).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+
+      await user.tab();
+      expect(toggle()).toHaveFocus();
+      await user.keyboard("{Enter}");
+
+      expect(toggle()).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("table")).toHaveAttribute(
+        "id",
+        toggle().getAttribute("aria-controls")
+      );
+      const rows = tableRows();
+      expect(rows).toHaveLength(25);
+      expect(rows[0]).toEqual(["時段", "週一", "週二", "週三", "週四", "週五", "週六", "週日"]);
+      expect(rows[15]).toEqual(["14:00", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0", "1.0"]);
+      expect(rows[20]).toEqual(["19:00", "0.0", "0.0", "0.0", "0.0", "4.5", "0.0", "0.0"]);
+      expect(rows[21]).toEqual(["20:00", "3.5", "0.0", "0.0", "0.0", "0.0", "0.0", "0.0"]);
+      expect(rows[22]).toEqual(["21:00", "0.0", "2.0", "0.0", "0.0", "0.0", "0.0", "0.0"]);
+    });
+
+    // 放進 figure 會被 role="img" 遮掉，報讀又讀不到
+    it("stays outside the role=img figure and closes again on click", async () => {
+      const user = userEvent.setup();
+      render(<HeatmapChart data={mockData} />);
+
+      await user.click(toggle());
+      const figure = screen.getByRole("img");
+      expect(figure).not.toContainElement(toggle());
+      expect(figure).not.toContainElement(screen.getByRole("table"));
+
+      await user.click(toggle());
+      expect(toggle()).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    });
+
+    // 表格與色塊同源：換算到本地時區並累加同格，不可直接列後端 UTC 原值
+    it("shows the same local, accumulated hours as the grid", async () => {
+      jest.spyOn(Date.prototype, "getTimezoneOffset").mockReturnValue(300);
+      const user = userEvent.setup();
+      render(
+        <HeatmapChart
+          data={[
+            { dayOfWeek: 0, hour: 4, value: 2 },
+            { dayOfWeek: 0, hour: 4, value: 2.5 },
+          ]}
+        />
+      );
+
+      await user.click(toggle());
+      // UTC-5：週日 04:00 為本地週六 23:00
+      expect(cellAt(6, 23)?.title).toBe("週六 23:00 - 4.5 小時");
+      expect(tableRows()[24]).toEqual(["23:00", "0.0", "0.0", "0.0", "0.0", "0.0", "4.5", "0.0"]);
+    });
   });
 
   it("uses the sunday index when sunday has the peak activity", () => {

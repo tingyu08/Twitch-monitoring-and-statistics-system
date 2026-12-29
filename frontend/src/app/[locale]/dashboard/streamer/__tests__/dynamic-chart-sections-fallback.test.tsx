@@ -58,7 +58,7 @@ describe("ABQ dynamic chart fallback（StreamerChartSections）", () => {
     expect(screen.getByText("loading").parentElement?.parentElement).toHaveClass("h-[300px]");
   });
 
-  it("Heatmap fallback 與資料載入狀態同高 320", () => {
+  it("Heatmap fallback 與資料載入狀態同高 360", () => {
     const { rerender } = render(
       <StreamerHeatmapSection
         t={t}
@@ -69,7 +69,7 @@ describe("ABQ dynamic chart fallback（StreamerChartSections）", () => {
         }
       />
     );
-    expect(screen.getByText("loading").parentElement?.parentElement).toHaveClass("h-[320px]");
+    expect(screen.getByText("loading").parentElement?.parentElement).toHaveClass("h-[360px]");
 
     rerender(
       <StreamerHeatmapSection
@@ -79,7 +79,7 @@ describe("ABQ dynamic chart fallback（StreamerChartSections）", () => {
         heatmap={{ data: [], isLoading: true, error: null, refresh: jest.fn() } as never}
       />
     );
-    expect(screen.getByText("loadingCharts").parentElement?.parentElement).toHaveClass("h-[320px]");
+    expect(screen.getByText("loadingCharts").parentElement?.parentElement).toHaveClass("h-[360px]");
   });
 
   it("SubscriptionTrend fallback 與資料載入狀態同高（364/348/332 響應式）", () => {
@@ -150,7 +150,7 @@ describe("ABQ dynamic chart fallback（StreamerChartSections）", () => {
         }
       />
     );
-    expect(screen.getByRole("alert")).toHaveClass("h-[320px]");
+    expect(screen.getByRole("alert")).toHaveClass("h-[360px]");
     expect(screen.getByTestId("heatmap-title")).toBeInTheDocument();
 
     rerender(

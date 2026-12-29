@@ -10,8 +10,13 @@ jest.mock("@/components/charts/SafeResponsiveContainer", () => ({
 }));
 // recharts components just render minimal stubs
 jest.mock("recharts", () => ({
-  BarChart: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="bar-chart">{children}</div>
+  BarChart: ({ children, data }: { children: React.ReactNode; data: { gameName: string }[] }) => (
+    <div data-testid="bar-chart" data-games={data.map((entry) => entry.gameName).join("|")}>
+      {children}
+    </div>
+  ),
+  LabelList: ({ dataKey, position }: { dataKey: string; position: string }) => (
+    <div data-testid="bar-labels" data-key={dataKey} data-position={position} />
   ),
   Bar: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   XAxis: () => null,
@@ -70,6 +75,16 @@ describe("GameStatsChart", () => {
     expect(screen.getByTestId("y-axis")).toHaveAttribute("data-tick-fill", "currentColor");
     // 口徑說明常駐可見，非 hover 才出現
     expect(screen.getByText("gameStatsBasis")).toBeInTheDocument();
+  });
+
+  // X 軸隱藏，時數若只在提示框，觸控與鍵盤就讀不到
+  it("長條末端常駐顯示時數，並標明只列前幾名", () => {
+    render(<GameStatsChart data={mockGameStats} loading={false} />);
+
+    const labels = screen.getByTestId("bar-labels");
+    expect(labels).toHaveAttribute("data-key", "totalHours");
+    expect(labels).toHaveAttribute("data-position", "right");
+    expect(screen.getByText("gameStatsTop")).toBeInTheDocument();
   });
 
   it("externalLoading=true 時顯示 loading 狀態", () => {
@@ -224,8 +239,11 @@ describe("GameStatsChart", () => {
 
     render(<GameStatsChart data={manyGames} loading={false} />);
 
-    // Chart renders without crash
-    expect(screen.getByTestId("bar-chart")).toBeInTheDocument();
+    // 第 6 名以後不進圖表，與「僅列前 5 名」說明一致
+    expect(screen.getByTestId("bar-chart")).toHaveAttribute(
+      "data-games",
+      "Game A|Game B|Game C|Game D|Game E"
+    );
     // Title is shown
     expect(screen.getByText("gameStats")).toBeInTheDocument();
   });

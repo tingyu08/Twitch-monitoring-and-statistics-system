@@ -1040,6 +1040,26 @@ describe("StreamSettingsEditor", () => {
     expect(mockOnClose).not.toHaveBeenCalled();
   });
 
+  // jsdom 不套用 Tailwind，只能鎖 class：按鈕到對話框之間任一層帶隱藏
+  // class，沒有 hover 的觸控裝置就看不到按鈕，而刪除沒有其他入口。
+  it("keeps the template load and delete buttons visible without hover or focus", async () => {
+    const hiddenClass = /(?:^|\s)(?:opacity-0|invisible|hidden|sr-only)(?:\s|$)/;
+    const user = userEvent.setup();
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    await user.click(screen.getByTitle("manageTemplates"));
+    const dialog = screen.getByRole("dialog", { name: "manageTemplates" });
+    for (const name of ["loadTemplate Starter", "deleteTemplate Starter"]) {
+      let node: HTMLElement | null = screen.getByRole("button", { name });
+      while (node && node !== dialog) {
+        expect(node.className).not.toMatch(hiddenClass);
+        node = node.parentElement;
+      }
+      expect(node).toBe(dialog);
+    }
+  });
+
   it("does not close on Escape while IME composing, and traps Tab (AAG)", async () => {
     const user = userEvent.setup();
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
