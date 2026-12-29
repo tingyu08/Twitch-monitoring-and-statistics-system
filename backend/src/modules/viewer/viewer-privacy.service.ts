@@ -60,9 +60,9 @@ export async function acceptAllConsentWithAudit(viewerId: string, audit: AuditCo
   return runConsentTx(async (tx) => {
     // 先寫 viewer 列再碰設定列，鎖序與同意頁、刪帳一致，避免
     // 並行時互等。已是現行版同意者重按接受全部不推進
-    // consentedAt（收集界線，推進會拒收在途心跳、抹掉當天稍早
-    // 合法推算）；舊版或過大版本才重新寫入，條件式寫入等鎖後
-    // 重評條件，刪帳先完成時不寫回匿名列。
+    // consentedAt（收集界線，推進會拒收在途心跳、少算重按後
+    // 首段的聊天回推）；舊版或過大版本才重新寫入，條件式
+    // 寫入等鎖後重評條件，刪帳先完成時不寫回匿名列。
     await tx.viewer.updateMany({
       where: {
         id: viewerId,

@@ -993,7 +993,8 @@ describe("watch-time.service updateViewerWatchTime", () => {
   it("counts a continuous segment spanning the bound from its pre-bound start", async () => {
     // 段首 10:20 在界線 10:30 前、段內間隔都在 10 分鐘內跨過
     // 界線：整段 10:15-10:43 共 1680 秒，跨界間隔與後延同理
-    // 計入（暫停期間訊息不入庫，此形狀只出現在連續收集時）。
+    // 計入。暫停期間訊息不入庫，但暫停前後留言間隔不超過
+    // 10 分鐘時仍屬同段，暫停的幾分鐘也一併計入。
     await recalcWithBounds(
       ["2026-02-26T10:20:00.000Z", "2026-02-26T10:28:00.000Z", "2026-02-26T10:33:00.000Z"],
       { collectionResumedAt: new Date("2026-02-26T10:30:00.000Z") }

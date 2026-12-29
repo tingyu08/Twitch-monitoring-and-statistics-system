@@ -371,9 +371,10 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
     });
     expect(ok).toBe(true);
     // 只計 10:41 一則：10:36-10:51 共 900 秒，低於舊推算 960，
-    // 以 GREATEST 保留。關閉期間的 10:25 若被補進，起點夾到
-    // 10:30、多算 300 秒成為 1200 而超過 960。本案例驗訊息排除
-    // 與不下修，不驗起點夾界線（見 watch-time.service.test.ts）。
+    // 以 GREATEST 保留。關閉期間的 10:25 若被補進，段首早於
+    // 每日界線不受其夾，10:20-10:35 共 900 秒照計，合計 1800
+    // 而超過 960。本案例驗訊息排除與不下修，不驗起點夾界線
+    // （見 watch-time.service.test.ts）。
     const rows = await pg.query<{ watchSeconds: number; estimatedWatchSeconds: number }>(
       `SELECT "watchSeconds", "estimatedWatchSeconds" FROM viewer_channel_daily_stats
         WHERE "viewerId" = $1 AND "channelId" = $2`,
