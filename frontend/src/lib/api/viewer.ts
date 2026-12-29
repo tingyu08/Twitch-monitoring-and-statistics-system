@@ -48,6 +48,8 @@ export type FollowedChannel = Schemas["FollowedChannel"] & {
   viewerCountAt?: number | undefined;
   // socket 推播開台/關台的時間（epoch ms），合併時防慢輪詢蓋回
   liveStatusAt?: number | undefined;
+  // socket 推播換分類的時間（epoch ms），合併時防舊快照蓋回
+  categoryAt?: number | undefined;
   // socket 留言增量套用的時間（epoch ms），合併時防慢輪詢蓋回
   messageCountAt?: number | undefined;
 };

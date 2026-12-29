@@ -75,10 +75,13 @@ describe("overlayLiveSnapshot (AEK)", () => {
     expect(result!.category).toBe("Old Game");
   });
 
-  it("keeps cached values for external channels absent from the snapshot", () => {
-    const external = channel({ isExternal: true });
-    const [result] = overlayLiveSnapshot([external], []);
-    expect(result).toBe(external);
+  // 追蹤同步建立的頻道多為 external，直播狀態一樣由 channels 表維護；
+  // 若保留清單快取值，下播後最久到清單 TTL 仍顯示 LIVE。
+  it("marks external channels absent from the snapshot offline like any other channel", () => {
+    const [result] = overlayLiveSnapshot([channel({ isExternal: true })], []);
+    expect(result).toEqual(
+      channel({ isExternal: true, isLive: false, viewerCount: 0, streamStartedAt: null })
+    );
   });
 
   it("does not mutate the cached list entries", () => {

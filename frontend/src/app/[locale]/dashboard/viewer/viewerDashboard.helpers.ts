@@ -163,6 +163,9 @@ export function applyStreamOnlineUpdate(
 
   return {
     ...ch,
+    category: next.category,
+    categoryAt:
+      next.category !== ch.category ? Date.now() : next.sameStream ? ch.categoryAt : undefined,
     isLive: true,
     viewerCount: next.viewerCount,
     streamStartedAt: next.startedAt,
@@ -200,6 +203,9 @@ function resolveStreamOnlineFields(
     currentViewerCount: data.viewerCount ?? (sameStream ? ch.currentViewerCount : undefined),
     currentTitle: data.title || ch.currentTitle,
     currentGameName: data.gameName || ch.currentGameName,
+    // 卡片讀的是 category，推播帶遊戲名時要一起更新，否則等下次輪詢才換；
+    // 沒帶時沿用清單值，不可用 currentGameName（可能是更早的推播值）
+    category: data.gameName || ch.category,
     startedAt:
       data.startedAt || ch.currentStreamStartedAt || ch.streamStartedAt || new Date().toISOString(),
   };
@@ -215,6 +221,7 @@ function isSameStreamOnlineState(
     ch.currentViewerCount === next.currentViewerCount &&
     ch.currentTitle === next.currentTitle &&
     ch.currentGameName === next.currentGameName &&
+    ch.category === next.category &&
     ch.currentStreamStartedAt === next.startedAt &&
     ch.streamStartedAt === next.startedAt
   );
@@ -255,6 +262,8 @@ export function applyChannelUpdate(
   const nextCurrentViewerCount = data.viewerCount ?? ch.currentViewerCount;
   const nextTitle = data.title || ch.currentTitle;
   const nextGame = data.gameName || ch.currentGameName;
+  // 卡片讀的是 category，換分類推播要一起更新（同 resolveStreamOnlineFields）
+  const nextCategory = data.gameName || ch.category;
   const nextStartedAt = data.startedAt || ch.currentStreamStartedAt;
 
   if (
@@ -262,6 +271,7 @@ export function applyChannelUpdate(
     ch.currentViewerCount === nextCurrentViewerCount &&
     ch.currentTitle === nextTitle &&
     ch.currentGameName === nextGame &&
+    ch.category === nextCategory &&
     ch.currentStreamStartedAt === nextStartedAt
   ) {
     return ch;
@@ -269,6 +279,8 @@ export function applyChannelUpdate(
 
   return {
     ...ch,
+    category: nextCategory,
+    categoryAt: nextCategory !== ch.category ? Date.now() : ch.categoryAt,
     viewerCount: nextViewerCount,
     currentViewerCount: nextCurrentViewerCount,
     currentTitle: nextTitle,

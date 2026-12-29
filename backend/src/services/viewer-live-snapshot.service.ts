@@ -16,11 +16,12 @@ import { logger } from "../utils/logger";
  * 換遊戲只清 LIVE_CHANNELS_SNAPSHOT tag，清單本體（靜態/統計欄位）
  * 不受影響，直播狀態新鮮度不低於現行（失效即重查、TTL 兜底）。
  *
- * 疊加語意：不在快照的頻道視為離線（viewerCount 0、streamStartedAt
- * null）；離線頻道的 category 沿用清單快取值（最舊到清單 TTL）；
- * isExternal 頻道不在快照時保留清單原值（其直播狀態不由 channels
- * 表維護）；快照查詢失敗時沿用清單快取的直播欄位，不讓清單請求
- * 跟著失敗。
+ * 疊加語意：不在快照的頻道一律視為離線（viewerCount 0、
+ * streamStartedAt null），外部頻道（isExternal）也不例外——其
+ * isLive 同樣由直播狀態 job 與 EventSub 寫入 channels 表，保留清單
+ * 原值會讓下播後最久到清單 TTL 仍顯示 LIVE；離線頻道的 category
+ * 沿用清單快取值（最舊到清單 TTL）；快照查詢失敗時沿用清單快取的
+ * 直播欄位，不讓清單請求跟著失敗。
  */
 export const liveChannelSnapshotEntrySchema = z.object({
   channelId: z.string(),
@@ -73,7 +74,6 @@ export interface LiveOverlayChannel {
   isLive: boolean;
   viewerCount: number | null;
   streamStartedAt: string | null;
-  isExternal: boolean;
 }
 
 export function overlayLiveSnapshot<T extends LiveOverlayChannel>(
@@ -91,9 +91,6 @@ export function overlayLiveSnapshot<T extends LiveOverlayChannel>(
         streamStartedAt: live.streamStartedAt,
         category: live.category || channel.category,
       };
-    }
-    if (channel.isExternal) {
-      return channel;
     }
     if (!channel.isLive && channel.viewerCount === 0 && channel.streamStartedAt === null) {
       return channel;

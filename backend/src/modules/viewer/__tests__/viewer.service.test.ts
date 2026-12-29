@@ -574,6 +574,53 @@ describe("viewer.service", () => {
       expect(result.every((ch) => ch.isLive)).toBe(true);
     });
 
+    // 清單快取（180 秒）仍是下播前的值，直播快照已不含該頻道：
+    // 整份清單要回離線，liveOnly 輪詢也不可再把它當直播中送回前端。
+    it("外部頻道下播後不受清單快取舊值影響，整份回離線且 liveOnly 不回", async () => {
+      const cachedList = ["ext-ended", "ext-live"].map((channelId) => ({
+        id: channelId,
+        channelName: channelId,
+        displayName: channelId,
+        avatarUrl: "a",
+        category: "Old Game",
+        isLive: true,
+        viewerCount: 50,
+        streamStartedAt: "2026-02-05T01:00:00.000Z",
+        followedAt: null,
+        tags: [],
+        lastWatched: null,
+        totalWatchMinutes: 10,
+        messageCount: 1,
+        isExternal: true,
+      }));
+      const snapshot = [
+        {
+          channelId: "ext-live",
+          viewerCount: 70,
+          streamStartedAt: "2026-02-05T01:00:00.000Z",
+          category: "New Game",
+        },
+      ];
+      cache.getOrSetWithTags.mockImplementation(async (key: string) =>
+        key === "channels:live_snapshot" ? snapshot : cachedList
+      );
+
+      const all = await getFollowedChannels("viewer-external");
+      expect(all.find((ch) => ch.id === "ext-ended")).toMatchObject({
+        isLive: false,
+        viewerCount: 0,
+        streamStartedAt: null,
+      });
+      expect(all.find((ch) => ch.id === "ext-live")).toMatchObject({
+        isLive: true,
+        viewerCount: 70,
+        category: "New Game",
+      });
+
+      const liveOnly = await getFollowedChannels("viewer-external", { liveOnly: true });
+      expect(liveOnly.map((ch) => ch.id)).toEqual(["ext-live"]);
+    });
+
     it("sorts live and offline channels using all ranking tie-breakers", async () => {
       prisma.$queryRaw.mockResolvedValue([
         {

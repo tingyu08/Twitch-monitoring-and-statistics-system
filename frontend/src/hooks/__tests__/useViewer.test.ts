@@ -421,6 +421,71 @@ describe("mergeFollowedChannels", () => {
     });
     expect(fresh.viewerCount).toBe(100);
   });
+
+  // 後端先推換分類、整輪結束才清直播快照，期間的輪詢仍帶舊分類
+  it("keeps a freshly pushed category over a stale poll within the 60s hold", () => {
+    const now = 2_000_000;
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(now);
+    try {
+      const stale = [createChannel({ category: "Old Game" })];
+      const justInside = mergeFollowedChannels(stale, [
+        createChannel({ category: "New Game", categoryAt: now - 59_999 }),
+      ]);
+      expect(justInside[0]!.category).toBe("New Game");
+      // 時間戳要一併帶著，保留期內的第二次輪詢才擋得住
+      expect(justInside[0]!.categoryAt).toBe(now - 59_999);
+
+      const expired = mergeFollowedChannels(stale, [
+        createChannel({ category: "New Game", categoryAt: now - 60_000 }),
+      ]);
+      expect(expired[0]!.category).toBe("Old Game");
+      expect(expired[0]).not.toHaveProperty("categoryAt");
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("uses the polled category when none was pushed, the stream changed or it ended", () => {
+    const now = Date.now();
+    const fresh = [createChannel({ category: "Poll Game" })];
+    const cases = [
+      createChannel({ category: "Cached Game" }),
+      createChannel({
+        category: "Previous Stream Game",
+        categoryAt: now,
+        streamStartedAt: "2026-02-24T01:00:00.000Z",
+      }),
+      createChannel({ isLive: false, category: "Offline Push", categoryAt: now }),
+    ];
+    for (const previous of cases) {
+      expect(mergeFollowedChannels(fresh, [previous])[0]!.category).toBe("Poll Game");
+    }
+
+    const ended = mergeFollowedChannels(
+      [createChannel({ isLive: false, category: "Poll Game" })],
+      [createChannel({ category: "Pushed Game", categoryAt: now })]
+    );
+    expect(ended[0]!.category).toBe("Poll Game");
+  });
+
+  // 開台推播晚於請求開始：直播狀態保留推播值，分類也要跟著保留
+  it("keeps the pushed category together with a newer online push", () => {
+    const fetchStartedAt = Date.now() - 1000;
+    const pushed = createChannel({
+      category: "Pushed Game",
+      categoryAt: fetchStartedAt + 500,
+      liveStatusAt: fetchStartedAt + 500,
+    });
+    const staleOffline = createChannel({
+      isLive: false,
+      streamStartedAt: null,
+      viewerCount: 0,
+      category: "Old Game",
+    });
+    const merged = mergeFollowedChannels([staleOffline], [pushed], fetchStartedAt);
+    expect(merged[0]!.isLive).toBe(true);
+    expect(merged[0]!.category).toBe("Pushed Game");
+  });
 });
 
 describe("viewer hooks", () => {

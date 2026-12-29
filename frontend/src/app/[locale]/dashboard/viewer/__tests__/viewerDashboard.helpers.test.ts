@@ -265,6 +265,7 @@ describe("viewerDashboard.helpers", () => {
         currentViewerCount: 10,
         currentTitle: "Title",
         currentGameName: "Game",
+        category: "Game",
         currentStreamStartedAt: "2026-01-01T00:00:00.000Z",
         streamStartedAt: "2026-01-01T00:00:00.000Z",
       });
@@ -297,6 +298,57 @@ describe("viewerDashboard.helpers", () => {
       expect(updated.currentGameName).toBe("OldGame");
       expect(updated.streamStartedAt).toBe("2026-01-01T12:00:00.000Z");
       jest.useRealTimers();
+    });
+
+    // 卡片讀 category，推播只寫 currentGameName 時畫面不會換分類
+    it("updates category from the pushed game name and stamps categoryAt", () => {
+      const updated = applyStreamOnlineUpdate(makeChannel({ category: "OldGame" }), {
+        gameName: "NewGame",
+        startedAt: "2026-01-01T00:00:00.000Z",
+      });
+      expect(updated.category).toBe("NewGame");
+      expect(updated.currentGameName).toBe("NewGame");
+      expect(typeof updated.categoryAt).toBe("number");
+    });
+
+    it("updates category even when only category differs from the push", () => {
+      const startedAt = "2026-01-01T00:00:00.000Z";
+      const channel = makeChannel({
+        isLive: true,
+        viewerCount: 10,
+        currentViewerCount: 10,
+        currentGameName: "NewGame",
+        category: "OldGame",
+        currentStreamStartedAt: startedAt,
+        streamStartedAt: startedAt,
+      });
+      const push = { viewerCount: 10, gameName: "NewGame", startedAt };
+      expect(applyStreamOnlineUpdate(channel, push).category).toBe("NewGame");
+    });
+
+    // EventSub 的開台推播不帶遊戲名：分類沿用清單值；分類推播時間只屬於
+    // 同一場，換場要清掉，否則上一場的分類會壓住新場的輪詢結果
+    it("keeps category without a game name and drops categoryAt for a new stream", () => {
+      const channel = makeChannel({
+        isLive: true,
+        viewerCount: 10,
+        category: "ListGame",
+        currentGameName: "OlderPush",
+        categoryAt: 123,
+        streamStartedAt: "2026-01-01T00:00:00.000Z",
+      });
+      const sameStream = applyStreamOnlineUpdate(channel, {
+        viewerCount: 11,
+        startedAt: "2026-01-01T00:00:00.000Z",
+      });
+      expect(sameStream.category).toBe("ListGame");
+      expect(sameStream.categoryAt).toBe(123);
+
+      const newStream = applyStreamOnlineUpdate(channel, {
+        startedAt: "2026-01-01T05:00:00.000Z",
+      });
+      expect(newStream.category).toBe("ListGame");
+      expect(newStream.categoryAt).toBeUndefined();
     });
   });
 
@@ -364,6 +416,7 @@ describe("viewerDashboard.helpers", () => {
         currentViewerCount: 5,
         currentTitle: "Title",
         currentGameName: "Game",
+        category: "Game",
         currentStreamStartedAt: "2026-01-01T00:00:00.000Z",
       });
       expect(
@@ -427,6 +480,36 @@ describe("viewerDashboard.helpers", () => {
           currentStreamStartedAt: "2026-01-01T00:00:00.000Z",
         }
       );
+    });
+
+    it("updates category from the pushed game name and stamps only real changes", () => {
+      const channel = makeChannel({ isLive: true, viewerCount: 5, category: "OldGame" });
+
+      const changed = applyChannelUpdate(channel, { viewerCount: 5, gameName: "NewGame" });
+      expect(changed.category).toBe("NewGame");
+      expect(changed.currentGameName).toBe("NewGame");
+      expect(typeof changed.categoryAt).toBe("number");
+
+      // 之後只變觀眾數：不重蓋時間，否則保留時間會被每次推播一直延長
+      const sameGame = applyChannelUpdate(
+        { ...changed, categoryAt: 123 },
+        { viewerCount: 6, gameName: "NewGame" }
+      );
+      expect(sameGame.category).toBe("NewGame");
+      expect(sameGame.categoryAt).toBe(123);
+    });
+
+    it("updates category even when only category differs from the push", () => {
+      const channel = makeChannel({ currentGameName: "NewGame", category: "OldGame" });
+      expect(applyChannelUpdate(channel, { gameName: "NewGame" }).category).toBe("NewGame");
+    });
+
+    it("keeps category when the push has no game name", () => {
+      const channel = makeChannel({ category: "ListGame", currentGameName: "OlderPush" });
+      const withoutGame = applyChannelUpdate(channel, { viewerCount: 7 });
+      expect(withoutGame.category).toBe("ListGame");
+      const emptyGame = applyChannelUpdate(channel, { viewerCount: 7, gameName: "" });
+      expect(emptyGame.category).toBe("ListGame");
     });
   });
 

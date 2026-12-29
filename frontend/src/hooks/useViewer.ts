@@ -78,6 +78,27 @@ function applyNewerLiveState(
   }
 }
 
+/**
+ * 推播換分類後的保留時間。後端在寫 DB 前就推 channel.update，整輪
+ * 結束才清直播快照，這段期間（與推播前就送出）的輪詢仍帶舊分類，
+ * 直接採用會讓卡片翻回舊分類、再等一次輪詢。直播狀態 job 每分鐘
+ * 一輪，保留一輪即可；再久會壓住沒收到推播的新分類。
+ */
+const CATEGORY_PUSH_HOLD_MS = 60 * 1000;
+
+function applyFreshPushCategory(merged: FollowedChannel, { previous }: ChannelMergeInput): void {
+  const pushFresh =
+    previous.categoryAt !== undefined && Date.now() - previous.categoryAt < CATEGORY_PUSH_HOLD_MS;
+  // 用合併後的場次比對：保留了推播直播狀態時分類一併保留，換場或
+  // 已下播則以回應為準
+  const sameStream =
+    merged.isLive && previous.isLive && streamStartKey(merged) === streamStartKey(previous);
+  if (pushFresh && sameStream) {
+    merged.category = previous.category;
+    merged.categoryAt = previous.categoryAt;
+  }
+}
+
 function applyNewerMessageCount(
   merged: FollowedChannel,
   { channel, previous, fetchStartedAt }: ChannelMergeInput
@@ -120,6 +141,7 @@ export function mergeFollowedChannels(
       merged.liveStatusAt = previous.liveStatusAt;
     }
     applyNewerLiveState(merged, input);
+    applyFreshPushCategory(merged, input); // 依合併後的直播狀態判斷，須在上一行之後
     applyNewerMessageCount(merged, input);
     return merged;
   });

@@ -549,6 +549,29 @@ describe("ViewerDashboardPage", () => {
     expect(window.sessionStorage.setItem).not.toHaveBeenCalled();
   });
 
+  // 驗到卡片文字：只更新 currentGameName 時卡片不會換分類
+  it("shows the new category on the card right after a channel.update push", () => {
+    mockChannels = buildChannels().slice(0, 1);
+    mockSocketConnected = true;
+    mockSetQueryData.mockImplementation((_key, updater) => {
+      mockChannels = updater(mockChannels);
+      return mockChannels;
+    });
+
+    const { rerender } = render(<ViewerDashboardPage />);
+    const card = screen.getByRole("button", { name: /Live Alpha/i });
+    expect(card).toHaveTextContent("RPG");
+
+    act(() => {
+      socketHandlers.get("channel.update")?.({ channelId: "live-a", gameName: "Chess" });
+      jest.advanceTimersByTime(200);
+    });
+    rerender(<ViewerDashboardPage />);
+
+    expect(card).toHaveTextContent("Chess");
+    expect(card).not.toHaveTextContent("RPG");
+  });
+
   // 特徵測試（拆分前先鎖行為）：join/leave identity 變更時，
   // cleanup effect 先用舊 leave 全部離開並清空紀錄，diff effect 再用新 join
   // 全部加入；兩 effect 與 joinedChannelIdsRef 不可合併或改空依賴。
