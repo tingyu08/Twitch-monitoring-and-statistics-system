@@ -69,14 +69,19 @@ Chrome 會先停用擴充功能，直到使用者重新同意授權才恢復。
 - **content script log**：Twitch 分頁的 DevTools console，前綴
   `[Bmad]`（每 30 秒一筆 `Heartbeat: watching <channel>`；沒出現先查
   影片是否播放中、分頁是否在前台）。
-- **popup 顯示未登入**：token 尚未同步——開 dashboard 登入；若剛更新
-  擴充功能，重新整理 dashboard 分頁觸發重新同步。
+- **popup 顯示未登入**：token 尚未同步，或憑證失效（401/403
+  清 token）——開 dashboard 登入/重新同步；若剛更新擴充功能，
+  重新整理 dashboard 分頁觸發重新同步。
 - **popup 追蹤頻道顯示無**：關掉所有 Twitch 分頁會立即顯示
   無；暫停播放或切到背景後心跳停送，約 90 秒後顯示無，還在
-  前台播放時應顯示頻道。未登入時不顯示追蹤中。
+  前台播放時應顯示頻道。從未登入（無歸屬章）或已登出時不
+  顯示追蹤中；憑證失效（401/403 只清 token、保留歸屬章）期間
+  會同時顯示「未登入」與頻道名，心跳待重新同步後補送、尚未
+  上傳。
 - **心跳有送但時數沒增加**：看 background 是否 401（token 過期，等
-  dashboard 重新同步後 pending 會自動補送）或 429（限流，下一週期
-  重試）；session 會先存在 `chrome.storage.local` 的待上傳清單，
-  不會直接遺失。
+  dashboard 重新同步後 pending 在 24 小時內、同一帳號下會自動
+  補送）或 429（限流，下一週期重試）；session 會先存在
+  `chrome.storage.local` 的待上傳清單，逾 24 小時、超過上限
+  筆數或換帳號時仍可能被丟棄。
 - **建置失敗 `VITE_API_BASE_URL is required`**：正式建置必須設定該
   變數（見「建置」）。

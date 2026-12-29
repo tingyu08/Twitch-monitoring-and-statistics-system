@@ -3438,7 +3438,7 @@ components:
             community: { type: number }
         hiddenSections:
           type: array
-          description: 隱私顯示開關關閉而遮罩的區塊；對應數值為佔位（0/[]/null），前端只看此欄位決定隱藏
+          description: 需隱藏的區塊，前端只看此欄位決定隱藏；rankings 在排名開關關閉、沒有統計列、或任一百分位為空（尚未計算，或未關閉排名者不足兩人）時列入，其餘區塊只在對應隱私顯示開關關閉時才會列入；列入區塊的數值不可當真實值
           items:
             type: string
             enum:

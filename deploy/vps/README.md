@@ -156,6 +156,10 @@ volumes:
 
 ## 容器非 root（已定案：預設 node，VPS 親手清單）
 
+非 root 版已隨第三段部署上線；下列部署前步驟的時機已過，
+是否已做與部署後驗證（步驟 5）待操作者回報。新 VPS、緊急
+退回 root 後重做時仍照此清單。
+
 後端映像預設以 `node`（uid 1000）執行（Dockerfile
 `ARG RUNTIME_USER=node`）。執行期只寫匯出目錄
 （`EXPORT_STORAGE_PATH`）與追蹤狀態檔/WAL

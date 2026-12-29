@@ -26,11 +26,12 @@
   但歷史尚未改寫、檔案仍公開，待第 11 支以 stage4 補套與
   部署確認後，凍結再執行改寫與 force-push
   （不再推分段分支）；DB 備份腳本已備但 VPS
-  是否啟用/演練待確認、LICENSE 已定案 MIT 並已 push（已散布版本不可撤回、
-  非待使用者事項，見 pending-decisions #96）、容器非 root 已定案預設 node、
-  VPS volume chown 親手清單待執行（見 pending-decisions #23）、
-  隱私政策聯絡信箱已改為已公開作者信箱（push 部署後上線、
-  待寄測試信確認收得到）、
+  未啟用、還原未演練（見 pending-decisions #26）、LICENSE 已定案 MIT 並已 push（已散布版本不可撤回、
+  非待使用者事項，見 pending-decisions #96）、容器非 root 版
+  已隨 `80145f84` 部署，部署前 chown 與部署後
+  驗證是否已做待操作者回報（見 pending-decisions #23）、
+  隱私政策聯絡信箱已改為已公開作者信箱（已 push，正式站部署
+  commit 待核對、待寄測試信確認收得到）、
   觀看時數單一來源已定案並實作拆欄（拆欄 migration 已套；
   全量重算是否已跑待確認，見
   `docs/technical/watch-time-single-source.md`）、
@@ -39,11 +40,10 @@
   CSP 已轉強制 nonce（Vercel preview 須確認只有一份 CSP 標頭，
   見 pending-decisions #22）、OAuth scope 已定案依 mode 拆分
   （聊天 bot 建議以 mode=bot 重新授權移除 chat:edit、失效後必須
-  用 mode=bot 恢復；上線順序後端先於前端，見 pending-decisions
-  #24）、登入逾時已定案後端 35 秒/
+  用 mode=bot 恢復，見 pending-decisions #24）、登入逾時已定案後端 35 秒/
   前端 75 秒（Vercel 函式上限與 VPS 代理 120 秒建議待使用者
   確認，見 pending-decisions #69）、
-  上述已定案項的部署前確認
+  上述已定案項的部署後待確認
   （VPS 後端 env 未設 `CONSENT_MODE=login`、Vercel
   `NEXT_PUBLIC_GA_REQUIRE_CONSENT` 不是 `false`、部署金鑰遷移）
   與其餘待拍板項見
@@ -59,28 +59,31 @@
   慢速下載待確認（代理先切走既有下載失敗文案、非靜默損壞）。
 - 前 10 支 migration 已於 2026-12-29 分三段套用、
   `80145f84` 已部署正式環境；第 11 支恢復界線不在該版內，
-  待進 main 後以 stage4 補套並部署凍結後的 main。push 後
-  到 stage4 完成前，正式站會是新前端配 `80145f84` 後端
-  （Vercel 不等 CI，先核對正式站部署 commit）。其後本地
-  領先 origin/main 的 commit 尚未 push、
-  無 CI 結果，支數以 `git rev-list --count origin/main..HEAD`
-  當下結果為準，下次 push 後以 GitHub Actions 為準。
-  VPS 部署/migration 套用狀態待確認：以
-  GitHub Actions run 結果、部署 log 的 `pending migrations:`
-  與 VPS `~/twitch/REVISION` 是否為新版為準（health 回 200
+  已於 2026-12-29 隨 push 進 origin/main，待以 stage4 補套
+  並部署凍結後的 main。stage4 完成前，正式站是新前端配
+  `80145f84` 後端（Vercel 不等 CI，先核對正式站部署
+  commit）。本地若領先 origin/main（以
+  `git rev-list --count origin/main..HEAD` 當下結果為準，
+  非 0 時那些 commit 尚未 push、無 CI 結果），push 後以
+  GitHub Actions 為準。前 10 支已套、`80145f84` 已部署為
+  已知事實；待確認的只有 stage4：第 11 支是否已套以掛
+  `~/twitch-migrate-stage4` 跑 `migrate status` 為準，其後
+  部署以 GitHub Actions run 結果、部署 log 的
+  `pending migrations:` 與 VPS `~/twitch/REVISION` 是否等於
+  stage4 準備步驟 READY 印出的 SHA 為準（health 回 200
   只代表執行中映像自洽，部署中止時舊容器照樣回 200，不可
   單獨當證據）。只剩第 11 支待 stage4 補套（舊映像跑
   `prisma migrate status` 看不到映像之後新增的 migration、
   支數依映像版本而定，會誤報無待套用；不要照部署 log 的
   單一指令掛 `~/twitch-release` 套用，改掛 stage4 專用
   目錄），未套用部署會中止，詳見
-  `docs/technical/pending-decisions.md` #19/#40：
+  `docs/technical/pending-decisions.md` #19/#40；以下 11 支中前 10 支已套、只剩第 11 支待套：
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
   `20261225120000_add_refresh_token_families`（上線後舊 refresh token
   被拒，使用者陸續需重新登入）、`20261225180000_add_watch_time_recalc_queue`、
   `20261226020000_add_db_value_check_constraints`（9 欄 CHECK，
-  套用前後須依 migrations README 盤點確認約束齊全）、
+  已套，套用前後盤點見 migrations README）、
   `20261226030000_add_numeric_range_check_constraints`（61 欄數值範圍
   CHECK，排在前一支之後、離峰套用）、
   `20261226120000_aeq_dead_fields_phase1`（死欄位 phase 1，只加
@@ -90,8 +93,7 @@
   guard 寫死 public schema 的漏加 DEFAULT，並補 FK guard 只比
   conname 的漏建；正式環境等同 no-op）、
   `20261227020000_dead_fields_phase2`（死欄/死表刪除與日欄位轉
-  `date`；須待 phase 1 版上線穩定、備份與唯讀盤點後，另開離峰
-  窗口套用，不與 phase 1 同批，排在前一支之後）、
+  `date`；已於第二段套用）、
   `20261227030000_watch_time_measured_estimated_split`（觀看時數
   measured/estimated 拆欄與回填，套用後盡快換版並跑補修 UPDATE）、
   `20261228193000_collection_resume_bounds`（暫停/每日開關恢復
