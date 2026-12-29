@@ -50,3 +50,18 @@ export function formatDateOrDash(value: unknown, locale: string, timeZone?: stri
   }
   return date.toLocaleDateString(locale, timeZone ? { timeZone } : undefined);
 }
+
+/**
+ * 本地 24 小時制「時:分」，壞值回空字串。圖表座標軸與提示框
+ * 共用此函式，兩處才不會一個本地、一個原始 UTC 字串差數小時；
+ * 採樣點不在整點，必須帶分鐘，否則同一小時的點標籤相同。
+ * 不隨語系變：軸與提示框逐字一致優先於語系慣例。
+ */
+export function formatLocalTime(value: unknown): string {
+  const date = parseDateOrNull(value);
+  if (!date) {
+    return "";
+  }
+  const pad = (n: number) => n.toString().padStart(2, "0");
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}

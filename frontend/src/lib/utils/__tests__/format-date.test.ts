@@ -1,4 +1,4 @@
-import { formatDateOrDash, formatMonthDay, parseDateOrNull } from "../format-date";
+import { formatDateOrDash, formatLocalTime, formatMonthDay, parseDateOrNull } from "../format-date";
 
 describe("formatMonthDay", () => {
   it("formats a UTC date string as M/D", () => {
@@ -47,5 +47,29 @@ describe("parseDateOrNull / formatDateOrDash (ADJ)", () => {
     // 明確傳 timeZone 驗證透傳，不依賴 jest 機器時區
     expect(formatDateOrDash("2026-01-10", "en-US", "UTC")).toBe("1/10/2026");
     expect(formatDateOrDash("2026-01-10", "en-US", "America/New_York")).toBe("1/9/2026");
+  });
+});
+
+describe("formatLocalTime", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("formats a UTC timestamp in local time with minutes", () => {
+    // 固定 UTC+8 驗證本地換算，不依賴 jest 機器時區；
+    // 非整點輸入同時擋住只印整點的舊寫法
+    jest.spyOn(Date.prototype, "getHours").mockImplementation(function (this: Date) {
+      return (this.getUTCHours() + 8) % 24;
+    });
+    jest.spyOn(Date.prototype, "getMinutes").mockImplementation(function (this: Date) {
+      return this.getUTCMinutes();
+    });
+    expect(formatLocalTime("2026-03-10T14:37:00.000Z")).toBe("22:37");
+  });
+
+  it("returns empty string for bad values", () => {
+    for (const bad of ["not-a-date", "", null, undefined, 0, {}]) {
+      expect(formatLocalTime(bad)).toBe("");
+    }
   });
 });

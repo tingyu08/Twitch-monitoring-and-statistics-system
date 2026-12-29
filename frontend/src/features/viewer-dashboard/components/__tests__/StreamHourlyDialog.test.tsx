@@ -24,14 +24,26 @@ jest.mock("@/components/charts/SafeResponsiveContainer", () => ({
   SafeResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
+const mockXAxisProps: Array<{ tickFormatter?: (value: unknown) => string }> = [];
+const mockTooltipProps: Array<{ labelFormatter?: (value: unknown) => string }> = [];
+
 jest.mock("recharts", () => ({
-  AreaChart: ({ data }: { data: HourlyViewerStat[] }) => (
-    <div data-testid="hourly-chart">{data.map((d) => d.viewers).join(",")}</div>
+  AreaChart: ({ data, children }: { data: HourlyViewerStat[]; children?: React.ReactNode }) => (
+    <div data-testid="hourly-chart">
+      {data.map((d) => d.viewers).join(",")}
+      <svg>{children}</svg>
+    </div>
   ),
   Area: () => null,
-  XAxis: () => null,
+  XAxis: (props: { tickFormatter?: (value: unknown) => string }) => {
+    mockXAxisProps.push(props);
+    return null;
+  },
   YAxis: () => null,
-  Tooltip: () => null,
+  Tooltip: (props: { labelFormatter?: (value: unknown) => string }) => {
+    mockTooltipProps.push(props);
+    return null;
+  },
 }));
 
 function deferred<T>() {
@@ -71,6 +83,34 @@ describe("StreamHourlyDialog", () => {
 
     expect(mockGetHourly).toHaveBeenCalledWith("ch1", { sessionId: "sess-evening" });
     expect(await screen.findByTestId("hourly-chart")).toHaveTextContent("55");
+  });
+
+  // 提示框標籤與座標軸同一本地時間格式，不印 UTC 原始字串
+  it("formats the tooltip label like the axis in local time", async () => {
+    mockXAxisProps.length = 0;
+    mockTooltipProps.length = 0;
+    jest.spyOn(Date.prototype, "getHours").mockImplementation(function (this: Date) {
+      return (this.getUTCHours() + 8) % 24;
+    });
+    jest.spyOn(Date.prototype, "getMinutes").mockImplementation(function (this: Date) {
+      return this.getUTCMinutes();
+    });
+    try {
+      mockGetHourly.mockResolvedValue([{ timestamp: "2026-03-10T14:37:00.000Z", viewers: 55 }]);
+      render(<StreamHourlyDialog {...baseProps} sessionId="sess-evening" />);
+      await screen.findByTestId("hourly-chart");
+
+      const tick = mockXAxisProps.at(-1)?.tickFormatter;
+      const label = mockTooltipProps.at(-1)?.labelFormatter;
+      expect(tick).toBeDefined();
+      expect(label).toBeDefined();
+      expect(label?.("2026-03-10T14:37:00.000Z")).toBe("22:37");
+      expect(label?.("2026-03-10T14:37:00.000Z")).toBe(tick?.("2026-03-10T14:37:00.000Z"));
+      expect(label?.("not-a-date")).toBe("");
+      expect(label?.(null)).toBe("");
+    } finally {
+      jest.restoreAllMocks();
+    }
   });
 
   it("falls back to date when sessionId is missing (legacy cached data)", async () => {

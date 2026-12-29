@@ -6,7 +6,7 @@ import { SafeResponsiveContainer } from "@/components/charts/SafeResponsiveConta
 import { useLocale, useTranslations } from "next-intl";
 import { DialogPanel } from "@/components/ui/DialogPanel";
 import { viewerApi, type HourlyViewerStat } from "@/lib/api/viewer";
-import { parseDateOrNull } from "@/lib/utils/format-date";
+import { formatLocalTime, parseDateOrNull } from "@/lib/utils/format-date";
 import { X } from "lucide-react";
 
 interface Props {
@@ -159,16 +159,13 @@ function HourlyAreaChart({
               <stop offset="95%" stopColor="#8b5cf6" stopOpacity={0} />
             </linearGradient>
           </defs>
+          {/* 軸與提示框共用 formatLocalTime：提示框未設 labelFormatter
+              時會直接印後端 UTC 原始字串，與軸的本地時間差數小時 */}
           <XAxis
             dataKey="timestamp"
             tick={{ fill: "currentColor", fontSize: 11 }}
             tickMargin={10}
-            tickFormatter={(timestamp) => {
-              // hourly 守衛只驗物件陣列，timestamp 非字串時
-              // new Date(null) 是 1970 假時刻、壞字串印 NaN:00。
-              const date = parseDateOrNull(timestamp);
-              return date ? `${date.getHours().toString().padStart(2, "0")}:00` : "";
-            }}
+            tickFormatter={formatLocalTime}
           />
           <YAxis
             tick={{ fill: "currentColor", fontSize: 11 }}
@@ -190,6 +187,7 @@ function HourlyAreaChart({
               strokeDasharray: "4 4",
             }}
             formatter={(value) => [((value as number) ?? 0).toLocaleString(), viewersLabel]}
+            labelFormatter={formatLocalTime}
           />
           <Area
             type="monotone"
