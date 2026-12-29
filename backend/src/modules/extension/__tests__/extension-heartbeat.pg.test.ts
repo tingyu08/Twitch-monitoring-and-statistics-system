@@ -84,7 +84,9 @@ async function seedLifetime(
   );
 }
 
-async function postAndFlush(
+// 只送出不 flush：多位 viewer 要同批進 buffer 時用（資格案例）。
+// extensionUser 只帶 viewerId，模擬心跳已在途、狀態在 flush 前才改變。
+async function postHeartbeat(
   viewerId: string,
   channelName: string,
   startMs: number,
@@ -100,6 +102,15 @@ async function postAndFlush(
   } as unknown as ExtensionAuthRequest;
   await controller.postHeartbeatHandler(req, res);
   expect(res.json).toHaveBeenCalledWith({ success: true });
+}
+
+async function postAndFlush(
+  viewerId: string,
+  channelName: string,
+  startMs: number,
+  duration: number
+): Promise<void> {
+  await postHeartbeat(viewerId, channelName, startMs, duration);
   await heartbeatService.flushHeartbeatBuffer();
 }
 
@@ -311,5 +322,83 @@ describePg("extension 心跳 flush（PostgreSQL）", () => {
     // 界線後區段（界線後 1 分鐘）正常入庫
     await postAndFlush(viewerId, channelName, baseMs + 1860_000, 60);
     expect((await dailyRow(viewerId, channelId)).measuredWatchSeconds).toBe(60);
+  });
+
+  // 資格查詢五道條件都要在真 DB 驗：單元測試的假 DB 自己決定回傳誰，
+  // SQL 條件被刪或寫錯（AND/OR、子查詢關聯）照樣綠。每位不合格者只違反
+  // 一項，刪掉任一條件就只有對應那位漏進來；合格者同批，交易整批失敗
+  // 時不會假綠。
+  it("暫停/匿名化/未同意/舊版同意/關每日開關者的在途心跳不寫入", async () => {
+    const channelId = "channel-hb-elig";
+    const okId = "viewer-hb-elig-ok";
+    const channelName = await seedViewerChannel(okId, channelId);
+    const ineligible: Array<{ viewerId: string; disqualify: () => Promise<void> }> = [
+      {
+        viewerId: "viewer-hb-elig-paused",
+        disqualify: () =>
+          pg.exec(`UPDATE viewers SET "collectionPaused" = true WHERE id = $1`, [
+            "viewer-hb-elig-paused",
+          ]),
+      },
+      {
+        viewerId: "viewer-hb-elig-anon",
+        disqualify: () =>
+          pg.exec(`UPDATE viewers SET "isAnonymized" = true WHERE id = $1`, [
+            "viewer-hb-elig-anon",
+          ]),
+      },
+      {
+        // 同意版本維持現行值，只缺同意時刻：刪掉同意時刻條件才測得出來
+        viewerId: "viewer-hb-elig-noconsent",
+        disqualify: () =>
+          pg.exec(`UPDATE viewers SET "consentedAt" = NULL WHERE id = $1`, [
+            "viewer-hb-elig-noconsent",
+          ]),
+      },
+      {
+        viewerId: "viewer-hb-elig-oldversion",
+        disqualify: () =>
+          pg.exec(`UPDATE viewers SET "consentVersion" = 1 WHERE id = $1`, [
+            "viewer-hb-elig-oldversion",
+          ]),
+      },
+      {
+        viewerId: "viewer-hb-elig-optout",
+        disqualify: () =>
+          pg.exec(
+            `INSERT INTO viewer_privacy_consents
+               (id, "viewerId", "collectDailyWatchTime", "updatedAt")
+             VALUES ($1, $2, false, CURRENT_TIMESTAMP)`,
+            ["consent-viewer-hb-elig-optout", "viewer-hb-elig-optout"]
+          ),
+      },
+    ];
+    for (const { viewerId, disqualify } of ineligible) {
+      await pg.exec(
+        `INSERT INTO viewers (id, "twitchUserId", "displayName", "consentedAt", "consentVersion", "updatedAt")
+         VALUES ($1, $2, $1, CURRENT_TIMESTAMP - interval '30 days', 2, CURRENT_TIMESTAMP)`,
+        [viewerId, `twitch-${viewerId}`]
+      );
+      await disqualify();
+    }
+
+    const allIds = [okId, ...ineligible.map(({ viewerId }) => viewerId)];
+    for (const viewerId of allIds) {
+      await postHeartbeat(viewerId, channelName, baseMs, 60);
+    }
+    const written = await heartbeatService.flushHeartbeatBuffer();
+    expect(written.map((heartbeat) => heartbeat.viewerId)).toEqual([okId]);
+
+    // daily 與 dedup 都只能有合格者：不合格者的 dedup key 也不能被消耗
+    const daily = await pg.query<{ viewerId: string }>(
+      `SELECT "viewerId" FROM viewer_channel_daily_stats WHERE "viewerId" = ANY($1::text[])`,
+      [allIds]
+    );
+    expect(daily.map((row) => row.viewerId)).toEqual([okId]);
+    const dedups = await pg.query<{ viewerId: string }>(
+      `SELECT "viewerId" FROM extension_heartbeat_dedups WHERE "viewerId" = ANY($1::text[])`,
+      [allIds]
+    );
+    expect(dedups.map((row) => row.viewerId)).toEqual([okId]);
   });
 });

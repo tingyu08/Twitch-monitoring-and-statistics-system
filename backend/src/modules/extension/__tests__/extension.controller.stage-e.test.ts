@@ -387,13 +387,26 @@ describe("postHeartbeatHandler – clock skew correction", () => {
 });
 
 describe("flushHeartbeatBuffer – viewer eligibility filter (#8)", () => {
-  it("drops segments of paused/anonymized/unconsented viewers at flush time", async () => {
+  // 假 DB 的 dedup INSERT 依「實際送入的鍵」回傳（鍵有出現在 SQL 參數裡才回），
+  // 不能寫死只回合格者的鍵——那樣刪掉資格過濾也會過，測試無鑑別力。
+  // 資格查詢的五道 SQL 條件（暫停/匿名化/同意時刻/同意版本/每日開關）
+  // 由真 DB 案例驗，假 DB 不執行 SQL、驗不了。
+  it("drops segments of viewers the eligibility query does not return", async () => {
     const ts1 = new Date(Date.now() - 60_000).toISOString();
     const ts2 = new Date(Date.now() - 120_000).toISOString();
-    await sendHeartbeat("viewer-ok", "eligchannel1", 60, ts1);
-    await sendHeartbeat("viewer-paused", "eligchannel2", 60, ts2);
+    const okKey = `viewer-ok:ch-eligchannel1:${ts1}:60`;
+    const pausedKey = `viewer-paused:ch-eligchannel2:${ts2}:60`;
+    // 先確認兩段都真的進了 buffer，否則不合格那段沒送入也會假綠
+    for (const [viewerId, channelName, ts] of [
+      ["viewer-ok", "eligchannel1", ts1],
+      ["viewer-paused", "eligchannel2", ts2],
+    ] as const) {
+      const res = await sendHeartbeat(viewerId, channelName, 60, ts);
+      expect(res.json as jest.Mock).toHaveBeenCalledWith({ success: true });
+    }
 
     // 只有 viewer-ok 合格；viewer-paused 在 flush 時被過濾掉
+    const insertSqlTexts: string[] = [];
     const txMock = {
       $executeRaw: jest.fn().mockResolvedValue(1),
       $queryRaw: jest.fn(async (...args: unknown[]) => {
@@ -402,7 +415,10 @@ describe("flushHeartbeatBuffer – viewer eligibility filter (#8)", () => {
           return [{ id: "viewer-ok" }];
         }
         if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
-          return [{ dedupKey: `viewer-ok:ch-eligchannel1:${ts1}:60` }];
+          insertSqlTexts.push(sqlText);
+          return [okKey, pausedKey]
+            .filter((key) => sqlText.includes(key))
+            .map((dedupKey) => ({ dedupKey }));
         }
         return [];
       }),
@@ -412,22 +428,33 @@ describe("flushHeartbeatBuffer – viewer eligibility filter (#8)", () => {
     );
 
     const written = await flushHeartbeatBuffer();
+    // 不合格區段連 dedup 明細都不能寫入；INSERT 誤用未過濾清單時在這裡抓到
+    expect(insertSqlTexts.join("")).toContain(okKey);
+    expect(insertSqlTexts.join("")).not.toContain(pausedKey);
     expect(written).toHaveLength(1);
     expect(written[0]!.viewerId).toBe("viewer-ok");
     expect(written[0]!.watchSeconds).toBe(60);
   });
 
-  it("filters out viewers who opted out of collectDailyWatchTime (H1)", async () => {
+  it("filters out viewers who opted out of collectDailyWatchTime", async () => {
     const ts1 = new Date(Date.now() - 60_000).toISOString();
-    await sendHeartbeat("viewer-no-watch", "eligchannel1", 60, ts1);
+    const key = `viewer-no-watch:ch-eligchannel1:${ts1}:60`;
+    const res = await sendHeartbeat("viewer-no-watch", "eligchannel1", 60, ts1);
+    expect(res.json as jest.Mock).toHaveBeenCalledWith({ success: true });
 
-    // 模擬該 viewer 的 collectDailyWatchTime = false：資格查詢回空
+    // 模擬該 viewer 的 collectDailyWatchTime = false：資格查詢回空。
+    // dedup INSERT 仍依實際送入的鍵回傳，過濾失效時 written 會變 1。
+    const insertSqlTexts: string[] = [];
     const txMock = {
       $executeRaw: jest.fn().mockResolvedValue(1),
       $queryRaw: jest.fn(async (...args: unknown[]) => {
         const sqlText = JSON.stringify(args[0]);
         if (sqlText.includes("FROM viewers")) {
           return [];
+        }
+        if (sqlText.includes("INSERT INTO extension_heartbeat_dedups")) {
+          insertSqlTexts.push(sqlText);
+          return [key].filter((k) => sqlText.includes(k)).map((dedupKey) => ({ dedupKey }));
         }
         return [];
       }),
@@ -438,9 +465,11 @@ describe("flushHeartbeatBuffer – viewer eligibility filter (#8)", () => {
 
     const written = await flushHeartbeatBuffer();
     expect(written).toHaveLength(0);
-    const sqlText = JSON.stringify((txMock.$queryRaw as jest.Mock).mock.calls);
-    expect(sqlText).toContain("viewer_privacy_consents");
-    expect(sqlText).toContain("collectDailyWatchTime");
+    // 全批不合格時連 dedup INSERT 都不能發（空清單 INSERT 在真 DB 會丟錯重排）
+    expect(insertSqlTexts).toHaveLength(0);
+    // 丟棄與失敗重排都回空陣列：再 flush 一次，丟棄的話不會再開交易
+    expect(await flushHeartbeatBuffer()).toEqual([]);
+    expect(prisma.$transaction as jest.Mock).toHaveBeenCalledTimes(1);
   });
 });
 
