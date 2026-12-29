@@ -339,7 +339,7 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
        VALUES ($1, $2, $1, CURRENT_TIMESTAMP - interval '30 days', 2, CURRENT_TIMESTAMP)`,
       [viewerId, `twitch-${viewerId}`]
     );
-    // 昨日 10:30 重開每日開關；10:00 訊息在關閉期間、10:31 在重開後
+    // 昨日 10:30 重開每日開關；10:25 訊息在關閉期間、10:41 在重開後
     await pg.exec(
       `INSERT INTO viewer_privacy_consents
          (id, "viewerId", "collectDailyWatchTime", "dailyWatchTimeResumedAt", "updatedAt")
@@ -347,8 +347,8 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
       [`consent-${viewerId}`, viewerId, `${dayKey(1)} 10:30:00`]
     );
     for (const [id, time] of [
-      ["msg-daily-bound-closed", "10:00:00"],
-      ["msg-daily-bound-open", "10:31:00"],
+      ["msg-daily-bound-closed", "10:25:00"],
+      ["msg-daily-bound-open", "10:41:00"],
     ] as const) {
       await pg.exec(
         `INSERT INTO viewer_channel_messages
@@ -357,12 +357,12 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
         [id, `dedup-${id}`, viewerId, CHANNEL, `${dayKey(1)} ${time}`]
       );
     }
-    // 關閉前已算好的推算 900 秒
+    // 關閉前已算好的推算 960 秒
     await pg.exec(
       `INSERT INTO viewer_channel_daily_stats
          (id, "viewerId", "channelId", date, "watchSeconds", "estimatedWatchSeconds",
           source, "updatedAt")
-       VALUES ($1, $2, $3, $4::timestamp, 900, 900, 'message', CURRENT_TIMESTAMP)`,
+       VALUES ($1, $2, $3, $4::timestamp, 960, 960, 'message', CURRENT_TIMESTAMP)`,
       [`daily-${viewerId}`, viewerId, CHANNEL, `${dayKey(1)} 00:00:00`]
     );
 
@@ -370,13 +370,15 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
       allowOverwrite: true,
     });
     expect(ok).toBe(true);
-    // 界線後重算只有 10:30-10:41 的 660 秒；舊 900 以 GREATEST 保留，
-    // 關閉期間訊息若被補進會算到 1560 秒而上升，兩者都擋下才停在 900。
+    // 只計 10:41 一則：10:36-10:51 共 900 秒，低於舊推算 960，
+    // 以 GREATEST 保留。關閉期間的 10:25 若被補進，起點夾到
+    // 10:30、多算 300 秒成為 1200 而超過 960。本案例驗訊息排除
+    // 與不下修，不驗起點夾界線（見 watch-time.service.test.ts）。
     const rows = await pg.query<{ watchSeconds: number; estimatedWatchSeconds: number }>(
       `SELECT "watchSeconds", "estimatedWatchSeconds" FROM viewer_channel_daily_stats
         WHERE "viewerId" = $1 AND "channelId" = $2`,
       [viewerId, CHANNEL]
     );
-    expect(rows).toEqual([{ watchSeconds: 900, estimatedWatchSeconds: 900 }]);
+    expect(rows).toEqual([{ watchSeconds: 960, estimatedWatchSeconds: 960 }]);
   });
 });

@@ -151,7 +151,8 @@ async function filterEligibleHeartbeats(
   //（舊資料/從未轉換不誤殺）。跨界區段整段拒收不裁切：秒數是心跳數
   // 推估，不知道哪幾拍落在界線哪側，裁切是假精度；正常區段約 60 秒，
   // 每次恢復至多少一兩段。界線再加時鐘校正門檻的邊際：門檻內的
-  // skew 不校正，起點可能比真實時間早約 10 秒，寧可多丟一段。
+  // skew 不校正，客戶端時鐘偏快時起點會比真實時間晚最多約 10 秒，
+  // 界線前的區段可能因此越過界線；加邊際擋下這類區段，寧可多丟一段。
   const boundMsByViewerId = new Map<string, number>();
   for (const row of eligibleRows) {
     const boundMs = Math.max(

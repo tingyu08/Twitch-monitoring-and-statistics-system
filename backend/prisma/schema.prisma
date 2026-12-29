@@ -221,8 +221,11 @@ model ViewerChannelDailyStat {
 // chat 觀看時數重算待辦落 DB。
 // 以前待辦只在 viewer-message.repository 的記憶體佇列，部署/崩潰即遺失，
 // 當天停在 0 秒或舊估算。訊息 flush 交易內 INSERT 待辦（ON CONFLICT
-// DO NOTHING）、重算交易內 DELETE（兩邊同持 per-viewer advisory lock
-// 序列化，不需 generation guard）；記憶體佇列仍負責 debounce 與限並行，
+// DO NOTHING）、重算交易內 DELETE，兩邊同持 per-viewer advisory lock
+// 序列化，不需 generation guard。場次結束/重開入列（stream-session.service
+// 的 enqueueWatchTimeRecalcForSessionEnd）不持該鎖，撞到既有待辦時改以
+// ON CONFLICT DO UPDATE 鎖列，與重算 DELETE 序列化，理由見該函式註解。
+// 記憶體佇列仍負責 debounce 與限並行，
 // 每輪先從本表補撈不在記憶體的舊待辦。只載入 7 天內的 date：清除標記
 // 7 天後被清掉，更舊的待辦重算會把 GREATEST 保留的時數往下覆寫。
 model WatchTimeRecalcQueue {
