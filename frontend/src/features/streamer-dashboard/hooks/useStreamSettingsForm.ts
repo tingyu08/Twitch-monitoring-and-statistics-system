@@ -1,7 +1,7 @@
 "use client";
 
 import { omitUndefined } from "@/lib/omit-undefined";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -28,6 +28,52 @@ const SETTINGS_QUERY_KEY = ["streamer", "settings"] as const;
 
 function toSelectedGame(settings: ChannelSettings): Game | null {
   return settings.gameId ? { id: settings.gameId, name: settings.gameName, boxArtUrl: "" } : null;
+}
+
+// 分類與標籤比照標題，和載入快照相同就回 undefined 不送：編輯期間
+// Twitch 上的值可能已被別人改過，送出快照舊值會把它蓋回去。
+function changedGameId(settings: ChannelSettings, selectedGame: Game | null): string | undefined {
+  // "" 代表沒有分類；原本有、現在清空時送 ""，後端轉給 Twitch 移除。
+  const gameId = selectedGame?.id ?? "";
+  return gameId === (settings.gameId || "") ? undefined : gameId;
+}
+
+function changedTags(settings: ChannelSettings, tags: string[]): string[] | undefined {
+  const loadedTags = settings.tags || [];
+  const isSame = tags.length === loadedTags.length && tags.every((tag, i) => tag === loadedTags[i]);
+  return isSame ? undefined : tags;
+}
+
+/**
+ * 分類欄位狀態。開始打字就會清掉已選分類，gameBeforeSearch 記住清掉
+ * 的那個，取消搜尋時還原；否則欄位停在空白，儲存會被當成要移除
+ * Twitch 分類。selectGame（選取、套用模板、載入、重置）會清掉記錄，
+ * 之後取消搜尋不會還原到更早的分類。
+ */
+function useGameSelection() {
+  const [selectedGame, setSelectedGame] = useState<Game | null>(null);
+  const [gameQuery, setGameQuery] = useState("");
+  const [gameBeforeSearch, setGameBeforeSearch] = useState<Game | null>(null);
+
+  const selectGame = useCallback((game: Game | null) => {
+    setSelectedGame(game);
+    setGameQuery(""); // 清殘字避免未選分類鎖住儲存
+    setGameBeforeSearch(null);
+  }, []);
+  const clearSelectedGame = () => {
+    setGameBeforeSearch(selectedGame);
+    setSelectedGame(null);
+  };
+  const cancelGameSearch = () => selectGame(gameBeforeSearch);
+
+  return {
+    selectedGame,
+    gameQuery,
+    setGameQuery,
+    selectGame,
+    clearSelectedGame,
+    cancelGameSearch,
+  };
 }
 
 // 授權失效顯示重新登入提示，其餘依 code/status 在地化。
@@ -57,10 +103,10 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
 
   // Form state
   const [title, setTitle] = useState("");
-  const [selectedGame, setSelectedGame] = useState<Game | null>(null);
+  const gameSelection = useGameSelection();
+  const { selectedGame, gameQuery, selectGame } = gameSelection;
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
-  const [gameQuery, setGameQuery] = useState("");
   const [loadedSettings, setLoadedSettings] = useState<ChannelSettings | null>(null);
 
   // staleTime 0 每次打開都重抓、retry:false 失敗直接顯示錯誤。
@@ -93,11 +139,10 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
     if (isOpen) return;
     setLoadedSettings(null);
     setTitle("");
-    setSelectedGame(null);
-    setGameQuery(""); // 清殘字避免未選分類鎖住儲存
+    selectGame(null);
     setTags([]);
     setTagInput(""); // 清殘字
-  }, [isOpen]);
+  }, [isOpen, selectGame]);
 
   // 本次抓取成功且 idle 才填入一次：快取舊值在重抓完成前
   // fetchStatus 非 idle 不誤填，填入後也擋下後續重抓結果。
@@ -110,9 +155,9 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
     if (!settingsData) return;
     setLoadedSettings(settingsData);
     setTitle(settingsData.title || "");
-    setSelectedGame(toSelectedGame(settingsData));
+    selectGame(toSelectedGame(settingsData));
     setTags(settingsData.tags || []);
-  }, [isOpen, loadedSettings, settingsStatus, queryIdle, settingsData]);
+  }, [isOpen, loadedSettings, settingsStatus, queryIdle, settingsData, selectGame]);
 
   // 設定載入失敗留 console.error（遷移前行為）
   const settingsErrorUpdatedAt = settingsQuery.errorUpdatedAt;
@@ -163,15 +208,14 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
     // 只要有 gameId 就套用；舊模板缺 gameName 時以 gameId
     // 顯示（儲存只送 id，不受影響），避免分類被靜默清空。
     if (template.gameId) {
-      setSelectedGame({
+      selectGame({
         id: template.gameId,
         name: template.gameName ?? template.gameId,
         boxArtUrl: "", // 模板中可能沒有圖片 URL，這沒關係
       });
     } else {
-      setSelectedGame(null);
+      selectGame(null);
     }
-    setGameQuery("");
     setTags(template.tags || []);
     setTagInput("");
     return true;
@@ -214,28 +258,28 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
 
   const handleSave = () => {
     if (isSaveBlockedByTitle || isGameUnselected || isTagPending || error || !settings) return;
-    saveMutation.mutate(
-      omitUndefined<SaveStreamSettingsPayload>({
-        // 未變更或空白時不送。
-        title: isTitleChanged && !isTitleBlank ? trimmedTitle : undefined,
-        // 原本有分類、現在清空時送 ""，後端轉給 Twitch
-        // 移除分類；原本就沒分類則不送。
-        gameId: selectedGame ? selectedGame.id : settings?.gameId ? "" : undefined,
-        tags,
-      })
-    );
+    const payload = omitUndefined<SaveStreamSettingsPayload>({
+      // 未變更或空白時不送。
+      title: isTitleChanged && !isTitleBlank ? trimmedTitle : undefined,
+      gameId: changedGameId(settings, selectedGame),
+      tags: changedTags(settings, tags),
+    });
+    // 全未變更時沒有東西要存，後端也以 400 拒收空 body；直接關閉，
+    // 不顯示儲存成功。
+    if (Object.keys(payload).length === 0) {
+      onClose();
+      return;
+    }
+    saveMutation.mutate(payload);
   };
 
   return {
     title,
     setTitle,
-    selectedGame,
-    setSelectedGame,
+    ...gameSelection,
     tags,
     tagInput,
     setTagInput,
-    gameQuery,
-    setGameQuery,
     settings,
     loading,
     error,

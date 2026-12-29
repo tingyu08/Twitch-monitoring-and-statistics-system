@@ -944,11 +944,58 @@ describe("StreamSettingsEditor", () => {
       ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
         String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
     );
-    // 標題未變更就不送 title。
-    expect(JSON.parse(String(settingsPost?.[1]?.body))).toEqual({
-      gameId: "",
-      tags: ["alpha"],
-    });
+    // 標題與標籤未變更就不送。
+    expect(JSON.parse(String(settingsPost?.[1]?.body))).toEqual({ gameId: "" });
+  });
+
+  // Esc 若只清搜尋字、不還原分類，欄位變空白且未選分類的防呆解除，
+  // 只改標題儲存就會把 Twitch 分類一併移除。
+  it.each([
+    ["typing over the current category", false],
+    ["clearing the field first", true],
+  ])("Escape in the game search restores the category after %s", async (_name, clearFirst) => {
+    const user = userEvent.setup();
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Old Game");
+
+    const gameInput = screen.getByPlaceholderText("gameCategoryPlaceholder");
+    if (clearFirst) await user.clear(gameInput);
+    await user.type(gameInput, "se");
+    expect(await screen.findByRole("button", { name: /Search Result/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "save" })).toBeDisabled();
+
+    await user.keyboard("{Escape}");
+    expect(gameInput).toHaveValue("Old Game");
+    expect(screen.queryByRole("button", { name: /Search Result/i })).not.toBeInTheDocument();
+    expect(screen.queryByText("selectGameRequired")).not.toBeInTheDocument();
+    expect(mockOnClose).not.toHaveBeenCalled();
+
+    await user.type(screen.getByPlaceholderText("streamTitlePlaceholder"), "!");
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess"));
+    const settingsPost = (global.fetch as jest.Mock).mock.calls.find(
+      ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
+        String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
+    );
+    // 只改了標題：分類與標籤整個不送，Twitch 現值不受影響。
+    expect(JSON.parse(String(settingsPost?.[1]?.body))).toEqual({ title: "Current title!" });
+  });
+
+  it("closes without a request or success toast when nothing changed", async () => {
+    const user = userEvent.setup();
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+    await screen.findByDisplayValue("Current title");
+
+    await user.click(screen.getByRole("button", { name: "save" }));
+
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+    expect(
+      (global.fetch as jest.Mock).mock.calls.some(
+        ([, init]: [RequestInfo | URL, RequestInit | undefined]) => init?.method === "POST"
+      )
+    ).toBe(false);
+    expect(mockToastSuccess).not.toHaveBeenCalled();
   });
 
   it("omits gameId when there was no category to begin with", async () => {
@@ -976,6 +1023,7 @@ describe("StreamSettingsEditor", () => {
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await screen.findByDisplayValue("Current title");
+    await user.type(screen.getByPlaceholderText("tagsPlaceholder"), "beta{enter}");
     await user.click(screen.getAllByRole("button", { name: "save" })[0]!);
 
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalledWith("saveSuccess"));
@@ -983,7 +1031,7 @@ describe("StreamSettingsEditor", () => {
       ([input, init]: [RequestInfo | URL, RequestInit | undefined]) =>
         String(input).endsWith("/api/streamer/settings") && init?.method === "POST"
     );
-    expect(JSON.parse(String(settingsPost?.[1]?.body))).not.toHaveProperty("gameId");
+    expect(JSON.parse(String(settingsPost?.[1]?.body))).toEqual({ tags: ["beta"] });
   });
 
   // dialog 語意、Esc/焦點行為與控制項標籤
@@ -1242,7 +1290,9 @@ describe("StreamSettingsEditor", () => {
   it("header close and footer cancel each call onClose (AAZ)", async () => {
     const user = userEvent.setup();
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
-    await screen.findByDisplayValue("Current title");
+    // 先改標題：沒有變更時 onSave 也只會呼叫 onClose、不送請求，
+    // 下方「沒有送出儲存」的斷言就分不出 cancel 接錯。
+    await user.type(await screen.findByDisplayValue("Current title"), "!");
 
     await user.click(screen.getByRole("button", { name: "close" }));
     expect(mockOnClose).toHaveBeenCalledTimes(1);
@@ -1326,7 +1376,8 @@ describe("StreamSettingsEditor", () => {
     );
 
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
-    await screen.findByDisplayValue("Current title");
+    // 沒有變更時儲存不送請求，先改標題。
+    await user.type(await screen.findByDisplayValue("Current title"), "!");
 
     await user.click(screen.getByRole("button", { name: "common.save" }));
     const savingButton = await screen.findByRole("button", {
@@ -1488,7 +1539,7 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     const user = userEvent.setup();
     mockApi({ saveResponse: reauthResponse });
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
-    await screen.findByDisplayValue("Current title");
+    await user.type(await screen.findByDisplayValue("Current title"), "!");
 
     await user.click(screen.getByRole("button", { name: "save" }));
 
@@ -1503,7 +1554,7 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
       saveResponse: { ok: false, status: 403, json: async () => ({ error: "Forbidden" }) },
     });
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
-    await screen.findByDisplayValue("Current title");
+    await user.type(await screen.findByDisplayValue("Current title"), "!");
 
     await user.click(screen.getByRole("button", { name: "save" }));
 

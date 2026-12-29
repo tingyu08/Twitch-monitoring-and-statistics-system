@@ -34,7 +34,6 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     title,
     setTitle,
     selectedGame,
-    setSelectedGame,
     tags,
     tagInput,
     setTagInput,
@@ -112,11 +111,9 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                 gameSearchFailed={gameSearchFailed}
                 isGameUnselected={isGameUnselected}
                 onGameQueryChange={setGameQuery}
-                onSelectGame={(game) => {
-                  setSelectedGame(game);
-                  setGameQuery("");
-                }}
-                onClearSelectedGame={() => setSelectedGame(null)}
+                onSelectGame={form.selectGame}
+                onClearSelectedGame={form.clearSelectedGame}
+                onCancelSearch={form.cancelGameSearch}
               />
 
               <TagsField

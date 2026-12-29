@@ -17,8 +17,8 @@ import type { components } from "./openapi-types";
  * 以 openapi-typescript 產生（openapi-types.ts，勿手改），本檔只保留
  * 前端名稱別名與 httpClient 呼叫。後端改欄位時先改 yaml、跑
  * `npm run generate:api-types`，使用處會在編譯期爆掉，不再手寫漂移。
- * payload 是前端窄子集（tags 必填），以衍生型別鎖住，不直接別名
- * 後端 request schema（全 optional 會讓表單漏送 tags 不被提醒）。
+ * payload 是前端窄子集（不含 language），以衍生型別鎖住，不直接別名
+ * 後端 request schema。建立模板的 tags 必填，漏送在編譯期就擋下。
  */
 type Schemas = components["schemas"];
 
@@ -51,9 +51,11 @@ export type StreamTemplate = Schemas["StreamTemplate"];
 type UpdateChannelSettingsRequest = Schemas["UpdateChannelSettingsRequest"];
 type CreateTemplateRequest = Schemas["CreateTemplateRequest"];
 
-/** 前端儲存設定 payload：title/gameId 選填、tags 必填（窄子集）。 */
-export type SaveStreamSettingsPayload = Pick<UpdateChannelSettingsRequest, "title" | "gameId"> &
-  Required<Pick<UpdateChannelSettingsRequest, "tags">>;
+/** 前端儲存設定 payload：只帶有變更的欄位，缺席代表 Twitch 現值不動（窄子集）。 */
+export type SaveStreamSettingsPayload = Pick<
+  UpdateChannelSettingsRequest,
+  "title" | "gameId" | "tags"
+>;
 
 /** 前端建立模板 payload：tags 必填、不送 language（窄子集）。 */
 export type CreateStreamTemplatePayload = Omit<CreateTemplateRequest, "tags" | "language"> &

@@ -18,6 +18,7 @@ interface GameCategoryFieldProps {
   onGameQueryChange: (value: string) => void;
   onSelectGame: (game: Game) => void;
   onClearSelectedGame: () => void;
+  onCancelSearch: () => void;
 }
 
 /** 遊戲分類欄位（自 StreamSettingsEditor 拆出，畫面不變）。 */
@@ -31,6 +32,7 @@ export function GameCategoryField({
   onGameQueryChange,
   onSelectGame,
   onClearSelectedGame,
+  onCancelSearch,
 }: GameCategoryFieldProps) {
   const t = useTranslations("streamer.settingsEditor");
   const inputId = useId();
@@ -43,10 +45,11 @@ export function GameCategoryField({
     <div
       className="relative"
       onKeyDown={(e) => {
-        // 搜尋結果展開時 Esc 只收結果，不連帶關閉整個編輯器
+        // 搜尋結果展開時 Esc 只取消搜尋（收結果、還原打字前的分類），
+        // 不連帶關閉整個編輯器
         if (e.key === "Escape" && gameResults.length > 0 && !selectedGame) {
           e.stopPropagation();
-          setGameQuery("");
+          onCancelSearch();
         }
       }}
     >

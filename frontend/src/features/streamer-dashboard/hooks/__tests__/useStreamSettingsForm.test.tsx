@@ -6,6 +6,7 @@
  */
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { onlineManager, QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { useStreamSettingsForm } from "../useStreamSettingsForm";
 import { getStreamSettings, saveStreamSettings } from "@/lib/api/streamer";
 import type { StreamTemplate } from "@/lib/api/streamer";
@@ -64,12 +65,14 @@ function setup() {
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
+  const onClose = jest.fn();
   const hook = renderHook(
-    ({ open }: { open: boolean }) => useStreamSettingsForm({ isOpen: open, onClose: jest.fn() }),
+    ({ open }: { open: boolean }) => useStreamSettingsForm({ isOpen: open, onClose }),
     { wrapper, initialProps: { open: true } }
   );
   return {
     ...hook,
+    onClose,
     client,
     wrapper,
     setOpen: (open: boolean) => hook.rerender({ open }),
@@ -92,9 +95,32 @@ function addEditedTag(result: ReturnType<typeof setup>["result"]) {
 function editForm(result: ReturnType<typeof setup>["result"]) {
   act(() => {
     result.current.setTitle("Edited title");
-    result.current.setSelectedGame({ id: "game-9", name: "Edited Game", boxArtUrl: "" });
+    result.current.selectGame({ id: "game-9", name: "Edited Game", boxArtUrl: "" });
   });
   addEditedTag(result);
+}
+
+// 比照 GameCategoryField 的 onChange：有已選分類時打字會一併清掉它。
+function typeGameQuery(result: ReturnType<typeof setup>["result"], query: string) {
+  act(() => {
+    result.current.setGameQuery(query);
+    if (result.current.selectedGame) result.current.clearSelectedGame();
+  });
+}
+
+function cancelGameSearch(result: ReturnType<typeof setup>["result"]) {
+  act(() => {
+    result.current.cancelGameSearch();
+  });
+}
+
+async function saveAndGetPayload(result: ReturnType<typeof setup>["result"]): Promise<unknown> {
+  act(() => {
+    result.current.handleSave();
+  });
+  await waitFor(() => expect(saveStreamSettings).toHaveBeenCalledTimes(1));
+  // mutationFn 會收到 React Query 的 context 第二參數，只取第一參數。
+  return (saveStreamSettings as jest.Mock).mock.calls[0][0];
 }
 
 function expectEditedForm(result: ReturnType<typeof setup>["result"]) {
@@ -274,26 +300,145 @@ describe("useStreamSettingsForm", () => {
     expect(result.current.loading).toBe(false);
   });
 
-  it("快取被外部更新後只改 tags 儲存，payload 不含未編輯的 title", async () => {
+  it("快取被外部更新後只改 tags 儲存，payload 不含未編輯的 title 與分類", async () => {
     const { result, client } = setup();
     await waitFor(() => expect(result.current.title).toBe("Current title"));
 
     // 儲存比對基準是本次開啟的快照，快取漂移不得讓未動過的
-    // title 被判為已變更而以舊值覆寫伺服器。
+    // 欄位被判為已變更而以舊值覆寫伺服器。
     act(() => {
       client.setQueryData(["streamer", "settings"], updatedSettings);
     });
     addEditedTag(result);
+
+    // toStrictEqual：未變更的欄位必須整個缺席，不是帶 undefined。
+    expect(await saveAndGetPayload(result)).toStrictEqual({ tags: ["alpha", "edited"] });
+  });
+
+  it("只改標題時 payload 不帶分類與標籤，不以載入時的舊值蓋掉 Twitch 現值", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.title).toBe("Current title"));
     act(() => {
+      result.current.setTitle("Edited title");
+    });
+
+    expect(await saveAndGetPayload(result)).toStrictEqual({ title: "Edited title" });
+  });
+
+  it("只改分類時 payload 只帶分類", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.title).toBe("Current title"));
+    act(() => {
+      result.current.selectGame({ id: "game-9", name: "Edited Game", boxArtUrl: "" });
+    });
+
+    expect(await saveAndGetPayload(result)).toStrictEqual({ gameId: "game-9" });
+  });
+
+  it("標籤數量相同但內容不同仍算有變更", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.tags).toEqual(["alpha"]));
+    act(() => {
+      result.current.removeTag("alpha");
+    });
+    addEditedTag(result);
+
+    expect(await saveAndGetPayload(result)).toStrictEqual({ tags: ["edited"] });
+  });
+
+  it("移除全部標籤時送空陣列清空", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.tags).toEqual(["alpha"]));
+    act(() => {
+      result.current.removeTag("alpha");
+    });
+
+    expect(await saveAndGetPayload(result)).toStrictEqual({ tags: [] });
+  });
+
+  it("全未變更時儲存不送請求、直接關閉且不顯示儲存成功", async () => {
+    const { result, onClose } = setup();
+    await waitFor(() => expect(result.current.title).toBe("Current title"));
+
+    // mutation 在 microtask 才呼叫 mutationFn，須用 async act 等它
+    // 跑完，否則下方「沒有送出」的斷言恆真。
+    await act(async () => {
       result.current.handleSave();
     });
 
-    await waitFor(() => expect(saveStreamSettings).toHaveBeenCalledTimes(1));
-    expect((saveStreamSettings as jest.Mock).mock.calls[0][0]).toEqual({
-      title: undefined,
-      gameId: "game-1",
-      tags: ["alpha", "edited"],
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(saveStreamSettings).not.toHaveBeenCalled();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("取消分類搜尋還原打字前的分類，儲存不動 Twitch 分類", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.selectedGame?.id).toBe("game-1"));
+
+    // 先清空再重打：清空那一步就已清掉已選分類，仍要能還原。
+    typeGameQuery(result, "");
+    typeGameQuery(result, "se");
+    expect(result.current.selectedGame).toBeNull();
+    expect(result.current.isGameUnselected).toBe(true);
+
+    cancelGameSearch(result);
+    expect(result.current.selectedGame?.id).toBe("game-1");
+    expect(result.current.gameQuery).toBe("");
+    expect(result.current.isGameUnselected).toBe(false);
+
+    act(() => {
+      result.current.setTitle("Edited title");
     });
+    expect(await saveAndGetPayload(result)).toStrictEqual({ title: "Edited title" });
+  });
+
+  it("取消搜尋還原到最近一次的選擇，不是載入時的分類", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.selectedGame?.id).toBe("game-1"));
+    typeGameQuery(result, "se");
+    act(() => {
+      result.current.selectGame({ id: "game-9", name: "Edited Game", boxArtUrl: "" });
+    });
+
+    typeGameQuery(result, "ab");
+    cancelGameSearch(result);
+
+    expect(result.current.selectedGame?.id).toBe("game-9");
+  });
+
+  it("套用無分類模板後取消搜尋維持無分類，不還原到套用前的分類", async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.selectedGame?.id).toBe("game-1"));
+    typeGameQuery(result, "se");
+    act(() => {
+      result.current.applyTemplate({ ...nullTitleTemplate, gameId: null, gameName: null });
+    });
+
+    typeGameQuery(result, "ab");
+    cancelGameSearch(result);
+
+    expect(result.current.selectedGame).toBeNull();
+    expect(result.current.gameQuery).toBe("");
+  });
+
+  it("重開後取消搜尋不會還原到上次開啟時的分類", async () => {
+    const { result, setOpen } = setup();
+    await waitFor(() => expect(result.current.selectedGame?.id).toBe("game-1"));
+    typeGameQuery(result, "se");
+
+    act(() => setOpen(false));
+    (getStreamSettings as jest.Mock).mockResolvedValue({
+      ...updatedSettings,
+      gameId: "",
+      gameName: "",
+    });
+    act(() => setOpen(true));
+    await waitFor(() => expect(result.current.title).toBe("Server title"));
+
+    typeGameQuery(result, "ab");
+    cancelGameSearch(result);
+
+    expect(result.current.selectedGame).toBeNull();
   });
 
   it("首次載入失敗後重連能自動回復並填入", async () => {
