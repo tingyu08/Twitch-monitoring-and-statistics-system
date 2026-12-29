@@ -197,9 +197,10 @@ log 內真正原因。處理方式：
 2. **不要直接照 log 的單一指令一次套完所有待套 migration。**
    該指令掛 `~/twitch-release`（內容是最後一次送進入入口的
    tar，入口在檢查前就換掉它），待套含刪欄、刪表等不可逆
-   變更或需分段觀察者時，照跑會跳過觀察期。現行 11 支待套
-   必須依 `backend/prisma/migrations/README.md`
-   「11 支待套 migration 精確套用順序」用專用目錄分批套用，
+   變更或需分段觀察者時，照跑會跳過觀察期。前 10 支已於
+   2026-12-29 分三段套用、`80145f84` 已部署；第 11 支待
+   stage4 補套，必須依 `backend/prisma/migrations/README.md`
+   「migration 分段套用順序（三段加 stage4）」用專用目錄套用，
    分段期間一律不用 `~/twitch-release`。確認待套清單可一次
    套完（無分段需求）才可用 log 的指令：
    `docker compose run --rm --no-deps -v <release>/backend/prisma:/src/backend/prisma:ro -w /src/backend <service> npx prisma migrate deploy`
@@ -434,10 +435,11 @@ docker compose exec -T db psql -U <user> -d twitch_restore_check \
 #    _prisma_migrations 會缺紀錄、health 回 503。切換前先
 #    對還原後的 DB 跑 migrate deploy 補齊（或改用備份當時
 #    的映像版本），不要直接起現行映像硬闖。補齊時掛哪份
-#    prisma 目錄要先決定：分段套用期間用該段的專用目錄
-#    （~/twitch-migrate-stage1、stage2 或 stage3 下的
-#    backend/prisma），不要用
-#    ~/twitch-release 一次把後段 migration 也套回去。
+#    prisma 目錄依即將啟動的映像版本選專用目錄：
+#    80145f84 用 ~/twitch-migrate-stage3、stage4 之後的
+#    版本用 ~/twitch-migrate-stage4（其下 backend/prisma），
+#    不要用 ~/twitch-release 一次把後段 migration 也套回去，
+#    也不要選 stage1/stage2 目錄（前三段已完成）。
 # 4.（真還原）確認無誤後才切換：改 .env 的 DATABASE_URL
 #    指向還原後的 DB（或改名互換），再啟動後端查 health。
 docker compose up -d twitch-backend

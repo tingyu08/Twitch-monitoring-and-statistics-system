@@ -52,8 +52,9 @@ commit message（`fix(review-r6-XX): …`，查法見
 - 隱私政策聯絡信箱改為已公開的作者信箱（原為佔位地址）。
 - 補上 MIT `LICENSE` 檔（恢復 README 先前宣稱的授權條款）。
 - 觀看時數改拆 measured（實測）/estimated（推算）兩欄取較大，
-  足跡卡標示可能含推估，資料匯出加兩欄；待套 migration 與
-  全量重算，見 `docs/technical/watch-time-single-source.md`。
+  足跡卡標示可能含推估，資料匯出加兩欄；拆欄 migration
+  已套，全量重算待確認，見
+  `docs/technical/watch-time-single-source.md`。
 - 主動告警預設啟用（log 通道；設 `ALERT_WEBHOOK_URL` https
   URL 後外送，明寫 `ALERT_ENABLED=false` 才關）。
 - session 絕對上限預設 30 天、cheer 身分保留 365 天、稽核
@@ -83,6 +84,8 @@ commit message（`fix(review-r6-XX): …`，查法見
 
 ### Fixed
 
+- 單場每小時觀眾圖的提示框原本顯示 UTC 原始字串，與座標軸
+  差數小時；改為與座標軸相同的本地時間，兩處都顯示到分鐘。
 - 共享聊天由他台轉送進來的訊息不再計入本台的觀眾訊息數、
   互動統計 bits 與聊天推算的觀看時數；擴充功能實測時數與
   收益頁 Cheer（走 EventSub）不受影響。舊資料未記錄來源

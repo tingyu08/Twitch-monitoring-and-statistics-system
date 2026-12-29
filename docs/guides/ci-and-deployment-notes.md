@@ -53,8 +53,10 @@ main，CI 容器比對結果以 GitHub Actions 為準、仍待確認：
 本機系統字型與 CI 容器備援字型不同，若比對因字型環境紅燈，
 照下方 dispatch 程序以 CI 容器重產 baseline，不要在本機
 反覆洗圖；重產的 baseline 提交會觸發部署嘗試，分段部署
-凍結期間不要提交，等第三段部署確認、凍結解除後再提交。
-分段部署三段 commit 已全部進 main，第一、二段只手動 tar
+凍結期間不要提交：先開放一次 push 帶上第 11 支與待整合
+批次，立刻再凍結，等 stage4 部署確認後才解除；baseline
+要嘛併入該次 push、要嘛等 stage4 之後再提交。前三段已於
+2026-12-29 套用、`80145f84` 已部署，第一、二段只手動 tar
 部署、不跑 CI，visual baseline 以 main 現行首頁為準。
 設定 `updateSnapshots: none` 禁止 CI 自動洗基準；門檻
 `maxDiffPixelRatio` 0.01 在 1280x720 約 9216 像素，更小的文字

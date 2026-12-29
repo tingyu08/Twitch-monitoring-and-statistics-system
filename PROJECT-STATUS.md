@@ -1,6 +1,6 @@
 # Twitch Analytics - 專案狀態報告
 
-**最後更新**: 2026-12-27（現況摘要）；下方 2026-02-14 以前的版本紀錄為歷史紀錄
+**最後更新**: 2026-12-29（現況摘要）；下方 2026-02-14 以前的版本紀錄為歷史紀錄
 
 ---
 
@@ -8,7 +8,7 @@
 
 本專案旨在打造一個深度的 Twitch 數據分析平台，專注於**觀眾個人觀看履歷**、**即時互動通知**以及**社群健康度分析**。
 
-**現況摘要（2026-12-27）**:
+**現況摘要（2026-12-29）**:
 
 - 前端 Next.js 16 / React 19（Vercel）、後端 Express 5 + Prisma 7 +
   PostgreSQL（VPS Docker）、Chrome 擴充功能（30 秒心跳）皆已上線運作。
@@ -23,16 +23,17 @@
   （舊 `/api/monitoring` 僅轉址）、CSP nonce 強制執行、OAuth scope 依 mode 拆分、容器預設非 root。
 - 待使用者事項（文件不假裝已解決）：git 歷史中的兩個資料匯出 zip
   已定案清除、腳本與指南已備（`docs/guides/export-zip-history-purge.md`），
-  但歷史尚未改寫、檔案仍公開，待全部批次整合並 push、依專用
-  目錄分三段套用與部署確認後，凍結再執行改寫與 force-push
+  但歷史尚未改寫、檔案仍公開，待第 11 支以 stage4 補套與
+  部署確認後，凍結再執行改寫與 force-push
   （不再推分段分支）；DB 備份腳本已備但 VPS
   是否啟用/演練待確認、LICENSE 已定案 MIT 並已 push（已散布版本不可撤回、
   非待使用者事項，見 pending-decisions #96）、容器非 root 已定案預設 node、
   VPS volume chown 親手清單待執行（見 pending-decisions #23）、
   隱私政策聯絡信箱已改為已公開作者信箱（push 部署後上線、
   待寄測試信確認收得到）、
-  觀看時數單一來源已定案並實作拆欄（2026-12-27，待套 migration
-  與全量重算，見 `docs/technical/watch-time-single-source.md`）、
+  觀看時數單一來源已定案並實作拆欄（拆欄 migration 已套；
+  全量重算是否已跑待確認，見
+  `docs/technical/watch-time-single-source.md`）、
   主動告警已定案預設啟用（log 通道；webhook URL 與外部 uptime
   待使用者設定，見 pending-decisions #63）、
   CSP 已轉強制 nonce（Vercel preview 須確認只有一份 CSP 標頭，
@@ -56,26 +57,23 @@
   但不比原 30 秒差；viewer 匯出 zip 下載前端上限 180 秒（client
   兜底）同理，Vercel 路由層與 VPS 反向代理會不會提早切斷
   慢速下載待確認（代理先切走既有下載失敗文案、非靜默損壞）。
-- 含 phase 2 與拆欄的審查 commit 已 push 至 origin/main
-  （2026-12-27 記錄至 `3fa932fe`：該版 ci.yml 測試 job 全綠
-  ——不含 quality-extras 的 visual——`deploy-backend` 被待套
-  migration 守衛擋下，實際原因以 VPS `~/twitch-deploy.log`
-  的 `pending migrations:` 為準），後端未部署，正式站可能
-  是新前端配舊後端（Vercel 不等 CI，先核對正式站部署
-  commit）。其後本地領先 origin/main 的 commit 尚未 push、
+- 前 10 支 migration 已於 2026-12-29 分三段套用、
+  `80145f84` 已部署正式環境；第 11 支恢復界線不在該版內，
+  待進 main 後以 stage4 補套並部署凍結後的 main。push 後
+  到 stage4 完成前，正式站會是新前端配 `80145f84` 後端
+  （Vercel 不等 CI，先核對正式站部署 commit）。其後本地
+  領先 origin/main 的 commit 尚未 push、
   無 CI 結果，支數以 `git rev-list --count origin/main..HEAD`
   當下結果為準，下次 push 後以 GitHub Actions 為準。
   VPS 部署/migration 套用狀態待確認：以
   GitHub Actions run 結果、部署 log 的 `pending migrations:`
   與 VPS `~/twitch/REVISION` 是否為新版為準（health 回 200
   只代表執行中映像自洽，部署中止時舊容器照樣回 200，不可
-  單獨當證據）。近期 11 支 migration 待套（舊映像跑
+  單獨當證據）。只剩第 11 支待 stage4 補套（舊映像跑
   `prisma migrate status` 看不到映像之後新增的 migration、
-  支數依映像版本而定，會誤報無待套用；分段 push 的舊做法
-  已無法執行，改以專用目錄分批套用前 8 支、phase 2、拆欄與恢復界線，
-  中間段手動 tar 部署對應 commit，不要照部署 log 的單一
-  指令一次套完 11 支跳過觀察期，phase 2 不可逆），未套用
-  部署會中止，詳見
+  支數依映像版本而定，會誤報無待套用；不要照部署 log 的
+  單一指令掛 `~/twitch-release` 套用，改掛 stage4 專用
+  目錄），未套用部署會中止，詳見
   `docs/technical/pending-decisions.md` #19/#40：
   `20261225010000_drop_redundant_indexes`、
   `20261225110000_drop_unused_indexes_add_clips_composite`、
@@ -97,8 +95,8 @@
   `20261227030000_watch_time_measured_estimated_split`（觀看時數
   measured/estimated 拆欄與回填，套用後盡快換版並跑補修 UPDATE）、
   `20261228193000_collection_resume_bounds`（暫停/每日開關恢復
-  界線兩欄，nullable 無回填，第三段與拆欄同批）。
-  共 11 支，套用順序與復原步驟見
+  界線兩欄，nullable 無回填，stage4 單獨補套）。
+  共 11 支（前 10 支已套），套用順序與復原步驟見
   `backend/prisma/migrations/README.md`。
 - 下方「最新發布」起至歷史更新紀錄為 2026-02-14 以前的歷史紀錄，
   其中的百分比、時程與功能宣稱不代表現況（已逐處標示更正）。

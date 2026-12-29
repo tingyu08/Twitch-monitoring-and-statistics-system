@@ -102,7 +102,7 @@
    collectDailyWatchTime=false 等重算資格不符者，其 0 秒列永遠不會被重算，
    不排除會反覆重掃），解不一致 4。
    **已完成（WN）**：採落 DB（`watch_time_recalc_queue` 表，migration
-   待 VPS 先套用再部署）；flush 交易內 INSERT、重算交易內 DELETE
+   已隨前三段套用並部署）；flush 交易內 INSERT、重算交易內 DELETE
    （同持 per-viewer advisory lock，不需 generation guard），記憶體
    佇列每輪補撈超過 60 秒且 7 天內的待辦；overflow 只延後不遺失，
    關機沒排完的待辦重啟續跑、不計 dropped。場次結束（AIZ）也在
@@ -113,7 +113,7 @@
    endedAt 被拉回 7 天前者待辦超出補撈窗、不修正（既有限制）。
 4. **B-1 schema 拆欄（已完成）**：daily 新增 measured/estimated 欄 +
    回填 migration（`20261227030000_watch_time_measured_estimated_split`，
-   待 VPS 套用）；刻意不加等式 CHECK（舊映像回滾只寫
+   已於第三段套用）；刻意不加等式 CHECK（舊映像回滾只寫
    `watchSeconds` 會撞約束丟心跳），舊碼寫的不一致列寫入時
    正規化、換版後補修 UPDATE 清零，等式 CHECK 留後續 migration。
 5. **B-2 合併規則（已完成）**：`watchSeconds = GREATEST(measured,

@@ -108,7 +108,7 @@ cd ~/twitch && docker compose run --rm --no-deps \
 ```
 
 注意：上面第 6 步的 `migrate deploy` 會一次套完目錄內所有待套
-migration。待套清單含需分段套用者（見下方 11 支分段流程）時
+migration。待套清單含需分段套用者（見下方分段流程）時
 不要照跑，改用專用目錄分批套用。
 
 注意：`resolve` 之後不要再修改 `0_init/migration.sql`——checksum 已記錄，
@@ -166,8 +166,9 @@ migration 的角色，未必是 app 執行時的角色。後端啟動時
    **警告**：`~/twitch-release` 的內容是最後一次送進入入口的 tar，
    入口在檢查 migration 之前就換掉該目錄；待套清單含需分段套用者
    （刪欄、刪表等不可逆變更）時，照上面單一指令會一次套完所有
-   待套、跳過觀察期。現行 11 支待套必須分段，照下方
-   「11 支待套 migration 精確套用順序」用專用目錄分批套用，
+   待套、跳過分段。前 10 支已分三段套用、第 11 支待
+   stage4 補套，照下方
+   「migration 分段套用順序（三段加 stage4）」用專用目錄分批套用，
    不要照部署 log 印的單一指令執行。
 2. 確認套用完成後再 push／觸發部署。FM/HD/CR/RR（20261224020000_clear_cheer_event_messages）/SM（20261224030000_clear_audit_ip_ua_anonymized）清除型 migration
    若在舊碼仍寫入期間套用，上線後補跑一次其 UPDATE（可重跑）。
@@ -403,10 +404,11 @@ DEFAULT，本支才刪該欄；拆欄排在本支之後，套用順序不可顛�
    現況：含本支與拆欄的 commit 都已進 main 並 push，無法再靠
    分段 push 控制套用範圍（舊文件寫的 `git push origin
    <stage>:main` 會因非 fast-forward 被拒，不要照做）。
-   改用下方「11 支待套 migration 精確套用順序」的專用目錄
-   分批套用：第一段只套前 8 支並手動部署不含本支的 commit，
-   觀察期過後第二段才用只含本支、不含拆欄的專用目錄套第
-   9 支並手動部署對應 commit，第三段才套拆欄。含本支的
+   改用下方「migration 分段套用順序（三段加 stage4）」的專用目錄
+   分批套用（前三段已於 2026-12-29 完成）：第一段只套前 8 支
+   並手動部署不含本支的 commit，第二段才用只含本支、不含
+   拆欄的專用目錄套第 9 支並手動部署對應 commit，第三段
+   才套拆欄。含本支的
    release 一旦 `migrate deploy` 就會一次套完所有待套
    migration（含拆欄），所以分段期間一律不用
    `~/twitch-release`、不照部署 log 的單一指令套用。
@@ -451,7 +453,7 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 （第一個 schema 還在時重放第二個，斷言 FK 齊全且 phase 2
 死欄/死表已刪、日欄位為 date）。
 
-## 11 支待套 migration 精確套用順序（三段加 stage4 補套，2026-12-29 現況版）
+## migration 分段套用順序（三段加 stage4，2026-12-29 現況版）
 
 待套清單（依序，`prisma migrate deploy` 會照時間戳順序套用，
 不要逐支手動跑 SQL）：
@@ -474,23 +476,24 @@ schema 重放（整合測試隔離 schema、或非 public 部署）會靜默跳�
 
 ### 現況（先讀，不要照舊版文件做）
 
-- 含 phase 2 與拆欄（前 10 支）的 commit 已進 main 並 push
-  （`80145f84`）；第 11 支恢復界線不在該 SHA 內，隨後續
-  commit push 進 main 後，第三段仍固定部署 `80145f84` 只套
-  前 10 支，再以 stage4 部署凍結後的 main 補第 11 支。
+- 前三段已於 2026-12-29 完成：前 10 支已套、`80145f84`
+  已部署正式環境。第 11 支恢復界線不在該 SHA 內，須先進
+  main，再以 stage4 部署凍結後的 main 補套；是否已套以掛
+  `~/twitch-migrate-stage4` 跑 `migrate status` 為準。
+  第一至三段不要重跑。
   舊文件寫的
   分段分支、`git push origin <stage>:main` 已無法執行（非
   fast-forward 被拒），不要照做，也不需要再推任何分段分支。
-- `deploy-backend` 執行被待套 migration 守衛擋下，後端仍是舊版；
-  Vercel 前端不等 CI，正式站可能已是新前端配舊後端（見前置
-  清單第 3 項，先核對）。
+- 含第 11 支的版本在 stage4 補套前，`deploy-backend` 會被
+  待套 migration 守衛擋下，後端維持 `80145f84`；Vercel
+  前端不等 CI，push 後到 stage4 完成前正式站是新前端配
+  `80145f84` 後端（見前置清單第 3 項，先核對）。
 - 部署中止時 log 印的單一指令掛 `~/twitch-release` 跑
   `migrate deploy`；該目錄內容是最後一次送進入入口的 tar
   （入口在檢查 migration 之前就換掉它），送入的版本含幾支
   就一次套幾支（第三段 tar 含前 10 支、stage4 tar 含 11 支；
   push 觸發的 CI 也會把含 11 支的 main tar 送進入入口覆寫該
-  目錄），照跑會跳過 phase 1 觀察期，phase 2
-  刪欄刪表不可逆。**不要照 log 的指令套用**，分段期間一律
+  目錄）。**不要照 log 的指令套用**，stage4 完成前一律
   不用 `~/twitch-release`，改用下方專用目錄分批套用。
   入口腳本 log 文案已改為先警告再給指令，但 VPS 上已安裝的
   入口要人工重裝才會印新文案（見前置清單第 2 項）；重裝前
@@ -612,8 +615,8 @@ VPS 目錄檢查看到 OK → VPS 留映像標籤 → 本機預檢 → VPS 看
 整段貼上前先停在檢查輸出核對，不要連同套用指令一起貼。
 
 ```sh
-# 本機：只改 NAME（stage1|stage2|stage3|stage4）與 VPS_HOST
-NAME=stage1
+# 本機：只改 NAME 與 VPS_HOST；前三段已完成、不要重跑，現行只跑 stage4
+NAME=stage4
 VPS_HOST=在此填VPS主機
 (
   set -eu
@@ -641,8 +644,8 @@ VPS_HOST=在此填VPS主機
 migration；tar 的 `REVISION` 已驗等於本段 SHA）。
 
 ```sh
-# VPS：目錄檢查，NAME 必須與本機準備那段相同
-NAME=stage1
+# VPS：目錄檢查，NAME 必須與本機準備那段相同（現行 stage4）
+NAME=stage4
 (
   dir="$HOME/twitch-migrate-$NAME/backend/prisma/migrations"
   case "$NAME" in
@@ -810,10 +813,9 @@ cd ~/twitch && docker compose run --rm --no-deps \
 
 ### phase 2 門檻（死欄/死表刪除與日期轉型）
 
-phase 2 已進 main 並 push，靠專用目錄分批套用控制範圍
-（見上方分段流程），不可與第一段或第三段拆欄同批套用
-（一次套完 11 支就跳過觀察期），也不要照部署 log 的
-單一指令套用。
+phase 2 已於 2026-12-29 第二段套用（見上方分段流程）；
+以下門檻是當時套用前須滿足的條件，保留供復原與稽核對照。
+不要照部署 log 的單一指令套用。
 套用前全數滿足才做：
 
 1. phase 1（第 7、8 支）已套用且新碼上線穩定運行一段
@@ -915,7 +917,7 @@ COMMIT;
 null＝從未轉換或本支上線前已轉換，不設界線。本支不在第三段的
 固定 SHA `80145f84` 內：第三段部署該 SHA 只套前 10 支，本支隨
 含它的 commit push 進 main 後照 stage4 單獨補套（目錄檢查
-n=27、want 為本支，見「11 支待套 migration 精確套用順序」）；
+n=27、want 為本支，見「migration 分段套用順序（三段加 stage4）」）；
 先套本支再部署新碼，舊碼不讀寫這兩欄，套用與換版之間無不
 一致；加欄 IF NOT EXISTS 可重跑，失敗照一般流程
 `migrate resolve --rolled-back` 後重跑。

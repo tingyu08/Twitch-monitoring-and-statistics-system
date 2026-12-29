@@ -14,7 +14,7 @@
 
 | #   | 主題                             | 類型       | 建議（待確認）                       |
 | --- | -------------------------------- | ---------- | ------------------------------------ |
-| 19  | 待套 migration 套用              | VPS 操作   | 定案：分三段，前 8 支、phase 2、拆欄（待親手執行） |
+| 19  | 待套 migration 套用              | VPS 操作   | 前 10 支已套、`80145f84` 已部署；第 11 支待 stage4 補套 |
 | 21  | GDPR 同意模式                    | 產品/法遵  | **已定案 explicit**（見該節）        |
 | 22  | CSP nonce 強制切換               | 安全       | 已定案強制 nonce，靜態快取讓位       |
 | 23  | 容器非 root                      | VPS 操作   | 已定案預設 node，VPS chown 待親手    |
@@ -29,26 +29,28 @@
 | 33  | session 絕對上限                 | 安全       | 已定案：預設 30 天啟用               |
 | 35  | 部署金鑰綁 GitHub Environment    | 安全/操作  | 已定案：換新金鑰遷移，待操作         |
 | 37  | git 歷史中的匯出 zip             | 法遵/操作  | 已定案清除，腳本已備、待執行改寫     |
-| 40  | push 後 CI 與部署確認            | 操作       | `3fa932fe` CI 測試全綠；未 push 者無 CI |
+| 40  | push 後 CI 與部署確認            | 操作       | `80145f84` 已部署；其後未 push 者無 CI，push 後待確認 |
 | 42  | 前端/e2e 紅燈擋部署              | CI 政策    | 已定案：三 job 全擋部署              |
-| 52  | 觀看時數單一來源                 | 資料模型   | 已定案：取較大、拆欄已實作（待套 migration） |
+| 52  | 觀看時數單一來源                 | 資料模型   | 已定案：取較大、拆欄 migration 已套；全量重算待確認 |
 | 63  | 主動告警通道                     | 可觀測性   | 已定案：預設開（log），webhook 待設 URL |
 | 69  | 登入逾時預算                     | 平台確認   | 已定案：35/75 秒，代理建議 120 秒（待確認） |
 | 96  | LICENSE 條款                     | 法務       | 定案 MIT 且已 push（已散布版不可撤） |
 | 97  | GDPR/隱私文件宣稱與現況對齊      | 法遵/文件  | **已定案同步修訂**（見該節）         |
 
 跨項順序提醒：#26 備份是 #19、#31 的前置；#19 套用是 #40 部署確認的
-前置；#37 已定案清除，改寫須排在 #19 三段全部部署確認並凍結之後
+前置；#37 已定案清除，改寫須排在 #19 stage4 部署確認並凍結之後
 （見各節）；#21、#22、#23、#24、#25、#28、#29 均已定案，#97 文件宣稱已同步修訂。
 
 ## #19 待套 migration 套用（VPS 操作）
 
-- 現況：11 支近期 migration 待套（前 10 支已進 main 並 push，
-  第 11 支 `20261228193000` 隨恢復界線修復進 main；含第 8、9、
-  10 支 `20261227010000`、`20261227020000`、
-  `20261227030000`），`deploy-backend` 被待套 migration 守衛
-  擋下、後端仍是舊版；Vercel 前端不等 CI，正式站可能已是新
-  前端配舊後端。分段 push 的舊做法已無法執行（非
+- 現況：前 10 支 migration 已於 2026-12-29 分三段套用，
+  `80145f84` 已部署正式環境。第 11 支
+  `20261228193000_collection_resume_bounds` 不在該版內，須先
+  進 main，再以 stage4 單獨補套並部署凍結後的 main；是否已
+  套以掛 `~/twitch-migrate-stage4` 跑 `migrate status` 與
+  VPS `~/twitch/REVISION` 為準。push 後到 stage4 完成前，
+  Vercel 前端不等 CI，正式站會是新前端配 `80145f84` 後端。
+  分段 push 的舊做法已無法執行（非
   fast-forward 被拒）。是否已套以
   部署 log 的 `pending migrations:` 與 VPS `~/twitch/REVISION`
   為準；health 回 200 只代表執行中映像自洽，部署中止時舊容器
@@ -74,24 +76,27 @@
   拆欄，約束總數 64→66，見 #52；排在 phase 2 之後，套用後
   盡快換版，換版後照 migrations README 跑一次補修 UPDATE）、
   `20261228193000_collection_resume_bounds`（暫停/每日開關恢復
-  界線兩欄，nullable 無回填，第三段與拆欄同批）。
+  界線兩欄，nullable 無回填，stage4 單獨補套、不與拆欄同批）。
 - 已備：`deploy/vps/deploy_entry.sh` 不跑 migration、換版前檢查未套用
   migration 並中止；production 健康檢查比對映像內 migrations 目錄與
   `_prisma_migrations`，有未套用時 `/api/health` 回 503 並自動回滾。
   套用/復原步驟見 `backend/prisma/migrations/README.md`（含 CHECK 兩支的
   盤點查詢與 `migrate resolve` 復原、phase 2 前置盤點與套用順序、
   拆欄補修 UPDATE）。
-- 待決選項：(a) 分三段——專用目錄分批套用（前 8 支、phase 2、
-  拆欄與恢復界線），中間段手動 tar 部署對應 commit（第一段
-  `19eafcc7`、第二段 `e9f1088c`、第三段 main 最新版）確認
-  穩定後才進下一段；(b) 分批套（先索引/佇列/family，CHECK
-  兩支另開離峰窗口）；(c) 延後——但延後等於新碼不能部署
-  （新版入口換版前中止；VPS 若還是舊入口則健康檢查擋下並
-  回滾），且新前端配舊後端的窗口繼續拉長。套用做法只依
-  migrations README「11 支待套 migration 精確套用順序」；
+- 待決選項（歷史選項，前三段已執行完畢）：(a) 分三段加
+  stage4——專用目錄分批套用（前 8 支、phase 2、拆欄、恢復
+  界線），中間段手動 tar 部署對應 commit（第一段
+  `19eafcc7`、第二段 `e9f1088c`、第三段固定 `80145f84`、
+  stage4 為凍結後的 main 最新版）；(b) 分批套（先索引/佇列/
+  family，CHECK 兩支另開離峰窗口）；(c) 延後——但延後等於
+  新碼不能部署（新版入口換版前中止；VPS 若還是舊入口則
+  健康檢查擋下並回滾），且新前端配舊後端的窗口繼續拉長。
+  套用做法只依
+  migrations README「migration 分段套用順序（三段加 stage4）」；
   不要照部署 log 的單一指令套用（掛 `~/twitch-release`
-  會一次套完 11 支、跳過觀察期，phase 2 不可逆）。
-- 建議：(a) 或 (b)，套用前先確認 #26 備份可用；CHECK 兩支套用前後依
+  會一次套完目錄內所有待套、跳過分段，phase 2 不可逆）。
+- 建議：已選 (a) 並完成前三段；stage4 套用前先確認 #26 備份
+  可用。CHECK 兩支套用前後依
   migrations README 盤點約束齊全（CHECK 兩支套完共 70 個，phase 2 後共 64 個，拆欄 migration 後共 66 個）。
 - 風險：`20261225120000` 上線後舊版無 fid/gen 的 refresh token 一律
   拒絕、全員需重新登入一次；先套 CHECK、還沒換新碼的窗口內，舊碼未夾
@@ -101,19 +106,22 @@
   選擇）：選 (a) 分三段——第一段離峰以專用目錄套完前 8 支並
   手動 tar 部署 `19eafcc7` 確認 phase 1 穩定，第二段另開
   離峰套第 9 支 phase 2 並部署 `e9f1088c`，第三段套第
-  10 支觀看時數拆欄與第 11 支恢復界線並部署 main 最新版。精確指令、順序、
+  10 支觀看時數拆欄並部署固定 SHA `80145f84`，第 11 支
+  恢復界線待進 main 後以 stage4 補套並部署凍結後的 main
+  最新版。精確指令、順序、
   前置盤點、失敗復原與 phase 2 門檻見
   `backend/prisma/migrations/README.md`
-  「11 支待套 migration 精確套用順序」——重點：套用目錄用專用
+  「migration 分段套用順序（三段加 stage4）」——重點：套用目錄用專用
   目錄（不要用 `~/twitch-release`，其內容是最後一次送入
-  入口的 tar、現行含 11 支，照套一次套完）、每段套前確認
+  入口的 tar，照套會一次套完目錄內所有待套）、每段套前確認
   目錄含／不含該段 migration、`migrate status` 待套清單
   必須正是該段範圍、備份先行（#26；第一段後首個台北
   03:00 就執行不可逆清除，備份未就緒先設四個停用變數）、
   不與備份及 03:00 清理重疊、第一段套後逐名比對 70 個
   CHECK 且 `convalidated` 為 true（phase 2 後共 64 個、
-  拆欄後共 66 個）。狀態：repo 文件已備；套用本身需使用者
-  在 VPS 親手執行，未執行、未驗證。事後改法：套用前可改選
+  拆欄後共 66 個）。狀態：前三段已於 2026-12-29 套用、
+  `80145f84` 已部署；第 11 支待 stage4 補套，套用本身需
+  使用者在 VPS 親手執行。事後改法：stage4 套用前可改選
   (b) 分批；套用後 schema 不可倒回（回滾只換映像）。
 
 ## #21 GDPR 同意模式（已定案）
@@ -142,9 +150,9 @@
 - 使用者親手：部署前唯讀查影響人數
   `SELECT count(*) FILTER (WHERE "consentedAt" IS NOT NULL AND COALESCE("consentVersion",1) < 2) AS will_stop FROM viewers WHERE "isAnonymized" = false;`
   並在 VPS 確認後端 env 沒設 `CONSENT_MODE`（`grep -n CONSENT_MODE ~/twitch/.env`，路徑不同請替換；有設 login 會維持舊行為）。
-  explicit 隨含本節的版本部署才上線（#19 分三段時為第三段
-  部署 main 最新版）；前兩段版本預設仍是 login，影響人數
-  查詢應在第三段部署前跑。
+  explicit 已隨第三段 `80145f84` 部署上線；影響人數查詢
+  與 env 確認是否已做，待操作者回報，未回報前不要假設
+  已完成。
 
 ## #22 CSP nonce 強制切換（已定案，2026-12-27 使用者指示直接修）
 
@@ -440,8 +448,8 @@
   （執行前清單、fork/cache 檢查、GitHub Support 申請範本、
   通報評估空白範本）已備；CI format job 已加匯出檔守衛、
   `.gitignore` 已忽略匯出檔名。
-- 待使用者執行：**歷史尚未改寫，檔案仍公開。** #19 依專用
-  目錄分三段套用並部署確認後凍結（不再推分段分支），依指南
+- 待使用者執行：**歷史尚未改寫，檔案仍公開。** #19 stage4
+  補套並部署確認後凍結（不再推分段分支），依指南
   執行改寫與 force-push
   （會再觸發一次部署），並完成 fork/cache 清理與通報
   評估（評估不要等清除完成，知悉時點可能早於執行日；填好的
@@ -453,11 +461,8 @@
 
 ## #40 push 後 CI 與部署確認
 
-- 現況：含 phase 2 與拆欄的審查 commit 已 push 至 origin/main
-  （2026-12-27 記錄至 `3fa932fe`，該版 ci.yml 測試 job 全綠、
-  不含 quality-extras 的 visual，`deploy-backend` 被待套
-  migration 守衛擋下，實際原因以 VPS `~/twitch-deploy.log`
-  的 `pending migrations:` 為準）。其後本地領先 origin/main
+- 現況：前 10 支 migration 已分三段套用、`80145f84` 已部署
+  正式環境（2026-12-29）。其後本地領先 origin/main
   的 commit 尚未 push、無 CI 結果，支數以
   `git rev-list --count origin/main..HEAD` 當下結果為準，不要
   引用固定數字；是否 push 依使用者當次指示，不要自行 push。
@@ -465,10 +470,11 @@
   後端到 VPS（backend/ 文件與 root package.json 變更也會
   觸發後端重部署）；下次 push 的 CI 與 deploy-backend 結果
   以 GitHub Actions 當下紀錄為準。
-- 待確認：下次 push 後的 CI 結果（audit、e2e、deploy-backend
-  是否如預期被待套 migration 擋下）、
-  VPS `~/twitch/REVISION` 是否已更新為新版、#19 的 11 支 migration（分三段）
-  是否已套用、VPS `.env` 與 env-schema 新增 strict 欄位是否相容
+- 待確認：下次 push 後的 CI 結果（audit、e2e；含第 11 支的
+  版本在 stage4 補套前，`deploy-backend` 預期被待套
+  migration 守衛擋下）、
+  VPS `~/twitch/REVISION` 是否已更新為 stage4 版、#19 第 11 支
+  是否已以 stage4 套用、VPS `.env` 與 env-schema 新增 strict 欄位是否相容
   （非法值會 fail-fast 中止部署）、deploy_entry.sh 是否需人工重裝
   （CI 不會自動更新入口）。health 回 200 不可單獨當部署成功證據
   （部署中止時舊容器仍回 200）。
@@ -504,8 +510,10 @@
     （與 `PROJECT-STATUS.md` 一致）；其後本地未 push 的
     commit 無 CI 結果，下次 push 後以 GitHub Actions 為準，
     不要引用上方兩次的結果推論現況。
-  - 狀態：紀錄已文件化；VPS 部署與 migration 套用未驗證，
-    不宣稱已部署。
+  - 其後 2026-12-29 前三段已套用、`80145f84` 已部署正式
+    環境；第 11 支待 stage4 補套。
+  - 狀態：紀錄已文件化；前 10 支已套並部署，第 11 支與
+    stage4 版部署未完成，不宣稱全套完。
 
 ## #42 前端/e2e 紅燈擋部署
 
