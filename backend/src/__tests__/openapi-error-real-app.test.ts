@@ -631,6 +631,7 @@ function spyViewerSnapshot(): void {
     consentVersion: null,
     isAnonymized: false,
     collectionPaused: false,
+    privacyConsent: null,
   });
 }
 
