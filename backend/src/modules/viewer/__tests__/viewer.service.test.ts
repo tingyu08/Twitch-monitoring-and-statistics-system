@@ -20,7 +20,11 @@ jest.mock("../../../db/prisma", () => ({
 
     viewer: {
       update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn().mockResolvedValue({ consentVersion: 1, privacyConsent: null }),
+      findUniqueOrThrow: jest
+        .fn()
+        .mockResolvedValue({ id: "viewer-1", twitchUserId: "tu-1", consentVersion: 2 }),
     },
     viewerPrivacyConsent: { update: jest.fn() },
     privacyAuditLog: { create: jest.fn() },
@@ -85,7 +89,14 @@ import { logger } from "../../../utils/logger";
 type PrismaMock = {
   $queryRaw: jest.Mock;
   $executeRaw: jest.Mock;
-  viewer: { update: jest.Mock };
+  viewer: {
+    update: jest.Mock;
+    updateMany: jest.Mock;
+    findUnique: jest.Mock;
+    findUniqueOrThrow: jest.Mock;
+  };
+  viewerPrivacyConsent: { update: jest.Mock };
+  privacyAuditLog: { create: jest.Mock };
   viewerChannelDailyStat: { findMany: jest.Mock; groupBy: jest.Mock };
   viewerChannelMessageDailyAgg: { findMany: jest.Mock };
   viewerChannelSummary: { findMany: jest.Mock };
@@ -130,12 +141,16 @@ describe("viewer.service", () => {
 
   describe("recordConsent", () => {
     it("updates consent timestamp with default version", async () => {
-      prisma.viewer.update.mockResolvedValue({ id: "viewer-1" });
-
       await recordConsent("viewer-1");
 
-      expect(prisma.viewer.update).toHaveBeenCalledWith({
-        where: { id: "viewer-1" },
+      // 條件式寫入：未達現行版（舊版、無時刻、過大版本）才寫入
+      // 新同意時刻；匿名列不寫。
+      expect(prisma.viewer.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: "viewer-1",
+          isAnonymized: false,
+          OR: [{ consentedAt: null }, { consentVersion: null }, { consentVersion: { not: 2 } }],
+        },
         data: {
           consentedAt: expect.any(Date),
           consentVersion: 2,
@@ -143,9 +158,39 @@ describe("viewer.service", () => {
       });
     });
 
-    it("invalidates the chat viewer lookup sentinel after consent", async () => {
-      prisma.viewer.update.mockResolvedValue({ id: "viewer-1", twitchUserId: "tu-1" });
+    it("keeps the original consent timestamp when already on the current version", async () => {
+      const consentedAt = new Date("2026-02-20T10:00:00.000Z");
+      prisma.viewer.findUnique.mockResolvedValueOnce({
+        consentVersion: 2,
+        privacyConsent: { collectChatMessages: true },
+      });
+      prisma.viewer.findUniqueOrThrow.mockResolvedValueOnce({
+        id: "viewer-1",
+        twitchUserId: "tu-1",
+        consentedAt,
+        consentVersion: 2,
+      });
 
+      const result = await recordConsent("viewer-1");
+
+      // 保留語意鎖在條件式寫入的 where：版本恰為現行版且已有
+      // 時刻的列不命中，consentedAt 不被推進；設定列同步保留值。
+      expect(prisma.viewer.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            OR: [{ consentedAt: null }, { consentVersion: null }, { consentVersion: { not: 2 } }],
+          }),
+        })
+      );
+      expect(result.consentedAt).toEqual(consentedAt);
+      expect(prisma.viewerPrivacyConsent.update).toHaveBeenCalledWith({
+        where: { viewerId: "viewer-1" },
+        data: { consentVersion: "v2.0", consentGivenAt: consentedAt },
+      });
+      expect(prisma.privacyAuditLog.create).toHaveBeenCalled();
+    });
+
+    it("invalidates the chat viewer lookup sentinel after consent", async () => {
       await recordConsent("viewer-1");
 
       expect(cache.delete).toHaveBeenCalledWith("lookup:viewer:tu-1");

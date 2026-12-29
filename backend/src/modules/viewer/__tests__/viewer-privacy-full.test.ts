@@ -59,6 +59,9 @@ jest.mock("../../../db/prisma", () => {
       findUnique: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: jest
+        .fn()
+        .mockResolvedValue({ consentedAt: new Date("2026-02-26T10:00:00.000Z") }),
     },
     viewerPrivacyConsent: {
       upsert: jest.fn().mockResolvedValue({ consentVersion: "v2.0" }),

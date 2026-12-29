@@ -58,6 +58,31 @@ export async function updateConsentWithAudit(
 /** 同意記錄、viewer 時間與稽核同 tx。 */
 export async function acceptAllConsentWithAudit(viewerId: string, audit: AuditContext) {
   return runConsentTx(async (tx) => {
+    // 先寫 viewer 列再碰設定列，鎖序與同意頁、刪帳一致，避免
+    // 並行時互等。已是現行版同意者重按接受全部不推進
+    // consentedAt（收集界線，推進會拒收在途心跳、抹掉當天稍早
+    // 合法推算）；舊版或過大版本才重新寫入，條件式寫入等鎖後
+    // 重評條件，刪帳先完成時不寫回匿名列。
+    await tx.viewer.updateMany({
+      where: {
+        id: viewerId,
+        isAnonymized: false,
+        OR: [
+          { consentedAt: null },
+          { consentVersion: null },
+          { consentVersion: { not: CURRENT_CONSENT_VERSION } },
+        ],
+      },
+      data: { consentedAt: new Date(), consentVersion: CURRENT_CONSENT_VERSION },
+    });
+    const viewer = await tx.viewer.findUniqueOrThrow({
+      where: { id: viewerId },
+      select: { consentedAt: true },
+    });
+    // consentGivenAt 是同意時刻，與 viewer 列同步（保留或新寫）；
+    // 設定變更時刻由稽核列記錄。匿名列無同意時刻時退回現在，
+    // 該列已無同意語意、只剩設定列形狀要維持。
+    const consentGivenAt = viewer.consentedAt ?? new Date();
     // 每日開關原本為關時先蓋章重開界線（同 updateConsent 的條件
     // 蓋章），否則接受全部重開後，關閉期間訊息會被重算補進。
     await tx.viewerPrivacyConsent.updateMany({
@@ -70,18 +95,14 @@ export async function acceptAllConsentWithAudit(viewerId: string, audit: AuditCo
       create: {
         viewerId,
         consentVersion: "v2.0",
-        consentGivenAt: new Date(),
+        consentGivenAt,
         ...DEFAULT_COLLECT_SETTINGS,
       },
       update: {
         consentVersion: "v2.0",
-        consentGivenAt: new Date(),
+        consentGivenAt,
         ...DEFAULT_COLLECT_SETTINGS,
       },
-    });
-    await tx.viewer.update({
-      where: { id: viewerId },
-      data: { consentedAt: new Date(), consentVersion: CURRENT_CONSENT_VERSION },
     });
     await tx.privacyAuditLog.create({
       data: omitUndefined<Prisma.PrivacyAuditLogUncheckedCreateInput>({

@@ -381,4 +381,76 @@ describePg("watch-time 重算資格（PostgreSQL）", () => {
     );
     expect(rows).toEqual([{ watchSeconds: 960, estimatedWatchSeconds: 960 }]);
   });
+
+  it("暫停恢復同日重算：界線前合法推算保留，界線後回推夾界線", async () => {
+    const viewerId = "viewer-wt-elig-resume-bound";
+    // 昨日 10:40 恢復收集；界線前 09:30-10:20 每 10 分鐘一則，
+    // 界線後 10:42 一則。場次 09:00-11:00 已在 beforeAll 建好。
+    await pg.exec(
+      `INSERT INTO viewers
+         (id, "twitchUserId", "displayName", "consentedAt", "consentVersion",
+          "collectionResumedAt", "updatedAt")
+       VALUES ($1, $2, $1, CURRENT_TIMESTAMP - interval '30 days', 2,
+               $3::timestamp, CURRENT_TIMESTAMP)`,
+      [viewerId, `twitch-${viewerId}`, `${dayKey(1)} 10:40:00`]
+    );
+    const times = [
+      "09:30:00",
+      "09:40:00",
+      "09:50:00",
+      "10:00:00",
+      "10:10:00",
+      "10:20:00",
+      "10:42:00",
+    ];
+    for (const [index, time] of times.entries()) {
+      await pg.exec(
+        `INSERT INTO viewer_channel_messages
+           (id, "messageDedupKey", "viewerId", "channelId", "messageType", timestamp)
+         VALUES ($1, $2, $3, $4, 'CHAT', $5::timestamp)`,
+        [
+          `msg-resume-bound-${index}`,
+          `dedup-msg-resume-bound-${index}`,
+          viewerId,
+          CHANNEL,
+          `${dayKey(1)} ${time}`,
+        ]
+      );
+    }
+    await pg.exec(
+      `INSERT INTO viewer_channel_lifetime_stats
+         (id, "viewerId", "channelId", "totalWatchTimeMinutes", "updatedAt")
+       VALUES ($1, $2, $3, 7, CURRENT_TIMESTAMP)`,
+      [`lifetime-${viewerId}`, viewerId, CHANNEL]
+    );
+    await pg.exec(
+      `INSERT INTO viewer_channel_summary
+         ("viewerId", "channelId", "channelName", "displayName", "avatarUrl", "isLive",
+          "totalWatchMin", "updatedAt")
+       VALUES ($1, $2, 'login-wt-elig', 'Elig', '', false, 7, CURRENT_TIMESTAMP)`,
+      [viewerId, CHANNEL]
+    );
+
+    const ok = await updateViewerWatchTime(viewerId, CHANNEL, dayOffset(1), {
+      allowOverwrite: true,
+    });
+    expect(ok).toBe(true);
+    // 界線前段 09:25-10:30 共 3900 秒保留，界線後段起點夾
+    // 10:40、終點 10:52 共 720 秒，合計 4620 秒；lifetime 與
+    // summary 同步到 77 分鐘，不被界線抹掉下修。
+    const daily = await pg.query<{ watchSeconds: number; messageCount: number }>(
+      `SELECT "watchSeconds", "messageCount" FROM viewer_channel_daily_stats
+        WHERE "viewerId" = $1 AND "channelId" = $2`,
+      [viewerId, CHANNEL]
+    );
+    expect(daily).toEqual([{ watchSeconds: 4620, messageCount: 7 }]);
+    const totals = await pg.query<{ lifetime: number; summary: number }>(
+      `SELECT (SELECT "totalWatchTimeMinutes" FROM viewer_channel_lifetime_stats
+                WHERE "viewerId" = $1 AND "channelId" = $2) AS lifetime,
+              (SELECT "totalWatchMin" FROM viewer_channel_summary
+                WHERE "viewerId" = $1 AND "channelId" = $2) AS summary`,
+      [viewerId, CHANNEL]
+    );
+    expect(totals).toEqual([{ lifetime: 77, summary: 77 }]);
+  });
 });

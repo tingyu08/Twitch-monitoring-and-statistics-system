@@ -31,6 +31,10 @@ const MESSAGE_DRIVEN_SOURCE = "message";
 // 只在開台時留言的觀眾會永久 0 秒。延後一次讓場次有機會出現，
 // 真離線時重算仍是 0、末則已超過間隔便不再延後，自行終止。
 const NO_SESSION_RECALC_DEFER_MS = 15 * 60 * 1000;
+// 留言時刻來自 Twitch、界線時刻來自本機時鐘，兩邊時鐘差可能讓
+// 恢復後首則留言看起來早界線幾百毫秒；夾取適用範圍放寬 10 秒，
+// 避免那則留言的回推起點整段漏進暫停期間（同清除標記的容差）。
+const COLLECTION_BOUND_CLOCK_TOLERANCE_MS = 10_000;
 const WATCH_TIME_DEBUG_LOGS = readEnv("WATCH_TIME_DEBUG_LOGS");
 
 interface StreamSessionBounds {
@@ -125,16 +129,25 @@ function accumulateWatchTime(
   sessions: StreamSessionBounds[],
   dayStart?: Date,
   dayEnd?: Date,
-  // 收集界線（同意/恢復/每日重開取較晚者）：首則訊息往前回推的
-  // 起點不得早於界線，否則恢復後 1 分鐘留言就把約 4 分鐘的
-  // 暫停/關閉期間補進推算。訊息本身在界線前不存在（入庫有資格
-  // 檢查）或已被查詢下界排除，回推是唯一漏口。
-  collectionBound?: Date | null
+  // 收集界線（同意、暫停恢復、每日重開三條各自保留）：每段取
+  // 不晚於段首則時刻（加時鐘容差）的界線中最晚一條，段起點
+  // 回推不得早於它，否則恢復後 1 分鐘留言就把約 4 分鐘的暫停
+  // 期間補進推算。不能只取三條最晚者夾所有段：暫停前同日合法
+  // 留言段的起點會被推過終點整段變 0 秒，稍早的同意界線也會
+  // 被較晚的恢復界線蓋掉而漏夾。段首則早於所有界線時不夾，
+  // 該段是界線前合法收集（或跨界線連續留言），照常計入。
+  collectionBounds?: readonly Date[] | null
 ): WatchTimeAccumulator {
   // 無場次不計時（離線聊天，見 findSessionFor 註解）。交集本身
   // 也會算出 0，這裡提早回傳讓 accumulator 不累積假區段。
   if (sessions.length === 0) return accumulator;
   const session = findSessionFor(sessions, msgTime);
+  // 本段適用的收集界線：不晚於段首則時刻加容差者中最晚一條。
+  const applicableBoundMs = (collectionBounds ?? []).reduce<number | null>((latest, bound) => {
+    const boundMs = bound.getTime();
+    if (boundMs > msgTime.getTime() + COLLECTION_BOUND_CLOCK_TOLERANCE_MS) return latest;
+    return latest === null || boundMs > latest ? boundMs : latest;
+  }, null);
   // 區段起點不得早於所屬 session 開始，也不得早於當天開始
   const clampStart = (time: Date): Date => {
     let clamped = time;
@@ -144,8 +157,8 @@ function accumulateWatchTime(
     if (dayStart && clamped < dayStart) {
       clamped = dayStart;
     }
-    if (collectionBound && clamped < collectionBound) {
-      clamped = collectionBound;
+    if (applicableBoundMs !== null && clamped.getTime() < applicableBoundMs) {
+      clamped = new Date(applicableBoundMs);
     }
     return clamped;
   };
@@ -231,7 +244,7 @@ function accumulateSegment(
   sessions: StreamSessionBounds[],
   dayStart?: Date,
   dayEnd?: Date,
-  collectionBound?: Date | null
+  collectionBounds?: readonly Date[] | null
 ): WatchTimeAccumulator {
   const started = accumulateWatchTime(
     accumulator,
@@ -239,7 +252,7 @@ function accumulateSegment(
     sessions,
     dayStart,
     dayEnd,
-    collectionBound
+    collectionBounds
   );
   return {
     ...started,
@@ -336,9 +349,10 @@ async function loadMessageSegments(params: {
   channelId: string;
   dayStart: Date;
   dayEnd: Date;
-  // 每日開關關→開界線：界線前的訊息不進重算，關閉期間不被補進。
-  // 只用每日界線不用同意/暫停界線：那兩者的訊息入庫已有資格檢查，
-  // 暫停前同日合法訊息不該被重算抹掉（回推起點另由 clampStart 夾）。
+  // 每日開關關→開界線：界線前的訊息不進重算。每日關閉不擋留言
+  // 入庫（入庫看的是留言收集開關），關閉期間訊息確實在庫裡，
+  // 靠這裡的查詢下界排除。同意/暫停界線不作查詢下界：界線前
+  // 同日合法訊息須保留計入，只由逐段夾回推起點擋補寫。
   dailyResumedAt?: Date | null;
 }): Promise<MessageSegment[]> {
   const { tx, viewerId, channelId, dayStart, dayEnd, dailyResumedAt } = params;
@@ -532,21 +546,17 @@ async function upsertDailyAndSyncTotals(params: {
 type WatchTimeEligibilityRow = Pick<Viewer, "id" | "consentedAt" | "collectionResumedAt"> &
   Pick<ViewerPrivacyConsent, "dailyWatchTimeResumedAt">;
 
-/** 資格列 → 每日界線與三者較晚的收集界線（null/undefined 不設界線）。 */
+/** 資格列 → 每日界線與三條收集界線清單（null/undefined 不設界線）。 */
 function resolveCollectionBounds(row: WatchTimeEligibilityRow): {
   dailyResumedAt: Date | null;
-  collectionBound: Date | null;
+  collectionBounds: Date[];
 } {
   const dailyResumedAt =
     row.dailyWatchTimeResumedAt instanceof Date ? row.dailyWatchTimeResumedAt : null;
-  const boundTimes = [row.consentedAt, row.collectionResumedAt, dailyResumedAt].filter(
+  const collectionBounds = [row.consentedAt, row.collectionResumedAt, dailyResumedAt].filter(
     (value): value is Date => value instanceof Date
   );
-  return {
-    dailyResumedAt,
-    collectionBound:
-      boundTimes.length > 0 ? new Date(Math.max(...boundTimes.map((v) => v.getTime()))) : null,
-  };
+  return { dailyResumedAt, collectionBounds };
 }
 
 /**
@@ -597,8 +607,8 @@ export async function updateViewerWatchTime(
       async (tx) => {
         await lockViewerWrites(tx, [viewerId]);
         // 界線欄位一併取回（每日界線用純量子查詢，理由同心跳 flush：
-        // LEFT JOIN 會讓 FOR SHARE 撞外連接可空側）。每日界線排除
-        // 關閉期間訊息；三者較晚者夾首則回推起點。
+        // LEFT JOIN 會讓 FOR SHARE 撞外連接可空側）。每日界線作段
+        // 查詢下界排除關閉期間訊息；三條界線逐段夾回推起點。
         const eligible = await tx.$queryRaw<
           Array<
             Pick<Viewer, "id" | "consentedAt" | "collectionResumedAt"> &
@@ -635,7 +645,7 @@ export async function updateViewerWatchTime(
       `);
         const eligibleRow = eligible[0];
         if (!eligibleRow) return;
-        const { dailyResumedAt, collectionBound } = resolveCollectionBounds(eligibleRow);
+        const { dailyResumedAt, collectionBounds } = resolveCollectionBounds(eligibleRow);
 
         // 實測日也照樣重算推算（推算欄與實測欄分開存、有效值取
         // 較大），代價是裝了 extension 的觀眾發言後恢復每 60 秒
@@ -688,7 +698,7 @@ export async function updateViewerWatchTime(
             streamSessions,
             dayStart,
             dayEnd,
-            collectionBound
+            collectionBounds
           );
         }
 

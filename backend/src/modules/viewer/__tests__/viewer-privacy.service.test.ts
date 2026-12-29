@@ -48,6 +48,9 @@ function makeTx() {
     viewer: {
       update: jest.fn().mockResolvedValue({}),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findUniqueOrThrow: jest
+        .fn()
+        .mockResolvedValue({ consentedAt: new Date("2026-02-26T10:00:00.000Z") }),
     },
     viewerPrivacyConsent: {
       upsert: jest.fn().mockResolvedValue({ consentVersion: "v2.0" }),
@@ -124,10 +127,26 @@ describe("viewer-privacy.service", () => {
         }),
       })
     );
-    expect(tx.viewer.update).toHaveBeenCalledWith({
-      where: { id: "viewer-1" },
+    // 條件式寫入：未達現行版才寫新同意時刻，匿名列不寫；
+    // 設定列 consentGivenAt 同步 viewer 列的同意時刻。
+    expect(tx.viewer.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: "viewer-1",
+        isAnonymized: false,
+        OR: [{ consentedAt: null }, { consentVersion: null }, { consentVersion: { not: 2 } }],
+      },
       data: { consentedAt: expect.any(Date), consentVersion: 2 },
     });
+    expect(tx.viewerPrivacyConsent.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          consentGivenAt: new Date("2026-02-26T10:00:00.000Z"),
+        }),
+        update: expect.objectContaining({
+          consentGivenAt: new Date("2026-02-26T10:00:00.000Z"),
+        }),
+      })
+    );
     // 每日開關原本為關時先條件蓋章重開界線，再 upsert 全開
     expect(tx.viewerPrivacyConsent.updateMany).toHaveBeenCalledWith({
       where: { viewerId: "viewer-1", collectDailyWatchTime: false },
@@ -136,6 +155,33 @@ describe("viewer-privacy.service", () => {
     expect(tx.privacyAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ action: "consent_accepted" }),
     });
+  });
+
+  it("acceptAllConsentWithAudit 已是現行版同意時保留原同意時刻", async () => {
+    const tx = makeTx();
+    const consentedAt = new Date("2026-02-20T10:00:00.000Z");
+    tx.viewer.findUniqueOrThrow.mockResolvedValue({ consentedAt });
+    mockTransaction.mockImplementation((fn: (tx: unknown) => Promise<unknown>) => fn(tx));
+
+    await acceptAllConsentWithAudit("viewer-1", {
+      ipAddress: undefined,
+      userAgent: undefined,
+    });
+
+    // 保留語意鎖在條件式寫入的 where；設定列時間同步保留值，
+    // 不因重按接受全部推進收集界線。
+    expect(tx.viewer.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [{ consentedAt: null }, { consentVersion: null }, { consentVersion: { not: 2 } }],
+        }),
+      })
+    );
+    expect(tx.viewerPrivacyConsent.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({ consentGivenAt: consentedAt }),
+      })
+    );
   });
 
   it("updateCollectionPausedWithAudit 同 tx 寫旗標與稽核", async () => {

@@ -875,8 +875,9 @@ describe("watch-time.service updateViewerWatchTime", () => {
     expect(JSON.stringify(upsertCall![0])).toContain("GREATEST");
   });
 
-  // 暫停→恢復界線只夾回推起點，不排除暫停前同日合法訊息：
-  // 段查詢下界仍是當日開始。
+  // 暫停→恢復界線只夾界線後段的回推起點，不排除暫停前同日
+  // 合法訊息：段查詢下界仍是當日開始。界線兩側都有留言時
+  // 界線前段須完整保留，見下方回歸案例。
   it("clamps pre-message buffer at collectionResumedAt without excluding earlier messages", async () => {
     (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
       {
@@ -900,6 +901,125 @@ describe("watch-time.service updateViewerWatchTime", () => {
         create: expect.objectContaining({ watchSeconds: 660, messageCount: 1 }),
       })
     );
+  });
+
+  // 界線兩側都有留言的回歸案例：界線前合法段不得被夾成 0 秒，
+  // 界線後段回推起點仍須夾在界線。以下案例共用 session
+  // 08:00-13:00，同意時刻預設在多日前。
+  async function recalcWithBounds(
+    messages: string[],
+    boundRow: Record<string, unknown>,
+    sessionEndedAt = "2026-02-26T13:00:00.000Z"
+  ): Promise<void> {
+    (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+      {
+        startedAt: new Date("2026-02-26T08:00:00.000Z"),
+        endedAt: new Date(sessionEndedAt),
+      },
+    ]);
+    mockMessageSegments(messages.map((m) => new Date(m)));
+    setupTxMock(true, {
+      consentedAt: new Date("2026-02-20T00:00:00.000Z"),
+      collectionResumedAt: null,
+      dailyWatchTimeResumedAt: null,
+      ...boundRow,
+    });
+    await updateViewerWatchTime(viewerId, channelId, day, { allowOverwrite: true });
+  }
+
+  function expectWatchSeconds(watchSeconds: number, messageCount: number): void {
+    expect(upsertSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ watchSeconds, messageCount }),
+      })
+    );
+  }
+
+  it("keeps pre-bound segment and clamps post-bound backfill at collectionResumedAt", async () => {
+    // 界線 10:40；界線前段 09:30-10:20（起點 09:25、終點 10:30
+    // 共 3900 秒），界線後 10:42 一則回推夾在 10:40、終點 10:52
+    // 共 720 秒。整段夾最晚界線會只剩 720，完全不夾會是 4800。
+    await recalcWithBounds(
+      [
+        "2026-02-26T09:30:00.000Z",
+        "2026-02-26T09:40:00.000Z",
+        "2026-02-26T09:50:00.000Z",
+        "2026-02-26T10:00:00.000Z",
+        "2026-02-26T10:10:00.000Z",
+        "2026-02-26T10:20:00.000Z",
+        "2026-02-26T10:42:00.000Z",
+      ],
+      { collectionResumedAt: new Date("2026-02-26T10:40:00.000Z") }
+    );
+    expectWatchSeconds(4620, 7);
+  });
+
+  it("clamps each segment by the latest bound not after its first message", async () => {
+    // 同意 10:30、恢復 11:05 兩條界線：10:31 段夾同意界線
+    // （10:30-10:41 共 660 秒），不被較晚的恢復界線抹掉；
+    // 12:00 段 11:55-12:10 共 900 秒。
+    await recalcWithBounds(["2026-02-26T10:31:00.000Z", "2026-02-26T12:00:00.000Z"], {
+      consentedAt: new Date("2026-02-26T10:30:00.000Z"),
+      collectionResumedAt: new Date("2026-02-26T11:05:00.000Z"),
+    });
+    expectWatchSeconds(1560, 2);
+
+    // 每日重開 10:30、恢復 11:05 同理，且段查詢下界是每日界線。
+    upsertSpy.mockClear();
+    await recalcWithBounds(["2026-02-26T10:31:00.000Z", "2026-02-26T12:00:00.000Z"], {
+      collectionResumedAt: new Date("2026-02-26T11:05:00.000Z"),
+      dailyWatchTimeResumedAt: new Date("2026-02-26T10:30:00.000Z"),
+    });
+    expectWatchSeconds(1560, 2);
+    expect(JSON.stringify(segmentQueryCalls()[0])).toContain("2026-02-26 10:30:00");
+  });
+
+  it("clamps backfill when the first message is at or just before the bound", async () => {
+    // 首則恰在界線 10:30：起點夾界線，10:30-10:40 共 600 秒。
+    await recalcWithBounds(["2026-02-26T10:30:00.000Z"], {
+      collectionResumedAt: new Date("2026-02-26T10:30:00.000Z"),
+    });
+    expectWatchSeconds(600, 1);
+
+    // 首則早界線 200 毫秒（時鐘差）：容差內仍夾，約 600 秒，
+    // 不把 5 分鐘回推漏進暫停期間（不夾會是 900 秒）。
+    upsertSpy.mockClear();
+    await recalcWithBounds(["2026-02-26T10:29:59.800Z"], {
+      collectionResumedAt: new Date("2026-02-26T10:30:00.000Z"),
+    });
+    expectWatchSeconds(600, 1);
+  });
+
+  it("counts a continuous segment spanning the bound from its pre-bound start", async () => {
+    // 段首 10:20 在界線 10:30 前、段內間隔都在 10 分鐘內跨過
+    // 界線：整段 10:15-10:43 共 1680 秒，跨界間隔與後延同理
+    // 計入（暫停期間訊息不入庫，此形狀只出現在連續收集時）。
+    await recalcWithBounds(
+      ["2026-02-26T10:20:00.000Z", "2026-02-26T10:28:00.000Z", "2026-02-26T10:33:00.000Z"],
+      { collectionResumedAt: new Date("2026-02-26T10:30:00.000Z") }
+    );
+    expectWatchSeconds(1680, 3);
+  });
+
+  it("does not double count when the pre-bound segment end overlaps the next segment", async () => {
+    // 10:25 段終點 10:35 已越過界線 10:30；10:36 段起點取
+    // 前段終點（重疊修正），10:20-10:35 共 900 秒加
+    // 10:35-10:46 共 660 秒。
+    await recalcWithBounds(["2026-02-26T10:25:00.000Z", "2026-02-26T10:36:00.000Z"], {
+      collectionResumedAt: new Date("2026-02-26T10:30:00.000Z"),
+    });
+    expectWatchSeconds(1560, 2);
+  });
+
+  it("keeps the day segment when the bound falls on the next day", async () => {
+    // 恢復界線在隔日 00:05，當天 23:40、23:48 留言段起點
+    // 23:35、終點 23:58 共 1380 秒，不得被隔日界線夾成 0。
+    await recalcWithBounds(
+      ["2026-02-26T23:40:00.000Z", "2026-02-26T23:48:00.000Z"],
+      { collectionResumedAt: new Date("2026-02-27T00:05:00.000Z") },
+      "2026-02-27T01:00:00.000Z"
+    );
+    expectWatchSeconds(1380, 2);
   });
 
   it("skips the upsert when the viewer is ineligible (H2/M6)", async () => {
@@ -1083,7 +1203,8 @@ describe("watch-time.service updateViewerWatchTime", () => {
   });
 
   // 段累加與逐則累加等價的性質測試。隨機留言（間隔含 0、
-  // 恰 10 分鐘、多 1ms、10-15 分鐘重疊區）與隨機場次（1-3 場、
+  // 恰 10 分鐘、多 1ms、10-15 分鐘重疊區）、隨機收集界線
+  // （0-3 條）與隨機場次（1-3 場、
   // 含未關閉場；零場次另有專案，兩邊同為 0 不具鑑別力），
   // 兩邊秒數必須完全相等（浮點路徑相同，不用近似比對）。
   it("segment accumulation equals per-message accumulation on randomized cases (WH)", () => {
@@ -1125,11 +1246,17 @@ describe("watch-time.service updateViewerWatchTime", () => {
         if (cursor >= dayEnd.getTime()) break;
       }
 
+      const boundCount = Math.floor(rand() * 4);
+      const bounds = Array.from(
+        { length: boundCount },
+        () => new Date(dayStart.getTime() + Math.floor(rand() * 24 * 3600_000))
+      );
+
       let perMessage = { currentStart: null, lastMessage: null, totalSeconds: 0 } as Parameters<
         typeof accumulateWatchTime
       >[0];
       for (const ts of timestamps) {
-        perMessage = accumulateWatchTime(perMessage, ts, sessions, dayStart, dayEnd);
+        perMessage = accumulateWatchTime(perMessage, ts, sessions, dayStart, dayEnd, bounds);
       }
       const expected = finalizeAccumulator(perMessage, sessions, dayStart, dayEnd).totalSeconds;
 
@@ -1138,7 +1265,7 @@ describe("watch-time.service updateViewerWatchTime", () => {
         typeof accumulateSegment
       >[0];
       for (const segment of segmentRows) {
-        perSegment = accumulateSegment(perSegment, segment, sessions, dayStart, dayEnd);
+        perSegment = accumulateSegment(perSegment, segment, sessions, dayStart, dayEnd, bounds);
       }
       const actual = finalizeAccumulator(perSegment, sessions, dayStart, dayEnd).totalSeconds;
 

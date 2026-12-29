@@ -55,16 +55,28 @@ export async function recordConsent(
       where: { id: viewerId },
       select: { consentVersion: true, privacyConsent: true },
     });
-    const row = await tx.viewer.update({
-      where: { id: viewerId },
+    // 已是現行版同意者重按同意頁不推進 consentedAt：它是收集
+    // 界線，推進會讓心跳拒收界線前的在途區段、聊天推算抹掉
+    // 當天稍早的合法時數。只認版本恰等於現行版且已有時刻者
+    // 保留；舊版（登入自動寫入）或過大版本都重新寫入，避免把
+    // 舊時刻配上現行版冒充明確同意。條件式寫入在等鎖後重評
+    // 條件，刪帳先完成時不會把同意時刻寫回匿名列。
+    await tx.viewer.updateMany({
+      where: {
+        id: viewerId,
+        isAnonymized: false,
+        OR: [{ consentedAt: null }, { consentVersion: null }, { consentVersion: { not: version } }],
+      },
       data: { consentedAt: new Date(), consentVersion: version },
     });
+    const row = await tx.viewer.findUniqueOrThrow({ where: { id: viewerId } });
     // 同意當下的十項設定一併進稽核，事後可還原同意範圍；
-    // 設定列的 consentGivenAt/版本同步，避免匯出自相矛盾。
-    if (before?.privacyConsent) {
+    // 設定列的 consentGivenAt/版本同步到保留或新寫的同意時刻，
+    // 避免匯出自相矛盾。匿名列無同意時刻時不回填設定列。
+    if (before?.privacyConsent && row.consentedAt) {
       await tx.viewerPrivacyConsent.update({
         where: { viewerId },
-        data: { consentVersion: "v2.0", consentGivenAt: row.consentedAt ?? new Date() },
+        data: { consentVersion: "v2.0", consentGivenAt: row.consentedAt },
       });
     }
     await tx.privacyAuditLog.create({

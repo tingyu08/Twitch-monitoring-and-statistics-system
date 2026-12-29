@@ -44,7 +44,13 @@ jest.mock("../../../db/prisma", () => ({
   prisma: {
     $transaction: jest.fn(async (cb: (tx: Record<string, unknown>) => Promise<unknown>) =>
       cb({
-        viewer: { update: jest.fn(), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+        viewer: {
+          update: jest.fn(),
+          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+          findUniqueOrThrow: jest
+            .fn()
+            .mockResolvedValue({ consentedAt: new Date("2026-02-26T10:00:00.000Z") }),
+        },
         viewerPrivacyConsent: {
           upsert: jest.fn().mockResolvedValue({ consentVersion: "v2.0" }),
           updateMany: jest.fn().mockResolvedValue({ count: 0 }),

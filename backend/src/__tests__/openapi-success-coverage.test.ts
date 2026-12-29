@@ -295,6 +295,7 @@ jest.mock("../db/prisma", () => {
               });
             case "findFirst":
             case "findUnique":
+            case "findUniqueOrThrow":
             case "create":
             case "update":
             case "upsert":

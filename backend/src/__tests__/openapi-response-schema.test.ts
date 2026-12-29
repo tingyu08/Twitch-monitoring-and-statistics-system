@@ -24,7 +24,9 @@ jest.mock("../db/prisma", () => {
     subscriptionSnapshot: { findFirst: jest.fn(), findMany: jest.fn() },
     viewer: {
       update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findUnique: jest.fn().mockResolvedValue({ consentVersion: 1, privacyConsent: null }),
+      findUniqueOrThrow: jest.fn(),
     },
     viewerPrivacyConsent: { update: jest.fn(), findUnique: jest.fn().mockResolvedValue(null) },
     twitchToken: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -106,7 +108,7 @@ const doc = loadOpenApi();
 const mockPrisma = prisma as unknown as {
   $queryRaw: jest.Mock;
   subscriptionSnapshot: { findFirst: jest.Mock; findMany: jest.Mock };
-  viewer: { update: jest.Mock };
+  viewer: { update: jest.Mock; updateMany: jest.Mock; findUniqueOrThrow: jest.Mock };
   privacyAuditLog: { create: jest.Mock };
 };
 
@@ -228,7 +230,7 @@ beforeEach(() => {
     tier2Count: 15,
     tier3Count: 5,
   });
-  mockPrisma.viewer.update.mockResolvedValue({
+  mockPrisma.viewer.findUniqueOrThrow.mockResolvedValue({
     id: "viewer-1",
     twitchUserId: "222",
     consentedAt: new Date("2026-03-30T00:00:00Z"),
