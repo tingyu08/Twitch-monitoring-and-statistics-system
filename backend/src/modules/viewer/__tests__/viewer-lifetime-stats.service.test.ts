@@ -120,7 +120,8 @@ describe("ViewerLifetimeStatsService", () => {
     expect(result).toEqual(expect.objectContaining({ channelName: "Demo Channel" }));
   });
 
-  // 無統計時回空結構（帶真實頻道名）而非 null，前端據 lifetimeStats:null 顯示空狀態
+  // 無統計時回空結構（帶真實頻道名）而非 null，前端據 lifetimeStats:null 顯示空狀態；
+  // 沒有排名母體，hiddenSections 必須含 rankings，否則佔位零值顯示假排名
   it("returns empty structure with channel name when no data even after aggregation", async () => {
     (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue(null);
     (lifetimeStatsAggregator.aggregateStatsWithChannel as jest.Mock).mockResolvedValue(null);
@@ -138,7 +139,7 @@ describe("ViewerLifetimeStatsService", () => {
         channelName: "demo",
         channelDisplayName: "demo",
         lifetimeStats: null,
-        hiddenSections: [],
+        hiddenSections: ["rankings"],
       })
     );
   });
@@ -229,6 +230,8 @@ describe("ViewerLifetimeStatsService", () => {
     });
   });
 
+  // 百分位為空值（未計算或母體不足兩人）時值佔位零且隱藏排名卡，
+  // 不可顯示「前百分之百」假值
   it("falls back percentile rankings to 0 when null", async () => {
     (prisma.viewerChannelLifetimeStats.findUnique as jest.Mock).mockResolvedValue({
       ...baseStat,
@@ -241,6 +244,7 @@ describe("ViewerLifetimeStatsService", () => {
 
     expect(result).toEqual(
       expect.objectContaining({
+        hiddenSections: ["rankings"],
         lifetimeStats: expect.objectContaining({
           rankings: {
             watchTimePercentile: 0,

@@ -180,7 +180,8 @@ describe("ViewerLifetimeStatsController", () => {
     });
 
     it("returns default empty structure when service result is null", async () => {
-      // service 無統計時帶回頻道名，空結構不可回空字串
+      // service 無統計時帶回頻道名，空結構不可回空字串；
+      // 沒有隱藏清單時預設隱藏排名卡，佔位零值不可顯示假排名
       mockedViewerLifetimeStatsService.getStats.mockResolvedValue({
         channelId: "channel-1",
         channelName: "demo",
@@ -229,7 +230,7 @@ describe("ViewerLifetimeStatsController", () => {
           rankings: { watchTimePercentile: 0, messagePercentile: 0 },
         },
         badges: [],
-        hiddenSections: [],
+        hiddenSections: ["rankings"],
         radarScores: {
           watchTime: 0,
           interaction: 0,

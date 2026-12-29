@@ -652,6 +652,9 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(queryText).toContain('PERCENT_RANK() OVER (ORDER BY ls."totalWatchTimeMinutes")');
     expect(queryText).toContain('PERCENT_RANK() OVER (ORDER BY ls."totalMessages")');
     expect(queryText).not.toMatch(/PERCENT_RANK\(\) OVER \(ORDER BY [^)]*, id\)/);
+    // 母體不足兩人不接回排名值，百分位留空值隱藏排名卡
+    expect(queryText).toContain("COUNT(*) OVER () AS population");
+    expect(queryText).toContain("r.population > 1");
   });
 
   // 全頻道 UPDATE 與 flush 死鎖（40P01）時重跑，不停舊值到隔天

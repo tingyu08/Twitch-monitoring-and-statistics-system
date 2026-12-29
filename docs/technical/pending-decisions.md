@@ -346,15 +346,18 @@
   足跡整包遮罩（保留頻道名與 404、不觸發彙總，優先於其他
   足跡卡）並顯示停用提示；排名遮百分位、隱藏排名卡，且不
   納入排名母體（排除條件在算 PERCENT_RANK 的層、LEFT JOIN
-  回全頻道使百分位為 NULL；每日 job 另挑開關與已存百分位
-  不一致的頻道，兩個方向都補）；雷達六項遮罩並隱藏雷達卡。
+  回全頻道使百分位為 NULL；每日 job 另挑已存百分位與排名
+  規則不一致的頻道補重算）；雷達六項遮罩並隱藏雷達卡。
+  排名母體不足兩人（無統計列、或未關閉排名者只剩一人）時
+  百分位留空值並隱藏排名卡，不顯示「前百分之百」假排名；
+  全員同分時百分位同為零屬同名次語意，維持顯示。
   後端在快取外複製後遮罩（不污染快取參照），回應加
   `hiddenSections`（合約 required，遮罩值 0/[]/null 為佔位、合約
   已註明），前端只看 hiddenSections 隱藏；BFF 放最外層。
   切換成功後前端移除 channel-detail 快取，不閃舊資料。
   足跡隱藏卡不進格線、存檔依 id 併回，版面不遺失。匯出不
   遮罩（存取權：DB 有存就給），匯出 README 已註明；排名
-  關閉者下次重算後百分位本來就是空值。
+  關閉者與母體不足兩人者下次重算後百分位本來就是空值。
 - 使用者親手（選配，唯讀）：查已存 false 的顯示開關人數，
   上線後這些人的畫面會依開關隱藏（可自行改回）：
   `SELECT count(*) FROM viewer_privacy_consents WHERE NOT ("collectWatchTimeDistribution" AND "collectMonthlyAggregates" AND "collectInteractions" AND "collectInteractionFrequency" AND "collectBadgeProgress" AND "collectFootprintData" AND "collectRankings" AND "collectRadarAnalysis");`

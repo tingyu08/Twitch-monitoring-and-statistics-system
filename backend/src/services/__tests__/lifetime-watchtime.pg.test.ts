@@ -448,6 +448,91 @@ describePg("終身統計與觀看時數（PostgreSQL）", () => {
       );
       expect(afterDelete[0]!.watchTimePercentile).toBeCloseTo(50);
     });
+
+    it("母體不足兩人百分位留空值，挑選查詢三個方向都收斂", async () => {
+      const singleChannel = "channel-rank-single";
+      const optoutChannel = "channel-rank-optout";
+      for (const [channelId, name] of [
+        [singleChannel, "ranksingle"],
+        [optoutChannel, "rankoptout"],
+      ] as const) {
+        await pg.exec(
+          `INSERT INTO channels (id, "twitchChannelId", "channelName", "updatedAt")
+           VALUES ($1, $2, $3, CURRENT_TIMESTAMP)`,
+          [channelId, `twitch-${channelId}`, name]
+        );
+      }
+      const insertStat = async (
+        viewerId: string,
+        channelId: string,
+        watch: number,
+        messages: number,
+        percentile: number | null
+      ): Promise<void> => {
+        await insertViewer(viewerId);
+        await pg.exec(
+          `INSERT INTO viewer_channel_lifetime_stats
+             (id, "viewerId", "channelId", "totalWatchTimeMinutes", "totalMessages",
+              "watchTimePercentile", "messagePercentile", "updatedAt")
+           VALUES ($1, $2, $3, $4, $5, $6, $6, CURRENT_TIMESTAMP)`,
+          [`lifetime-${viewerId}-${channelId}`, viewerId, channelId, watch, messages, percentile]
+        );
+      };
+      const percentilesOf = async (
+        channelId: string
+      ): Promise<Map<string, { watch: number | null; message: number | null }>> => {
+        const rows = await pg.query<{
+          viewerId: string;
+          watchTimePercentile: number | null;
+          messagePercentile: number | null;
+        }>(
+          `SELECT "viewerId", "watchTimePercentile", "messagePercentile"
+             FROM viewer_channel_lifetime_stats WHERE "channelId" = $1`,
+          [channelId]
+        );
+        return new Map(
+          rows.map((r) => [
+            r.viewerId,
+            { watch: r.watchTimePercentile, message: r.messagePercentile },
+          ])
+        );
+      };
+
+      // 單人母體預存零值是舊假排名：挑選查詢要挑出，重算後變空值且不再挑出
+      await insertStat("viewer-rank-solo", singleChannel, 60, 0, 0);
+      expect(await aggregator.findRankingInconsistentChannelIds()).toContain(singleChannel);
+      await aggregator.updatePercentileRankings(singleChannel);
+      expect((await percentilesOf(singleChannel)).get("viewer-rank-solo")).toEqual({
+        watch: null,
+        message: null,
+      });
+      expect(await aggregator.findRankingInconsistentChannelIds()).not.toContain(singleChannel);
+
+      // 兩人中一人關閉排名：母體只剩一人，兩列都留空值
+      await insertStat("viewer-rank-open", optoutChannel, 60, 5, 0);
+      await insertStat("viewer-rank-closed", optoutChannel, 120, 10, 100);
+      await pg.exec(
+        `INSERT INTO viewer_privacy_consents (id, "viewerId", "collectRankings", "updatedAt")
+         VALUES ('consent-rank-closed', 'viewer-rank-closed', false, CURRENT_TIMESTAMP)`
+      );
+      expect(await aggregator.findRankingInconsistentChannelIds()).toContain(optoutChannel);
+      await aggregator.updatePercentileRankings(optoutChannel);
+      const optoutRows = await percentilesOf(optoutChannel);
+      expect(optoutRows.get("viewer-rank-open")).toEqual({ watch: null, message: null });
+      expect(optoutRows.get("viewer-rank-closed")).toEqual({ watch: null, message: null });
+      expect(await aggregator.findRankingInconsistentChannelIds()).not.toContain(optoutChannel);
+
+      // 單人頻道長成兩人：空值要被挑出重算，低者零、高者一百
+      await insertStat("viewer-rank-second", singleChannel, 120, 10, null);
+      expect(await aggregator.findRankingInconsistentChannelIds()).toContain(singleChannel);
+      await aggregator.updatePercentileRankings(singleChannel);
+      const pairRows = await percentilesOf(singleChannel);
+      expect(pairRows.get("viewer-rank-solo")!.watch).toBeCloseTo(0);
+      expect(pairRows.get("viewer-rank-solo")!.message).toBeCloseTo(0);
+      expect(pairRows.get("viewer-rank-second")!.watch).toBeCloseTo(100);
+      expect(pairRows.get("viewer-rank-second")!.message).toBeCloseTo(100);
+      expect(await aggregator.findRankingInconsistentChannelIds()).not.toContain(singleChannel);
+    });
   });
 
   describe("觀看時數重算與下修同步", () => {

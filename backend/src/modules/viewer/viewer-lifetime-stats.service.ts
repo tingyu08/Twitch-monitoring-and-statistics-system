@@ -77,28 +77,31 @@ export class ViewerLifetimeStatsService {
 
     if (!stat) {
       // 仍然沒有資料代表該 viewer 與 channel 尚未建立有效統計，
-      // 回傳帶頻道名的空標記，交由上層組空結構。
-      return {
-        ...maskLifetimeStats(
-          {
-            channelId,
-            channelName: emptyChannelName ?? "",
-            channelDisplayName: emptyChannelName ?? "",
-            lifetimeStats: null as null,
-            badges: [],
-            radarScores: {
-              watchTime: 0,
-              interaction: 0,
-              loyalty: 0,
-              activity: 0,
-              contribution: 0,
-              community: 0,
-            },
+      // 回傳帶頻道名的空標記，交由上層組空結構。沒有統計列就沒有
+      // 排名母體，排名卡必須隱藏，否則上層補的佔位零值會被畫面
+      // 讀成「前百分之百」的假排名。
+      const masked = maskLifetimeStats(
+        {
+          channelId,
+          channelName: emptyChannelName ?? "",
+          channelDisplayName: emptyChannelName ?? "",
+          lifetimeStats: null as null,
+          badges: [],
+          radarScores: {
+            watchTime: 0,
+            interaction: 0,
+            loyalty: 0,
+            activity: 0,
+            contribution: 0,
+            community: 0,
           },
-          collect
-        ),
-        lifetimeStats: null as null,
-      };
+        },
+        collect
+      );
+      if (!masked.hiddenSections.includes("rankings")) {
+        masked.hiddenSections.push("rankings");
+      }
+      return { ...masked, lifetimeStats: null as null };
     }
 
     // 3. 計算徽章
@@ -151,8 +154,8 @@ export class ViewerLifetimeStatsService {
       },
       collect
     );
-    // 百分位尚未計算（NULL）時畫面不可顯示「前 100%」假值：
-    // 比照排名關閉隱藏卡片，值維持佔位 0。
+    // 百分位尚未計算、或排名母體不足兩人而留空值時，畫面不可
+    // 顯示「前百分之百」假值：比照排名關閉隱藏卡片，值維持佔位零。
     if (
       (stat.watchTimePercentile === null || stat.messagePercentile === null) &&
       !masked.hiddenSections.includes("rankings")

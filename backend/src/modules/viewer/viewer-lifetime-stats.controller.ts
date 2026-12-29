@@ -64,7 +64,9 @@ export class ViewerLifetimeStatsController {
             rankings: { watchTimePercentile: 0, messagePercentile: 0 },
           },
           badges: [],
-          hiddenSections: result?.hiddenSections ?? [],
+          // 空結構的排名零值只是佔位，沒有隱藏清單時預設隱藏
+          // 排名卡，避免畫面讀成「前百分之百」的假排名。
+          hiddenSections: result?.hiddenSections ?? ["rankings"],
           radarScores: {
             watchTime: 0,
             interaction: 0,

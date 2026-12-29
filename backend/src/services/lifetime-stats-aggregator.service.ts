@@ -849,11 +849,16 @@ export class LifetimeStatsAggregatorService {
     // 全頻道 UPDATE 的上鎖順序由查詢計畫決定，與依
     // viewerId 排序的訊息/心跳 flush 可能互等死鎖（40P01）；flush 端會
     // 自動重排，本句冪等可重跑，包 retry 避免排名停舊值到隔天。
+    // 母體不足兩人時沒有可比較的對象，百分位留空值讓足跡頁
+    // 隱藏排名卡；只剩一人時 PERCENT_RANK 恆為零，寫入會讓
+    // 唯一觀眾看見「前百分之百」的假排名。母體只算未關閉
+    // 排名開關者，兩人中一人關閉時另一人同樣留空值。
     const changedRows = await retryDatabaseOperation(() =>
       prisma.$executeRaw(Prisma.sql`
       WITH ranked AS (
         SELECT
           ls.id,
+          COUNT(*) OVER () AS population,
           PERCENT_RANK() OVER (ORDER BY ls."totalWatchTimeMinutes") * 100.0 AS "watchPercentile",
           PERCENT_RANK() OVER (ORDER BY ls."totalMessages") * 100.0 AS "messagePercentile"
         FROM viewer_channel_lifetime_stats ls
@@ -867,7 +872,8 @@ export class LifetimeStatsAggregatorService {
       ), desired AS (
         SELECT ls.id, r."watchPercentile", r."messagePercentile"
         FROM viewer_channel_lifetime_stats ls
-        LEFT JOIN ranked r ON r.id = ls.id
+        -- 母體不足兩人時不接回排名值，百分位留空值隱藏排名卡
+        LEFT JOIN ranked r ON r.id = ls.id AND r.population > 1
         WHERE ls."channelId" = ${channelId}
       )
       UPDATE viewer_channel_lifetime_stats AS target
@@ -891,22 +897,36 @@ export class LifetimeStatsAggregatorService {
   }
 
   /**
-   * 排名開關與已存百分位不一致的頻道（兩個方向）：每日 job 只
-   * 重算有變動的頻道，冷門頻道切換開關後若不另外挑出，百分位
-   * 與母體永遠停在舊狀態。
+   * 已存百分位與排名規則不一致的頻道：每日 job 只重算有變動
+   * 的頻道，冷門頻道切換開關、或母體增減跨過兩人門檻後若不
+   * 另外挑出，百分位與母體永遠停在舊狀態。不一致有三種：
+   * 關閉排名者仍存有百分位、母體至少兩人卻有人百分位為空值、
+   * 母體只剩一人卻仍存有百分位。第三種若漏挑，唯一觀眾會
+   * 繼續看見舊的假排名；反過來把單人空值當不一致挑出，則
+   * 重算後仍為空值、每輪佔用挑選名額永不收斂。關閉排名的
+   * 頻道優先處理，避免被存量單人頻道擠出名額外。
    */
   public async findRankingInconsistentChannelIds(limit = 500): Promise<string[]> {
     const rows = await prisma.$queryRaw<Array<Pick<ViewerChannelLifetimeStats, "channelId">>>(
       Prisma.sql`
-      SELECT DISTINCT ls."channelId" AS "channelId"
-      FROM viewer_channel_lifetime_stats ls
-      LEFT JOIN viewer_privacy_consents c ON c."viewerId" = ls."viewerId"
-      WHERE (c."collectRankings" = false
-             AND (ls."watchTimePercentile" IS NOT NULL
-                  OR ls."messagePercentile" IS NOT NULL))
-         OR (COALESCE(c."collectRankings", true) = true
-             AND (ls."watchTimePercentile" IS NULL
-                  OR ls."messagePercentile" IS NULL))
+      SELECT s."channelId" AS "channelId"
+      FROM (
+        SELECT ls."channelId",
+          COALESCE(c."collectRankings", true) AS ranked,
+          (ls."watchTimePercentile" IS NULL
+            OR ls."messagePercentile" IS NULL) AS "hasNull",
+          (ls."watchTimePercentile" IS NOT NULL
+            OR ls."messagePercentile" IS NOT NULL) AS "hasValue"
+        FROM viewer_channel_lifetime_stats ls
+        LEFT JOIN viewer_privacy_consents c ON c."viewerId" = ls."viewerId"
+      ) s
+      GROUP BY s."channelId"
+      HAVING COUNT(*) FILTER (WHERE NOT s.ranked AND s."hasValue") > 0
+        OR (COUNT(*) FILTER (WHERE s.ranked) > 1
+            AND COUNT(*) FILTER (WHERE s.ranked AND s."hasNull") > 0)
+        OR (COUNT(*) FILTER (WHERE s.ranked) = 1
+            AND COUNT(*) FILTER (WHERE s.ranked AND s."hasValue") > 0)
+      ORDER BY COUNT(*) FILTER (WHERE NOT s.ranked AND s."hasValue") > 0 DESC
       LIMIT ${limit}
       `
     );
