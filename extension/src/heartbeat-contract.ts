@@ -41,6 +41,8 @@ export interface HeartbeatRequestPayload {
 /**
  * 200 回應四種形狀。pending 去留只看狀態碼；paused 與未收錄頻道的
  * message 另供 extension popup 標示未記錄，改字串須兩邊同步。
+ * paused 涵蓋暫停收集、未同意與關閉每日觀看時數三種停收原因，
+ * 新增原因時 popup 文案必須一併列出。
  */
 export type HeartbeatSuccessResponse =
   | { success: true }

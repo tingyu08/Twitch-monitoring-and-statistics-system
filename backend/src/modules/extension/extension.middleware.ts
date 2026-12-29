@@ -70,9 +70,14 @@ export async function extensionAuthMiddleware(
     // Attach viewer info to request
     req.extensionUser = {
       viewerId: payload.viewerId,
-      // 未明確同意比照暫停：心跳回 ignored paused，不收集。
+      // 未明確同意、關閉每日觀看時數都比照暫停：心跳回 ignored paused，
+      // 不收集。必須與 flush 的資格過濾（heartbeat-ingest.repository）
+      // 同條件：漏掉任一項時心跳照回成功、flush 才無聲丟棄，popup
+      // 就不會標示未記錄。沒有設定列視為全開，與 flush 的 NOT EXISTS 相同。
       collectionPaused:
-        viewer.collectionPaused || !hasValidConsent(viewer.consentedAt, viewer.consentVersion),
+        viewer.collectionPaused ||
+        !hasValidConsent(viewer.consentedAt, viewer.consentVersion) ||
+        viewer.privacyConsent?.collectDailyWatchTime === false,
     };
 
     next();

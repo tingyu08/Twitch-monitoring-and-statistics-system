@@ -45,8 +45,9 @@ describe("PopupView (AEO)", () => {
     expect(recorded).not.toContain("追蹤頻道");
     expect(recorded).not.toContain("未記錄");
 
+    // 後端三種停收原因都回 paused：少列一種，該使用者就找不到要開哪個設定
     expect(render({ ...base, notRecordedReason: "paused" })).toContain(
-      "上次上傳未記錄：資料收集已暫停，或尚未同意隱私條款"
+      "上次上傳未記錄：資料收集已暫停、已關閉「每日觀看時數統計」，或尚未同意隱私條款"
     );
     expect(render({ ...base, notRecordedReason: "channel-not-tracked" })).toContain(
       "上次上傳未記錄：系統尚未收錄此頻道"

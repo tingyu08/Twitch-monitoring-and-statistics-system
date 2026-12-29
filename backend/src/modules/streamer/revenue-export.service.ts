@@ -154,18 +154,21 @@ export function buildRevenueCsv(data: RevenueCsvExportData): string {
     ];
 
     for (const sub of rows) {
-      // 無快照日兩訂閱金額欄留空、不填 0：填 0 會拉低
-      // AVERAGE(SubMonthlyRate)，且「沒同步」不等於沒收入；
-      // 有快照但金額 NULL 仍輸出 0（與 PDF 平均口徑一致）。
+      // 無快照日的訂閱人數四欄與金額兩欄都留空、不填 0：
+      // 「沒同步」不等於沒有訂閱者或沒收入，填 0 也會拉低
+      // AVERAGE(Total)、AVERAGE(SubMonthlyRate)。有快照時人數
+      // 0 照寫、金額 NULL 仍輸出 0（與 PDF 平均口徑一致）。
       // 缺快照時 SubDailyEstimate 加總因此低於 PDF 的平均
       // 外推值，對帳公式見 CHANGELOG。
+      const counts = sub
+        ? `${sub.tier1Count},${sub.tier2Count},${sub.tier3Count},${sub.totalSubscribers}`
+        : ",,,";
       const monthlyRate = sub ? (sub.estimatedRevenue || 0).toFixed(2) : "";
       const dailyEstimate = sub
         ? ((sub.estimatedRevenue || 0) / DAYS_PER_REVENUE_MONTH).toFixed(4)
         : "";
       csv +=
-        `${dateStr},${sub?.tier1Count ?? 0},${sub?.tier2Count ?? 0},${sub?.tier3Count ?? 0},` +
-        `${sub?.totalSubscribers ?? 0},${monthlyRate},` +
+        `${dateStr},${counts},${monthlyRate},` +
         `${bits?.totalBits || 0},${bitsRevenue.toFixed(2)},${dailyEstimate}\n`;
     }
   }
@@ -332,7 +335,11 @@ export function renderRevenuePdf(
   doc.moveTo(50, doc.y).lineTo(562, doc.y).stroke();
   doc.moveDown(0.5);
   doc.fontSize(9).font("Helvetica-Oblique");
-  doc.text("Note: Revenue estimates are based on standard 50% revenue share.");
+  // 只有訂閱以 50% 分潤折算，Bits 以全額計入總額，兩者必須分開寫；
+  // 口徑與網頁收益頁尾（streamer.revenue.revenueDisclaimer）一致
+  doc.text(
+    "Note: Subscriptions are estimated at the standard 50% split, Bits at the full $0.01 per Bit."
+  );
   doc.text("Subscription estimate = average monthly rate from daily snapshots x (days / 30).");
   doc.text("Actual earnings may vary based on your contract with Twitch.");
 }

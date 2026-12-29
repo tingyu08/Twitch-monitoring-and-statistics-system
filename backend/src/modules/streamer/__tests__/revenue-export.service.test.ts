@@ -60,15 +60,46 @@ describe("buildRevenueCsv（AEP #55）", () => {
     });
     // SubMonthlyRate 是整月費率（原 SubRevenue 逐日加總放大約
     // 30 倍）；SubDailyEstimate=費率/30 可與 BitsRevenue 加總。
-    // 無快照日（01-03）兩訂閱金額欄留空不填 0；有快照金額
-    // NULL（01-01 第二列）仍輸出 0。
+    // 無快照日（01-03）訂閱人數四欄與金額兩欄都留空不填 0；
+    // 有快照金額 NULL（01-01 第二列）仍輸出 0。
     expect(csv).toBe(
       "\ufeffDate,Tier1,Tier2,Tier3,Total,SubMonthlyRate,Bits,BitsRevenue,SubDailyEstimate\n" +
         "2025-01-01,3,1,0,4,20.00,250,2.50,0.6667\n" +
         "2025-01-01,5,0,1,6,0.00,250,2.50,0.0000\n" +
         "2025-01-02,1,0,0,1,0.00,0,0.00,0.0000\n" +
-        "2025-01-03,0,0,0,0,,100,1.00,\n"
+        "2025-01-03,,,,,,100,1.00,\n"
     );
+  });
+
+  // 空白只代表「那天沒有快照」：真的有快照且訂閱者為 0 時人數
+  // 必須照寫 0，兩種情況在檔案裡要分得出來；欄數不因留空改變
+  it("有快照的 0 人寫 0、沒快照留空，兩者可區分且欄數不變", () => {
+    const csv = buildRevenueCsv({
+      bitsByDate: new Map([["2025-01-02", { totalBits: 100, eventCount: 1 }]]),
+      subsByDate: new Map([
+        [
+          "2025-01-01",
+          [
+            {
+              tier1Count: 0,
+              tier2Count: 0,
+              tier3Count: 0,
+              totalSubscribers: 0,
+              estimatedRevenue: 0,
+            },
+          ],
+        ],
+      ]),
+    });
+    const [header, zeroSubsDay, noSnapshotDay] = csv
+      .trimEnd()
+      .split("\n")
+      .map((line) => line.split(","));
+    expect(header).toHaveLength(9);
+    expect(zeroSubsDay?.slice(1, 5)).toEqual(["0", "0", "0", "0"]);
+    expect(zeroSubsDay).toHaveLength(9);
+    expect(noSnapshotDay?.slice(1, 5)).toEqual(["", "", "", ""]);
+    expect(noSnapshotDay).toHaveLength(9);
   });
 
   it("空資料只有 BOM+表頭", () => {
@@ -206,7 +237,8 @@ describe("renderRevenuePdf（AEP #55）", () => {
         "250",
         "2",
         "$2.50",
-        "Note: Revenue estimates are based on standard 50% revenue share.",
+        // Bits 以全額計入上方總額，頁尾不可寫成全部以 50% 分潤
+        "Note: Subscriptions are estimated at the standard 50% split, Bits at the full $0.01 per Bit.",
         "Subscription estimate = average monthly rate from daily snapshots x (days / 30).",
         "Actual earnings may vary based on your contract with Twitch.",
       ]);

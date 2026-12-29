@@ -359,7 +359,10 @@ export class LifetimeStatsAggregatorService {
 
     return prisma.viewerChannelLifetimeStats.findUnique({
       where: { viewerId_channelId: { viewerId, channelId } },
-      include: { channel: { select: { channelName: true } } },
+      // 足跡頁首次開啟時直接用這裡的回傳列，顯示名稱要一併帶出
+      include: {
+        channel: { select: { channelName: true, streamer: { select: { displayName: true } } } },
+      },
     });
   }
 

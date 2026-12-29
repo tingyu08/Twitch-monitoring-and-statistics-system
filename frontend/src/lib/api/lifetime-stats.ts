@@ -10,8 +10,9 @@ import type { components } from "./openapi-types";
 
 /**
  * 型別改由 openapi.yaml 產生（見 streamer.ts
- * 慣例）；巢狀五組與 radarScores 後端正常/空結構路徑全欄必回，
- * channelDisplayName 僅空結構路徑回、維持選填。
+ * 慣例）；巢狀五組、radarScores 與 channelDisplayName 後端正常/
+ * 空結構路徑全欄必回。守衛仍容許 channelDisplayName 缺席：前後端
+ * 分開部署，舊後端的正常路徑不回此欄，畫面會退回 channelName。
  */
 type Schemas = components["schemas"];
 

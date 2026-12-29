@@ -35,6 +35,7 @@ const mockSnapshot: ViewerAuthSnapshot = {
   consentVersion: 1,
   isAnonymized: false,
   collectionPaused: false,
+  privacyConsent: { collectDailyWatchTime: true },
 };
 
 const snapshotSelect = {
@@ -45,6 +46,8 @@ const snapshotSelect = {
   consentVersion: true,
   isAnonymized: true,
   collectionPaused: true,
+  // 漏選時擴充功能心跳無從得知每日觀看時數已關，會照回成功
+  privacyConsent: { select: { collectDailyWatchTime: true } },
 };
 
 describe("viewer-auth-snapshot.service", () => {

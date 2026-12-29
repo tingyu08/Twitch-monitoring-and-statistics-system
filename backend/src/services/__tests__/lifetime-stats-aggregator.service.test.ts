@@ -454,7 +454,9 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(2); // 含 advisory lock
     expect(prisma.viewerChannelLifetimeStats.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
-        include: { channel: { select: { channelName: true } } },
+        include: {
+          channel: { select: { channelName: true, streamer: { select: { displayName: true } } } },
+        },
       })
     );
     expect(result).toEqual(mockedResult);
@@ -568,7 +570,9 @@ describe("LifetimeStatsAggregatorService", () => {
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     expect(prisma.viewerChannelLifetimeStats.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({
-        include: { channel: { select: { channelName: true } } },
+        include: {
+          channel: { select: { channelName: true, streamer: { select: { displayName: true } } } },
+        },
       })
     );
     expect(result).toEqual(

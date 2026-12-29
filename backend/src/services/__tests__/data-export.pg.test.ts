@@ -20,12 +20,18 @@
  *   條件式 UPDATE，mock 驗不到。PGlite 單一 backend 時持鎖案跳過
  *   鎖斷言（比照 viewer-summary-privacy.pg.test.ts 慣例），CI 真
  *   PostgreSQL 跑完整斷言。
+ * 另驗頻道摘要匯出前的刷新真的把缺列與舊列補成現值（mock 測試
+ * 只驗得到有先呼叫刷新）。
  */
 
 jest.mock("../../db/prisma", () =>
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   require("../../../test-helpers/pg-test-db").mockPrismaModule("export_job_pg")
 );
+
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
 
 import { z } from "zod";
 
@@ -220,6 +226,59 @@ describePg("exportJob 狀態轉移（PostgreSQL）", () => {
       ).resolves.toBeUndefined();
 
       expect(await snapshot()).toEqual(before);
+    });
+  });
+
+  // 心跳只寫每日與全時段統計、不補摘要列：首次觀看當天新頻道沒有
+  // 摘要列，早已在清單上的頻道則是觀看欄位還停在 0 與空值
+  describe("頻道摘要匯出", () => {
+    it("缺摘要列與觀看欄位過期的頻道都帶出與全時段統計相同的觀看紀錄", async () => {
+      await pg.exec(`DELETE FROM channels`);
+      await pg.exec(
+        `INSERT INTO channels (id, "twitchChannelId", "channelName", "updatedAt")
+         VALUES ('ch-new', 'tw-ch-new', 'first_day', NOW()),
+                ('ch-listed', 'tw-ch-listed', 'already_listed', NOW())`
+      );
+      await pg.exec(
+        `INSERT INTO viewer_channel_lifetime_stats
+           (id, "viewerId", "channelId", "totalWatchTimeMinutes", "lastWatchedAt", "updatedAt")
+         VALUES ('life-new', $1, 'ch-new', 42, '2026-12-01 10:00:00', NOW()),
+                ('life-listed', $1, 'ch-listed', 7, '2026-12-01 11:00:00', NOW())`,
+        [VIEWER_A]
+      );
+      await pg.exec(
+        `INSERT INTO viewer_channel_summary
+           ("viewerId", "channelId", "channelName", "displayName", "avatarUrl", "isLive",
+            "totalWatchMin", "updatedAt")
+         VALUES ($1, 'ch-listed', 'already_listed', 'already_listed', '', false,
+                 0, '2026-11-30 00:00:00')`,
+        [VIEWER_A]
+      );
+      const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-summary-pg-"));
+      try {
+        await fs.promises.mkdir(path.join(exportDir, "json"));
+        await dataExportService["generateChannelSummariesJson"](exportDir, VIEWER_A);
+
+        const rows = JSON.parse(
+          await fs.promises.readFile(path.join(exportDir, "json", "channel-summaries.json"), "utf8")
+        ) as Array<Record<string, unknown>>;
+        expect(rows).toEqual([
+          expect.objectContaining({
+            channelName: "already_listed",
+            totalWatchMin: 7,
+            lastWatched: "2026-12-01T11:00:00.000Z",
+          }),
+          expect.objectContaining({
+            channelName: "first_day",
+            totalWatchMin: 42,
+            lastWatched: "2026-12-01T10:00:00.000Z",
+          }),
+        ]);
+        // 刷新失敗會退回匯出現值並 warn，沒有 warn 才代表真的刷新過
+        expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        await fs.promises.rm(exportDir, { recursive: true, force: true });
+      }
     });
   });
 

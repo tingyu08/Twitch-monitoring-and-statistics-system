@@ -1,12 +1,14 @@
+import type { ViewerPrivacyConsent } from "@prisma/client";
+
 import { prisma } from "../db/prisma";
 import { cacheManager } from "../utils/cache-manager";
 import { API_TIMEOUT_MS, withTimeout } from "../utils/timeout.utils";
 import { CacheTags } from "../constants";
 import { readEnv } from "../config/env-schema";
 
-// snapshot 快取 TTL（預設 60 秒）：extension token 撤銷與同意/暫停狀態
-// 在其他實例的生效延遲上限。requireAuth 走 getViewerTokenVersion，
-// 固定 60 秒，不受此 env 影響。
+// snapshot 快取 TTL（預設 60 秒）：extension token 撤銷與同意/暫停/
+// 每日觀看時數開關在其他實例的生效延遲上限。requireAuth 走
+// getViewerTokenVersion，固定 60 秒，不受此 env 影響。
 const VIEWER_AUTH_SNAPSHOT_TTL_SECONDS = readEnv("VIEWER_AUTH_SNAPSHOT_TTL_SECONDS");
 
 export interface ViewerAuthSnapshot {
@@ -17,6 +19,8 @@ export interface ViewerAuthSnapshot {
   consentVersion: number | null;
   isAnonymized: boolean;
   collectionPaused: boolean;
+  /** 沒有設定列（null）＝開關預設全開，不可當成關閉。 */
+  privacyConsent: Pick<ViewerPrivacyConsent, "collectDailyWatchTime"> | null;
 }
 
 function byIdKey(viewerId: string): string {
@@ -43,6 +47,7 @@ const SNAPSHOT_SELECT = {
   consentVersion: true,
   isAnonymized: true,
   collectionPaused: true,
+  privacyConsent: { select: { collectDailyWatchTime: true } },
 } as const;
 
 // auth snapshot 只用本機快取，不讀寫 Redis。Redis 寫入是

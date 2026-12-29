@@ -10,6 +10,7 @@ import { hashLogId } from "../utils/log-hash";
 import { logger } from "../utils/logger";
 import type { ExportStreamWriter, ExportViewerData } from "./data-export.shared";
 import { lifetimeStatsAggregator } from "./lifetime-stats-aggregator.service";
+import { refreshViewerChannelSummaryForViewer } from "./viewer-summary-refresh.service";
 
 /**
  * 生成 JSON 檔案
@@ -271,12 +272,31 @@ export async function generateDashboardLayoutsJson(
   );
 }
 
+/**
+ * 心跳與留言只建每日與全時段統計列、不補頻道摘要，摘要要等追蹤同步
+ * 或每日 job 才重建。匯出前必須先刷新，否則首次觀看當天的頻道會缺列，
+ * 或只有追蹤資料、沒有觀看紀錄，與同一份匯出的全時段統計矛盾。
+ * 刷新失敗記 log 後匯出現值，不擋整份個資匯出。
+ */
+async function refreshChannelSummaries(viewerId: string): Promise<void> {
+  try {
+    await refreshViewerChannelSummaryForViewer(viewerId);
+  } catch (error) {
+    logger.warn(
+      "DataExport",
+      `頻道摘要刷新失敗，改匯出現值 (viewer=${hashLogId(viewerId)})`,
+      error
+    );
+  }
+}
+
 // 頻道摘要含本人 lastWatched/總量；isLive/viewerCount 等頻道
 // 即時快照不是本人資料，不匯出。
 export async function generateChannelSummariesJson(
   exportDir: string,
   viewerId: string
 ): Promise<void> {
+  await refreshChannelSummaries(viewerId);
   const summaries = await prisma.viewerChannelSummary.findMany({
     where: { viewerId },
     orderBy: { channelId: "asc" },

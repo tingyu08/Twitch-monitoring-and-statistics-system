@@ -41,6 +41,7 @@ jest.mock("../../../services/lifetime-stats-aggregator.service", () => ({
 import { prisma } from "../../../db/prisma";
 import { badgeService } from "../../../services/badge.service";
 import { lifetimeStatsAggregator } from "../../../services/lifetime-stats-aggregator.service";
+import { privacyConsentService } from "../../../services/privacy-consent.service";
 import { ViewerLifetimeStatsService } from "../viewer-lifetime-stats.service";
 import { LifetimeStatsChannelNotFoundError } from "../viewer-lifetime-stats.errors";
 
@@ -128,7 +129,7 @@ describe("ViewerLifetimeStatsService", () => {
     (prisma.channel.findUnique as jest.Mock).mockResolvedValue({
       id: "c1",
       channelName: "demo",
-      displayName: "Demo Channel",
+      streamer: { displayName: "Demo Channel" },
     });
 
     const result = await service.getStats("v1", "c1");
@@ -137,11 +138,52 @@ describe("ViewerLifetimeStatsService", () => {
       expect.objectContaining({
         channelId: "c1",
         channelName: "demo",
-        channelDisplayName: "demo",
+        channelDisplayName: "Demo Channel",
         lifetimeStats: null,
         hiddenSections: ["rankings"],
       })
     );
+  });
+
+  // 清單頁顯示實況主的顯示名稱、沒有實況主列才顯示帳號；足跡頁三條回應
+  // 路徑（有統計、無統計、足跡開關關閉）都必須同口徑，否則兩頁名稱不同
+  it.each([
+    ["the streamer display name", { displayName: "示範頻道" }, "示範頻道"],
+    ["the login when there is no streamer row", null, "demo_login"],
+  ])("shows %s on every response path", async (_label, streamer, expected) => {
+    const channel = { channelName: "demo_login", streamer };
+    const findStat = prisma.viewerChannelLifetimeStats.findUnique as jest.Mock;
+    (prisma.channel.findUnique as jest.Mock).mockResolvedValue({ id: "c1", ...channel });
+    (lifetimeStatsAggregator.aggregateStatsWithChannel as jest.Mock).mockResolvedValue(null);
+    (badgeService.checkBadges as jest.Mock).mockReturnValue([]);
+    const settings = await privacyConsentService.getCollectSettings("v1");
+
+    findStat.mockResolvedValue({ ...baseStat, channel });
+    const withStats = await service.getStats("v1", "c1");
+    findStat.mockResolvedValue(null);
+    const withoutStats = await service.getStats("v1", "c1");
+    const footprintOff = await service.getStats("v1", "c1", {
+      ...settings,
+      collectFootprintData: false,
+    });
+
+    const names = { channelName: "demo_login", channelDisplayName: expected };
+    expect(withStats).toMatchObject({ ...names, lifetimeStats: { rankings: {} } });
+    expect(withoutStats).toMatchObject({ ...names, hiddenSections: ["rankings"] });
+    expect(footprintOff).toMatchObject({ ...names, hiddenSections: ["footprint"] });
+    // mock 不理會 select：漏選 streamer 時真資料永遠拿不到顯示名稱
+    const channelSelect = expect.objectContaining({
+      channelName: true,
+      streamer: { select: { displayName: true } },
+    });
+    expect(findStat).toHaveBeenCalledWith(
+      expect.objectContaining({ include: { channel: { select: channelSelect } } })
+    );
+    const channelCalls = (prisma.channel.findUnique as jest.Mock).mock.calls;
+    expect(channelCalls).toHaveLength(2);
+    for (const [args] of channelCalls) {
+      expect(args).toEqual(expect.objectContaining({ select: channelSelect }));
+    }
   });
 
   // 不存在的 channel 直接丟 not-found，不進入彙總（不寫 DB）

@@ -171,6 +171,37 @@ describe("extension.middleware", () => {
     expect(res.json).not.toHaveBeenCalled();
   });
 
+  // 三種停收原因都要在入站時標成 paused：只靠 flush 過濾會先回成功再
+  // 無聲丟棄，擴充功能彈窗不會標示未記錄。沒有設定列＝預設全開。
+  it.each([
+    ["collection is paused", { collectionPaused: true }, true],
+    ["consent is missing", { consentedAt: null, consentVersion: null }, true],
+    ["daily watch time is turned off", { privacyConsent: { collectDailyWatchTime: false } }, true],
+    ["daily watch time is turned on", { privacyConsent: { collectDailyWatchTime: true } }, false],
+    ["there is no privacy settings row", { privacyConsent: null }, false],
+  ])("treats heartbeats as paused or not when %s", async (_label, overrides, expected) => {
+    (verifyExtensionToken as jest.Mock).mockReturnValue({
+      viewerId: "viewer-2",
+      tokenVersion: 3,
+    });
+    (getViewerAuthSnapshotById as jest.Mock).mockResolvedValue({
+      tokenVersion: 3,
+      collectionPaused: false,
+      consentedAt: new Date(),
+      consentVersion: 2,
+      privacyConsent: { collectDailyWatchTime: true },
+      ...overrides,
+    });
+
+    const req = makeReq({ headers: { authorization: "Bearer good-token" } });
+    const next = jest.fn() as NextFunction;
+
+    await extensionAuthMiddleware(req, makeRes(), next);
+
+    expect(req.extensionUser).toEqual({ viewerId: "viewer-2", collectionPaused: expected });
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
   it("returns 500 when an unexpected error occurs", async () => {
     (verifyExtensionToken as jest.Mock).mockImplementation(() => {
       throw new Error("unexpected");

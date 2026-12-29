@@ -3367,7 +3367,7 @@ components:
               - radar
     # 巢狀五組與 radarScores 後端組裝全欄必回（正常與空結構路徑
     # 一致），補 required；badges 抽具名 LifetimeBadge（前端別名 Badge）。
-    # channelDisplayName 僅空結構路徑回、正常路徑不回，維持選填。
+    # channelDisplayName 與清單頁 displayName 同口徑，三條路徑都回。
     LifetimeBadge:
       type: object
       required: [id, name, category, progress]
@@ -3379,7 +3379,14 @@ components:
         progress: { type: number }
     LifetimeStatsResponse:
       type: object
-      required: [channelId, channelName, lifetimeStats, badges, radarScores, hiddenSections]
+      required:
+        - channelId
+        - channelName
+        - channelDisplayName
+        - lifetimeStats
+        - badges
+        - radarScores
+        - hiddenSections
       properties:
         channelId: { type: string }
         channelName: { type: string }

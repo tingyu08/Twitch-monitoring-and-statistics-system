@@ -101,6 +101,26 @@ describe("viewer dashboard cards", () => {
     expect(screen.getByText('topPercent:{"percent":"60.0"}')).toBeInTheDocument();
   });
 
+  // 100 是唯一第一名；99.97 是大頻道的第二名，相減四捨五入後同樣會變成
+  // 0.0，須套下限。觀看與互動兩列各自換算，對調再驗一次
+  const floorText = 'topPercent:{"percent":"0.1"}';
+  it.each([
+    { watch: 100, message: 99.97, watchText: "topRank", messageText: floorText },
+    { watch: 99.97, message: 100, watchText: floorText, messageText: "topRank" },
+  ])("RankingCard 不寫成前 0.0%（觀看 $watch、互動 $message）", (row) => {
+    render(<RankingCard watchPercentile={row.watch} msgPercentile={row.message} />);
+    expect(screen.getByText("watchRank").parentElement).toHaveTextContent(row.watchText);
+    expect(screen.getByText("interactionRank").parentElement).toHaveTextContent(row.messageText);
+  });
+
+  // 同分並列第一時百分位低於 100，不可宣稱第 1 名
+  it("RankingCard 百分位未滿 100 不寫第 1 名", () => {
+    render(<RankingCard watchPercentile={66.7} msgPercentile={0} />);
+    expect(screen.queryByText("topRank")).not.toBeInTheDocument();
+    expect(screen.getByText('topPercent:{"percent":"33.3"}')).toBeInTheDocument();
+    expect(screen.getByText('topPercent:{"percent":"100.0"}')).toBeInTheDocument();
+  });
+
   it("RadarChartCard 送入尺寸後真 recharts render（非載入中佔位）", async () => {
     let observerCallback: ResizeObserverCallback | null = null;
     const originalResizeObserver = global.ResizeObserver;

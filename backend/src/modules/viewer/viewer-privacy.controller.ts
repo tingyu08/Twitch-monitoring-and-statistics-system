@@ -132,6 +132,12 @@ export class ViewerPrivacyController {
       if ("collectChatMessages" in settings) {
         viewerMessageRepository.invalidateViewerLookupCache(viewer.twitchUserId);
       }
+      // 擴充功能心跳以 auth snapshot 判斷每日觀看時數是否停收，變更後
+      // 必須立刻失效：重新開啟時若仍讀到舊快照，心跳會被當成停收而
+      // 丟棄（extension 收到 200 即刪除，不會補送）。
+      if ("collectDailyWatchTime" in settings) {
+        invalidateViewerAuthSnapshot(viewer.id, viewer.twitchUserId);
+      }
 
       // 整列回傳會外洩內部界線欄位，剔除後再回（回應形狀不變）。
       const { dailyWatchTimeResumedAt: _dailyBound, ...settingsRow } = updatedConsent;

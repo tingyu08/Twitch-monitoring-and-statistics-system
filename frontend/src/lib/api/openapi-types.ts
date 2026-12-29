@@ -4228,7 +4228,7 @@ export interface components {
         LifetimeStatsResponse: {
             channelId: string;
             channelName: string;
-            channelDisplayName?: string;
+            channelDisplayName: string;
             lifetimeStats: {
                 watchTime: {
                     totalMinutes: number;

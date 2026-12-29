@@ -117,6 +117,12 @@ describe("i18n messages", () => {
     expect(enMessages.streamer.layout.timeSeriesDesc.toLowerCase()).not.toContain("heatmap");
   });
 
+  // 排名卡測試把翻譯 mock 掉，兩邊同時漏加時只有這裡抓得到
+  it("defines the first-place ranking copy in both locales", () => {
+    expect(zhMessages.footprint.topRank).toBe("第 1 名");
+    expect(enMessages.footprint.topRank).toBe("1st place");
+  });
+
   // ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到
   it("defines videos tab and noThumbnail copy in both locales (ABH)", () => {
     for (const messages of [zhMessages, enMessages]) {

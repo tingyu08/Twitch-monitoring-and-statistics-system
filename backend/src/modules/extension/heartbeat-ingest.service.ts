@@ -160,9 +160,9 @@ export async function ingestHeartbeat(
     return { kind: "shutting-down" };
   }
 
-  // 已暫停收集或沒有有效同意的 viewer 不收心跳（middleware 已算進
-  // extensionUser.collectionPaused，不用再查）。回 200 忽略，
-  // 狀態碼語意見 types/heartbeat-contract.ts。
+  // 已暫停收集、沒有有效同意或關閉每日觀看時數的 viewer 不收心跳
+  //（middleware 已算進 extensionUser.collectionPaused，不用再查）。
+  // 回 200 忽略，狀態碼語意見 types/heartbeat-contract.ts。
   if (collectionPaused) {
     return { kind: "paused" };
   }

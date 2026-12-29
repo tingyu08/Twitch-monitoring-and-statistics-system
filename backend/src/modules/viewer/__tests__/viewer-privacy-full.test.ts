@@ -372,6 +372,26 @@ describe("ViewerPrivacyController – full coverage", () => {
       expect(res.body.success).toBe(true);
     });
 
+    // 擴充功能心跳以快取的 auth snapshot 判斷每日觀看時數是否停收；切換後
+    // 不失效，重新開啟的使用者最久 60 秒內的心跳仍會被當成停收而丟棄。
+    // 與心跳無關的開關不必清（會連帶清掉登入驗證的快取）。
+    it.each([
+      [{ collectDailyWatchTime: false }, 1],
+      [{ collectDailyWatchTime: true }, 1],
+      [{ collectRankings: false }, 0],
+    ])("invalidates auth snapshot only when daily watch time changes: %j", async (body, calls) => {
+      (privacyConsentService.updateConsent as jest.Mock).mockResolvedValue(body);
+      (mockPrisma.privacyAuditLog.create as jest.Mock).mockResolvedValue({});
+
+      const res = await request(app).patch("/api/viewer/pref/status").send(body);
+
+      expect(res.status).toBe(200);
+      expect(invalidateViewerAuthSnapshot).toHaveBeenCalledTimes(calls);
+      if (calls > 0) {
+        expect(invalidateViewerAuthSnapshot).toHaveBeenCalledWith("viewer-1", "test-twitch-id");
+      }
+    });
+
     it("returns 400 for invalid fields", async () => {
       const res = await request(app).patch("/api/viewer/pref/status").send({ badField: true });
 

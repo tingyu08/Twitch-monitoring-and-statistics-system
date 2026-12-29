@@ -81,6 +81,12 @@ jest.mock("../../utils/logger", () => ({
   },
 }));
 
+// 刷新本體（重算 SQL 與寫入）由 data-export.pg 與 viewer.service 測試驗，
+// 這裡只驗匯出有先刷新、失敗不擋匯出
+jest.mock("../viewer-summary-refresh.service", () => ({
+  refreshViewerChannelSummaryForViewer: jest.fn().mockResolvedValue(undefined),
+}));
+
 import * as fs from "fs";
 import archiver from "archiver";
 import { EventEmitter } from "events";
@@ -91,6 +97,7 @@ import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { DataExportService, EXPORT_FILE_MANIFEST } from "../data-export.service";
 import { lifetimeStatsAggregator } from "../lifetime-stats-aggregator.service";
+import { refreshViewerChannelSummaryForViewer } from "../viewer-summary-refresh.service";
 
 type AggregatedLifetimeStats = Awaited<
   ReturnType<typeof lifetimeStatsAggregator.aggregateStatsWithChannel>
@@ -1072,6 +1079,54 @@ describe("DataExportService", () => {
         expect.objectContaining({ channelName: "first-day", totalWatchTimeMinutes: 42 }),
       ]);
       expect(logger.warn).toHaveBeenCalledTimes(warnings);
+
+      await fs.promises.rm(exportDir, { recursive: true, force: true });
+    });
+
+    // 首次觀看當天摘要表還沒有這個頻道，刷新後才有：漏刷新、或讀完
+    // 才刷新，匯出都會缺這一列。
+    it("refreshes channel summaries before reading them", async () => {
+      const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-summary-"));
+      await fs.promises.mkdir(path.join(exportDir, "json"), { recursive: true });
+      const lastWatched = "2026-02-20T12:00:00.000Z";
+      let storedRows: Array<Record<string, unknown>> = [];
+      (refreshViewerChannelSummaryForViewer as jest.Mock).mockImplementationOnce(async () => {
+        storedRows = [{ channelName: "first-day", totalWatchMin: 42, lastWatched }];
+      });
+      (prisma.viewerChannelSummary.findMany as jest.Mock).mockImplementationOnce(
+        async () => storedRows
+      );
+
+      await service["generateChannelSummariesJson"](exportDir, "viewer-1");
+
+      expect(refreshViewerChannelSummaryForViewer).toHaveBeenCalledWith("viewer-1");
+      const rows = JSON.parse(
+        await fs.promises.readFile(path.join(exportDir, "json", "channel-summaries.json"), "utf8")
+      ) as Array<Record<string, unknown>>;
+      expect(rows).toEqual([{ channelName: "first-day", totalWatchMin: 42, lastWatched }]);
+      expect(logger.warn).not.toHaveBeenCalled();
+
+      await fs.promises.rm(exportDir, { recursive: true, force: true });
+    });
+
+    // 刷新是盡力而為：失敗時匯出現值，不讓整份個資匯出失敗。
+    it("exports the stored channel summaries when the refresh fails", async () => {
+      const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-summary-keep-"));
+      await fs.promises.mkdir(path.join(exportDir, "json"), { recursive: true });
+      (refreshViewerChannelSummaryForViewer as jest.Mock).mockRejectedValueOnce(
+        new Error("lock timeout")
+      );
+      (prisma.viewerChannelSummary.findMany as jest.Mock).mockResolvedValueOnce([
+        { channelName: "stored", totalWatchMin: 7 },
+      ]);
+
+      await service["generateChannelSummariesJson"](exportDir, "viewer-1");
+
+      const rows = JSON.parse(
+        await fs.promises.readFile(path.join(exportDir, "json", "channel-summaries.json"), "utf8")
+      ) as Array<Record<string, unknown>>;
+      expect(rows).toEqual([{ channelName: "stored", totalWatchMin: 7 }]);
+      expect(logger.warn).toHaveBeenCalledTimes(1);
 
       await fs.promises.rm(exportDir, { recursive: true, force: true });
     });

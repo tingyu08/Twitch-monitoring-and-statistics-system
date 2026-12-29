@@ -4,7 +4,8 @@ import type { NotRecordedReason } from "./messages";
 import { subscribeStatus, type PopupStatus } from "./popup-status";
 
 const NOT_RECORDED_TEXT: Record<NotRecordedReason, string> = {
-  paused: "上次上傳未記錄：資料收集已暫停，或尚未同意隱私條款",
+  // 後端對三種停收原因回同一個 paused，文案必須全部列出
+  paused: "上次上傳未記錄：資料收集已暫停、已關閉「每日觀看時數統計」，或尚未同意隱私條款",
   "channel-not-tracked": "上次上傳未記錄：系統尚未收錄此頻道",
 };
 

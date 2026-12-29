@@ -986,7 +986,7 @@ describe("RevenueController", () => {
       expect(csv).toBe(
         "\ufeffDate,Tier1,Tier2,Tier3,Total,SubMonthlyRate,Bits,BitsRevenue,SubDailyEstimate\n" +
           "2025-01-01,3,1,0,4,20.00,250,2.50,0.6667\n" +
-          "2025-01-03,0,0,0,0,,100,1.00,\n"
+          "2025-01-03,,,,,,100,1.00,\n"
       );
       expect(res.end).toHaveBeenCalledTimes(1);
     });
@@ -1008,9 +1008,7 @@ describe("RevenueController", () => {
       const res = makeRes();
       await revenueController["streamCsvExport"](res, "streamer1", 30);
 
-      expect(res.write).toHaveBeenCalledWith(
-        expect.stringContaining("2025-01-01,0,0,0,0,,300,3.00,")
-      );
+      expect(res.write).toHaveBeenCalledWith(expect.stringContaining("2025-01-01,,,,,,300,3.00,"));
     });
 
     it("handles to_char string bits rows and subscription rows without bits", async () => {
@@ -1043,9 +1041,7 @@ describe("RevenueController", () => {
       expect(res.write).toHaveBeenCalledWith(
         expect.stringContaining("2025-01-04,1,0,0,1,0.00,0,0.00")
       );
-      expect(res.write).toHaveBeenCalledWith(
-        expect.stringContaining("2025-01-02,0,0,0,0,,0,0.00,")
-      );
+      expect(res.write).toHaveBeenCalledWith(expect.stringContaining("2025-01-02,,,,,,0,0.00,"));
       expect(res.end).toHaveBeenCalledTimes(1);
     });
 

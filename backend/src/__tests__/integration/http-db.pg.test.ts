@@ -390,6 +390,58 @@ describePg("HTTP → 真 PostgreSQL 整合", () => {
     await syncSummaryStatsFromLifetime(session.viewerId);
   });
 
+  // 入站檢查讀快取的 auth snapshot，flush 讀 DB：先送一筆把快取弄熱再
+  // 切換開關，切換時沒讓快取失效的話，兩個方向都會照舊狀態回應
+  it("關閉每日觀看時數 → 心跳立刻回未記錄，重新開啟立刻恢復收下", async () => {
+    const session = await login({ id: "900005", login: "httpdb_daily", displayName: "開關測試" });
+    const consent = await request(app)
+      .post("/api/viewer/consent")
+      .set("Cookie", session.cookie)
+      .send({ consented: true, consentVersion: 2 });
+    expect(consent.status).toBe(200);
+    await prisma.channel.create({
+      data: {
+        twitchChannelId: "800005",
+        channelName: "httpdb_daily_ch",
+        channelUrl: "https://www.twitch.tv/httpdb_daily_ch",
+        source: "external",
+      },
+    });
+    const extTokenRes = await request(app)
+      .post("/api/extension/auth-token")
+      .set("Cookie", session.cookie);
+    const extensionToken = (extTokenRes.body as { token: string }).token;
+
+    const sendHeartbeat = async (minutesAgo: number): Promise<unknown> => {
+      const res = await request(app)
+        .post("/api/extension/heartbeat")
+        .set("Authorization", `Bearer ${extensionToken}`)
+        .send({
+          channelName: "httpdb_daily_ch",
+          timestamp: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+          duration: 60,
+        });
+      expect(res.status).toBe(200);
+      return res.body;
+    };
+    const setDailyWatchTime = async (enabled: boolean): Promise<void> => {
+      const res = await request(app)
+        .patch("/api/viewer/pref/status")
+        .set("Cookie", session.cookie)
+        .send({ collectDailyWatchTime: enabled });
+      expect(res.status).toBe(200);
+    };
+
+    expect(await sendHeartbeat(9)).toEqual({ success: true });
+    await setDailyWatchTime(false);
+    expect(await sendHeartbeat(6)).toEqual({ success: true, ignored: "paused" });
+    await setDailyWatchTime(true);
+    expect(await sendHeartbeat(3)).toEqual({ success: true });
+
+    // 清空本案留下的 buffer，免得計時器在後續案例或 teardown 時才寫入
+    await flushHeartbeatBuffer();
+  });
+
   // 輕量併發負載——真 App + 真 PG 併發打
   // 需登入的 DB endpoint，斷言零 5xx、寬鬆延遲門檻、每回應帶
   // X-Request-Id。抓正確性退化，不是容量測試（見 docs/guides/load-testing.md）。
