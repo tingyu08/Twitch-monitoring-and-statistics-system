@@ -93,7 +93,7 @@ workflow 本身，不要依本文件推測。
 
 1. 先套 migration、再部署後端、最後前端；後端需相容舊版前端。
 2. Destructive migration 前先備份；repo 已備每日備份腳本
-   （`deploy/vps/backup.sh`），但 VPS 是否啟用與演練待確認
+   （`deploy/vps/backup.sh`），但 VPS 尚未啟用、還原未演練
    （見 README 與 `PROJECT-STATUS.md`），不要假設已有備份。
 3. 回滾：前端用 Vercel 版控；後端切回上一版映像；資料層不可逆變更
    靠備份還原。注意新版 token 密文格式與舊版不相容，回滾後需重新登入

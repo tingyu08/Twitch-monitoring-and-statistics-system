@@ -14,7 +14,7 @@
 
 | #   | 主題                             | 類型       | 建議（待確認）                       |
 | --- | -------------------------------- | ---------- | ------------------------------------ |
-| 19  | 待套 migration 套用              | VPS 操作   | 前 10 支已套、`80145f84` 已部署；第 11 支待 stage4 補套 |
+| 19  | 待套 migration 套用              | VPS 操作   | 11 支全套、`b150d9c2` 已部署（2026-12-30 stage4 完成） |
 | 21  | GDPR 同意模式                    | 產品/法遵  | **已定案 explicit**（見該節）        |
 | 22  | CSP nonce 強制切換               | 安全       | 已定案強制 nonce，靜態快取讓位       |
 | 23  | 容器非 root                      | VPS 操作   | 非 root 版已部署，chown/驗證待回報   |
@@ -29,7 +29,7 @@
 | 33  | session 絕對上限                 | 安全       | 已定案：預設 30 天啟用               |
 | 35  | 部署金鑰綁 GitHub Environment    | 安全/操作  | 已定案：換新金鑰遷移，待操作         |
 | 37  | git 歷史中的匯出 zip             | 法遵/操作  | 已定案清除，腳本已備、待執行改寫     |
-| 40  | push 後 CI 與部署確認            | 操作       | `80145f84` 已部署、第 11 支已進 main；CI/stage4 待確認 |
+| 40  | push 後 CI 與部署確認            | 操作       | `b150d9c2` 已部署、11 支全套；CI 整體結果待確認 |
 | 42  | 前端/e2e 紅燈擋部署              | CI 政策    | 已定案：三 job 全擋部署              |
 | 52  | 觀看時數單一來源                 | 資料模型   | 已定案：取較大、拆欄 migration 已套；全量重算待確認 |
 | 63  | 主動告警通道                     | 可觀測性   | 已定案：預設開（log），webhook 待設 URL |
@@ -43,7 +43,9 @@
 
 ## #19 待套 migration 套用（VPS 操作）
 
-- 現況：前 10 支 migration 已於 2026-12-29 分三段套用，
+- 現況：11 支已全套（第 11 支 2026-12-30 stage4 補套、
+  `b150d9c2` 已部署健康）；以下為分段套用當時紀錄。
+  前 10 支 migration 已於 2026-12-29 分三段套用，
   `80145f84` 已部署正式環境。第 11 支
   `20261228193000_collection_resume_bounds` 不在該版內，已於
   2026-12-29 隨 push 進 origin/main，待以 stage4 單獨補套並
@@ -65,13 +67,13 @@
   `20261226030000_add_numeric_range_check_constraints`（61 欄數值範圍
   CHECK，排在前一支之後）、`20261226120000_aeq_dead_fields_phase1`
   （只加 `messageText` DEFAULT ''；死欄/死表刪除與日期型別轉換是 phase 2，
-  待本批上線穩定後另一個部署，不可合併）、
+  即下方 `20261227020000_dead_fields_phase2`）、
   `20261227010000_fix_message_text_default_and_fk_guards`（修前一支
   guard 寫死 public 的漏加 DEFAULT 與 FK guard 只比 conname 的漏建，
   正式環境等同 no-op，排在前一支之後套）、
   `20261227020000_dead_fields_phase2`（死欄/死表刪除與日欄位轉
-  `date`，約束總數 70→64；須待 phase 1 版上線穩定、備份與唯讀
-  盤點後另開離峰窗口，不與 phase 1 同批，排在前一支之後）、
+  `date`，約束總數 70→64；不可逆，已於 2026-12-29 第二段套用，
+  排在前一支之後）、
   `20261227030000_watch_time_measured_estimated_split`（觀看時數
   拆欄，約束總數 64→66，見 #52；排在 phase 2 之後，套用後
   盡快換版，換版後照 migrations README 跑一次補修 UPDATE）、
@@ -373,8 +375,10 @@
   IP、孤兒頻道清除、刪帳頻道匿名化），log 印實際
   生效設定與處理筆數。隱私政策頁已同步揭露兩個期限。
 - 清除內容：過期 cheer 明細清 twitchUserId/userName 並標匿名（bits 與
-  列保留，Top 贊助者排行變成近 365 天）；過期稽核列清 ipAddress/
-  userAgent（action/timestamp 保留）。清除不可逆，部署後第一個台北
+  列保留）；過期稽核列清 ipAddress/userAgent（action/timestamp
+  保留）。Top 贊助者排行只計所選期間（頁面 7/30/90 天，API 上限
+  365 天），預設保留 365 天時不受清除影響；保留天數設得比所選
+  期間短，排行才會少計已清除身分的贊助。清除不可逆，部署後第一個台北
   03:00 的 data-retention 即生效；部署前請先備份 DB，想先看影響筆數：
   `SELECT count(*) FROM cheer_events WHERE "cheeredAt" < now() - interval '365 days' AND
 ("twitchUserId" IS NOT NULL OR "userName" IS NOT NULL)`，稽核同理換表與欄位。

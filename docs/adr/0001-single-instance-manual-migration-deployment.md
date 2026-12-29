@@ -35,5 +35,5 @@ destructive migration 會在無人確認下套用到正式資料。
   還原步驟見 `deploy/vps/README.md`「DB 備份與還原」與事故處理。
 - 部署入口與 compose、`.env` 只存在 VPS，repo 內只有
   範本（`deploy/vps/docker-compose.example.yml`）；
-  備份腳本已備（`deploy/vps/backup.sh`），VPS 是否啟用與
-  演練待使用者確認，文件不假裝已驗證。
+  備份腳本已備（`deploy/vps/backup.sh`），但 VPS 尚未啟用、
+  還原未演練，文件不假裝已驗證。

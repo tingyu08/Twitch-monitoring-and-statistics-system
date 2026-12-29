@@ -23,8 +23,8 @@
   （舊 `/api/monitoring` 僅轉址）、CSP nonce 強制執行、OAuth scope 依 mode 拆分、容器預設非 root。
 - 待使用者事項（文件不假裝已解決）：git 歷史中的兩個資料匯出 zip
   已定案清除、腳本與指南已備（`docs/guides/export-zip-history-purge.md`），
-  但歷史尚未改寫、檔案仍公開，待第 11 支以 stage4 補套與
-  部署確認後，凍結再執行改寫與 force-push
+  但歷史尚未改寫、檔案仍公開；第 11 支已於 2026-12-30
+  以 stage4 補套並部署 `b150d9c2`，凍結後可執行改寫與 force-push
   （不再推分段分支）；DB 備份腳本已備但 VPS
   未啟用、還原未演練（見 pending-decisions #26）、LICENSE 已定案 MIT 並已 push（已散布版本不可撤回、
   非待使用者事項，見 pending-decisions #96）、容器非 root 版
@@ -57,6 +57,9 @@
   但不比原 30 秒差；viewer 匯出 zip 下載前端上限 180 秒（client
   兜底）同理，Vercel 路由層與 VPS 反向代理會不會提早切斷
   慢速下載待確認（代理先切走既有下載失敗文案、非靜默損壞）。
+- 11 支 migration 已全套：前 10 支於 2026-12-29 分三段套用、
+  第 11 支於 2026-12-30 以 stage4 補套並部署 `b150d9c2`
+  （健康、約束 66）；以下分段敘述為套用當時紀錄。
 - 前 10 支 migration 已於 2026-12-29 分三段套用、
   `80145f84` 已部署正式環境；第 11 支恢復界線不在該版內，
   已於 2026-12-29 隨 push 進 origin/main，待以 stage4 補套
@@ -87,8 +90,8 @@
   `20261226030000_add_numeric_range_check_constraints`（61 欄數值範圍
   CHECK，排在前一支之後、離峰套用）、
   `20261226120000_aeq_dead_fields_phase1`（死欄位 phase 1，只加
-  `messageText` DEFAULT ''；死欄/死表刪除與日期型別轉換待本批上線
-  穩定後 phase 2 第二次部署）、
+  `messageText` DEFAULT ''；死欄/死表刪除與日期型別轉換在 phase 2，
+  即下方 `20261227020000_dead_fields_phase2`）、
   `20261227010000_fix_message_text_default_and_fk_guards`（修前一支
   guard 寫死 public schema 的漏加 DEFAULT，並補 FK guard 只比
   conname 的漏建；正式環境等同 no-op）、
@@ -421,8 +424,8 @@
 | **Database**    | PostgreSQL（VPS 本機）                                  |
 | **Cache/Queue** | Redis, BullMQ（Memory Queue 為備援／回壓保護）           |
 | **Integration** | Twurple (Twitch API), Google Analytics                   |
-| **CI/CD**       | GitHub Actions (測試、部署；備份腳本已備、VPS 啟用待確認)  |
-| **Monitoring**  | Slow Query Logger、前端 render 錯誤回報後端 log（未接外部追蹤服務；資料庫備份機制待確認，見下） |
+| **CI/CD**       | GitHub Actions (測試、部署；備份腳本已備、VPS 未啟用)      |
+| **Monitoring**  | Slow Query Logger、前端 render 錯誤回報後端 log（未接外部追蹤服務；資料庫每日備份未啟用，見下） |
 
 ---
 
@@ -430,10 +433,10 @@
 
 | 措施            | 實施狀態 | 說明                                      |
 | :-------------- | :------- | :---------------------------------------- |
-| **自動備份**    | ⚠️ 待確認 | repo 已備每日備份腳本與 cron 範例，VPS 是否啟用未確認 |
-| **備份保留**    | ⚠️ 待確認 | 腳本預設保留 14 份，待查 VPS 實際設定與異地複本 |
-| **手動備份**    | ⚠️ 待確認 | 步驟見 deploy/vps/README，待 VPS 實際演練   |
-| **Branch 恢復** | ⚠️ 待確認 | Turso PITR 已隨遷移失效；還原靠每日備份，演練待確認 |
+| **自動備份**    | ⚠️ 未啟用 | repo 已備每日備份腳本與 cron 範例，VPS 尚未啟用（見 pending-decisions #26） |
+| **備份保留**    | ⚠️ 未生效 | 腳本預設保留 14 份、可掛異地複本，每日備份啟用後才生效 |
+| **手動備份**    | ⚠️ 靠人工 | 步驟見 deploy/vps/README，還原未演練        |
+| **Branch 恢復** | ⚠️ 已失效 | Turso PITR 已隨遷移失效；還原只能靠 DB 備份，但每日備份未啟用、還原未演練 |
 | **Migration 審查** | ⚠️ 靠人工 | 部署不自動跑 migration，有未套用者會擋下部署；刪表、刪欄沒有自動守衛，靠人工審查，做法比照死欄位分階段流程：先停讀寫並觀察，再盤點、備份、離峰套用（見 `backend/prisma/migrations/README.md`） |
 | **寫入護欄**    | ✅ 已實施 | job-write-guard 讓同一資源的寫入在程序內排隊（一般寫入預設無間隔、大量刪除預設至少間隔 300ms）；不驗證內容、不限制批次大小 |
 | **Auth 強化**   | ✅ 已實施 | OAuth timeout/重試退避、CSRF 保護          |
