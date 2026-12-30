@@ -142,13 +142,20 @@ describe("i18n messages", () => {
     expect(enMessages.footprint.topRank).toBe("1st place");
   });
 
-  // 足跡總觀看卡只有一列高，英文標題或說明加長會多折一行、被下一列
-  // 卡片蓋住；縮短時仍須說明是由聊天推估
+  // 足跡總觀看卡只有一列高，標題與說明合計最多四行，再長就掉出
+  // 卡片、被下一列蓋住；縮短時仍須說明是由聊天推估
   it("keeps the watch time card copy short enough for a one-row card in both locales", () => {
     expect(zhMessages.footprint.totalWatchHours).toBe("總觀看時數");
     expect(enMessages.footprint.totalWatchHours).toBe("Total Watched");
     expect(zhMessages.footprint.watchTimeEstimateNote).toBe("可能含依聊天訊息推估的時數");
     expect(enMessages.footprint.watchTimeEstimateNote).toBe("May include chat estimates");
+  });
+
+  // 平板上卡片內寬約 130px，標籤加三位數天數須放得進一行，加長就會
+  // 多折一到兩行
+  it("keeps the longest streak label short enough for a tablet card in both locales", () => {
+    expect(zhMessages.footprint.longestStreak).toBe("最長連續");
+    expect(enMessages.footprint.longestStreak).toBe("Longest");
   });
 
   // ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到

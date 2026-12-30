@@ -100,10 +100,27 @@ const allBadgeIds = [
   "streak-90",
 ];
 
-const mockAllBadgesStats = {
+// 各卡片文字最長的情況：聊天占比 100%、最長連續三位數天數、全部徽章
+const mockFullestStats = {
   ...mockLifetimeStats,
+  lifetimeStats: {
+    ...mockLifetimeStats.lifetimeStats,
+    messages: { ...mockLifetimeStats.lifetimeStats.messages, chatMessages: 3420 },
+    loyalty: { ...mockLifetimeStats.lifetimeStats.loyalty, longestStreakDays: 365 },
+  },
   badges: allBadgeIds.map((id) => ({ id, name: id, category: "loyalty" as const, progress: 0 })),
 } satisfies Schemas["LifetimeStatsResponse"];
+
+// 預設版面只有一列高的卡片
+const oneRowCardIds = [
+  "total-watch-time",
+  "total-messages",
+  "tracking-days",
+  "streak",
+  "most-active-month",
+  "ranking",
+  "avg-session",
+];
 
 /** 卡片底邊與文字底邊的距離；負值表示文字掉出卡片。 */
 function roomBelow(label: Locator): Promise<number> {
@@ -263,7 +280,7 @@ test.describe("Viewer Footprint Dashboard", () => {
   ]) {
     test(`should keep the last line inside the cards (${locale})`, async ({ page }) => {
       await page.route("*/**/api/viewer/**/channels/**/lifetime-stats", async (route) => {
-        await route.fulfill({ json: mockAllBadgesStats });
+        await route.fulfill({ json: mockFullestStats });
       });
 
       for (const width of [1280, 1024, 768, 320]) {
@@ -281,9 +298,60 @@ test.describe("Viewer Footprint Dashboard", () => {
             .poll(() => roomBelow(label), { message: `${cardId} 在 ${width}px 寬掉出卡片` })
             .toBeGreaterThanOrEqual(0);
         }
+
+        for (const cardId of oneRowCardIds) {
+          const lastLine = page.locator(`[data-card-id="${cardId}"] h3 + div *`).last();
+          await expect
+            .poll(() => roomBelow(lastLine), { message: `${cardId} 在 ${width}px 寬掉出卡片` })
+            .toBeGreaterThanOrEqual(0);
+        }
+
+        // 內容比卡片高時，flex 會先壓縮把手，壓到只剩幾 px 就按不到
+        const handleHeights = await page
+          .locator(".drag-handle")
+          .evaluateAll((els: HTMLElement[]) => els.map((el) => el.offsetHeight));
+        expect(handleHeights, `${width}px 寬的把手高度`).toEqual(Array(9).fill(24));
       }
     });
   }
+
+  // 頻道名沒有空格可斷行，放不下時會把整頁撐到可橫向捲動
+  test("should fit a long channel name on narrow screens", async ({ page }) => {
+    const channelDisplayName = "W".repeat(25);
+    await page.route("*/**/api/viewer/**/channels/**/lifetime-stats", async (route) => {
+      await route.fulfill({
+        json: {
+          ...mockLifetimeStats,
+          channelName: "w".repeat(25),
+          channelDisplayName,
+        } satisfies Schemas["LifetimeStatsResponse"],
+      });
+    });
+
+    for (const path of [
+      "/dashboard/viewer/footprint/ch_1",
+      "/en/dashboard/viewer/footprint/ch_1",
+    ]) {
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(path);
+
+        const breadcrumb = page.getByRole("banner");
+        const pageHeader = page.getByRole("main").locator("section");
+        const gridTitle = page.getByRole("heading", { level: 2 });
+        for (const area of [breadcrumb, pageHeader, gridTitle]) {
+          await expect(area).toContainText(channelDisplayName, { timeout: 30000 });
+          // 元素外框不含溢出的文字，用 Range 量內容右緣
+          const right = await area.evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.getBoundingClientRect().right;
+          });
+          expect(right, `${path} ${width}px 頻道名右側`).toBeLessThanOrEqual(width);
+        }
+      }
+    }
+  });
 
   test("should move and resize a card with the keyboard", async ({ page }) => {
     await page.goto("/dashboard/viewer/footprint/ch_1");

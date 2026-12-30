@@ -236,6 +236,8 @@ describe("ViewerDashboardPage", () => {
     expect(mockLogout).toHaveBeenCalled();
 
     const liveAlphaCard = screen.getByRole("button", { name: /Live Alpha/i });
+    // 手機沒有明寫單欄時，欄寬由卡片內容撐開，長分類會讓整頁可橫向捲動
+    expect(liveAlphaCard.parentElement).toHaveClass("grid-cols-1");
     fireEvent.keyDown(liveAlphaCard, { key: "Enter" });
     fireEvent.keyDown(liveAlphaCard, { key: " " });
     expect(mockPush).toHaveBeenCalledWith("/dashboard/viewer/live-a");

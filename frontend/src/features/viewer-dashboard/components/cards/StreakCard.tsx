@@ -17,9 +17,9 @@ export const StreakCard = React.forwardRef<
 
   return (
     <DashboardCardWrapper ref={ref} title={t("streak")} {...props}>
-      {/* 卡片預設高一列（100px），超出的部分會被下一列不透明的卡片
-          蓋住。最長天數須與標籤同一行、目前天數不留額外行高，兩組
-          數字才放得進一列；手機不能調整大小，不能靠使用者拉高。 */}
+      {/* 卡片預設高一列，超出的部分會被下一列不透明的卡片蓋住。最長
+          天數須與標籤同一行、目前天數不留額外行高；標籤文案也須短，
+          平板欄寬才放得進一行。手機不能調整大小，不能靠使用者拉高。 */}
       <div className="flex flex-col justify-start">
         <div className="text-xs text-slate-400">{t("currentStreak")}</div>
         <div className="text-2xl leading-none font-bold text-orange-400 flex items-center gap-2">

@@ -109,6 +109,39 @@ describe("ViewerChannelCard", () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
+  // 實際尺寸由 e2e/viewer-stats.spec.ts 驗證，這裡鎖必要條件
+  it("長頻道名換行，不擠窄頭像也不超出卡片", () => {
+    const displayName = "W".repeat(25);
+    const channelName = "w".repeat(25);
+    render(
+      <ViewerChannelCard
+        channel={{
+          id: "channel-4",
+          channelName,
+          displayName,
+          avatarUrl: "",
+          category: "",
+          isLive: false,
+          viewerCount: 0,
+          streamStartedAt: null,
+          followedAt: null,
+          tags: [],
+          lastWatched: null,
+          totalWatchMinutes: 0,
+          messageCount: 0,
+          isExternal: false,
+        }}
+        t={t}
+        onOpen={onOpen}
+      />
+    );
+    expect(screen.getByAltText(displayName).parentElement).toHaveClass("shrink-0");
+    const heading = screen.getByText(displayName);
+    expect(heading).toHaveClass("wrap-anywhere");
+    expect(heading.parentElement).toHaveClass("min-w-0");
+    expect(screen.getByText(`@${channelName}`)).toHaveClass("wrap-anywhere");
+  });
+
   it("followedAt 以本地日期顯示、不切 UTC 字串（UQ）", () => {
     const followedAt = "2026-03-01T18:00:00.000Z";
     const local = new Date(followedAt);

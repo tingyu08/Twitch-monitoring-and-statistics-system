@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 import type { components } from "../src/lib/api/openapi-types";
 
@@ -111,6 +111,16 @@ const mockChannelDetail = {
   viewerTrends: [],
   hiddenSections: [],
 } satisfies components["schemas"]["ChannelDetailResponse"];
+
+/** 圖片載入失敗時瀏覽器改排替代文字，不會被擠窄，量不出問題。 */
+async function mockAvatarImages(page: Page): Promise<void> {
+  await page.route("**/_next/image**", async (route) => {
+    await route.fulfill({
+      contentType: "image/svg+xml",
+      body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"/>',
+    });
+  });
+}
 
 test.describe("Viewer Stats & Charts", () => {
   test.beforeEach(async ({ page }) => {
@@ -239,13 +249,7 @@ test.describe("Viewer Stats & Charts", () => {
         } satisfies components["schemas"]["ChannelDetailResponse"],
       });
     });
-    // 圖片載入失敗時瀏覽器改排替代文字，不會被擠窄，量不出問題
-    await page.route("**/_next/image**", async (route) => {
-      await route.fulfill({
-        contentType: "image/svg+xml",
-        body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"/>',
-      });
-    });
+    await mockAvatarImages(page);
 
     for (const path of ["/dashboard/viewer/ch_1", "/en/dashboard/viewer/ch_1"]) {
       for (const width of [390, 320]) {
@@ -269,6 +273,54 @@ test.describe("Viewer Stats & Charts", () => {
           expect(right, `${path} ${width}px 頻道名右側`).toBeLessThanOrEqual(width);
         }
       }
+    }
+  });
+
+  // 1024px 是三欄版面卡片最窄處；320px 連分類都要截短才放得下
+  test("should fit a long channel name in the channel list cards", async ({ page }) => {
+    const displayName = "W".repeat(25);
+    await page.route("*/**/api/viewer/channels", async (route) => {
+      await route.fulfill({
+        json: [
+          {
+            id: "ch_1",
+            channelName: "w".repeat(25),
+            displayName,
+            avatarUrl: "https://ui-avatars.com/api/?name=W",
+            category: "The Elder Scrolls V: Skyrim Special Edition",
+            isLive: true,
+            viewerCount: 1234,
+            streamStartedAt: null,
+            followedAt: null,
+            tags: [],
+            lastWatched: null,
+            totalWatchMinutes: 210,
+            messageCount: 12,
+            isExternal: false,
+          },
+        ] satisfies components["schemas"]["FollowedChannel"][],
+      });
+    });
+    await mockAvatarImages(page);
+
+    for (const width of [1024, 390, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/dashboard/viewer");
+
+      const card = page.getByRole("button").filter({ hasText: displayName });
+      await expect(card).toBeVisible({ timeout: 15000 });
+      const avatarSize = await card
+        .getByAltText(displayName)
+        .evaluate((el: HTMLElement) => [el.offsetWidth, el.offsetHeight]);
+      expect(avatarSize, `${width}px 頭像`).toEqual([56, 56]);
+
+      const { overflow, right } = await card.evaluate((el) => ({
+        // 元素外框不含溢出的文字，要看可捲動寬度
+        overflow: el.scrollWidth - el.clientWidth,
+        right: el.getBoundingClientRect().right,
+      }));
+      expect(overflow, `${width}px 文字超出卡片`).toBe(0);
+      expect(right, `${width}px 卡片右側`).toBeLessThanOrEqual(width);
     }
   });
 });

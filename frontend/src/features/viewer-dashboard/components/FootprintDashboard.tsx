@@ -46,6 +46,13 @@ const DEFAULT_LAYOUT: DashboardGridItem[] = [
   { i: "avg-session", x: 8, y: 4, w: 4, h: 1, minW: 2, minH: 1 },
 ];
 
+// 一列高的卡片須放得下最滿的內容，否則最後一行會掉出卡片、被下一列
+// 蓋住。由上往下：框線 1、把手 24、留白 8、標題 20、內容 76，合計
+// 129px。內容最滿是平板欄窄、英文排名卡多折一行時；桌機不折行，只要
+// 60。頁面最外層是粗體，估文字寬度須以粗體計。卡片加行或放大字級時
+// 須一併核對。
+const ROW_HEIGHT = 132;
+
 interface Props {
   stats: LifetimeStatsResponse;
   channelId: string;
@@ -218,7 +225,8 @@ function FootprintHeader({ channelLabel, onReset }: { channelLabel: string; onRe
   const t = useTranslations();
   return (
     <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-3 px-1">
-      <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2">
+      {/* 長頻道名須可斷行，否則手機整頁被撐寬、可橫向捲動 */}
+      <h2 className="text-lg sm:text-xl font-bold text-white flex items-center gap-2 wrap-anywhere">
         <span className="bg-gradient-to-r from-purple-600 to-pink-600 dark:from-purple-400 dark:to-pink-400 bg-clip-text text-transparent">
           {t("footprint.yourFootprint", {
             channel: channelLabel,
@@ -352,7 +360,7 @@ export const FootprintDashboard = ({ stats, channelId, initialLayout }: Props) =
           className="layout"
           layout={isMobile ? mobileLayout : visibleLayout}
           cols={isMobile ? 1 : GRID_COLS}
-          rowHeight={100}
+          rowHeight={ROW_HEIGHT}
           width={viewport.width}
           isDraggable={viewport.isDraggable}
           isResizable={viewport.isDraggable}

@@ -79,7 +79,7 @@ describe("BadgeDisplay", () => {
     expect(circle.className).toContain("text-blue-400");
     expect(circle.className).toContain("border-current/30");
     expect(circle.className).not.toContain("grayscale");
-    // 桌機再放大，四排徽章就放不進預設卡片高度
+    // 圖示高度會乘上四排，放大前須核對仍放得進預設卡片高度
     expect(circle.className).toContain("w-10 h-10 lg:w-11 lg:h-11");
     // 未 hover/focus 不顯示 tooltip（條件說明不在 DOM），
     // 但狀態文字標籤常駐可見，不靠灰階區分

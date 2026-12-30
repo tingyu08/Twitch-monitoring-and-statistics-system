@@ -16,10 +16,10 @@ export const TotalWatchTimeCard = React.forwardRef<
 
   return (
     <DashboardCardWrapper ref={ref} title={t("totalWatchHours")} {...props}>
-      {/* 卡片預設高一列（100px），超出的部分會被下一列不透明的卡片
-          蓋住，標題以下只放得下一行時數加兩行小字；手機不能調整大小，
-          不能靠使用者拉高。窄卡片的推估說明會折成兩行，此時須收起
-          分鐘數（與時數是同一個值），否則說明第二行被蓋住。 */}
+      {/* 卡片預設高一列，超出的部分會被下一列不透明的卡片蓋住，標題
+          以下最多放得下一行時數加三行小字；手機不能調整大小，不能靠
+          使用者拉高。窄卡片的標題與推估說明都可能多折一行，此時收起
+          分鐘數（與時數是同一個值）留出空間。 */}
       <div className="@container flex flex-col justify-start">
         <div className="flex items-baseline gap-1">
           <span className="text-2xl leading-none font-bold text-blue-400 tracking-tight">

@@ -267,6 +267,17 @@ describe("足跡卡片把手", () => {
     expect(handle).not.toHaveFocus();
   });
 
+  // 內容比卡片高時 flex 先壓縮把手；實際高度由
+  // e2e/viewer-footprint.spec.ts 驗證
+  it("每張卡片的把手都固定高度，不被內容壓縮", () => {
+    const { container } = render(<FootprintDashboard stats={stats} channelId="c1" />);
+
+    const handles = container.querySelectorAll("button.drag-handle");
+    // 九張卡片扣掉被替換的雷達圖
+    expect(handles).toHaveLength(8);
+    for (const handle of handles) expect(handle).toHaveClass("h-6", "shrink-0");
+  });
+
   it("手機不能調整版面，把手不進 Tab 順序也不顯示操作說明", () => {
     Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
     const { container } = render(<FootprintDashboard stats={stats} channelId="c1" />);

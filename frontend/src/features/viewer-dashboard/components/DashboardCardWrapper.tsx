@@ -4,8 +4,10 @@ import { cn } from "@/lib/utils/cn";
 import type { DashboardLayoutItem } from "@/lib/api/dashboard-layout";
 import { CardHandleContext } from "./CardGridFrame";
 
+// 把手是滑鼠拖曳與鍵盤調整的入口，須加 shrink-0：內容比卡片高時
+// flex 會先壓縮把手，只剩幾 px 就按不到。
 const HANDLE_CLASS =
-  "drag-handle h-6 w-full cursor-grab active:cursor-grabbing bg-slate-800 flex justify-center items-center hover:bg-slate-700/50 transition-colors group";
+  "drag-handle h-6 w-full shrink-0 cursor-grab active:cursor-grabbing bg-slate-800 flex justify-center items-center hover:bg-slate-700/50 transition-colors group";
 
 interface DashboardCardWrapperProps extends React.HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
@@ -55,7 +57,7 @@ export const DashboardCardWrapper = React.forwardRef<HTMLDivElement, DashboardCa
         ) : (
           <div className={HANDLE_CLASS}>{grip}</div>
         )}
-        <div className="flex-1 p-4 overflow-visible relative flex flex-col">
+        <div className="flex-1 px-4 py-2 overflow-visible relative flex flex-col">
           {title && (
             <h3 className="text-slate-400 text-xs font-medium mb-1 uppercase tracking-wider">
               {title}

@@ -155,9 +155,11 @@ export default function ViewerFootprintPage() {
             {t("nav.viewerDashboard")}
           </button>
           <span>/</span>
+          {/* 長頻道名須可斷行，否則手機整頁被撐寬、可橫向捲動；按鈕文字
+              預設置中，折行後須靠左 */}
           <button
             onClick={() => router.push(`/dashboard/viewer/${channelId}`)}
-            className="hover:text-purple-600 dark:hover:text-purple-400 transition-colors"
+            className="hover:text-purple-600 dark:hover:text-purple-400 transition-colors text-left wrap-anywhere"
           >
             {stats.channelDisplayName || stats.channelName}
           </button>
@@ -172,7 +174,7 @@ export default function ViewerFootprintPage() {
           <h1 className="text-2xl sm:text-3xl theme-text-gradient mb-2 tracking-tight">
             {t("footprint.title")}
           </h1>
-          <p className="theme-text-secondary text-sm sm:text-base">
+          <p className="theme-text-secondary text-sm sm:text-base wrap-anywhere">
             {t("footprint.subtitle", {
               channel: stats.channelDisplayName || stats.channelName,
             })}

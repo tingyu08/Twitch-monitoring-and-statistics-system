@@ -196,7 +196,9 @@ export default function ViewerDashboardPage() {
           )
         ) : (
           <>
-            <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {/* 手機單欄也須明寫：不寫時欄寬由內容撐開，320px 寬的手機
+                遇到長分類，卡片會比畫面寬、整頁可橫向捲動 */}
+            <div className="grid gap-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
               {currentPageChannels.map((channel) => (
                 <ViewerChannelCard
                   key={channel.id}

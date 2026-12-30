@@ -46,7 +46,7 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
       className="group cursor-pointer bg-white/40 dark:bg-white/10 backdrop-blur-sm rounded-2xl border border-purple-300 dark:border-white/10 hover:border-purple-500/50 p-5 text-left transition-all duration-300 hover:shadow-lg hover:shadow-purple-900/10 hover:-translate-y-1 hover:bg-white/50 dark:hover:bg-white/15"
     >
       <div className="flex items-center gap-4 mb-4">
-        <div className="relative">
+        <div className="relative shrink-0">
           <Image
             src={buildAvatarUrl(channel)}
             alt={channel.displayName}
@@ -58,12 +58,14 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
             <span className="absolute bottom-0 right-0 w-3.5 h-3.5 bg-red-500 rounded-full border-2 border-slate-800 animate-pulse" />
           )}
         </div>
-        <div>
-          <h3 className="font-bold text-lg text-purple-900 dark:text-white group-hover:text-purple-700 dark:group-hover:text-purple-200 transition-colors">
+        {/* 頭像不縮，放不下時由文字讓位：頻道名沒有空格，須可從中斷開；
+            min-w-0 讓長分類依剩餘寬度截短，不超出卡片 */}
+        <div className="min-w-0">
+          <h3 className="font-bold text-lg text-purple-900 dark:text-white group-hover:text-purple-700 dark:group-hover:text-purple-200 transition-colors wrap-anywhere">
             {channel.displayName}
           </h3>
           <div className="flex items-center gap-2 flex-wrap">
-            <p className="text-sm text-purple-700 dark:text-purple-200 font-mono">
+            <p className="text-sm text-purple-700 dark:text-purple-200 font-mono wrap-anywhere">
               @{channel.channelName}
             </p>
             {channel.isLive && (

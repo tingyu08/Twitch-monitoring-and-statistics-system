@@ -115,4 +115,12 @@ describe("ViewerFootprintPage 整頁錯誤播報 (ACT)", () => {
     render(<ViewerFootprintPage />);
     expect(mockReplace).not.toHaveBeenCalled();
   });
+
+  // 頻道名沒有空格可斷行，不能從中斷開就會撐寬手機整頁；實際寬度由
+  // e2e/viewer-footprint.spec.ts 驗證
+  it("麵包屑與副標的頻道名可斷行", async () => {
+    render(<ViewerFootprintPage />);
+    expect(await screen.findByRole("button", { name: "Channel" })).toHaveClass("wrap-anywhere");
+    expect(screen.getByText("footprint.subtitle")).toHaveClass("wrap-anywhere");
+  });
 });

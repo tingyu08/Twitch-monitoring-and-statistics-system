@@ -289,6 +289,8 @@ describe("FootprintDashboard", () => {
       "dark:from-purple-400",
       "dark:to-pink-400"
     );
+    // 頻道名沒有空格可斷行，標題不能從中斷開就會撐寬手機整頁
+    expect(screen.getByRole("heading", { level: 2 })).toHaveClass("wrap-anywhere");
     expect(gridLayoutPropsRef.current.layout).toEqual([
       { i: "total-watch-time", x: 9, y: 9, w: 2, h: 2 },
     ]);
@@ -542,7 +544,9 @@ describe("FootprintDashboard", () => {
     const props = gridLayoutPropsRef.current;
     expect(props.className).toBe("layout");
     expect(props.cols).toBe(12);
-    expect(props.rowHeight).toBe(100);
+    // 再矮，平板折行的最後一行會掉出卡片（實際位置由
+    // e2e/viewer-footprint.spec.ts 驗證）
+    expect(props.rowHeight).toBe(132);
     expect(props.margin).toEqual([16, 16]);
     expect(props.compactType).toBe("vertical");
     expect(props.draggableHandle).toBe(".drag-handle");

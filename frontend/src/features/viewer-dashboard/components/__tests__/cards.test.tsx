@@ -34,8 +34,9 @@ describe("viewer dashboard cards", () => {
     expect(screen.getByText('accumulatedMinutes:{"minutes":"6,150"}')).toBeInTheDocument();
   });
 
-  // 卡片預設高一列，標題以下多佔一行，推估說明就會被下一列卡片蓋住；
-  // 實際遮擋由 e2e/viewer-footprint.spec.ts 驗證，這裡擋排版退回舊寫法
+  // 卡片預設高一列，標題以下最多放得下一行時數加三行小字，時數放大或
+  // 多佔行，推估說明就可能被下一列卡片蓋住；實際遮擋由
+  // e2e/viewer-footprint.spec.ts 驗證，這裡擋排版退回舊寫法
   it("TotalWatchTimeCard 時數不留額外行高，窄卡片收起分鐘數、保留推估說明", () => {
     render(<TotalWatchTimeCard minutes={6150} />);
     expect(screen.getByText("102.5")).toHaveClass("text-2xl", "leading-none");
@@ -116,8 +117,8 @@ describe("viewer dashboard cards", () => {
     const name = screen.getByText("badgeItems.loyal-viewer.name");
     expect(name).toBeInTheDocument();
 
-    // 桌機只加寬欄距：列距一起放大，第四排名稱會掉出卡片底邊
-    // （實際位置由 e2e/viewer-footprint.spec.ts 驗證）
+    // 桌機只加寬欄距：列距會乘上四排，放大前須核對最後一排名稱仍在
+    // 卡片內（實際位置由 e2e/viewer-footprint.spec.ts 驗證）
     const grid = name.closest(".grid");
     expect(grid).toHaveClass("grid-cols-4", "gap-2", "lg:gap-x-3");
     expect(grid).not.toHaveClass("lg:gap-3");
