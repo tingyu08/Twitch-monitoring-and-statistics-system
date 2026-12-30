@@ -33,3 +33,36 @@ describe("PrivacyPolicyPage 審計記錄揭露", () => {
     );
   });
 });
+
+describe("PrivacyPolicyPage 收集同意的範圍", () => {
+  // 後端只有觀看、聊天、追蹤清單與 Cheer 身分檢查收集同意；自己頻道的
+  // 場次、影片剪輯、訂閱快照與 Bits 不檢查。政策寫成同意前全部暫停收集，
+  // 或漏列這些資料，都與實際收集不符。
+  const CHANNEL_DATA = ["開台場次", "公開影片與剪輯", "訂閱快照", "Bits"];
+
+  it("收集項目列出實況主頻道資料，並寫明未同意與暫停期間仍會記錄", () => {
+    render(<PrivacyPolicyPage />);
+    const card = screen.getByRole("heading", { name: "實況主頻道資料" }).parentElement;
+    const text = card?.textContent ?? "";
+
+    for (const item of CHANNEL_DATA) {
+      expect(text).toContain(item);
+    }
+    expect(text).toContain("尚未同意或暫停收集期間仍會記錄");
+  });
+
+  it("控制權列把同意前停收的範圍與仍會記錄的例外分開寫", () => {
+    render(<PrivacyPolicyPage />);
+    const row = screen.getByRole("row", { name: /^控制權/ });
+    const [gated = "", exempt = ""] = (row.textContent ?? "").split("；您自己頻道的");
+
+    expect(gated).toContain("不收集您的觀看時數、聊天互動與追蹤清單");
+    expect(gated).toContain("Cheer 改以匿名記錄");
+    expect(gated).not.toContain("我們暫停收集");
+    for (const item of CHANNEL_DATA) {
+      expect(gated).not.toContain(item);
+      expect(exempt).toContain(item);
+    }
+    expect(exempt).toContain("仍會記錄");
+  });
+});

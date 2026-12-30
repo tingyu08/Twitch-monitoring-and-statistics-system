@@ -3,7 +3,8 @@
 # 執行：sh deploy/vps/__tests__/backup.test.sh
 # 驗：成功路徑與修剪只動 auto/、dump 失敗不留半成品且不修剪、
 # 目錄缺關鍵表與整檔讀取失敗都判失敗、DATABASE_URL host 不符
-# 中止、異地掛勾絕對路徑與失敗傳播、BACKUP_KEEP 驗證。
+# 中止、異地掛勾絕對路徑與失敗傳播、照抄 crontab 範例能備份
+# 成功、env 範本預設帶四個停用變數、BACKUP_KEEP 驗證。
 
 set -eu
 
@@ -142,6 +143,28 @@ if run_backup OFFSITE_LOG="$WORK/offsite.log" OFFSITE_FAIL=1 \
 else
   pass "異地失敗 exit 非 0"
 fi
+
+# --- crontab 範例：照抄的 BACKUP_* 設定要能備份成功 ---
+# 範例若預設開著還沒裝的異地程式，腳本會在開頭就失敗，
+# 排程每天都備不到。值不含空白，刻意不加引號讓它拆成多個參數。
+CRON_ENV=$(grep '^BACKUP_[A-Z_]*=' "$HERE/../backup.cron.example" || true)
+check "crontab 範例有預設的 BACKUP_* 設定" "[ -n \"\$CRON_ENV\" ]"
+sleep 1
+if OUT=$(run_backup $CRON_ENV 2>&1); then
+  pass "照抄 crontab 範例的設定備份成功"
+else
+  fail "照抄 crontab 範例的設定備份失敗：$OUT"
+fi
+
+# --- env 範本：四個停用變數預設帶著 ---
+# 新 VPS 還沒有備份；範本漏掉任一行，後端啟動後第一個台北
+# 03:00 就會執行該項不可逆清除。
+for line in CHEER_IDENTITY_RETENTION_DAYS=36500 \
+  PRIVACY_AUDIT_IP_RETENTION_DAYS=36500 \
+  ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS=false \
+  ACCOUNT_DELETION_ANONYMIZE_CHANNELS=false; do
+  check "env 範本預設帶 $line" "grep -qx '$line' '$HERE/../.env.example'"
+done
 
 # --- BACKUP_KEEP 驗證 ---
 for bad in 0 abc; do

@@ -67,6 +67,16 @@ export default function PrivacyPolicyPage() {
                   <h3 className="font-semibold text-purple-300 mb-2">成就進度</h3>
                   <p className="text-sm text-gray-300">平台專屬的成就徽章解鎖狀態與進度追蹤。</p>
                 </div>
+                {/* 這些資料的寫入端都不檢查收集同意與暫停收集；哪一項
+                    改為受同意控制，須同步改這段與下方「控制權」列，
+                    否則政策與實際收集不符 */}
+                <div className="bg-white/5 p-4 rounded-xl border border-white/5 hover:border-purple-500/30 transition-colors">
+                  <h3 className="font-semibold text-purple-300 mb-2">實況主頻道資料</h3>
+                  <p className="text-sm text-gray-300">
+                    您登入後，我們會記錄您自己頻道的開台場次（起訖時間、標題、分類與觀眾數）及公開影片與剪輯資訊；以實況主登入授權後，另記錄每日訂閱快照（各層級訂閱人數與預估收益）與頻道收到的
+                    Bits。這些資料不受收集同意控制，尚未同意或暫停收集期間仍會記錄。
+                  </p>
+                </div>
                 {/* 揭露審計記錄的 IP/User-Agent 收集：只有同意與隱私設定變更
                     會寫入這兩項，匯出與刪除帳號的紀錄不含；寫入端有增減
                     須同步改這段文案，否則政策與實際收集不符 */}
@@ -200,7 +210,7 @@ export default function PrivacyPolicyPage() {
                     },
                     {
                       name: "控制權",
-                      desc: "隨時開啟或關閉特定資料的收集與顯示；暫停收集等同撤回收集同意，未完成明確同意前我們暫停收集",
+                      desc: "隨時開啟或關閉特定資料的收集與顯示；暫停收集等同撤回收集同意。未完成明確同意前與暫停收集期間，我們不收集您的觀看時數、聊天互動與追蹤清單，您送出的 Cheer 改以匿名記錄；您自己頻道的開台場次、公開影片與剪輯、訂閱快照與收到的 Bits 不在此限，仍會記錄（見「實況主頻道資料」）",
                       action: "隱私設定",
                     },
                   ].map((row, i) => (

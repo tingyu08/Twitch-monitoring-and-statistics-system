@@ -276,6 +276,12 @@ repo 內只有範本，VPS 現行 `~/twitch/docker-compose.yml`、`.env`、
    # 密碼須與 .env 的 DATABASE_URL 一致，chmod 600
    ```
 
+   **起後端前，`.env` 必須有四個停用變數**（清單見下方「移除
+   停用變數」）。新機還沒有備份，少了它們，後端啟動後第一個
+   台北 03:00 就會對還原回來的資料執行不可逆清除。範本已寫好；
+   改用另外保管的舊 `.env` 時要逐行核對，備份就緒後保存的那份
+   通常已經沒有這四行，要補回去。
+
 3. 取得建置來源：把要部署的 main 提交的 release tar 解到
    `~/twitch/src`（內容為 Dockerfile、backend/、REVISION 等，
    清單見 `release_tar.sh`），或先 `git archive` 同一提交。
@@ -302,6 +308,9 @@ repo 內只有範本，VPS 現行 `~/twitch/docker-compose.yml`、`.env`、
    開啟 `/api/auth/login?mode=bot` 完成授權（scope 已拆分，一般
    登入沒有 chat:read，聊天監聽起不來）、查出該帳號 `Streamer.id`
    填入 `.env`、重建容器，再確認 `degraded: false`。埠與反向代理依現行環境接。
+   另跑下方「移除停用變數」指令區塊的前幾行（兩行 `VARS` 與
+   第一個 `printenv`），確認容器內四個停用變數都在；少任何
+   一行，先補進 `.env` 並重建容器，不要留到台北 03:00。
 6. 安裝部署入口（見上方「人工步驟」）並設定 `authorized_keys`
    forced command；安裝後先 `sha256sum ~/bin/twitch-deploy-entry`
    與 repo 版比對（此時還沒有部署 log 可看）。
@@ -314,8 +323,9 @@ repo 內只有範本，VPS 現行 `~/twitch/docker-compose.yml`、`.env`、
    `workflow_dispatch` 手動觸發驗證（上次部署失敗或結論
    不明時，只改 ci.yml 的 push 也會直接嘗試部署，見上方
    入口腳本段），之後 push main 才會自動部署。
-7. 設定備份並實際還原演練一次（見下方「DB 備份與還原」）；
-   沒有演練過的備份不要當成可用備份。
+7. 照下方「DB 備份與還原」的啟用清單依序做完，含確認排程
+   備份成功過與還原演練一次；沒有演練過的備份不要當成可用
+   備份。四個停用變數留到清單第 6 步才移除。
 
 ## 人工回滾（部署後發現問題）
 
@@ -369,9 +379,9 @@ curl -fsS http://127.0.0.1:8080/api/health
 14 份、異地複本掛勾），但 **VPS 尚未啟用每日備份、還原
 未演練**——文件不假裝已有備份，啟用後請回寫本節。
 備份失敗目前沒有主動通知，要靠定期看 `~/backups/backup.log`
-（或日後接告警通道）。備份啟用並演練通過之前，`~/twitch/.env`
-的四個停用變數不要移除；之後必須移除，否則保留清理一直不
-執行（啟用清單第 6 步）。
+（或日後接告警通道）。排程備份成功過並演練通過之前，
+`~/twitch/.env` 的四個停用變數不要移除；之後必須移除，否則
+保留清理一直不執行（啟用清單第 6 步）。
 
 啟用清單（在 VPS 上親手做，依序）：
 
@@ -392,17 +402,37 @@ ls -l ~/backups/auto/
 #    僅本機擋不了整台 VPS 損壞。
 # 4. 設定 cron：先 timedatectl 確認主機時區，照
 #    backup.cron.example 二選一（台北 01:45，data-retention
-#    03:00 刪資料前先備份），crontab -e 貼上。
-# 5. 還原演練一次（下方「演練」），演練通過才算備份就緒。
+#    03:00 刪資料前先備份），crontab -e 貼上。範例的
+#    BACKUP_OFFSITE_CMD 預設註解掉，第 3 步的程式裝好並單獨
+#    跑通後才取消註解；指到不存在的程式時，腳本一開始就
+#    失敗，連本機備份都不會做。
+# 5. 確認排程備份成功過（下方「確認排程備份」），再用排程
+#    產生的那一份做還原演練（下方「演練」）。兩者都通過才算
+#    備份就緒；第 2 步手動跑不會讀 crontab 的設定，成功不
+#    代表排程也會成功。
 # 6. 移除四個停用變數並重建容器（下方「移除停用變數」）。
 #    漏做這步，保留清理會一直不執行，也不會報錯。
 # 7. .env、db.env、docker-compose.yml 不在 DB 備份內，
 #    另外保管（加密後異地），否則還原後也起不來。
 ```
 
-**移除停用變數**（第 5 步演練通過後才做）：備份未就緒時，
-為擋住不可逆清除，`~/twitch/.env` 要設著這四行（出處為
-`backend/prisma/migrations/README.md` 前置清單第 1 項）：
+**確認排程備份**（貼上 crontab 後，過了下一個台北 01:45 再看）：
+
+```sh
+tail -n 20 ~/backups/backup.log
+ls -l ~/backups/auto/
+```
+
+log 要有這一次的「備份完成：…/auto_<日期>T1745<秒>Z.dump」，
+`ls` 也要看得到同一個檔（檔名用 UTC：17:45 是台北 01:45，
+日期比台北早一天）；有設異地複本時，還要接著有「異地複本
+完成」。log 沒有新內容代表排程沒跑，先查 `crontab -l` 與主機
+時區；有錯誤訊息就修好，等下一次排程成功再往下做。
+
+**移除停用變數**（第 5 步的排程備份與演練都通過後才做）：
+備份未就緒時，為擋住不可逆清除，`~/twitch/.env` 要設著
+這四行（出處為 `backend/prisma/migrations/README.md` 前置
+清單第 1 項）：
 
 - `CHEER_IDENTITY_RETENTION_DAYS=36500`
 - `PRIVACY_AUDIT_IP_RETENTION_DAYS=36500`

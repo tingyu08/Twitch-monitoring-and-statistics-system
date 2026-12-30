@@ -11,13 +11,19 @@
 #   主機台北：    45 1 * * *
 #
 # crontab 的環境變數行不展開 $HOME，一律寫絕對路徑（下方
-# /home/ubuntu 換成 VPS 實際家目錄）。BACKUP_OFFSITE_CMD 是
-# 異地複本程式的絕對路徑（離機前須加密，見 README）；沒有
-# 異地複本就整行拿掉，腳本會印警告但照常備份。
+# /home/ubuntu 換成 VPS 實際家目錄）。
+#
+# BACKUP_OFFSITE_CMD 是異地複本程式的絕對路徑（離機前須加密，
+# 見 README），預設註解掉：程式裝好並單獨跑通後才取消註解。
+# 指到不存在或不可執行的檔案時，腳本一開始就失敗，連本機
+# 備份都不會做；未設時只印警告、照常備份。
+#
+# 貼上不等於啟用：要確認排程真的成功跑過一次（README
+# 「確認排程備份」）。
 
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 BACKUP_KEEP=14
-BACKUP_OFFSITE_CMD=/home/ubuntu/bin/twitch-backup-offsite
+# BACKUP_OFFSITE_CMD=/home/ubuntu/bin/twitch-backup-offsite
 
 # 45 17 * * * /home/ubuntu/bin/twitch-backup >> /home/ubuntu/backups/backup.log 2>&1
 # 45 1 * * * /home/ubuntu/bin/twitch-backup >> /home/ubuntu/backups/backup.log 2>&1
