@@ -125,7 +125,8 @@ export default function ViewerChannelStatsPage() {
 
           <span>/</span>
 
-          <span className="theme-text-primary">{channel.displayName}</span>
+          {/* 長頻道名須可斷行，否則手機整頁被撐寬、可橫向捲動 */}
+          <span className="theme-text-primary wrap-anywhere">{channel.displayName}</span>
         </div>
       </header>
 

@@ -16,14 +16,18 @@ export const TotalWatchTimeCard = React.forwardRef<
 
   return (
     <DashboardCardWrapper ref={ref} title={t("totalWatchHours")} {...props}>
-      <div className="flex flex-col justify-start">
+      {/* 卡片預設高一列（100px），超出的部分會被下一列不透明的卡片
+          蓋住，標題以下只放得下一行時數加兩行小字；手機不能調整大小，
+          不能靠使用者拉高。窄卡片的推估說明會折成兩行，此時須收起
+          分鐘數（與時數是同一個值），否則說明第二行被蓋住。 */}
+      <div className="@container flex flex-col justify-start">
         <div className="flex items-baseline gap-1">
-          <span className="text-3xl lg:text-4xl font-bold text-blue-400 tracking-tight">
+          <span className="text-2xl leading-none font-bold text-blue-400 tracking-tight">
             {(minutes / 60).toFixed(1)}
           </span>
-          <span className="text-sm text-slate-400">{t("hours")}</span>
+          <span className="text-sm leading-none text-slate-400">{t("hours")}</span>
         </div>
-        <div className="text-xs text-slate-500 mt-1">
+        <div className="hidden @[12rem]:block text-xs text-slate-500">
           {t("accumulatedMinutes", { minutes: minutes.toLocaleString() })}
         </div>
         <div className="text-xs text-slate-500">{t("watchTimeEstimateNote")}</div>

@@ -132,6 +132,15 @@ describe("i18n messages", () => {
     expect(enMessages.footprint.topRank).toBe("1st place");
   });
 
+  // 足跡總觀看卡只有一列高，英文標題或說明加長會多折一行、被下一列
+  // 卡片蓋住；縮短時仍須說明是由聊天推估
+  it("keeps the watch time card copy short enough for a one-row card in both locales", () => {
+    expect(zhMessages.footprint.totalWatchHours).toBe("總觀看時數");
+    expect(enMessages.footprint.totalWatchHours).toBe("Total Watched");
+    expect(zhMessages.footprint.watchTimeEstimateNote).toBe("可能含依聊天訊息推估的時數");
+    expect(enMessages.footprint.watchTimeEstimateNote).toBe("May include chat estimates");
+  });
+
   // ChannelVideosSection 分頁/無縮圖文案改走 i18n，兩邊同時漏加鍵集合測試抓不到
   it("defines videos tab and noThumbnail copy in both locales (ABH)", () => {
     for (const messages of [zhMessages, enMessages]) {

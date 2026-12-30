@@ -18,7 +18,10 @@ export const BadgesCard = React.forwardRef<
 
   return (
     <DashboardCardWrapper ref={ref} title={t("badges")} className="overflow-visible" {...props}>
-      <div className="grid grid-cols-4 gap-2 lg:gap-3 p-1 content-start overflow-visible">
+      {/* 全部徽章共四排，卡片預設高三列（332px）。列距或圖示（尺寸見
+          BadgeDisplay 的 md）再放大，最後一排名稱就會掉出卡片底邊，
+          所以桌機只加寬欄距。 */}
+      <div className="grid grid-cols-4 gap-2 lg:gap-x-3 p-1 content-start overflow-visible">
         {badges.map((badge) => (
           <BadgeDisplay key={badge.id} badge={badge} size="md" />
         ))}

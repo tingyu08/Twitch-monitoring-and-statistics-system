@@ -224,4 +224,51 @@ test.describe("Viewer Stats & Charts", () => {
       }
     }
   });
+
+  // 頻道名沒有空格可斷行，放不下時會擠扁頭像、把整頁撐到可橫向捲動
+  test("should fit a long channel name on narrow screens", async ({ page }) => {
+    const displayName = "W".repeat(25);
+    await page.route("**/api/viewer/channel-detail/**", async (route) => {
+      await route.fulfill({
+        json: {
+          ...mockChannelDetail,
+          channelStats: {
+            ...mockChannelStats,
+            channel: { ...mockChannelStats.channel, name: "w".repeat(25), displayName },
+          },
+        } satisfies components["schemas"]["ChannelDetailResponse"],
+      });
+    });
+    // 圖片載入失敗時瀏覽器改排替代文字，不會被擠窄，量不出問題
+    await page.route("**/_next/image**", async (route) => {
+      await route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"/>',
+      });
+    });
+
+    for (const path of ["/dashboard/viewer/ch_1", "/en/dashboard/viewer/ch_1"]) {
+      for (const width of [390, 320]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(path);
+
+        const heading = page.getByRole("heading", { level: 1 });
+        await expect(heading).toContainText(displayName, { timeout: 15000 });
+        const avatarSize = await page
+          .getByRole("img", { name: displayName })
+          .evaluate((el: HTMLElement) => [el.offsetWidth, el.offsetHeight]);
+        expect(avatarSize, `${path} ${width}px 頭像`).toEqual([80, 80]);
+
+        for (const area of [page.getByRole("banner"), heading]) {
+          // 元素外框不含溢出的文字，用 Range 量內容右緣
+          const right = await area.evaluate((el) => {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            return range.getBoundingClientRect().right;
+          });
+          expect(right, `${path} ${width}px 頻道名右側`).toBeLessThanOrEqual(width);
+        }
+      }
+    }
+  });
 });

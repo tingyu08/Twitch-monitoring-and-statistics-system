@@ -1,4 +1,4 @@
-import { test, expect, type Request } from "@playwright/test";
+import { test, expect, type Locator, type Request } from "@playwright/test";
 
 import type { components } from "../src/lib/api/openapi-types";
 
@@ -79,6 +79,42 @@ const mockLifetimeStats = {
   },
   hiddenSections: [],
 } satisfies Schemas["LifetimeStatsResponse"];
+
+// 後端固定回傳全部徽章；預設資料只有兩枚，量不到最後一排的位置
+const allBadgeIds = [
+  "newcomer",
+  "loyal-viewer",
+  "veteran-fan",
+  "iron-fan",
+  "legendary",
+  "first-words",
+  "chatty",
+  "influencer",
+  "super-chatty",
+  "new-follower",
+  "long-term",
+  "og-fan",
+  "die-hard",
+  "streak-7",
+  "streak-30",
+  "streak-90",
+];
+
+const mockAllBadgesStats = {
+  ...mockLifetimeStats,
+  badges: allBadgeIds.map((id) => ({ id, name: id, category: "loyalty" as const, progress: 0 })),
+} satisfies Schemas["LifetimeStatsResponse"];
+
+/** 卡片底邊與文字底邊的距離；負值表示文字掉出卡片。 */
+function roomBelow(label: Locator): Promise<number> {
+  return label.evaluate(async (el) => {
+    const card = el.closest("[data-card-id]");
+    if (!card) throw new Error("label is outside the card grid");
+    // 格線用 CSS transition 調整卡片寬高，變到一半時文字還沒折行，會誤判通過
+    await Promise.allSettled(card.getAnimations().map((animation) => animation.finished));
+    return card.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom;
+  });
+}
 
 function isLayoutSave(request: Request): boolean {
   return request.method() === "POST" && request.url().endsWith("/api/viewer/dashboard-layout");
@@ -208,6 +244,46 @@ test.describe("Viewer Footprint Dashboard", () => {
         .toBe(true);
     }
   });
+
+  // 英文較長，折行位置與中文不同，兩種語言都要量。1024px 起字級與間距
+  // 放大，768px 是桌機版面最窄處，320px 是手機最窄處。
+  for (const { locale, path, note, lastBadge } of [
+    {
+      locale: "zh-TW",
+      path: "/dashboard/viewer/footprint/ch_1",
+      note: "可能含依聊天訊息推估的時數",
+      lastBadge: "連續 90 天",
+    },
+    {
+      locale: "en",
+      path: "/en/dashboard/viewer/footprint/ch_1",
+      note: "May include chat estimates",
+      lastBadge: "90 Days Streak",
+    },
+  ]) {
+    test(`should keep the last line inside the cards (${locale})`, async ({ page }) => {
+      await page.route("*/**/api/viewer/**/channels/**/lifetime-stats", async (route) => {
+        await route.fulfill({ json: mockAllBadgesStats });
+      });
+
+      for (const width of [1280, 1024, 768, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(path);
+
+        for (const [cardId, text] of [
+          ["total-watch-time", note],
+          ["badges", lastBadge],
+        ] as const) {
+          const card = page.locator(`[data-card-id="${cardId}"]`);
+          const label = card.getByText(text, { exact: true });
+          await expect(label).toBeVisible({ timeout: 30000 });
+          await expect
+            .poll(() => roomBelow(label), { message: `${cardId} 在 ${width}px 寬掉出卡片` })
+            .toBeGreaterThanOrEqual(0);
+        }
+      }
+    });
+  }
 
   test("should move and resize a card with the keyboard", async ({ page }) => {
     await page.goto("/dashboard/viewer/footprint/ch_1");

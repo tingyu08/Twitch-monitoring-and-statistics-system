@@ -37,3 +37,18 @@ describe("ChannelProfileHeader 刪帳頻道", () => {
     expect(screen.getByRole("link")).toHaveAttribute("href", "https://twitch.tv/somechannel");
   });
 });
+
+// 實際尺寸由 e2e/viewer-stats.spec.ts 驗證，這裡鎖兩個必要條件
+describe("ChannelProfileHeader 長頻道名", () => {
+  it("頭像不被擠窄，名稱可換行", () => {
+    render(
+      <ChannelProfileHeader
+        t={(key) => key}
+        channel={channel({ name: "w".repeat(25), displayName: "W".repeat(25) })}
+        onViewFootprint={() => {}}
+      />
+    );
+    expect(screen.getByRole("img").parentElement).toHaveClass("shrink-0");
+    expect(screen.getByRole("heading", { level: 1 })).toHaveClass("flex-wrap", "wrap-anywhere");
+  });
+});

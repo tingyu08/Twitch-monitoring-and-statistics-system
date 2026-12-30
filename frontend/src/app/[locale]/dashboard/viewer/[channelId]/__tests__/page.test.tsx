@@ -243,7 +243,11 @@ describe("ViewerChannelStatsPage range errors", () => {
     // 唯一 main 含 h1，麵包屑 header 在 main 外
     const main = screen.getByRole("main");
     expect(main).toContainElement(screen.getByRole("heading", { level: 1 }));
-    expect(main).not.toContainElement(screen.getByRole("button", { name: "nav.viewerDashboard" }));
+    const breadcrumb = screen.getByRole("button", { name: "nav.viewerDashboard" });
+    expect(main).not.toContainElement(breadcrumb);
+    // 麵包屑的頻道名須可斷行，否則長名稱會撐寬手機整頁
+    expect(breadcrumb.parentElement?.lastElementChild).toHaveTextContent("Chan");
+    expect(breadcrumb.parentElement?.lastElementChild).toHaveClass("wrap-anywhere");
 
     // 退回過程不得閃整頁錯誤（拿掉 revertingAfterError 的變異須轉紅）
     // 退回幀不得卸載選擇器子樹（舊 spinner 早退先卸載、焦點還原

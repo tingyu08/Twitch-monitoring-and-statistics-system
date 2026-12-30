@@ -21,7 +21,7 @@ export function ChannelProfileHeader({
   return (
     <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
       <div className="flex items-center gap-6">
-        <div className="relative">
+        <div className="relative shrink-0">
           {/* 後端無頭像回 ""，直接用會渲染空 src 破圖，走 ui-avatars fallback */}
           <Image
             src={buildAvatarUrl(channel)}
@@ -40,7 +40,10 @@ export function ChannelProfileHeader({
         </div>
 
         <div>
-          <h1 className="text-3xl theme-text-gradient mb-1 flex items-center gap-3">
+          {/* 頻道名沒有空格可斷行，放不下時 @名稱先換到下一行，單一名稱
+              仍放不下才從中斷開；須用 anywhere，break-word 不會縮小
+              flex 子項的最小寬度，手機整頁仍會被撐寬。 */}
+          <h1 className="text-3xl theme-text-gradient mb-1 flex flex-wrap items-center gap-x-3 wrap-anywhere">
             {channel.displayName}
 
             {!isDeletedChannel && (

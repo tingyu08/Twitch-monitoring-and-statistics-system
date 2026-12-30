@@ -79,7 +79,8 @@ describe("BadgeDisplay", () => {
     expect(circle.className).toContain("text-blue-400");
     expect(circle.className).toContain("border-current/30");
     expect(circle.className).not.toContain("grayscale");
-    expect(circle.className).toContain("w-10 h-10 lg:w-12 lg:h-12");
+    // 桌機再放大，四排徽章就放不進預設卡片高度
+    expect(circle.className).toContain("w-10 h-10 lg:w-11 lg:h-11");
     // 未 hover/focus 不顯示 tooltip（條件說明不在 DOM），
     // 但狀態文字標籤常駐可見，不靠灰階區分
     expect(screen.queryByText("累積觀看 10 小時")).not.toBeInTheDocument();

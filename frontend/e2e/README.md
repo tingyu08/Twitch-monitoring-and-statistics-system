@@ -10,15 +10,15 @@ This directory contains end-to-end tests for the Twitch Analytics Dashboard.
 | `viewer-auth.spec.ts` | Viewer login and consent flow | 14 |
 | `dashboard-navigation.spec.ts` | Dashboard loading, profile, logout (mocked auth) | 3 |
 | `dashboard-charts.spec.ts` | Summary, time-series, heatmap, tooltips, errors | 6 |
-| `viewer-stats.spec.ts` | Viewer stats and charts, custom date calendar on narrow screens | 5 |
-| `viewer-footprint.spec.ts` | Viewer footprint dashboard, card overlap, keyboard/mouse layout editing | 8 |
+| `viewer-stats.spec.ts` | Viewer stats and charts, custom date calendar and long channel name on narrow screens | 6 |
+| `viewer-footprint.spec.ts` | Viewer footprint dashboard, card overlap and overflow (zh/en), keyboard/mouse layout editing | 9 |
 | `privacy.spec.ts` | Viewer privacy settings, consent banner (zh/en) | 5 |
 | `display-preferences.spec.ts` | Display preferences | 7 |
 | `security-headers.spec.ts` | Security response headers, CSP nonce, browser interception probes | 5 |
 | `cross-browser.spec.ts` | Cross-browser rendering smoke checks | 15 |
 | `locale-switch.spec.ts` | Language switch persistence (NEXT_LOCALE cookie) | 4 |
 
-Total: **11 spec files, 76 tests** (counts are `test(` occurrences; update
+Total: **11 spec files, 78 tests** (counts are `test(` occurrences; update
 this table when adding specs).
 
 CI split:

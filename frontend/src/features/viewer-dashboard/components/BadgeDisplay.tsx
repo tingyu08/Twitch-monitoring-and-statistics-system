@@ -152,7 +152,7 @@ export const BadgeDisplay = ({ badge, size = "md", showName = true }: BadgeDispl
                 ? "border-slate-700 text-slate-500 opacity-50 grayscale"
                 : `${config.color} border-current/30`,
               size === "sm" && "w-8 h-8 text-sm",
-              size === "md" && "w-10 h-10 lg:w-12 lg:h-12 text-xl lg:text-2xl",
+              size === "md" && "w-10 h-10 lg:w-11 lg:h-11 text-xl lg:text-2xl",
               size === "lg" && "w-16 h-16 text-3xl",
               !isLocked && isOpen && "scale-105 shadow-[0_0_15px_rgba(255,255,255,0.1)]"
             )}

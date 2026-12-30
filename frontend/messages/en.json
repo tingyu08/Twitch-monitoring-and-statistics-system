@@ -259,7 +259,7 @@
     "trackingDays": "Total Active Days",
     "hours": "Hours",
     "accumulatedMinutes": "Watched {minutes} minutes total",
-    "watchTimeEstimateNote": "May include watch time estimated from chat messages",
+    "watchTimeEstimateNote": "May include chat estimates",
     "totalMessages": "Total Messages",
     "chatRatio": "{percent}% are chat messages",
     "days": "Days",
@@ -324,7 +324,7 @@
     "avgSession": "Avg per Day Watched",
     "minutes": "mins",
     "watchHours": "Watch Hours",
-    "totalWatchHours": "Total Watch Hours"
+    "totalWatchHours": "Total Watched"
   },
   "settings": {
     "title": "Account Settings",
