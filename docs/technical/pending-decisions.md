@@ -216,10 +216,12 @@
   判定（暫時性失敗）時照常保留。保留時新 token 等登入後
   追蹤同步用完再撤銷。
 - 升級流程：首頁有實況主登入入口；`/api/auth/me` 回
-  `grantedScopes`（未知為 null 不提示），實況主頁缺 scope 時顯示
-  升級橫幅導 `mode=streamer`（不清 cookie，取消授權原 session
+  `grantedScopes`（未知為 null 不提示，沒有可用 token 為空陣列），
+  實況主頁缺 scope 時顯示升級橫幅、空陣列時改顯示授權失效橫幅，
+  兩者都導 `mode=streamer`（不清 cookie，取消授權原 session
   還在，成功回實況主頁）。收益同步 job 只入列有訂閱 scope 者，
-  手動同步與頻道設定寫入缺 scope 先回重新授權錯誤，不反覆重試。
+  手動同步與頻道設定寫入缺 scope 先回重新授權錯誤，不反覆重試；
+  這兩處的錯誤提示也直接附重新授權按鈕。
 - 上線順序：原本要後端相容改動先上線、前端後生效，但含本項
   的 commit 已 push、Vercel 不等 CI，正式站可能已是新前端配
   舊後端，順序已無法照原計畫。現況做法見 migrations README

@@ -44,13 +44,14 @@ jest.mock("@/lib/api/auth", () => ({
 }));
 
 // Helper to create a valid mock user
-const createMockUser = () => ({
+// 同意時間固定在過去：剛同意時空清單會顯示同步中，不是沒有追蹤
+const createMockUser = (consentedAt = "2026-01-01T00:00:00.000Z") => ({
   viewerId: "v1",
   twitchUserId: "t1",
   displayName: "Tester",
   avatarUrl: "http://example.com/avatar.jpg",
   role: "viewer" as const,
-  consentedAt: new Date().toISOString(),
+  consentedAt,
 });
 
 describe("ViewerDashboardPage", () => {
@@ -121,6 +122,18 @@ describe("ViewerDashboardPage", () => {
     const header = document.querySelector("header");
     expect(header).not.toBeNull();
     expect(main).not.toContainElement(header as HTMLElement);
+  });
+
+  it("剛同意時空清單顯示同步中，不說沒有追蹤", async () => {
+    (useAuthSession as jest.Mock).mockReturnValue({
+      user: createMockUser(new Date().toISOString()),
+      loading: false,
+    });
+
+    renderWithQueryClient(<ViewerDashboardPage />);
+
+    expect(await screen.findByText("viewer.followSyncing")).toBeInTheDocument();
+    expect(screen.queryByText("viewer.noFollowedChannels")).not.toBeInTheDocument();
   });
 
   // 無資料首載失敗後輪詢 refetch（真 QueryClient，mock

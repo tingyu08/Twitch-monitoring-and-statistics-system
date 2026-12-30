@@ -69,8 +69,11 @@ export async function resolveMeProfile(
 }
 
 /**
- * 目前 token 已授權 scope，供前端判斷是否需升級授權。
- * 查詢失敗回 null 表示未知（前端不提示），不可讓 /me 變 500。
+ * 目前 token 已授權 scope，供前端判斷是否需升級或重新授權。
+ * 沒有 active token（失效、撤銷或不存在）必須回空陣列：這時收益同步與
+ * 實況設定都會要求重新授權，回 null 會被前端當成未知而不給入口。
+ * 查詢失敗或儲存值無法解析才回 null 表示未知（前端不提示），不可讓
+ * /me 變 500。
  */
 export async function resolveGrantedScopes(
   streamerId: string | undefined
@@ -90,7 +93,7 @@ export async function resolveGrantedScopes(
       API_TIMEOUT_MS.SHORT,
       "resolveGrantedScopes lookup timed out"
     );
-    return parseStoredScopes(token?.scopes);
+    return token ? parseStoredScopes(token.scopes) : [];
   } catch (error) {
     logger.warn("AuthAPI", "grantedScopes lookup failed", error);
     return null;

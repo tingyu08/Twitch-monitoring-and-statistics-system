@@ -10,6 +10,7 @@
 import { useTranslations } from "next-intl";
 import { X, Save, Loader2, AlertCircle, FolderOpen, Plus } from "lucide-react";
 import { DialogPanel } from "@/components/ui/DialogPanel";
+import { startLoginRedirect } from "@/lib/api/auth";
 import type { StreamTemplate } from "@/lib/api/streamer";
 import { useStreamSettingsForm } from "../hooks/useStreamSettingsForm";
 import { useStreamTemplates } from "../hooks/useStreamTemplates";
@@ -42,6 +43,7 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
     settings,
     loading,
     error,
+    reauthRequired,
     isTitleBlank,
     isSaveBlockedByTitle,
     isGameUnselected,
@@ -85,10 +87,11 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
             <div
               key="settings-error"
               ref={claimAlertSlot}
-              className="flex flex-col items-center justify-center py-12 text-red-400"
+              className="flex flex-col items-center justify-center gap-4 py-12 text-red-400"
             >
-              <AlertCircle className="w-12 h-12 mb-4" />
+              <AlertCircle className="w-12 h-12" />
               <p>{error}</p>
+              {reauthRequired && <ReauthorizeButton />}
             </div>
           ) : (
             <div className="space-y-6">
@@ -124,6 +127,15 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
                 onTagKeyDown={form.handleTagKeyDown}
                 onRemoveTag={form.removeTag}
               />
+
+              {/* 儲存失敗已由 toast 播報，這裡不帶 role 以免重複；sticky
+                  讓表單捲動時仍看得到 */}
+              {reauthRequired && (
+                <div className="sticky bottom-0 flex items-center justify-between gap-3 rounded-lg border border-amber-600 bg-amber-950 p-3 text-sm text-amber-200">
+                  <p>{t("reauthRequired")}</p>
+                  <ReauthorizeButton />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -167,6 +179,20 @@ export function StreamSettingsEditor({ isOpen, onClose }: StreamSettingsEditorPr
         onDeleteTemplate={templatesState.handleDeleteTemplate}
       />
     </div>
+  );
+}
+
+function ReauthorizeButton() {
+  const t = useTranslations("streamer");
+
+  return (
+    <button
+      type="button"
+      onClick={() => void startLoginRedirect("streamer")}
+      className="shrink-0 px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg text-sm font-medium transition-colors"
+    >
+      {t("reauthorizeButton")}
+    </button>
   );
 }
 

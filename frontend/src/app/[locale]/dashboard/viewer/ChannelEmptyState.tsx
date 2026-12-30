@@ -1,12 +1,31 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { claimAlertSlot } from "@/lib/alertSlot";
 
-// 清單為空的原因依序為載入失敗、搜尋無結果、尚未同意、確實沒有追蹤。
-// consentedAt 為 null 表示尚未有效同意，追蹤清單不會同步，不可說成
-// 沒有追蹤；缺欄位屬未知，不當成未同意。
+// 同意後最久約 90 秒清單才會出現（後端摘要刷新預設合併 30 秒，加清單
+// 輪詢最長 60 秒），另加向 Twitch 抓清單與寫入的時間，取 3 分鐘。
+const FOLLOW_SYNC_WINDOW_MS = 3 * 60 * 1000;
+
+// 後端沒有回報同步進度，只能由同意時間推估。重新整理後改用伺服器時間，
+// 瀏覽器時鐘慢時會算出過長的剩餘時間，所以單次等待以時間窗為上限。
+function useFollowSyncing(consentedAt: string | null | undefined): boolean {
+  const [now, setNow] = useState(() => Date.now());
+  const syncingUntil = consentedAt ? Date.parse(consentedAt) + FOLLOW_SYNC_WINDOW_MS : 0;
+  const syncing = now < syncingUntil;
+  useEffect(() => {
+    if (!syncing) return;
+    const remaining = Math.min(syncingUntil - Date.now(), FOLLOW_SYNC_WINDOW_MS);
+    const timer = setTimeout(() => setNow(syncingUntil), remaining);
+    return () => clearTimeout(timer);
+  }, [syncing, syncingUntil]);
+  return syncing;
+}
+
+// 清單為空的原因依序為載入失敗、搜尋無結果、尚未同意、剛同意還在同步、
+// 確實沒有追蹤。consentedAt 為 null 表示尚未有效同意，追蹤清單不會
+// 同步，不可說成沒有追蹤；缺欄位屬未知，不當成未同意。
 export function ChannelEmptyState({
   t,
   error,
@@ -22,6 +41,7 @@ export function ChannelEmptyState({
 }) {
   const { user } = useAuthSession();
   const consentMissing = user?.consentedAt === null;
+  const followSyncing = useFollowSyncing(user?.consentedAt);
   return (
     <div className="text-center py-20 bg-white/40 dark:bg-white/5 backdrop-blur-sm rounded-2xl border border-purple-300 dark:border-white/10 border-dashed">
       <p className="text-purple-800/80 dark:text-purple-200 mb-4 text-lg">
@@ -31,7 +51,9 @@ export function ChannelEmptyState({
             ? t("viewer.noChannels")
             : consentMissing
               ? t("viewer.consentRequired")
-              : t("viewer.noFollowedChannels")}
+              : followSyncing
+                ? t("viewer.followSyncing")
+                : t("viewer.noFollowedChannels")}
       </p>
       {error && !searchQuery ? (
         // 重試中 aria-disabled + 載入文字給回饋，不用
@@ -46,6 +68,7 @@ export function ChannelEmptyState({
         </button>
       ) : (
         !searchQuery &&
+        !followSyncing &&
         (consentMissing ? (
           <Link
             href="/dashboard/viewer/settings?mode=privacy"

@@ -38,6 +38,12 @@ jest.mock("@/lib/api/getApiUrl", () => ({
   getApiUrl: (p: string) => p,
 }));
 
+const mockStartLoginRedirect = jest.fn();
+jest.mock("@/lib/api/auth", () => ({
+  ...jest.requireActual("@/lib/api/auth"),
+  startLoginRedirect: (...args: unknown[]) => mockStartLoginRedirect(...args),
+}));
+
 const mockMessages = zhMessages as Record<string, unknown>;
 
 // 翻譯 mock 驗 namespace 存在於 zh-TW.json（子元件
@@ -295,12 +301,6 @@ describe("RevenuePage 同步", () => {
     ["504 無 code", () => new HttpClientError("timeout", 504), "syncTimeout"],
     ["RequestTimeoutError 無 status", () => new RequestTimeoutError(), "syncTimeout"],
     ["507 訂閱超限", () => new HttpClientError("too many", 507), "subscriptionLimitExceeded"],
-    [
-      "403 帶 TWITCH_REAUTH_REQUIRED",
-      () => new HttpClientError("reauth", 403, undefined, { code: "TWITCH_REAUTH_REQUIRED" }),
-      "syncAuthError",
-    ],
-    ["401", () => new HttpClientError("unauthorized", 401), "syncAuthError"],
     ["一般 403", () => new HttpClientError("forbidden", 403), "syncPermissionError"],
     [
       "429 帶 Retry-After",
@@ -329,6 +329,35 @@ describe("RevenuePage 同步", () => {
 
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
     expect(toastError).toHaveBeenCalledWith(expectedKey);
+    expect(overviewCallCount()).toBe(1);
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  // 收益頁沒有授權橫幅，toast 要直接給入口
+  it.each([
+    [
+      "403 帶 TWITCH_REAUTH_REQUIRED",
+      () => new HttpClientError("reauth", 403, undefined, { code: "TWITCH_REAUTH_REQUIRED" }),
+    ],
+    ["401", () => new HttpClientError("unauthorized", 401)],
+  ])("同步失敗 %s → toast 附重新授權按鈕且不重抓", async (_name, makeError) => {
+    syncBehavior = async () => {
+      throw makeError();
+    };
+    renderPage();
+    await screen.findByText("$387.50");
+
+    await userEvent.click(screen.getByRole("button", { name: "sync" }));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    const [message, options] = toastError.mock.calls[0]!;
+    expect(message).toBe("syncAuthError");
+    expect(options.action.label).toBe("reauthorizeButton");
+    // 預設約 4 秒就消失，來不及讀完再按
+    expect(options.duration).toBeGreaterThanOrEqual(10_000);
+    expect(mockStartLoginRedirect).not.toHaveBeenCalled();
+    options.action.onClick();
+    expect(mockStartLoginRedirect).toHaveBeenCalledWith("streamer");
     expect(overviewCallCount()).toBe(1);
     expect(toastSuccess).not.toHaveBeenCalled();
   });

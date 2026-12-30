@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { exportRevenue, revenueKeys, syncRevenue } from "@/lib/api/revenue";
 import type { HttpClientError } from "@/lib/api/httpClient";
+import { reauthToastOptions } from "@/lib/reauth-toast";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { RevenueExportMenu } from "./RevenueExportMenu";
 // 直接從 ChartStates 引入（不含 recharts），勿經 charts barrel
@@ -116,7 +117,7 @@ function RevenueContent() {
         );
       } else if (code === "TWITCH_REAUTH_REQUIRED" || status === 401) {
         // 後端 Twitch 授權失效回 403 + code，必須在一般 403 分支之前判斷。
-        toast.error(t("syncAuthError") || "Please re-login to sync");
+        toast.error(t("syncAuthError"), reauthToastOptions(tStreamer("reauthorizeButton")));
       } else if (status === 403) {
         toast.error(t("syncPermissionError") || "Requires Affiliate/Partner status");
       } else if (status === 429) {

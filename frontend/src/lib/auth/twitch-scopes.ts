@@ -46,7 +46,10 @@ export function twitchScopesForMode(mode: TwitchLoginMode): readonly string[] {
   return TWITCH_VIEWER_SCOPES;
 }
 
-/** 已授權 scope 是否缺實況主功能所需項目（升級提示判定）。 */
+/**
+ * 已授權 scope 是否缺實況主功能所需項目（升級與重新授權提示判定）。
+ * 空陣列表示沒有可用的 token，也算缺。
+ */
 export function missingStreamerScopes(granted: readonly string[] | null | undefined): boolean {
   if (!granted) return false; // 未知不提示，避免誤報
   return TWITCH_STREAMER_SCOPES.some((scope) => !granted.includes(scope));

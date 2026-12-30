@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 
 import { ChannelEmptyState } from "../ChannelEmptyState";
 
@@ -15,8 +15,8 @@ jest.mock("@/features/auth/AuthContext", () => ({
   useAuthSession: () => ({ user: mockUser }),
 }));
 
-function renderEmptyState(input: EmptyStateInput = {}) {
-  render(
+function emptyState(input: EmptyStateInput = {}) {
+  return (
     <ChannelEmptyState
       t={(key) => key}
       error={input.error ?? null}
@@ -24,6 +24,9 @@ function renderEmptyState(input: EmptyStateInput = {}) {
       onRetry={jest.fn()}
     />
   );
+}
+function renderEmptyState(input: EmptyStateInput = {}) {
+  return render(emptyState(input));
 }
 
 describe("ChannelEmptyState 尚未同意", () => {
@@ -61,5 +64,94 @@ describe("ChannelEmptyState 尚未同意", () => {
 
     expect(screen.getByText(expected)).toBeInTheDocument();
     expect(screen.queryByText("viewer.consentRequired")).not.toBeInTheDocument();
+  });
+});
+
+describe("ChannelEmptyState 剛同意", () => {
+  const MINUTE = 60_000;
+  const start = Date.parse("2026-06-01T00:00:00.000Z");
+  const consentedMinutesAgo = (minutes: number): MockUser => ({
+    consentedAt: new Date(start - minutes * MINUTE).toISOString(),
+  });
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: start });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  function expectSyncing() {
+    expect(screen.getByText("viewer.followSyncing")).toBeInTheDocument();
+    expect(screen.queryByText("viewer.noFollowedChannels")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  }
+  function expectNoFollows() {
+    expect(screen.getByText("viewer.noFollowedChannels")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "viewer.exploreStreamers" })).toBeInTheDocument();
+    expect(screen.queryByText("viewer.followSyncing")).not.toBeInTheDocument();
+  }
+
+  // 停留頁面很久才按同意：同意時間比元件掛載時間晚，也要算在同步中
+  it("停在頁面上同意後改說同步中，逾時才說沒有追蹤", () => {
+    mockUser = { consentedAt: null };
+    const { rerender } = renderEmptyState();
+    act(() => {
+      jest.advanceTimersByTime(10 * MINUTE);
+    });
+    mockUser = { consentedAt: new Date().toISOString() };
+    rerender(emptyState());
+    expectSyncing();
+
+    // 90 秒是依設定推算的最晚出現時間，另需留時間抓 Twitch
+    act(() => {
+      jest.advanceTimersByTime(2 * MINUTE);
+    });
+    expectSyncing();
+
+    act(() => {
+      jest.advanceTimersByTime(MINUTE);
+    });
+    expectNoFollows();
+  });
+
+  it("重新整理後沿用伺服器的同意時間，只等剩餘時間", () => {
+    mockUser = consentedMinutesAgo(2);
+    renderEmptyState();
+    expectSyncing();
+
+    act(() => {
+      jest.advanceTimersByTime(MINUTE);
+    });
+    expectNoFollows();
+  });
+
+  it("同意已久時直接說沒有追蹤", () => {
+    mockUser = consentedMinutesAgo(3);
+    renderEmptyState();
+
+    expectNoFollows();
+  });
+
+  it("瀏覽器時鐘慢一小時也不會一直停在同步中", () => {
+    mockUser = consentedMinutesAgo(-60);
+    renderEmptyState();
+    expectSyncing();
+
+    act(() => {
+      jest.advanceTimersByTime(3 * MINUTE);
+    });
+    expectNoFollows();
+  });
+
+  it.each<[string, EmptyStateInput, string]>([
+    ["載入失敗", { error: "down" }, "viewer.loadFailed"],
+    ["搜尋無結果", { searchQuery: "abc" }, "viewer.noChannels"],
+  ])("%s優先於同步中", (_name, input, expected) => {
+    mockUser = consentedMinutesAgo(0);
+    renderEmptyState(input);
+
+    expect(screen.getByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText("viewer.followSyncing")).not.toBeInTheDocument();
   });
 });

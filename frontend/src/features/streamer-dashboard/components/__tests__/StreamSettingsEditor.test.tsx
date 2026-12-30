@@ -1,4 +1,11 @@
-import { act, fireEvent, render as rtlRender, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render as rtlRender,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 // 元件改 useQuery/useMutation，render 需
@@ -50,6 +57,11 @@ jest.mock("sonner", () => ({
 
 jest.mock("@/lib/api/getApiUrl", () => ({
   getApiUrl: (path: string) => mockGetApiUrl(path),
+}));
+
+const mockStartLoginRedirect = jest.fn();
+jest.mock("@/lib/api/auth", () => ({
+  startLoginRedirect: (...args: unknown[]) => mockStartLoginRedirect(...args),
 }));
 
 describe("StreamSettingsEditor", () => {
@@ -1527,25 +1539,59 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     expect(body.tags).toEqual(["alpha", "beta"]);
   });
 
-  it("shows a re-login hint when loading settings needs Twitch re-auth", async () => {
+  it("offers re-authorization when loading settings needs Twitch re-auth", async () => {
+    const user = userEvent.setup();
     mockApi({ settingsResponse: reauthResponse });
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
 
     expect(await screen.findByText("reauthRequired")).toBeInTheDocument();
     expect(screen.queryByText(/loadError/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "reauthorizeButton" }));
+    expect(mockStartLoginRedirect).toHaveBeenCalledWith("streamer");
   });
 
-  it("shows a re-login toast when saving needs Twitch re-auth", async () => {
+  it("does not offer re-authorization for other load failures", async () => {
+    mockApi({
+      settingsResponse: { ok: false, status: 500, json: async () => ({ error: "Broken" }) },
+    });
+    render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
+
+    expect(await screen.findByText("loadError (serverError)")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "reauthorizeButton" })).not.toBeInTheDocument();
+  });
+
+  // 對話框把 Tab 鎖在框內，按鈕只放 toast 時鍵盤按不到，框內也要有
+  it("offers re-authorization in the toast and the dialog when saving needs it", async () => {
+    // 帶 namespace 斷言：按鈕文字與表單文案在不同 namespace，寫錯會顯示鍵名
+    mockNamespacedTranslations = true;
+    const reauthorizeLabel = "streamer.reauthorizeButton";
+    const reauthMessage = "streamer.settingsEditor.reauthRequired";
     const user = userEvent.setup();
     mockApi({ saveResponse: reauthResponse });
     render(<StreamSettingsEditor isOpen onClose={mockOnClose} />);
     await user.type(await screen.findByDisplayValue("Current title"), "!");
+    expect(screen.queryByRole("button", { name: reauthorizeLabel })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "save" }));
+    await user.click(screen.getByRole("button", { name: "common.save" }));
 
-    await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("reauthRequired"));
-    expect(mockToastError).not.toHaveBeenCalledWith("saveError");
+    const dialog = screen.getByRole("dialog", { name: "streamer.settingsEditor.title" });
+    const button = await within(dialog).findByRole("button", { name: reauthorizeLabel });
+    expect(within(dialog).getByText(reauthMessage)).toBeInTheDocument();
+    // 還沒儲存的編輯要留著
+    expect(screen.getByDisplayValue("Current title!")).toBeInTheDocument();
     expect(mockOnClose).not.toHaveBeenCalled();
+    await user.click(button);
+    expect(mockStartLoginRedirect).toHaveBeenCalledTimes(1);
+    expect(mockStartLoginRedirect).toHaveBeenCalledWith("streamer");
+
+    expect(mockToastError).toHaveBeenCalledTimes(1);
+    const [message, options] = mockToastError.mock.calls[0]!;
+    expect(message).toBe(reauthMessage);
+    expect(options.action.label).toBe(reauthorizeLabel);
+    options.action.onClick();
+    expect(mockStartLoginRedirect).toHaveBeenCalledTimes(2);
+    expect(mockStartLoginRedirect).toHaveBeenLastCalledWith("streamer");
   });
 
   it("keeps the generic save error for other 403 responses", async () => {
@@ -1559,6 +1605,7 @@ describe("StreamSettingsEditor title & re-auth handling (round 6 CP)", () => {
     await user.click(screen.getByRole("button", { name: "save" }));
 
     await waitFor(() => expect(mockToastError).toHaveBeenCalledWith("saveError"));
+    expect(screen.queryByRole("button", { name: "reauthorizeButton" })).not.toBeInTheDocument();
   });
   // 設定載入失敗時儲存停用，不可送出空 tags 清空 Twitch 標籤
   it("disables save when settings fail to load (MM)", async () => {

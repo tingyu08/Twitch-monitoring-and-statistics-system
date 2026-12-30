@@ -50,6 +50,16 @@ describe("i18n messages", () => {
     }
   });
 
+  it("explains lost authorization, save rate limiting and follow syncing in both locales", () => {
+    for (const messages of [zhMessages, enMessages]) {
+      expect(messages.streamer.reauthorizeTitle).toBeTruthy();
+      expect(messages.streamer.reauthorizeDescription).toBeTruthy();
+      expect(messages.streamer.reauthorizeButton).toBeTruthy();
+      expect(messages.streamer.settingsEditor.saveRateLimited).toContain("{minutes}");
+      expect(messages.viewer.followSyncing).toBeTruthy();
+    }
+  });
+
   // DisplayPreferences 非 compact 版面刪除，customize/count 兩鍵
   // 隨刪；保留的 layout 鍵兩邊同時誤刪時鍵集合與 tsc 都抓不到，逐鍵鎖
   it("defines streamer layout copy in both locales (ADF)", () => {

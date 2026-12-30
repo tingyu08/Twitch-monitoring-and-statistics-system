@@ -46,6 +46,8 @@ describe("twitch scopes by mode", () => {
     expect(parseTwitchLoginMode("bot")).toBe("bot");
     expect(parseTwitchLoginMode("evil")).toBe("viewer");
     expect(missingStreamerScopes(["user:read:follows"])).toBe(true);
+    // 空陣列表示沒有可用的 token，要提示重新授權，不是未知
+    expect(missingStreamerScopes([])).toBe(true);
     expect(missingStreamerScopes([...twitchScopesForMode("streamer")])).toBe(false);
     expect(missingStreamerScopes(null)).toBe(false);
     expect(missingStreamerScopes(undefined)).toBe(false);

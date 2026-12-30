@@ -13,6 +13,7 @@ import type {
   StreamTemplate,
 } from "@/lib/api/streamer";
 import type { HttpClientError } from "@/lib/api/httpClient";
+import { reauthToastOptions } from "@/lib/reauth-toast";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 
 type Game = GameSearchResult;
@@ -88,6 +89,24 @@ function formatLoadError(
     : `${t("loadError")} (${apiErrorMessage(error)})`;
 }
 
+// 限流與 Twitch 上游失敗要說明原因，其餘維持 saveError。本站限流的時間窗
+// 最長 15 分鐘，期間重試只會繼續失敗，所以說明等多久；讀不到 Retry-After
+// 時退回一般限流文案。Twitch 自己的限流有專屬文案，不套用本站的說法。
+function formatSaveError(
+  error: unknown,
+  t: ReturnType<typeof useTranslations>,
+  apiErrorMessage: ReturnType<typeof useApiErrorMessage>
+): string {
+  const { status, code, retryAfterMs } = (error ?? {}) as Partial<HttpClientError>;
+  const minutes = Math.ceil((retryAfterMs ?? 0) / 60_000);
+  if (status === 429 && code !== "TWITCH_RATE_LIMITED" && minutes > 0) {
+    return t("saveRateLimited", { minutes });
+  }
+  return status === 429 || code === "TWITCH_UPSTREAM_UNAVAILABLE"
+    ? apiErrorMessage(error)
+    : t("saveError");
+}
+
 interface UseStreamSettingsFormOptions {
   isOpen: boolean;
   onClose: () => void;
@@ -100,6 +119,7 @@ interface UseStreamSettingsFormOptions {
  */
 export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsFormOptions) {
   const t = useTranslations("streamer.settingsEditor");
+  const tStreamer = useTranslations("streamer");
 
   // Form state
   const [title, setTitle] = useState("");
@@ -240,21 +260,20 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
       onClose();
     },
     onError: (mutationError) => {
-      // Twitch 授權失效時提示重新登入。
       if (isTwitchReauthRequired(mutationError)) {
-        toast.error(t("reauthRequired"));
+        toast.error(t("reauthRequired"), reauthToastOptions(tStreamer("reauthorizeButton")));
         return;
       }
-      // Twitch 上游失敗/限流顯示專屬文案，其餘維持 saveError。
-      const code = (mutationError as { code?: unknown } | null)?.code;
-      if (code === "TWITCH_UPSTREAM_UNAVAILABLE" || code === "TWITCH_RATE_LIMITED") {
-        toast.error(apiErrorMessage(mutationError));
-        return;
-      }
-      toast.error(t("saveError"));
+      toast.error(formatSaveError(mutationError, t, apiErrorMessage));
     },
   });
   const saving = saveMutation.isPending;
+  // 載入或儲存遇到授權失效時，對話框內也要有重新授權按鈕：Tab 鎖在
+  // 對話框內，鍵盤按不到 toast 上的按鈕。授權不會自己恢復，關掉重開
+  // 仍顯示，到下次儲存才清掉。
+  const reauthRequired = isTwitchReauthRequired(
+    loadedSettings === null ? loadError : saveMutation.error
+  );
 
   const handleSave = () => {
     if (isSaveBlockedByTitle || isGameUnselected || isTagPending || error || !settings) return;
@@ -283,6 +302,7 @@ export function useStreamSettingsForm({ isOpen, onClose }: UseStreamSettingsForm
     settings,
     loading,
     error,
+    reauthRequired,
     handleTagKeyDown,
     removeTag,
     applyTemplate,

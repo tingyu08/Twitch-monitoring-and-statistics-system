@@ -1,7 +1,8 @@
 /**
  * ScopeUpgradeBanner 測試
- * 缺實況主 scope 才顯示升級橫幅；未知（null/undefined）與已授權
- * 完整時不顯示；按下按鈕以 mode=streamer 重新授權。
+ * 缺實況主 scope 才顯示升級橫幅、沒有可用 token 時改顯示授權失效；
+ * 未知（null/undefined）與已授權完整時不顯示；按下按鈕以
+ * mode=streamer 重新授權。
  */
 import { fireEvent, render } from "@testing-library/react";
 
@@ -21,7 +22,18 @@ describe("ScopeUpgradeBanner", () => {
 
   it("shows the banner and starts streamer re-auth when scopes are missing", () => {
     const { getByRole } = render(<ScopeUpgradeBanner grantedScopes={TWITCH_VIEWER_SCOPES} />);
+    expect(getByRole("alert")).toHaveTextContent("scopeUpgradeTitle");
     fireEvent.click(getByRole("button", { name: "scopeUpgradeButton" }));
+    expect(startLoginRedirect).toHaveBeenCalledWith("streamer");
+  });
+
+  // 空陣列表示 token 已失效：要給入口，也不可說成只有觀眾權限
+  it("explains the lost authorization and starts re-auth when no token is usable", () => {
+    const { getByRole } = render(<ScopeUpgradeBanner grantedScopes={[]} />);
+    expect(getByRole("alert")).toHaveTextContent("reauthorizeTitle");
+    expect(getByRole("alert")).toHaveTextContent("reauthorizeDescription");
+    expect(getByRole("alert")).not.toHaveTextContent("scopeUpgrade");
+    fireEvent.click(getByRole("button", { name: "reauthorizeButton" }));
     expect(startLoginRedirect).toHaveBeenCalledWith("streamer");
   });
 

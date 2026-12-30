@@ -38,6 +38,7 @@ interface MockAuthUser {
   streamerId?: string;
   viewerId?: string;
   channelUrl?: string;
+  grantedScopes?: string[] | null;
 }
 
 interface MockUiPreferences {
@@ -371,6 +372,22 @@ describe("StreamerDashboardPage", () => {
     rerender(<StreamerDashboard />);
     expect(screen.getByText("dashboardLoadFailed")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  // 已登入者開首頁會被導回儀表板，授權失效後入口只在這一頁
+  it.each([
+    ["沒有可用 token 時顯示重新授權入口", [], 1],
+    ["授權未知時不提示", null, 0],
+  ])("%s", async (_name, grantedScopes, buttonCount) => {
+    mockAuthUser = { ...mockAuthUser!, grantedScopes };
+    render(<StreamerDashboard />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("streamer-header-stub")).toBeInTheDocument();
+    });
+    expect(screen.queryAllByRole("button", { name: "reauthorizeButton" })).toHaveLength(
+      buttonCount
+    );
   });
 
   it("shows spinner when UI preferences are not loaded", async () => {

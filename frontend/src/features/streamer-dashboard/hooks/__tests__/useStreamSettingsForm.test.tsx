@@ -11,8 +11,10 @@ import { useStreamSettingsForm } from "../useStreamSettingsForm";
 import { getStreamSettings, saveStreamSettings } from "@/lib/api/streamer";
 import type { StreamTemplate } from "@/lib/api/streamer";
 
+// 帶出 minutes 供限流文案斷言等待時間，其餘只回鍵名
 jest.mock("next-intl", () => ({
-  useTranslations: () => (key: string) => key,
+  useTranslations: () => (key: string, values?: { minutes?: number }) =>
+    values?.minutes === undefined ? key : `${key}:${values.minutes}`,
 }));
 
 jest.mock("sonner", () => ({
@@ -369,6 +371,69 @@ describe("useStreamSettingsForm", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(saveStreamSettings).not.toHaveBeenCalled();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  // useApiErrorMessage 的 mock 固定回 "error"，代表顯示依錯誤代碼對應的文案
+  it.each([
+    [
+      "本站限流說明等多久",
+      { status: 429, code: "RATE_LIMITED", retryAfterMs: 90_000 },
+      "saveRateLimited:2",
+    ],
+    ["本站限流但讀不到等待時間", { status: 429, code: "RATE_LIMITED" }, "error"],
+    [
+      "Twitch 限流不套用本站限流文案",
+      { status: 429, code: "TWITCH_RATE_LIMITED", retryAfterMs: 30_000 },
+      "error",
+    ],
+    ["Twitch 暫時無法使用", { status: 502, code: "TWITCH_UPSTREAM_UNAVAILABLE" }, "error"],
+    ["其他失敗", { status: 500, code: "INTERNAL_ERROR" }, "saveError"],
+  ])("儲存失敗：%s", async (_name, failure, expected) => {
+    (saveStreamSettings as jest.Mock).mockRejectedValue(Object.assign(new Error("x"), failure));
+    const { result, onClose } = setup();
+    await waitFor(() => expect(result.current.title).toBe("Current title"));
+    act(() => {
+      result.current.setTitle("Edited title");
+    });
+    act(() => {
+      result.current.handleSave();
+    });
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith(expected);
+    // 限流與暫時失敗都不是授權問題，不可引導重新授權
+    expect(result.current.reauthRequired).toBe(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("儲存遇到授權失效後，關掉重開仍提示重新授權，儲存成功才清掉", async () => {
+    (saveStreamSettings as jest.Mock).mockRejectedValueOnce(
+      Object.assign(new Error("x"), { status: 403, code: "TWITCH_REAUTH_REQUIRED" })
+    );
+    const { result, setOpen } = setup();
+    await waitFor(() => expect(result.current.title).toBe("Current title"));
+    expect(result.current.reauthRequired).toBe(false);
+    act(() => {
+      result.current.setTitle("Edited title");
+    });
+    act(() => {
+      result.current.handleSave();
+    });
+    await waitFor(() => expect(result.current.reauthRequired).toBe(true));
+
+    act(() => setOpen(false));
+    act(() => setOpen(true));
+    await waitFor(() => expect(result.current.title).toBe("Current title"));
+    expect(result.current.reauthRequired).toBe(true);
+
+    act(() => {
+      result.current.setTitle("Edited again");
+    });
+    act(() => {
+      result.current.handleSave();
+    });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("saveSuccess"));
+    expect(result.current.reauthRequired).toBe(false);
   });
 
   it("取消分類搜尋還原打字前的分類，儲存不動 Twitch 分類", async () => {

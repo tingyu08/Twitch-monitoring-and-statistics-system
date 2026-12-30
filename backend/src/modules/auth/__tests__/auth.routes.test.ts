@@ -32,7 +32,7 @@ describe("auth.routes", () => {
     viewer: { update: jest.Mock; updateMany: jest.Mock; findUnique: jest.Mock };
     streamer: { findUnique: jest.Mock };
     channel: { findFirst: jest.Mock };
-    twitchToken: { deleteMany: jest.Mock; findMany: jest.Mock };
+    twitchToken: { deleteMany: jest.Mock; findMany: jest.Mock; findFirst: jest.Mock };
     $queryRaw: jest.Mock;
     $executeRaw: jest.Mock;
     $transaction: jest.Mock;
@@ -94,6 +94,7 @@ describe("auth.routes", () => {
       twitchToken: {
         deleteMany: jest.fn(),
         findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       $queryRaw: jest.fn().mockResolvedValue([]),
       // 登出 tx 刪 refresh family 走 $executeRaw
@@ -549,6 +550,36 @@ describe("auth.routes", () => {
     expect(res.json).toHaveBeenCalledWith(
       expect.objectContaining({ channelUrl: "https://www.twitch.tv/db_login" })
     );
+  });
+
+  // 前端靠空陣列與 null 的差別決定要不要給重新授權入口：沒有可用 token
+  // 回 null 就找不到入口，查詢失敗回空陣列則會誤報授權失效。
+  it.each<[string, () => Promise<unknown>, string[] | null]>([
+    [
+      "有可用 token 回實際授權",
+      async () => ({ scopes: '["user:read:follows"]' }),
+      ["user:read:follows"],
+    ],
+    ["沒有可用 token 回空陣列", async () => null, []],
+    ["儲存值無法解析回 null", async () => ({ scopes: "not-json" }), null],
+    ["查詢失敗回 null", () => Promise.reject(new Error("db down")), null],
+  ])("getMeHandler grantedScopes：%s", async (_name, findToken, expected) => {
+    prismaMock.twitchToken.findFirst.mockImplementation(findToken);
+    const req = mockReq({
+      user: { role: "streamer", streamerId: "streamer-1", twitchUserId: "tw-1" },
+    });
+    const res = mockRes();
+
+    await routesModule.getMeHandler(req, res);
+
+    // 失效 token 的列還在，查詢必須限定 active 才會落到空陣列
+    expect(prismaMock.twitchToken.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { streamerId: "streamer-1", ownerType: "streamer", status: "active" },
+      })
+    );
+    expect(res.status).not.toHaveBeenCalled();
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ grantedScopes: expected }));
   });
 
   it("getMeHandler logs warning when preheat fails", async () => {
