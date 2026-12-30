@@ -39,6 +39,24 @@ function readPackageFile(nodeModules: string, relative: string): string {
   return fs.readFileSync(path.join(nodeModules, relative), "utf8");
 }
 
+// npm 可能把 @twurple 裝在 backend/node_modules、它的相依套件留在
+// repo 根的 node_modules。依 Node 的解析順序從使用端套件往上找，讀到的
+// 才是執行時真正載入的那一份；不能假設兩者在同一層。
+function findDependencyNodeModules(
+  nodeModules: string,
+  consumer: string,
+  dependency: string
+): string {
+  let dir = path.join(nodeModules, consumer);
+  for (;;) {
+    const candidate = path.join(dir, "node_modules");
+    if (fs.existsSync(path.join(candidate, dependency, "package.json"))) return candidate;
+    const parent = path.dirname(dir);
+    if (parent === dir) throw new Error(`找不到 ${consumer} 使用的 ${dependency}`);
+    dir = parent;
+  }
+}
+
 describe("Twurple 私有成員契約", () => {
   const nodeModules = findNodeModules();
   const backendPackageJson = JSON.parse(
@@ -110,7 +128,8 @@ describe("Twurple 私有成員契約", () => {
     );
     expect(chatMessageDts).toContain("get channelId()");
 
-    const ircMessageDts = readPackageFile(nodeModules, "ircv3/lib/Message/Message.d.ts");
+    const ircNodeModules = findDependencyNodeModules(nodeModules, "@twurple/chat", "ircv3");
+    const ircMessageDts = readPackageFile(ircNodeModules, "ircv3/lib/Message/Message.d.ts");
     expect(ircMessageDts).toContain("get tags()");
   });
 

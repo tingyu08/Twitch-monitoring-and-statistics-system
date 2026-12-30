@@ -220,7 +220,12 @@ async function fireAlarm(): Promise<void> {
   if (!alarmListener) throw new Error("no alarm listener registered");
   // alarm listener 已改同步 + void IIFE（misused-promise），
   // 測試改以 flush 等 microtask 鏈跑完，不再 await listener 回傳值。
-  alarmListener({ name: "bmad-submit-session", scheduledTime: Date.now() });
+  // 產品碼建立 alarm 時不帶 persistAcrossSessions，Chrome 預設為 true
+  alarmListener({
+    name: "bmad-submit-session",
+    scheduledTime: Date.now(),
+    persistAcrossSessions: true,
+  });
   await flush();
 }
 

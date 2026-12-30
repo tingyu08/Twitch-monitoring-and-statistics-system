@@ -19,6 +19,8 @@ import { lockViewerEligible, lockFollowOwnerEligible } from "../../../utils/view
 import { cacheManager } from "../../../utils/cache-manager";
 import { revokeTwitchTokensBestEffort } from "../../../services/twitch-token-revocation";
 import { probeKeepCandidateToken } from "../../../services/token-liveness";
+import { twurpleChatService } from "../../../services/twitch-chat.service";
+import { getFollowedChannels } from "../../../services/viewer-followed-channels.service";
 import { LoginAccountStateError } from "../auth.service";
 
 jest.mock("../../../utils/image-host-warn", () => ({ warnUnknownImageHost: jest.fn() }));
@@ -107,6 +109,19 @@ jest.mock("../../../services/twitch-chat.service", () => ({
     initialize: jest.fn().mockResolvedValue(undefined),
   },
 }));
+
+// 登入後的預熱與聊天重連以動態 import() 載入這兩個 service。npm test 帶
+// --experimental-vm-modules，動態 import 走 ESM loader，只有 jest.mock 時會
+// 載入真模組：聊天 service 與快取等相依在載入時就 setInterval，被假計時器
+// 接管後 runAllTimersAsync 永遠跑不完。必須另外註冊成同一份 mock。
+if (typeof jest.unstable_mockModule === "function") {
+  jest.unstable_mockModule("../../../services/viewer-followed-channels.service", () =>
+    jest.requireMock("../../../services/viewer-followed-channels.service")
+  );
+  jest.unstable_mockModule("../../../services/twitch-chat.service", () =>
+    jest.requireMock("../../../services/twitch-chat.service")
+  );
+}
 
 jest.mock("../../../db/prisma", () => {
   const mockPrisma = {
@@ -921,6 +936,26 @@ describe("auth.service", () => {
         "Follow sync failed after login",
         expect.any(Error)
       );
+    });
+
+    // 預設 loader 的兩個動態 import 都要接到對的函式；其他案例不是自帶
+    // loader，就是沒有斷言這兩個呼叫，漏接或路徑寫錯只有這裡會紅
+    it("production 登入後預熱追蹤清單並重連聊天", async () => {
+      process.env.NODE_ENV = "production";
+      const warmedUp = new Promise<void>((resolve) => {
+        (getFollowedChannels as jest.Mock).mockImplementationOnce(async () => resolve());
+      });
+      const chatReinitialized = new Promise<void>((resolve) => {
+        (twurpleChatService.initialize as jest.Mock).mockImplementationOnce(async () => resolve());
+      });
+
+      await handleStreamerTwitchCallback("oauth-code");
+      await jest.runAllTimersAsync();
+      // import 何時完成不受假計時器控制，等到真的被呼叫為止
+      await Promise.all([warmedUp, chatReinitialized]);
+
+      expect(getFollowedChannels).toHaveBeenCalledWith("viewer-1");
+      expect(twurpleChatService.initialize).toHaveBeenCalled();
     });
 
     it("logs chat reinit failure when initialize rejects", async () => {

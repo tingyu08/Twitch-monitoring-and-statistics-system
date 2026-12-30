@@ -50,11 +50,14 @@ describe("正式 app 安全標頭（Helmet）", () => {
     expect(res.headers["x-frame-options"]).toBe("SAMEORIGIN");
   });
 
+  // 指令順序照 helmet 預設清單，覆寫只換值、不移位。順序本身不影響瀏覽器
+  // 判讀（每個指令只出現一次）；升級後若只有順序變，先核對指令與值無增減
+  // 再更新這串。
   it("CSP 整串鎖定（含 helmet 預設併入的指令，漂移即紅）", async () => {
     const res = await request(app).get("/");
     expect(res.headers["content-security-policy"]).toBe(
-      "default-src 'none';frame-ancestors 'none';base-uri 'self';" +
-        "font-src 'self' https: data:;form-action 'self';img-src 'self' data:;" +
+      "default-src 'none';base-uri 'self';font-src 'self' https: data:;" +
+        "form-action 'self';frame-ancestors 'none';img-src 'self' data:;" +
         "object-src 'none';script-src 'self';script-src-attr 'none';" +
         "style-src 'self' https: 'unsafe-inline';upgrade-insecure-requests"
     );

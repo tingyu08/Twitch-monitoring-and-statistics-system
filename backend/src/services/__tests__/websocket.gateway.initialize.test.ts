@@ -19,6 +19,24 @@ jest.mock("../../utils/logger", () => ({
   },
 }));
 
+// setupRedisAdapter 以 await import() 取 initRedis。jest 只在第一次 import
+// 讀取匯出值並快取，之後的案例若用 spyOn 換上新函式，產品碼拿到的仍是舊的，
+// 會停在「Redis 無法使用」而跑不到要驗的路徑。initRedis 必須整檔共用同一個
+// mock，各案例只改回傳值（spyOn 遇到已是 mock 的函式會沿用、不替換）。
+jest.mock("../../utils/redis-client", () => ({
+  __esModule: true,
+  ...jest.requireActual("../../utils/redis-client"),
+  initRedis: jest.fn(),
+  getRedisClient: jest.fn(),
+}));
+// npm test 帶 --experimental-vm-modules，動態 import 走 ESM loader；
+// 明確註冊成同一份 mock，不依賴 loader 是否會查 jest.mock。
+if (typeof jest.unstable_mockModule === "function") {
+  jest.unstable_mockModule("../../utils/redis-client", () =>
+    jest.requireMock("../../utils/redis-client")
+  );
+}
+
 import { createAdapter } from "@socket.io/redis-adapter";
 import { assignPrivate, fake, spyOnPrivate } from "../../../test-helpers/private-access";
 import type { Server as HttpServer, IncomingMessage } from "http";
@@ -45,6 +63,9 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
   beforeEach(() => {
     jest.restoreAllMocks();
     jest.clearAllMocks();
+    // 上面兩個都不清 mock 的回傳設定，未用掉的 Once 會留到下一案例
+    (redisClient.initRedis as jest.Mock).mockReset();
+    (redisClient.getRedisClient as jest.Mock).mockReset();
   });
 
   it("initialize wires socket server, connection handler, and setup warning path", async () => {
@@ -249,6 +270,7 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
 
     await gateway["setupRedisAdapter"]();
 
+    expect(redisClient.initRedis).toHaveBeenCalledTimes(1);
     expect(getRedisClientSpy).not.toHaveBeenCalled();
     expect(io.adapter).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledWith("WebSocket", "Redis adapter 未啟用（Redis 無法使用）");
@@ -317,6 +339,8 @@ describe("WebSocketGateway initialize/setupRedisAdapter", () => {
 
     await gateway["setupRedisAdapter"]();
 
+    // 確認真的走到取 client 那步，而不是在 initRedis 就提早返回
+    expect(redisClient.getRedisClient).toHaveBeenCalledTimes(1);
     expect(io.adapter).not.toHaveBeenCalled();
     expect(gateway["pubClient"]).toBeNull();
     expect(gateway["subClient"]).toBeNull();

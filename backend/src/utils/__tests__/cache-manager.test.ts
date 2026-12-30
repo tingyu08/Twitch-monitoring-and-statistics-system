@@ -47,6 +47,7 @@ jest.mock("../logger", () => ({
 import { z } from "zod";
 
 import { CacheManager, CacheKeys, CacheTTL, cacheManager, getAdaptiveTTL } from "../cache-manager";
+import * as cacheManagerModule from "../cache-manager";
 
 // 快取機制測試不驗 DTO 形狀，schema 用 unknown 全收；
 // 正式呼叫端各自帶 DTO schema（型別強制）。
@@ -1963,14 +1964,17 @@ describe("CacheManager", () => {
       await expect(done).resolves.toBeUndefined();
     });
 
-    it("runtime exports are exactly the five public names and generation handler registered once", async () => {
-      const mod = await import("../cache-manager");
-      // __esModule/default 為 Babel interop 產物，非原始碼匯出
-      expect(
-        Object.keys(mod)
-          .filter((k) => k !== "__esModule" && k !== "default")
-          .sort()
-      ).toEqual(["CacheKeys", "CacheManager", "CacheTTL", "cacheManager", "getAdaptiveTTL"]);
+    it("runtime exports are exactly the five public names and generation handler registered once", () => {
+      // 必須用靜態 import 看模組本身的 exports：await import() 拿到的是
+      // jest 仿 Node 包的命名空間，會多出 default 與 module.exports，
+      // 那不是產品碼的匯出
+      expect(Object.keys(cacheManagerModule).sort()).toEqual([
+        "CacheKeys",
+        "CacheManager",
+        "CacheTTL",
+        "cacheManager",
+        "getAdaptiveTTL",
+      ]);
       expect(generationHandlerRegistrations).toBe(1);
     });
 
