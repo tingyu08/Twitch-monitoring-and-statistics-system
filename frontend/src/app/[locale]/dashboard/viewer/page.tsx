@@ -57,18 +57,14 @@ export default function ViewerDashboardPage() {
       failureReason,
       refetchChannels
     );
-  const channelList = useMemo(() => {
-    return Array.isArray(channelsData) ? channelsData : [];
-  }, [channelsData]);
-
-  // 移除 syncSessionCache。整份追蹤清單寫 sessionStorage 從未被讀取，
-  // 卻每 600ms stringify 上千筆造成卡頓；資料來源只留 React Query 快取。
+  const channelList = useMemo(
+    () => (Array.isArray(channelsData) ? channelsData : []),
+    [channelsData]
+  );
 
   // 重定向未登入使用者
   useEffect(() => {
-    if (!authLoading && !user && !authUnknown) {
-      router.push("/");
-    }
+    if (!authLoading && !user && !authUnknown) router.push("/");
   }, [authLoading, user, authUnknown, router]);
 
   useChannelSocketEvents(socket, socketConnected, queryClient);
@@ -79,8 +75,7 @@ export default function ViewerDashboardPage() {
     }
   }, [socketConnected, refetchChannels]);
 
-  // 優化：React Query 自動處理輪詢，不需要手動設置 interval
-  // 只需要在頁面可見時定期重新驗證資料
+  // 頁面可見時重新驗證資料
   useEffect(() => {
     if (!user) return;
 
@@ -106,9 +101,7 @@ export default function ViewerDashboardPage() {
   useSocketRoomMembership(socketRoomKey, joinChannel, leaveChannel);
 
   const handleChannelClick = useCallback(
-    (channelId: string) => {
-      router.push(`/dashboard/viewer/${channelId}`);
-    },
+    (channelId: string) => router.push(`/dashboard/viewer/${channelId}`),
     [router]
   );
 
