@@ -3,6 +3,8 @@ import Link from "next/link";
 
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { claimAlertSlot } from "@/lib/alertSlot";
+import type { UserInfo } from "@/lib/api/auth";
+import { missingViewerScopes } from "@/lib/auth/twitch-scopes";
 
 // 同意後最久約 90 秒清單才會出現（後端摘要刷新預設合併 30 秒，加清單
 // 輪詢最長 60 秒），另加向 Twitch 抓清單與寫入的時間，取 3 分鐘。
@@ -23,9 +25,24 @@ function useFollowSyncing(consentedAt: string | null | undefined): boolean {
   return syncing;
 }
 
-// 清單為空的原因依序為載入失敗、搜尋無結果、尚未同意、剛同意還在同步、
-// 確實沒有追蹤。consentedAt 為 null 表示尚未有效同意，追蹤清單不會
-// 同步，不可說成沒有追蹤；缺欄位屬未知，不當成未同意。
+// 清單為空的原因，回傳值即 viewer 底下的文案鍵。consentedAt 為 null 表示
+// 尚未有效同意，追蹤清單不會同步，不可說成沒有追蹤；缺欄位屬未知，不當成
+// 未同意。Twitch 授權失效也不會同步，剛同意時也不可說成同步中。
+function emptyReason(
+  error: string | null,
+  searchQuery: string,
+  user: UserInfo | null,
+  followSyncing: boolean
+) {
+  if (searchQuery) return "noChannels";
+  if (error) return "loadFailed";
+  if (user?.consentedAt === null) return "consentRequired";
+  if (missingViewerScopes(user?.grantedScopes)) return "followReauthRequired";
+  return followSyncing ? "followSyncing" : "noFollowedChannels";
+}
+
+// 只有下一步明確的原因才附按鈕：同步中只需等待，授權失效由頁面上方的
+// 橫幅帶去重新授權。
 export function ChannelEmptyState({
   t,
   error,
@@ -40,22 +57,14 @@ export function ChannelEmptyState({
   retrying?: boolean;
 }) {
   const { user } = useAuthSession();
-  const consentMissing = user?.consentedAt === null;
   const followSyncing = useFollowSyncing(user?.consentedAt);
+  const reason = emptyReason(error, searchQuery, user, followSyncing);
   return (
     <div className="text-center py-20 bg-white/40 dark:bg-white/5 backdrop-blur-sm rounded-2xl border border-purple-300 dark:border-white/10 border-dashed">
       <p className="text-purple-800/80 dark:text-purple-200 mb-4 text-lg">
-        {error && !searchQuery
-          ? t("viewer.loadFailed")
-          : searchQuery
-            ? t("viewer.noChannels")
-            : consentMissing
-              ? t("viewer.consentRequired")
-              : followSyncing
-                ? t("viewer.followSyncing")
-                : t("viewer.noFollowedChannels")}
+        {t(`viewer.${reason}`)}
       </p>
-      {error && !searchQuery ? (
+      {reason === "loadFailed" && (
         // 重試中 aria-disabled + 載入文字給回饋，不用
         // disabled 以免焦點掉到 body；重入由呼叫端擋。
         <button
@@ -66,26 +75,24 @@ export function ChannelEmptyState({
         >
           {retrying ? t("common.loading") : t("viewer.retry")}
         </button>
-      ) : (
-        !searchQuery &&
-        !followSyncing &&
-        (consentMissing ? (
-          <Link
-            href="/dashboard/viewer/settings?mode=privacy"
-            className="inline-block px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-700 hover:to-pink-700 transition-all font-medium shadow-lg shadow-purple-900/30"
-          >
-            {t("viewer.reviewConsent")}
-          </Link>
-        ) : (
-          <a
-            href="https://www.twitch.tv/directory"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-block px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-700 hover:to-pink-700 transition-all font-medium shadow-lg shadow-purple-900/30"
-          >
-            {t("viewer.exploreStreamers")}
-          </a>
-        ))
+      )}
+      {reason === "consentRequired" && (
+        <Link
+          href="/dashboard/viewer/settings?mode=privacy"
+          className="inline-block px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-700 hover:to-pink-700 transition-all font-medium shadow-lg shadow-purple-900/30"
+        >
+          {t("viewer.reviewConsent")}
+        </Link>
+      )}
+      {reason === "noFollowedChannels" && (
+        <a
+          href="https://www.twitch.tv/directory"
+          target="_blank"
+          rel="noreferrer"
+          className="inline-block px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-700 hover:to-pink-700 transition-all font-medium shadow-lg shadow-purple-900/30"
+        >
+          {t("viewer.exploreStreamers")}
+        </a>
       )}
     </div>
   );

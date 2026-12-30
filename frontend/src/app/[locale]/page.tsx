@@ -8,9 +8,10 @@ import { startLoginRedirect } from "@/lib/api/auth";
 import { ThemeToggle } from "@/features/theme";
 import LocaleSwitcher from "@/components/LocaleSwitcher";
 
-// 已登入時帶錯誤代碼回首頁，多半是升級授權未完成而原登入還在：
-// 文案不可叫使用者重新登入，也不可斷言升級失敗（後端可能已寫入
-// 成功、只是回應逾時），只引導回實況主頁確認是否仍有升級提示。
+// 已登入時帶錯誤代碼回首頁，多半是升級或重新授權未完成而原登入還在：
+// 文案不可叫使用者重新登入，也不可斷言授權失敗（後端可能已寫入
+// 成功、只是回應逾時），只引導回儀表板確認是否仍有授權提示。授權
+// 提示在實況主頁與觀眾頁都有，不可只指向其中一頁。
 function loggedInAuthErrorMessageKey(authError: string): string {
   if (authError === "access_denied") {
     return "home.authErrorsLoggedIn.cancelled";

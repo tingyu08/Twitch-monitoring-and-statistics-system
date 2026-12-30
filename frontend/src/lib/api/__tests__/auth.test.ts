@@ -152,10 +152,15 @@ describe("auth.ts", () => {
   });
 
   describe("startLoginRedirect", () => {
-    it("assigns to /api/auth/login when no pending logout", async () => {
+    it.each([
+      ["viewer", "/api/auth/login"],
+      // 少了 reauth，登入路由會先清登入 cookie，取消授權就被登出
+      ["viewerReauth", "/api/auth/login?reauth=1"],
+      ["streamer", "/api/auth/login?mode=streamer"],
+    ] as const)("navigates %s login to %s when no pending logout", async (mode, path) => {
       const navigate = jest.fn();
-      await expect(startLoginRedirect("viewer", navigate)).resolves.toBe(true);
-      expect(navigate).toHaveBeenCalledTimes(1);
+      await expect(startLoginRedirect(mode, navigate)).resolves.toBe(true);
+      expect(navigate.mock.calls).toEqual([[path]]);
     });
 
     it("does not assign and returns false when pending logout fails", async () => {

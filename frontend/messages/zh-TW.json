@@ -46,6 +46,7 @@
       "retryAccept": "重試接受",
       "customize": "自訂設定",
       "acceptFailed": "接受同意失敗，請檢查連線後重試。",
+      "acceptRateLimited": "操作太頻繁，您的同意尚未送出，請約 {minutes} 分鐘後再試。",
       "decline": "暫不同意"
     }
   },
@@ -98,10 +99,10 @@
     },
     "authorizationIncomplete": "Twitch 授權未完成",
     "authErrorsLoggedIn": {
-      "generic": "這次授權逾時或失敗，您目前仍是登入狀態。請回實況主儀表板查看，若仍顯示升級提示再試一次。",
+      "generic": "這次授權逾時或失敗，您目前仍是登入狀態。請回原本的儀表板查看，若仍顯示授權提示再試一次。",
       "cancelled": "您已取消授權，登入狀態不受影響。",
       "serverConfig": "伺服器設定有誤，授權暫時無法完成，請聯絡網站管理員。您目前仍是登入狀態。",
-      "unknownState": "這次授權逾時或失敗，登入狀態確認中。請稍候再回實況主儀表板查看，若仍顯示升級提示再試一次。"
+      "unknownState": "這次授權逾時或失敗，登入狀態確認中。請稍候再回原本的儀表板查看，若仍顯示授權提示再試一次。"
     },
     "logoutPendingRetry": "登出尚未完成，請稍後再試。"
   },
@@ -118,6 +119,8 @@
     "consentRequired": "您尚未同意資料收集，追蹤清單還沒有同步",
     "reviewConsent": "前往同意設定",
     "followSyncing": "正在同步您的追蹤清單，完成後會自動顯示，通常需要 1 到 2 分鐘",
+    "followReauthRequired": "Twitch 授權已失效，重新授權後才會同步追蹤清單",
+    "followReauthDescription": "追蹤清單已停止同步，目前顯示的內容可能不是最新，請重新授權。重新授權不會登出。",
     "exploreStreamers": "開始探索實況主",
     "loadFailed": "頻道清單載入失敗，請稍後再試",
     "refreshFailed": "無法取得最新頻道清單（{reason}），目前顯示的內容可能不是最新",
@@ -506,6 +509,7 @@
       "saveSuccess": "設定已成功更新！",
       "saveError": "更新失敗，請重試",
       "saveRateLimited": "操作太頻繁，設定尚未更新，請約 {minutes} 分鐘後再試",
+      "saveRejected": "Twitch 不接受這次的標題、分類或標籤，設定尚未更新，請修改內容後再儲存",
       "loadError": "無法載入頻道設定",
       "manageTemplates": "模板管理",
       "loadTemplate": "載入模板",

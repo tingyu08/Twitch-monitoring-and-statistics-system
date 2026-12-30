@@ -51,10 +51,12 @@ export async function GET(request: NextRequest) {
   // callback 依 mode 決定成功後落點（streamer/bot 回實況主頁）。
   response.cookies.set("twitch_auth_mode", mode, getCookieOptions());
   // 一般登入清舊 auth/refresh cookie，取消登入維持登出；升級授權
-  // （streamer/bot）不清，取消授權時原 session 還在。
+  // （streamer/bot）與已登入觀眾的重新授權（reauth=1）不清，取消授權時
+  // 原 session 還在。
   // 跨站頂層導航也能觸發此 GET，無條件清等於登出 CSRF；
   // 只在自本站/手動輸入（Sec-Fetch-Site same-origin/none）時清。
-  if (mode === "viewer" && shouldClearAuthCookiesOnLogin(request)) {
+  const isReauth = request.nextUrl.searchParams.get("reauth") === "1";
+  if (mode === "viewer" && !isReauth && shouldClearAuthCookiesOnLogin(request)) {
     for (const name of ["auth_token", "refresh_token"]) {
       response.cookies.set(name, "", { ...getCookieOptions(), maxAge: 0 });
     }

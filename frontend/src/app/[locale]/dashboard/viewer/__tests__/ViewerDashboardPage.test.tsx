@@ -24,6 +24,7 @@ interface MockAuthUser {
   twitchUserId: string;
   viewerId?: string;
   avatarUrl?: string;
+  grantedScopes?: string[];
 }
 
 interface MockChannel {
@@ -320,6 +321,17 @@ describe("ViewerDashboardPage", () => {
 
     await user.type(screen.getByPlaceholderText("viewer.searchPlaceholder"), "abc");
     expect(screen.getByText("viewer.noChannels")).toBeInTheDocument();
+  });
+
+  // 授權失效後清單停在舊內容，外觀與正常清單相同，必須說明
+  it("授權失效時在既有清單上方說明並提供重新授權", () => {
+    mockAuthUser = { ...mockAuthUser!, grantedScopes: [] };
+    mockChannels = [buildChannels()[0]!];
+    render(<ViewerDashboardPage />);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("viewer.followReauthDescription");
+    expect(screen.getByRole("button", { name: "streamer.reauthorizeButton" })).toBeInTheDocument();
+    expect(screen.getByText("Live Alpha")).toBeInTheDocument();
   });
 
   it("renders query errors and safely handles undefined channel data", async () => {

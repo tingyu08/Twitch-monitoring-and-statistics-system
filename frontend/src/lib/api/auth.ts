@@ -148,22 +148,32 @@ export async function prepareLoginRedirect(): Promise<boolean> {
   }
 }
 
+export type LoginRedirectMode = "viewer" | "viewerReauth" | "streamer" | "bot";
+
+// viewerReauth 供已登入的觀眾重新授權：權限與 viewer 相同，但要帶 reauth，
+// 否則登入路由會先清掉登入 cookie，使用者取消授權就被登出。
+function loginPath(mode: LoginRedirectMode): string {
+  if (mode === "viewer") return "/api/auth/login";
+  if (mode === "viewerReauth") return "/api/auth/login?reauth=1";
+  return `/api/auth/login?mode=${mode}`;
+}
+
 // 登入入口統一走這裡。/api/auth/login 是 API route（清 cookie、設
 // state 後導向 Twitch OAuth），不是 Next 頁面，必須全頁導向；回傳 false
 // 表示補撤銷未完成、未導向，呼叫端要給使用者提示不可無反應。
 export async function startLoginRedirect(
   // scope 依 mode 請求：預設 viewer 最小權限，streamer 為升級授權
-  mode: "viewer" | "streamer" | "bot" = "viewer",
+  mode: LoginRedirectMode = "viewer",
   // jsdom 的 window.location 不可 mock，導向動作留注入接縫供測試斷言路徑
-  navigate: () => void = () => {
+  navigate: (path: string) => void = (path) => {
     // API route 全頁導向 OAuth，非 Next 頁面
-    window.location.assign(mode === "viewer" ? "/api/auth/login" : `/api/auth/login?mode=${mode}`);
+    window.location.assign(path);
   }
 ): Promise<boolean> {
   if (!(await prepareLoginRedirect())) {
     return false;
   }
-  navigate();
+  navigate(loginPath(mode));
   return true;
 }
 

@@ -14,6 +14,8 @@ describe("PrivacyCategoriesSection 對比 token（ACH）", () => {
         isSaving={false}
         consentLoaded
         consentLoadError
+        onRetryLoad={() => {}}
+        retryingLoad={false}
         onToggle={() => {}}
       />
     );

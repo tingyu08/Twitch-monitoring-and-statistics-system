@@ -4,6 +4,7 @@ import { ChannelEmptyState } from "../ChannelEmptyState";
 
 interface MockUser {
   consentedAt?: string | null;
+  grantedScopes?: string[] | null;
 }
 interface EmptyStateInput {
   error?: string;
@@ -64,6 +65,42 @@ describe("ChannelEmptyState 尚未同意", () => {
 
     expect(screen.getByText(expected)).toBeInTheDocument();
     expect(screen.queryByText("viewer.consentRequired")).not.toBeInTheDocument();
+  });
+});
+
+describe("ChannelEmptyState 授權失效", () => {
+  // 授權失效時追蹤清單不會同步，說成沒有追蹤或同步中都是錯的原因
+  it.each([
+    ["同意已久", "2026-01-01T00:00:00.000Z"],
+    ["剛同意", new Date().toISOString()],
+  ])("%s：說明授權失效，入口留給頁面上方的橫幅", (_name, consentedAt) => {
+    mockUser = { consentedAt, grantedScopes: [] };
+    renderEmptyState();
+
+    expect(screen.getByText("viewer.followReauthRequired")).toBeInTheDocument();
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
+  it.each<[string, MockUser, EmptyStateInput, string]>([
+    ["載入失敗", { grantedScopes: [] }, { error: "down" }, "viewer.loadFailed"],
+    ["搜尋無結果", { grantedScopes: [] }, { searchQuery: "abc" }, "viewer.noChannels"],
+    ["尚未同意", { consentedAt: null, grantedScopes: [] }, {}, "viewer.consentRequired"],
+  ])("%s優先於授權失效", (_name, user, input, expected) => {
+    mockUser = user;
+    renderEmptyState(input);
+
+    expect(screen.getByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText("viewer.followReauthRequired")).not.toBeInTheDocument();
+  });
+
+  it.each<[string, MockUser]>([
+    ["授權有效", { grantedScopes: ["user:read:follows"] }],
+    ["授權狀態未知", { grantedScopes: null }],
+  ])("%s時維持沒有追蹤的說明", (_name, user) => {
+    mockUser = user;
+    renderEmptyState();
+
+    expect(screen.getByText("viewer.noFollowedChannels")).toBeInTheDocument();
   });
 });
 

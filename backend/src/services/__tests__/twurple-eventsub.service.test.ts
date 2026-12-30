@@ -684,6 +684,9 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
             select: expect.objectContaining({
               twitchTokens: expect.objectContaining({
                 where: { status: "active", scopes: { contains: "bits:read" } },
+                // cheer 節流靠最近一次授權時間解除，漏查或取到舊列都會失效
+                select: { createdAt: true },
+                orderBy: { createdAt: "desc" },
               }),
             }),
           }),
@@ -1432,6 +1435,44 @@ describe("TwurpleEventSubService revoke / reconcile (CW)", () => {
     revokeHandler({ id: "stream.online.b1" }, "user_removed");
     expect(service.revokedChannels.has("b1")).toBe(true);
     expect(service.subscribedChannels.has("b1")).toBe(false);
+  });
+
+  // 撤銷後一小時內重新授權，下一輪對帳就要補訂；等節流到期的話這段
+  // Bits 漏記且補不回來。token 列比撤銷早代表還沒重新授權，維持節流
+  it.each([
+    ["cheer 待補訂", true],
+    ["cheer 沒有待補訂紀錄", false],
+  ])("resubscribes cheer once re-authorized within the hour: %s", async (_name, pending) => {
+    const mockTokenCreatedAt = (createdAt: number) =>
+      db.channel.findMany.mockResolvedValue([
+        {
+          twitchChannelId: "b1",
+          channelName: "b1",
+          streamer: { twitchTokens: [{ createdAt: new Date(createdAt) }] },
+        },
+      ]);
+    const revokedAt = Date.now();
+    service.subscribedChannels.add("b1");
+    revokeHandler({ id: "channel.cheer.b1" }, "authorization_revoked");
+    if (!pending) service.pendingTopicResubscribe.clear();
+
+    mockTokenCreatedAt(revokedAt - 1);
+    await service.reconcileSubscriptions();
+    expect(created).toHaveLength(0);
+
+    jest.setSystemTime(revokedAt + 10 * 60 * 1000);
+    mockTokenCreatedAt(revokedAt + 5 * 60 * 1000);
+    await service.reconcileSubscriptions();
+    expect(created.map((c) => c.topic)).toEqual(["channel.cheer"]);
+
+    // 重新授權後又被拒，節流從這次重新起算，不可每輪重打
+    created = [];
+    createFailureHandler(
+      { id: "channel.cheer.b1" },
+      Object.assign(new Error("forbidden"), { statusCode: 403 })
+    );
+    await service.reconcileSubscriptions();
+    expect(created).toHaveLength(0);
   });
 
   // 退訂刪除失敗（非 404）或列表查詢失敗記入待退訂，

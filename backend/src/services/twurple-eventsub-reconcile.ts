@@ -423,17 +423,12 @@ export class EventSubReconciler {
         this.ctx.cheerForbiddenAt.delete(twitchChannelId);
         continue;
       }
-      // cheer 403 後 1 小時內不重試（保留 pending）
-      const cheerAt = this.ctx.cheerForbiddenAt.get(twitchChannelId);
-      if (
-        cheerAt &&
-        Date.now() - cheerAt < 60 * 60 * 1000 &&
-        topics.size === 1 &&
-        topics.has("channel.cheer")
-      ) {
+      // cheer 節流期間不重試（保留 pending）
+      const cheerThrottled = this.ctx.isCheerThrottled(channel, twitchChannelId);
+      if (cheerThrottled && topics.size === 1 && topics.has("channel.cheer")) {
         continue;
       }
-      if (cheerAt && Date.now() - cheerAt >= 60 * 60 * 1000) {
+      if (!cheerThrottled) {
         this.ctx.cheerForbiddenAt.delete(twitchChannelId);
       }
       // 建立失敗達快速上限（>5）的 topic 只准週期重試。其他頻道
@@ -495,17 +490,15 @@ export class EventSubReconciler {
         !this.ctx.pendingTopicResubscribe.get(channel.twitchChannelId)?.has("channel.cheer") &&
         !(this.ctx.subscriptionObjects.get(channel.twitchChannelId) ?? []).some(
           (entry) => entry.topic === "channel.cheer"
-        )
+        ) &&
+        !this.ctx.isCheerThrottled(channel, channel.twitchChannelId)
       ) {
-        const cheerAt = this.ctx.cheerForbiddenAt.get(channel.twitchChannelId);
-        if (!cheerAt || Date.now() - cheerAt >= 60 * 60 * 1000) {
-          await this.subscriptions.subscribeToChannel(
-            channel.twitchChannelId,
-            channel.channelName,
-            new Set(["channel.cheer"]),
-            true
-          );
-        }
+        await this.subscriptions.subscribeToChannel(
+          channel.twitchChannelId,
+          channel.channelName,
+          new Set(["channel.cheer"]),
+          true
+        );
       }
     }
   }

@@ -13,6 +13,13 @@ import { useRouter } from "next/navigation";
 // Mock httpClient
 jest.mock("@/lib/api/httpClient");
 
+// 帶出 minutes 供限流文案斷言等待時間，其餘只回鍵名
+jest.mock("next-intl", () => ({
+  useTranslations: () => (key: string, values?: { minutes?: number }) =>
+    values?.minutes === undefined ? key : `${key}:${values.minutes}`,
+  useLocale: () => "en",
+}));
+
 // Mock useRouter
 jest.mock("next/navigation", () => ({
   useRouter: jest.fn(),
@@ -167,6 +174,47 @@ describe("ConsentBanner", () => {
     });
     expect(localStorage.getItem("consent_banner_shown")).toBe("true");
 
+    consoleErrorSpy.mockRestore();
+  });
+
+  // 伺服器有回應就不是連線問題，不可叫使用者檢查連線
+  it.each([
+    [
+      "限流說明等多久",
+      { status: 429, code: "RATE_LIMITED", retryAfterMs: 90_000 },
+      "acceptRateLimited:2",
+    ],
+    ["限流但讀不到等待時間", { status: 429, code: "RATE_LIMITED" }, "rateLimited"],
+    ["伺服器錯誤", { status: 500, code: "INTERNAL_ERROR" }, "serverError"],
+  ])("接受失敗：%s", async (_name, failure, expected) => {
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    (httpClient as jest.Mock)
+      .mockResolvedValueOnce({ hasConsent: false })
+      .mockRejectedValueOnce(Object.assign(new Error("x"), failure));
+    render(<ConsentBannerWrapper />);
+
+    fireEvent.click(await screen.findByText("acceptAll"));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe(expected);
+    expect(screen.getByText("retryAccept")).toBeEnabled();
+    expect(localStorage.getItem("consent_banner_shown")).toBeNull();
+    consoleErrorSpy.mockRestore();
+  });
+
+  it("登入失效時說明原因並停用重試", async () => {
+    const consoleErrorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    (httpClient as jest.Mock)
+      .mockResolvedValueOnce({ hasConsent: false })
+      .mockRejectedValueOnce(
+        Object.assign(Object.create(HttpClientError.prototype), { status: 401 })
+      );
+    render(<ConsentBannerWrapper />);
+
+    fireEvent.click(await screen.findByText("acceptAll"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("unauthorized");
+    expect(screen.getByText("retryAccept")).toBeDisabled();
     consoleErrorSpy.mockRestore();
   });
 

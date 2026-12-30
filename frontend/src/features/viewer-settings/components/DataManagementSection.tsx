@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import { parseDateOrNull } from "@/lib/utils/format-date";
+import { LoadErrorNotice } from "./LoadErrorNotice";
 import { PENDING_DELETION_MESSAGE_ID } from "./PendingDeletionBanner";
 import type { DeletionStatus } from "../types";
 
@@ -18,6 +19,8 @@ interface DataManagementSectionProps {
   onLogout: () => void;
   deletionStatus: DeletionStatus | null;
   deletionStatusError: boolean;
+  onRetryLoad: () => void;
+  retryingLoad: boolean;
   /** 刪除/撤銷送出中（對話框關閉到 refresh 完成之間防重開）。 */
   deletionActionInFlight?: boolean;
   onRequestDelete: () => void;
@@ -49,6 +52,8 @@ export function DataManagementSection({
   onLogout,
   deletionStatus,
   deletionStatusError,
+  onRetryLoad,
+  retryingLoad,
   deletionActionInFlight = false,
   onRequestDelete,
 }: DataManagementSectionProps) {
@@ -132,9 +137,12 @@ export function DataManagementSection({
               {t("settings.dataManagement.deleteDesc")}
             </p>
             {deletionStatusError && (
-              <p role="alert" className="text-sm text-red-700 dark:text-red-200 mt-1">
-                {t("settings.dataManagement.deletionStatusLoadError")}
-              </p>
+              <LoadErrorNotice
+                message={t("settings.dataManagement.deletionStatusLoadError")}
+                onRetry={onRetryLoad}
+                retrying={retryingLoad}
+                className="text-sm mt-1"
+              />
             )}
           </div>
           {/* 刪除狀態未載入成功前原生停用（可能已有待處理請求）；

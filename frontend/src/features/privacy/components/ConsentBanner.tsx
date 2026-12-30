@@ -35,6 +35,22 @@ export function buildConsentBannerHandlers(args: {
   return { handleCustomize, handleDecline };
 }
 
+// 伺服器有回應（帶 status）就不是連線問題，依狀態說明原因；其餘才請使用者
+// 檢查連線。本站限流的時間窗最長 15 分鐘，期間重試只會繼續失敗，所以
+// 說明等多久，讀不到 Retry-After 時退回一般限流文案。
+function formatAcceptError(
+  error: unknown,
+  t: ReturnType<typeof useTranslations>,
+  apiErrorMessage: ReturnType<typeof useApiErrorMessage>
+): string {
+  const { status, retryAfterMs } = (error ?? {}) as Partial<HttpClientError>;
+  if (status === undefined) return t("acceptFailed");
+  const minutes = Math.ceil((retryAfterMs ?? 0) / 60_000);
+  return status === 429 && minutes > 0
+    ? t("acceptRateLimited", { minutes })
+    : apiErrorMessage(error);
+}
+
 interface ConsentBannerProps {
   onAcceptAll: () => void;
   onCustomize: () => void;
@@ -185,13 +201,8 @@ export function ConsentBannerWrapper() {
       setShowBanner(false);
     } catch (error) {
       console.error("接受同意失敗:", error);
-      if (isUnauthorizedConsentError(error)) {
-        setAcceptError(apiErrorMessage(error));
-        setAcceptRetryable(false);
-      } else {
-        setAcceptError(t("acceptFailed"));
-        setAcceptRetryable(true);
-      }
+      setAcceptError(formatAcceptError(error, t, apiErrorMessage));
+      setAcceptRetryable(!isUnauthorizedConsentError(error));
     } finally {
       acceptingRef.current = false;
       setAccepting(false);

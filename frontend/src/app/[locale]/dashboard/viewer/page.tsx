@@ -14,6 +14,7 @@ import { ViewerUserHeader } from "./ViewerUserHeader";
 import { ChannelSearchHeader } from "./ChannelSearchHeader";
 import { ChannelEmptyState, ChannelErrorBanner, ChannelStatusRegion } from "./ChannelEmptyState";
 import { ChannelPagination } from "./ChannelPagination";
+import { FollowReauthBanner } from "./FollowReauthBanner";
 import { useChannelSocketEvents } from "./useChannelSocketEvents";
 import { useListenChannelsNotification } from "./useListenChannelsNotification";
 import { useSocketRoomMembership } from "./useSocketRoomMembership";
@@ -160,6 +161,7 @@ export default function ViewerDashboardPage() {
           onOpenSettings={() => router.push("/dashboard/viewer/settings")}
           onLogout={logout}
         />
+        <FollowReauthBanner grantedScopes={user.grantedScopes} />
 
         <ChannelSearchHeader
           t={t}

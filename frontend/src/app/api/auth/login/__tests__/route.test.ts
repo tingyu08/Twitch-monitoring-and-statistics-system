@@ -107,4 +107,17 @@ describe("GET /api/auth/login", () => {
     expect(cleared).toContain("auth_token");
     expect(cleared).toContain("refresh_token");
   });
+
+  // 重新授權的提示寫明不會登出：清掉 cookie 的話，取消授權就被登出
+  it("keeps auth cookies on viewer re-authorization and still requests viewer scope", async () => {
+    process.env.TWITCH_CLIENT_ID = "cid";
+    const response = (await GET(
+      makeRequest({ "sec-fetch-site": "same-origin" }, "?reauth=1")
+    )) as unknown as { location: string; cookies: { set: jest.Mock } };
+    const cookies = response.cookies.set.mock.calls.map(([name]) => name);
+    expect(cookies).toContain("twitch_auth_state");
+    expect(cookies).not.toContain("auth_token");
+    expect(cookies).not.toContain("refresh_token");
+    expect(new URL(response.location).searchParams.get("scope")).toBe("user:read:follows");
+  });
 });

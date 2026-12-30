@@ -2,7 +2,7 @@
 
 import { useTranslations } from "next-intl";
 
-import { startLoginRedirect } from "@/lib/api/auth";
+import { AuthorizationBanner } from "@/components/AuthorizationBanner";
 import { missingStreamerScopes } from "@/lib/auth/twitch-scopes";
 
 /**
@@ -21,25 +21,11 @@ export function ScopeUpgradeBanner({
   if (!missingStreamerScopes(grantedScopes)) return null;
   const tokenLost = grantedScopes?.length === 0;
   return (
-    <div
-      role="alert"
-      className="mb-6 flex flex-col gap-3 rounded border border-amber-400 bg-amber-50 p-4 dark:border-amber-600 dark:bg-amber-950 sm:flex-row sm:items-center sm:justify-between"
-    >
-      <div>
-        <p className="font-bold text-amber-900 dark:text-amber-200">
-          {t(tokenLost ? "reauthorizeTitle" : "scopeUpgradeTitle")}
-        </p>
-        <p className="text-sm text-amber-800 dark:text-amber-300">
-          {t(tokenLost ? "reauthorizeDescription" : "scopeUpgradeDescription")}
-        </p>
-      </div>
-      <button
-        type="button"
-        onClick={() => void startLoginRedirect("streamer")}
-        className="shrink-0 rounded bg-amber-600 px-4 py-2 text-white"
-      >
-        {t(tokenLost ? "reauthorizeButton" : "scopeUpgradeButton")}
-      </button>
-    </div>
+    <AuthorizationBanner
+      title={t(tokenLost ? "reauthorizeTitle" : "scopeUpgradeTitle")}
+      description={t(tokenLost ? "reauthorizeDescription" : "scopeUpgradeDescription")}
+      buttonLabel={t(tokenLost ? "reauthorizeButton" : "scopeUpgradeButton")}
+      loginMode="streamer"
+    />
   );
 }

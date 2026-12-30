@@ -89,9 +89,10 @@ function formatLoadError(
     : `${t("loadError")} (${apiErrorMessage(error)})`;
 }
 
-// 限流與 Twitch 上游失敗要說明原因，其餘維持 saveError。本站限流的時間窗
-// 最長 15 分鐘，期間重試只會繼續失敗，所以說明等多久；讀不到 Retry-After
-// 時退回一般限流文案。Twitch 自己的限流有專屬文案，不套用本站的說法。
+// 限流、Twitch 拒絕內容與 Twitch 上游失敗要說明原因，其餘維持 saveError。
+// 本站限流的時間窗最長 15 分鐘，期間重試只會繼續失敗，所以說明等多久；
+// 讀不到 Retry-After 時退回一般限流文案。Twitch 自己的限流有專屬文案，
+// 不套用本站的說法。Twitch 拒絕內容時原樣重試必定再失敗，要說明須修改。
 function formatSaveError(
   error: unknown,
   t: ReturnType<typeof useTranslations>,
@@ -102,6 +103,7 @@ function formatSaveError(
   if (status === 429 && code !== "TWITCH_RATE_LIMITED" && minutes > 0) {
     return t("saveRateLimited", { minutes });
   }
+  if (code === "TWITCH_CHANNEL_UPDATE_REJECTED") return t("saveRejected");
   return status === 429 || code === "TWITCH_UPSTREAM_UNAVAILABLE"
     ? apiErrorMessage(error)
     : t("saveError");

@@ -54,3 +54,9 @@ export function missingStreamerScopes(granted: readonly string[] | null | undefi
   if (!granted) return false; // 未知不提示，避免誤報
   return TWITCH_STREAMER_SCOPES.some((scope) => !granted.includes(scope));
 }
+
+/** 追蹤清單是否因缺授權而停止同步。空陣列與未知的語意同上。 */
+export function missingViewerScopes(granted: readonly string[] | null | undefined): boolean {
+  if (!granted) return false;
+  return TWITCH_VIEWER_SCOPES.some((scope) => !granted.includes(scope));
+}

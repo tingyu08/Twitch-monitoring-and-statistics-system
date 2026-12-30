@@ -4,6 +4,7 @@ import { useTranslations } from "next-intl";
 import { privacyCategories } from "../config/privacyCategories.config";
 import type { PrivacySettings } from "../types";
 import type { ConsentCollectKey } from "@/lib/api/privacy";
+import { LoadErrorNotice } from "./LoadErrorNotice";
 import { PrivacyToggleRow } from "./PrivacyToggleRow";
 
 interface PrivacyCategoriesSectionProps {
@@ -11,6 +12,8 @@ interface PrivacyCategoriesSectionProps {
   isSaving: boolean;
   consentLoaded: boolean;
   consentLoadError: boolean;
+  onRetryLoad: () => void;
+  retryingLoad: boolean;
   hasConsent?: boolean | null;
   confirmingConsent?: boolean;
   onConfirmConsent?: () => void;
@@ -23,6 +26,8 @@ export function PrivacyCategoriesSection({
   isSaving,
   consentLoaded,
   consentLoadError,
+  onRetryLoad,
+  retryingLoad,
   hasConsent = true,
   confirmingConsent = false,
   onConfirmConsent,
@@ -56,9 +61,12 @@ export function PrivacyCategoriesSection({
         </div>
       )}
       {consentLoadError && (
-        <div role="alert" className="text-red-700 dark:text-red-200 text-sm mb-4">
-          {t("settings.privacy.consentLoadError")}
-        </div>
+        <LoadErrorNotice
+          message={t("settings.privacy.consentLoadError")}
+          onRetry={onRetryLoad}
+          retrying={retryingLoad}
+          className="text-sm mb-4"
+        />
       )}
       <div className="space-y-6">
         {privacyCategories.map((category) => (

@@ -4,6 +4,7 @@
  */
 import {
   missingStreamerScopes,
+  missingViewerScopes,
   parseTwitchLoginMode,
   twitchScopesForMode,
   TWITCH_BOT_SCOPES,
@@ -51,5 +52,14 @@ describe("twitch scopes by mode", () => {
     expect(missingStreamerScopes([...twitchScopesForMode("streamer")])).toBe(false);
     expect(missingStreamerScopes(null)).toBe(false);
     expect(missingStreamerScopes(undefined)).toBe(false);
+  });
+
+  it("missing viewer scopes: no usable token counts, unknown does not", () => {
+    expect(missingViewerScopes([])).toBe(true);
+    expect(missingViewerScopes([...TWITCH_STREAMER_SCOPES])).toBe(true);
+    // 只有觀眾權限就能同步追蹤，不可要求實況主權限
+    expect(missingViewerScopes(["user:read:follows"])).toBe(false);
+    expect(missingViewerScopes(null)).toBe(false);
+    expect(missingViewerScopes(undefined)).toBe(false);
   });
 });

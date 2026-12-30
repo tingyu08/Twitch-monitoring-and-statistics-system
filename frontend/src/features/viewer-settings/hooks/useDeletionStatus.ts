@@ -62,6 +62,10 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
     return null;
   };
 
+  const retryDeletionLoad = async () => {
+    if (deletionStatusError) await refreshDeletionStatus();
+  };
+
   // 請求刪除帳號
   const handleDeleteAccount = async () => {
     if (deletionActionRef.current) return;
@@ -122,5 +126,6 @@ export function useDeletionStatus(source: PrivacyDataSource, setMessage: SetSett
     deletionActionInFlight,
     handleDeleteAccount,
     handleCancelDeletion,
+    retryDeletionLoad,
   };
 }

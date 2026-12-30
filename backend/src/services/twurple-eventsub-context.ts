@@ -63,7 +63,8 @@ export type ApiClientWithEventSub = {
 export interface MonitoredChannelRow {
   twitchChannelId: string;
   channelName: string;
-  streamer?: { twitchTokens: Array<{ id: string }> } | null;
+  // 最近授權的 token。登入寫入新授權時一律重建該列，createdAt 即授權時間
+  streamer?: { twitchTokens: Array<{ createdAt: Date }> } | null;
 }
 
 export const MONITORED_CHANNEL_SELECT = {
@@ -73,7 +74,8 @@ export const MONITORED_CHANNEL_SELECT = {
     select: {
       twitchTokens: {
         where: { status: TokenStatus.ACTIVE, scopes: { contains: "bits:read" } },
-        select: { id: true },
+        select: { createdAt: true },
+        orderBy: { createdAt: "desc" },
         take: 1,
       },
     },
@@ -155,9 +157,9 @@ export class EventSubContext {
   // 被撤銷的單一 topic 待重建（只重建該 topic，不要
   // 四個全重建，否則還活著的訂閱回 409 又觸發建立失敗、每輪迴圈）。
   pendingTopicResubscribe = new Map<string, Set<string>>();
-  // cheer 403（授權已撤銷但 DB 未更新）時間，節流期滿後 reconcile
-  // 再試，實況主之後授權不必等重啟；DB 已無 bits:read 證據時
-  // reconcile 丟棄該 pending，不無限保留
+  // cheer 403（授權已撤銷但 DB 未更新）時間，節流期滿或實況主重新
+  // 授權後 reconcile 再試（見 isCheerThrottled），不必等重啟；DB 已無
+  // bits:read 證據時 reconcile 丟棄該 pending，不無限保留
   cheerForbiddenAt = new Map<string, number>();
   // 建立失敗補訂次數上限，避免無限迴圈
   createFailureRetries = new Map<string, { count: number; lastAt: number }>();
@@ -202,6 +204,17 @@ export class EventSubContext {
       return false;
     }
     return true;
+  }
+
+  // cheer 403／撤銷後 1 小時內不重試，避免授權還沒恢復就反覆送出必定
+  // 403 的訂閱。之後重新授權過就不再節流，否則到期前的 Bits 全部漏記
+  // 且補不回來。須比 createdAt：updatedAt 在刷新、驗證憑證時也會變，
+  // 不代表重新授權。
+  isCheerThrottled(channel: MonitoredChannelRow | undefined, twitchChannelId: string): boolean {
+    const at = this.cheerForbiddenAt.get(twitchChannelId);
+    if (at === undefined || Date.now() - at >= 60 * 60 * 1000) return false;
+    const authorizedAt = channel?.streamer?.twitchTokens[0]?.createdAt;
+    return !authorizedAt || authorizedAt.getTime() <= at;
   }
 
   // pending topic 一律就地加進既有 Set（reconcile 快照持有原 Set

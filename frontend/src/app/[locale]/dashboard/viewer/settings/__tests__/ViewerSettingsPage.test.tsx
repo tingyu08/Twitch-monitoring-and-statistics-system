@@ -926,6 +926,75 @@ describe("ViewerSettingsPage", () => {
     errorSpy.mockRestore();
   });
 
+  // 沒有重試的話，開關與刪除鈕會一直停用到使用者自己重新整理
+  it("任一區塊按重試就補抓所有載入失敗的項目並恢復操作", async () => {
+    const user = userEvent.setup();
+    const summary = {
+      totalMessages: 100,
+      channelCount: 5,
+      dateRange: { oldest: null, newest: null },
+    };
+    let down = true;
+    (viewerApi.getPrivacySettings as jest.Mock).mockImplementation(async () =>
+      down ? null : { pauseCollection: true }
+    );
+    (viewerApi.getDataSummary as jest.Mock).mockImplementation(async () => (down ? null : summary));
+    (httpClient as jest.Mock).mockImplementation(async (url: string) => {
+      if (down) throw new Error("down");
+      return url === "/api/viewer/pref/status"
+        ? { hasConsent: true, settings: { collectChatMessages: true } }
+        : { hasPendingDeletion: false };
+    });
+    render(<ViewerSettingsPage />);
+    const pauseSwitch = screen.getByRole("switch", { name: "settings.privacy.pauseCollection" });
+    const chatSwitch = screen.getByRole("switch", { name: "settings.privacy.collectChatMessages" });
+    const deleteButton = screen.getByRole("button", {
+      name: "🗑️ settings.dataManagement.deleteButton",
+    });
+
+    // 暫停收集、隱私開關、刪除帳號各一個
+    expect(await screen.findAllByRole("button", { name: "retry" })).toHaveLength(3);
+    await user.click(screen.getAllByRole("button", { name: "retry" })[0]!);
+    expect(await screen.findAllByRole("button", { name: "retry" })).toHaveLength(3);
+    expect(pauseSwitch).toBeDisabled();
+
+    down = false;
+    await user.click(screen.getAllByRole("button", { name: "retry" })[0]!);
+    await waitFor(() => expect(pauseSwitch).toBeEnabled());
+    expect(pauseSwitch).toBeChecked();
+    await waitFor(() => expect(chatSwitch).toBeEnabled());
+    expect(chatSwitch).toBeChecked();
+    await waitFor(() => expect(deleteButton).toBeEnabled());
+    expect(await screen.findByText("100")).toBeInTheDocument();
+    expect(screen.queryByText(/LoadError$/)).not.toBeInTheDocument();
+  });
+
+  // 已載入的項目跟著重抓的話，還沒送出的草稿會被重設成全關
+  it("重試只補抓失敗的項目，不動已載入的同意草稿", async () => {
+    const user = userEvent.setup();
+    (viewerApi.getPrivacySettings as jest.Mock).mockResolvedValueOnce(null);
+    (httpClient as jest.Mock).mockImplementation(async (url: string) =>
+      url === "/api/viewer/pref/status"
+        ? { hasConsent: false, settings: { collectChatMessages: true } }
+        : { hasPendingDeletion: false }
+    );
+    render(<ViewerSettingsPage />);
+    const pauseSwitch = screen.getByRole("switch", { name: "settings.privacy.pauseCollection" });
+    const chatSwitch = screen.getByRole("switch", { name: "settings.privacy.collectChatMessages" });
+    await waitFor(() => expect(chatSwitch).toBeEnabled());
+    await user.click(chatSwitch);
+    expect(chatSwitch).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "retry" }));
+    await waitFor(() => expect(pauseSwitch).toBeEnabled());
+
+    expect(chatSwitch).toBeChecked();
+    const urls = (httpClient as jest.Mock).mock.calls.map(([url]) => url);
+    expect(urls.filter((url) => url === "/api/viewer/pref/status")).toHaveLength(1);
+    expect(urls.filter((url) => url === "/api/viewer/privacy/deletion-status")).toHaveLength(1);
+    expect(viewerApi.getDataSummary).toHaveBeenCalledTimes(1);
+  });
+
   it("shows cancel deletion errors and clears flash messages after timeout", async () => {
     const user = userEvent.setup();
     (httpClient as jest.Mock).mockImplementation((url: string, options?: RequestInit) => {

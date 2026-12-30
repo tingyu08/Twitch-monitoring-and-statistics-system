@@ -15,6 +15,8 @@ function renderSection(overrides: Partial<Parameters<typeof DataManagementSectio
     onLogout: jest.fn(),
     deletionStatus: { hasPendingDeletion: false },
     deletionStatusError: false,
+    onRetryLoad: jest.fn(),
+    retryingLoad: false,
     onRequestDelete: jest.fn(),
     ...overrides,
   };

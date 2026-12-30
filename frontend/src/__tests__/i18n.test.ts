@@ -70,6 +70,23 @@ describe("i18n messages", () => {
     }
   });
 
+  it("explains lost viewer authorization, rejected settings and consent rate limiting", () => {
+    for (const messages of [zhMessages, enMessages]) {
+      expect(messages.viewer.followReauthRequired).toBeTruthy();
+      expect(messages.viewer.followReauthDescription).toBeTruthy();
+      expect(messages.streamer.settingsEditor.saveRejected).toContain("Twitch");
+      expect(messages.common.consentBanner.acceptRateLimited).toContain("{minutes}");
+    }
+  });
+
+  // 觀眾頁也有重新授權入口，授權未完成的提示不可只叫人回實況主頁
+  it("does not point incomplete authorization only to the streamer dashboard", () => {
+    for (const key of ["generic", "unknownState"] as const) {
+      expect(zhMessages.home.authErrorsLoggedIn[key]).not.toContain("實況主");
+      expect(enMessages.home.authErrorsLoggedIn[key]).not.toContain("streamer");
+    }
+  });
+
   // DisplayPreferences 非 compact 版面刪除，customize/count 兩鍵
   // 隨刪；保留的 layout 鍵兩邊同時誤刪時鍵集合與 tsc 都抓不到，逐鍵鎖
   it("defines streamer layout copy in both locales (ADF)", () => {

@@ -387,6 +387,12 @@ describe("useStreamSettingsForm", () => {
       "error",
     ],
     ["Twitch 暫時無法使用", { status: 502, code: "TWITCH_UPSTREAM_UNAVAILABLE" }, "error"],
+    [
+      "Twitch 拒絕內容時說明要修改",
+      { status: 400, code: "TWITCH_CHANNEL_UPDATE_REJECTED" },
+      "saveRejected",
+    ],
+    ["本站驗證失敗不說成 Twitch 拒絕", { status: 400, code: "VALIDATION_ERROR" }, "saveError"],
     ["其他失敗", { status: 500, code: "INTERNAL_ERROR" }, "saveError"],
   ])("儲存失敗：%s", async (_name, failure, expected) => {
     (saveStreamSettings as jest.Mock).mockRejectedValue(Object.assign(new Error("x"), failure));

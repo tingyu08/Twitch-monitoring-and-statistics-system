@@ -90,5 +90,9 @@ export function usePrivacyData(user: unknown, loading: boolean) {
     errorUpdatedAt: privacyQuery.errorUpdatedAt,
   };
 
-  return { source, dataSummary, isLoading };
+  const retrySummaryLoad = async () => {
+    if (!dataSummary) setDataSummary(await viewerApi.getDataSummary().catch(() => null));
+  };
+
+  return { source, dataSummary, isLoading, retrySummaryLoad };
 }

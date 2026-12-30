@@ -32,10 +32,28 @@ export default function ViewerSettingsPage() {
   // 待處理刪除橫幅卸載且焦點在橫幅內時的焦點去向（h1 常駐有名稱）。
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  const { source, dataSummary, isLoading: privacyLoading } = usePrivacyData(user, loading);
-  const privacy = usePrivacySettings(source, setMessage);
-  const deletion = useDeletionStatus(source, setMessage);
+  const privacyData = usePrivacyData(user, loading);
+  const privacy = usePrivacySettings(privacyData.source, setMessage);
+  const deletion = useDeletionStatus(privacyData.source, setMessage);
   const exportJob = useExportJob(setMessage);
+
+  // 各區塊多半同時失敗，按任一處重試就補抓全部失敗的項目，不必逐區按。
+  // 已載入的項目不可跟著重抓：整批要等最慢的一項，期間切換的開關與還沒
+  // 送出的同意草稿會被較早讀到的舊值蓋掉。
+  const [retryingLoad, setRetryingLoad] = useState(false);
+  const handleRetryLoad = async () => {
+    setRetryingLoad(true);
+    try {
+      await Promise.all([
+        privacy.retryConsentLoad(),
+        privacy.retryPauseLoad(),
+        deletion.retryDeletionLoad(),
+        privacyData.retrySummaryLoad(),
+      ]);
+    } finally {
+      setRetryingLoad(false);
+    }
+  };
 
   useEffect(() => {
     if (!loading && !user && !authUnknown) {
@@ -112,6 +130,8 @@ export default function ViewerSettingsPage() {
             pauseSaving={privacy.pauseSaving}
             pauseLoaded={privacy.pauseLoaded}
             pauseLoadError={privacy.pauseLoadError}
+            onRetryLoad={handleRetryLoad}
+            retryingLoad={retryingLoad}
             onToggle={privacy.handlePauseToggle}
           />
 
@@ -120,6 +140,8 @@ export default function ViewerSettingsPage() {
             isSaving={privacy.isSaving}
             consentLoaded={privacy.consentLoaded}
             consentLoadError={privacy.consentLoadError}
+            onRetryLoad={handleRetryLoad}
+            retryingLoad={retryingLoad}
             hasConsent={privacy.hasConsent}
             confirmingConsent={privacy.confirmingConsent}
             onConfirmConsent={privacy.handleConfirmConsent}
@@ -128,7 +150,10 @@ export default function ViewerSettingsPage() {
 
           <GaConsentSection />
 
-          <DataSummarySection dataSummary={dataSummary} privacyLoading={privacyLoading} />
+          <DataSummarySection
+            dataSummary={privacyData.dataSummary}
+            privacyLoading={privacyData.isLoading}
+          />
 
           <DataManagementSection
             exportStatus={exportJob.exportStatus}
@@ -138,6 +163,8 @@ export default function ViewerSettingsPage() {
             onLogout={logout}
             deletionStatus={deletion.deletionStatus}
             deletionStatusError={deletion.deletionStatusError}
+            onRetryLoad={handleRetryLoad}
+            retryingLoad={retryingLoad}
             deletionActionInFlight={deletion.deletionActionInFlight}
             onRequestDelete={() => deletion.setShowDeleteModal(true)}
           />

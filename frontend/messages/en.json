@@ -46,6 +46,7 @@
       "retryAccept": "Retry accept",
       "customize": "Customize",
       "acceptFailed": "Failed to save your consent. Please check your connection and retry.",
+      "acceptRateLimited": "Too many requests, so your consent was not saved. Please try again in about {minutes} min.",
       "decline": "Not now"
     }
   },
@@ -98,10 +99,10 @@
     },
     "authorizationIncomplete": "Twitch authorization not completed",
     "authErrorsLoggedIn": {
-      "generic": "This authorization timed out or failed. You are still signed in. Please check the streamer dashboard, and try again if the upgrade prompt is still shown.",
+      "generic": "This authorization timed out or failed. You are still signed in. Please return to your dashboard, and try again if the authorization prompt is still shown.",
       "cancelled": "You cancelled the authorization. Your sign-in is unaffected.",
       "serverConfig": "Authorization is temporarily unavailable due to a server configuration issue. Please contact the site administrator. You are still signed in.",
-      "unknownState": "This authorization timed out or failed, and your sign-in status is being verified. Please check the streamer dashboard shortly, and try again if the upgrade prompt is still shown."
+      "unknownState": "This authorization timed out or failed, and your sign-in status is being verified. Please return to your dashboard shortly, and try again if the authorization prompt is still shown."
     },
     "logoutPendingRetry": "Sign-out is not complete yet. Please try again shortly."
   },
@@ -118,6 +119,8 @@
     "consentRequired": "You haven't agreed to data collection yet, so your followed channels haven't been synced",
     "reviewConsent": "Review consent settings",
     "followSyncing": "Syncing the channels you follow. They will appear here automatically, usually within 1 to 2 minutes.",
+    "followReauthRequired": "Your Twitch authorization is no longer valid. Re-authorize to sync the channels you follow.",
+    "followReauthDescription": "Your followed channels have stopped syncing, so what is shown may be outdated until you re-authorize. Re-authorizing will not sign you out.",
     "loadFailed": "Failed to load your channel list. Please try again later.",
     "refreshFailed": "Could not fetch the latest channel list ({reason}); what is shown may be outdated.",
     "loadWaiting": "Your channel list hasn't loaded yet. It will load automatically when the connection returns.",
@@ -515,6 +518,7 @@
       "saveSuccess": "Settings updated successfully!",
       "saveError": "Failed to update, please retry",
       "saveRateLimited": "Too many requests, so your settings were not updated. Please try again in about {minutes} min.",
+      "saveRejected": "Twitch rejected this title, category or tags, so your settings were not updated. Please change them and save again.",
       "loadError": "Failed to load channel settings",
       "manageTemplates": "Manage Templates",
       "loadTemplate": "Load Template",

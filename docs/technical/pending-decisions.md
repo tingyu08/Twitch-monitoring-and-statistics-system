@@ -221,7 +221,10 @@
   兩者都導 `mode=streamer`（不清 cookie，取消授權原 session
   還在，成功回實況主頁）。收益同步 job 只入列有訂閱 scope 者，
   手動同步與頻道設定寫入缺 scope 先回重新授權錯誤，不反覆重試；
-  這兩處的錯誤提示也直接附重新授權按鈕。
+  這兩處的錯誤提示也直接附重新授權按鈕。觀眾首頁在缺
+  `user:read:follows`（含空陣列）時顯示授權失效橫幅，導
+  `/api/auth/login?reauth=1`：權限同預設 `viewer`，但不清 cookie，
+  取消授權原 session 還在。
 - 上線順序：原本要後端相容改動先上線、前端後生效，但含本項
   的 commit 已 push、Vercel 不等 CI，正式站可能已是新前端配
   舊後端，順序已無法照原計畫。現況做法見 migrations README
