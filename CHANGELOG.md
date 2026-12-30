@@ -198,7 +198,7 @@ commit message（`fix(review-r6-XX): …`，查法見
   的擴充功能心跳，在恢復、同意或重新開啟後不再被補計（起點
   早於界線的區段整段拒收）；聊天推算的回推起點同樣不跨界線，
   界線前已合法累積的時數保留，不因恢復或重新同意被抹掉。
-  stage4 套用第 11 支 migration 並部署新碼後生效，見
+  已於 2026-12-30 隨第 11 支 migration 套用與新碼部署生效，見
   migrations README「恢復界線」節。
 - CSP nonce + strict-dynamic 由 Report-Only 轉強制執行，保留
   report-uri 收集；全站 HTML 改動態渲染（靜態快取讓位）。

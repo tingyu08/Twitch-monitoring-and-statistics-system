@@ -28,9 +28,11 @@
 
 ## 人工步驟：安裝／更新入口腳本
 
-**VPS 上既有的 `~/bin/twitch-deploy-entry` 是舊版（會執行 tar 內的 deploy.sh）。**
-CI 不再送 `deploy/vps/`，舊入口在下一次部署會因找不到 `deploy.sh` 而失敗（解開
-release 之後、動到線上服務之前），所以首次必須人工登入 VPS 安裝新版：
+VPS 上的 `~/bin/twitch-deploy-entry` 已是自包含的新版：release tar 不含
+`deploy/vps/`，會執行 tar 內 `deploy.sh` 的舊版收到就會失敗，而 `80145f84`、
+`b150d9c2` 都已部署成功。是否等於 repo 現行版，看部署 log 的 sha256（見
+「入口腳本版本比對」）。新 VPS、`deploy_entry.sh` 有變更或 sha256 不一致時，
+人工登入 VPS 安裝：
 
 ```sh
 # 在本機，從已審閱的 main 取出入口腳本並傳到 VPS（用個人帳號，不是部署金鑰）
@@ -367,7 +369,9 @@ curl -fsS http://127.0.0.1:8080/api/health
 14 份、異地複本掛勾），但 **VPS 尚未啟用每日備份、還原
 未演練**——文件不假裝已有備份，啟用後請回寫本節。
 備份失敗目前沒有主動通知，要靠定期看 `~/backups/backup.log`
-（或日後接告警通道）。
+（或日後接告警通道）。備份啟用並演練通過之前，`~/twitch/.env`
+的四個停用變數不要移除；之後必須移除，否則保留清理一直不
+執行（啟用清單第 6 步）。
 
 啟用清單（在 VPS 上親手做，依序）：
 
@@ -389,10 +393,42 @@ ls -l ~/backups/auto/
 # 4. 設定 cron：先 timedatectl 確認主機時區，照
 #    backup.cron.example 二選一（台北 01:45，data-retention
 #    03:00 刪資料前先備份），crontab -e 貼上。
-# 5. 還原演練一次（下方「演練」），演練通過才算啟用完成。
-# 6. .env、db.env、docker-compose.yml 不在 DB 備份內，
+# 5. 還原演練一次（下方「演練」），演練通過才算備份就緒。
+# 6. 移除四個停用變數並重建容器（下方「移除停用變數」）。
+#    漏做這步，保留清理會一直不執行，也不會報錯。
+# 7. .env、db.env、docker-compose.yml 不在 DB 備份內，
 #    另外保管（加密後異地），否則還原後也起不來。
 ```
+
+**移除停用變數**（第 5 步演練通過後才做）：備份未就緒時，
+為擋住不可逆清除，`~/twitch/.env` 要設著這四行（出處為
+`backend/prisma/migrations/README.md` 前置清單第 1 項）：
+
+- `CHEER_IDENTITY_RETENTION_DAYS=36500`
+- `PRIVACY_AUDIT_IP_RETENTION_DAYS=36500`
+- `ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS=false`
+- `ACCOUNT_DELETION_ANONYMIZE_CHANNELS=false`
+
+移除並重建容器後，下一個台北 03:00 就開始清除與匿名化，
+無法還原。先照 `docs/technical/pending-decisions.md` #27、
+#31 的唯讀查詢核對影響筆數，再執行：
+
+```sh
+VARS='CHEER_IDENTITY_RETENTION_DAYS|PRIVACY_AUDIT_IP_RETENTION_DAYS'
+VARS="$VARS|ACCOUNT_DELETION_(PURGE_ORPHAN|ANONYMIZE)_CHANNELS"
+# 執行中容器的現值。哪個變數沒列出，該項清除就已照預設在跑；
+# 若備份還沒就緒，先補設回去並重建容器
+docker exec twitch-backend printenv | grep -E "^($VARS)="
+# 編輯 ~/twitch/.env 刪掉這四行，再重建容器
+# （docker compose restart 不會重讀 .env）
+cd ~/twitch && docker compose up -d twitch-backend
+# 確認：這次應沒有任何輸出
+docker exec twitch-backend printenv | grep -E "^($VARS)="
+```
+
+下一個台北 03:00 之後看後端 log 的「保留清理設定」：應為
+cheer 身分 365 天、稽核 IP 90 天，孤兒頻道清除與刪帳頻道
+匿名化都是啟用；並人工核對各項處理筆數。
 
 腳本行為：DB 名取自 `~/twitch/.env` 的 `DATABASE_URL`
 （真還原切換後自動跟隨新 DB），host 不是 compose 服務名

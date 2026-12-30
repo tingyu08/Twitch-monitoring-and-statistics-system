@@ -20,16 +20,16 @@
 | 23  | 容器非 root                      | VPS 操作   | 非 root 版已部署，chown/驗證待回報   |
 | 24  | OAuth scope 拆分                 | 安全/產品  | 已定案 mode 拆分，bot 需重新授權     |
 | 25  | 隱私政策聯絡信箱                 | 法遵       | 定案：用已公開作者信箱（repo 已改）  |
-| 26  | DB 備份機制                      | VPS 操作   | 定案：每日備份腳本已備（待 VPS 啟用）|
-| 27  | 刪帳 channels 殘留               | 產品/隱私  | 已定案：零參照清除與匿名化預設啟用   |
+| 26  | DB 備份機制                      | VPS 操作   | 定案：每日備份腳本已備（待 VPS 啟用，啟用後移除四個停用變數）|
+| 27  | 刪帳 channels 殘留               | 產品/隱私  | 已定案：零參照清除與匿名化預設啟用；VPS 停用變數移除後才執行（#26） |
 | 28  | GA 同意閘門                      | 法遵/產品  | **已定案預設啟用**（見該節）         |
 | 29  | 隱私開關 10 項語意               | 產品/隱私  | **已定案全生效**（見該節）           |
-| 31  | 贊助者姓名/稽核 IP 保留期限      | 隱私       | 已定案：預設 365/90 天啟用           |
+| 31  | 贊助者姓名/稽核 IP 保留期限      | 隱私       | 已定案：預設 365/90 天啟用；VPS 停用變數移除後才執行（#26） |
 | 32  | EXCHANGE secret 強制             | 安全       | 已定案順序，待兩邊設 secret 後開     |
 | 33  | session 絕對上限                 | 安全       | 已定案：預設 30 天啟用               |
 | 35  | 部署金鑰綁 GitHub Environment    | 安全/操作  | 已定案：換新金鑰遷移，待操作         |
 | 37  | git 歷史中的匯出 zip             | 法遵/操作  | 已定案清除，腳本已備、待執行改寫     |
-| 40  | push 後 CI 與部署確認            | 操作       | `b150d9c2` 已部署、11 支全套；CI 整體結果待確認 |
+| 40  | push 後 CI 與部署確認            | 操作       | `b150d9c2` 已部署、11 支全套；CI 10/11 成功、deploy 失敗（已被 stage4 取代） |
 | 42  | 前端/e2e 紅燈擋部署              | CI 政策    | 已定案：三 job 全擋部署              |
 | 52  | 觀看時數單一來源                 | 資料模型   | 已定案：取較大、拆欄 migration 已套；全量重算待確認 |
 | 63  | 主動告警通道                     | 可觀測性   | 已定案：預設開（log），webhook 待設 URL |
@@ -37,7 +37,8 @@
 | 96  | LICENSE 條款                     | 法務       | 定案 MIT 且已 push（已散布版不可撤） |
 | 97  | GDPR/隱私文件宣稱與現況對齊      | 法遵/文件  | **已定案同步修訂**（見該節）         |
 
-跨項順序提醒：#26 備份是 #31 與日後新 migration 的前置；#19 已完成，
+跨項順序提醒：#26 備份是 #27、#31 清除與日後新 migration 的前置，
+備份就緒後要移除四個停用變數，#27、#31 才會執行；#19 已完成，
 #40 與 #37 不再被它擋住；#37 已定案清除，改寫前須先凍結所有分支
 （見各節）；#21、#22、#23、#24、#25、#28、#29 均已定案，#97 文件宣稱已同步修訂。
 
@@ -263,6 +264,16 @@
   每日備份未啟用、還原未演練，文件不假裝已有備份
   （`PROJECT-STATUS.md` 資料安全表維持 ⚠️）。歷史上 GitHub
   Actions 每日備份與 Turso PITR 已隨遷移失效，不可再引用。
+- 停用變數：備份未就緒時，為擋住 #27、#31 的不可逆清除，
+  VPS `~/twitch/.env` 要設著四行：
+  `CHEER_IDENTITY_RETENTION_DAYS=36500`、
+  `PRIVACY_AUDIT_IP_RETENTION_DAYS=36500`、
+  `ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS=false`、
+  `ACCOUNT_DELETION_ANONYMIZE_CHANNELS=false`。備份仍未啟用，
+  這四行目前應仍在（repo 看不到 VPS，以容器 `printenv` 為準）。
+  **備份啟用並演練通過後必須移除並重建容器**，漏做的話清除
+  一直不執行、也不會報錯；步驟見 `deploy/vps/README.md`
+  「DB 備份與還原」啟用清單第 6 步。
 - 已備：`deploy/vps/backup.sh`、`backup.cron.example` 與
   `deploy/vps/README.md` 啟用清單、還原演練步驟。
 - 待決選項：(a) VPS cron 每日 `pg_dump` + 保留份數 + 異地複本；
@@ -310,6 +321,9 @@
   唯讀核對 `SELECT source, "isMonitored", count(*) FROM channels
   WHERE "streamerId" IS NULL GROUP BY 1, 2;` 總數應與已匿名化
   帳號數同量級，差距明顯先不要啟用。
+- VPS 現況：備份未啟用（#26），上述兩個變數目前應仍設為
+  `false`，設著期間零參照清除與匿名化都不執行。備份啟用並
+  演練通過後移除兩行、重建容器才照預設執行，步驟見 #26。
 - 改回：VPS `.env` 設 `ACCOUNT_DELETION_PURGE_ORPHAN_CHANNELS=false`
   並重建容器；匿名化同理設 `ACCOUNT_DELETION_ANONYMIZE_CHANNELS=false`
   （已匿名化者無法還原）。
@@ -375,6 +389,10 @@
   03:00 的 data-retention 即生效；部署前請先備份 DB，想先看影響筆數：
   `SELECT count(*) FROM cheer_events WHERE "cheeredAt" < now() - interval '365 days' AND
 ("twitchUserId" IS NOT NULL OR "userName" IS NOT NULL)`，稽核同理換表與欄位。
+- VPS 現況：備份未啟用（#26），上述兩個天數目前應仍設為
+  `36500`，設著期間等於不清除，隱私政策頁寫的 365/90 天
+  尚未落實。備份啟用並演練通過後移除兩行、重建容器才照預設
+  執行，步驟見 #26。
 - 改回：VPS `.env` 設天數或 0 停用。回滾陷阱：舊版 schema 下限為 1，
   `.env` 寫 0 再回滾舊版容器會起不來；本版穩定前要停用改設 `36500`
   （兩版都合法），穩定後才用 0。
@@ -472,9 +490,12 @@
   後端到 VPS（backend/ 文件與 root package.json 變更也會
   觸發後端重部署）；CI 與 deploy-backend 結果以 GitHub
   Actions 當下紀錄為準。
-- 待確認：`b150d9c2` 與其後 push 的 CI 整體結果（audit、e2e；
-  有紅燈時 `deploy-backend` 被略過，不算部署成功）、
-  VPS `.env` 與 env-schema 新增 strict 欄位是否相容
+- CI 結果：`b150d9c2` 的 CI run `52547673659` 共 11 個 job，
+  10 個 success，唯一 failure 是 `deploy-backend` 的 Deploy
+  to VPS（當時第 11 支尚未套用；其後 stage4 補套並手動部署
+  健康，該失敗已被取代，不要宣稱該 run 全綠）。其後 push
+  直接查 GitHub Actions 該 commit 的 run。
+- 待確認：VPS `.env` 與 env-schema 新增 strict 欄位是否相容
   （非法值會 fail-fast 中止部署）、deploy_entry.sh 是否需人工重裝
   （CI 不會自動更新入口）。health 回 200 不可單獨當部署成功證據
   （部署中止時舊容器仍回 200）。
@@ -513,10 +534,10 @@
     不要引用上方兩次的結果推論現況。
   - 其後 2026-12-29 前三段已套用、`80145f84` 已部署正式
     環境，同日第 11 支隨 push 進 origin/main；2026-12-30 以
-    stage4 補套第 11 支並部署 `b150d9c2`。CI 結果以 GitHub
-    Actions 當下紀錄為準。
-  - 狀態：紀錄已文件化；11 支已全套並部署，CI 整體結果
-    待確認。
+    stage4 補套第 11 支並部署 `b150d9c2`；該 commit 的 CI
+    run `52547673659` 為 10/11 success、deploy-backend
+    failure（已被 stage4 取代）。
+  - 狀態：紀錄已文件化；11 支已全套並部署。
 
 ## #42 前端/e2e 紅燈擋部署
 
