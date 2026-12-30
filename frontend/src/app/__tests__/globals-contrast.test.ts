@@ -1,17 +1,30 @@
 /**
  * @jest-environment node
  */
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-
-import postcss from "postcss";
-import tailwindcss from "@tailwindcss/postcss";
 
 // bg-card 等 shadcn token 曾因缺 @theme 映射編譯後不存在（class 在
 // DOM 上也測不出來），故實際編譯 globals.css 鎖產生結果；theme-text-*
 // 曾重複定義兩組互相覆蓋，鎖單一定義與合併後的值（primary 粗體不可丟）。
 const globalsPath = path.join(__dirname, "..", "globals.css");
 const source = readFileSync(globalsPath, "utf8");
+
+// 在子行程以真 Node 載入 @tailwindcss/postcss：它相依只提供 ESM 的套件，
+// jest 在 CI 的 Node 版本無法 require。cwd 必須是 frontend：外掛以 cwd
+// 為 class 掃描根目錄，換目錄會漏產生規則。timeout 須短於各案的 30 秒，
+// 同步呼叫期間 jest 的逾時不會觸發。
+const compileScript = path.join(__dirname, "compile-tailwind-css.mjs");
+function compileCss(css: string): string {
+  return execFileSync(process.execPath, [compileScript, globalsPath], {
+    cwd: path.join(__dirname, "..", "..", ".."),
+    input: css,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    timeout: 25_000,
+  });
+}
 
 describe("globals.css 對比 token（ACH）", () => {
   it("theme-text-primary/secondary/muted 各只有一組定義", () => {
@@ -40,9 +53,8 @@ describe("globals.css 對比 token（ACH）", () => {
     expect(source).toContain("--muted-foreground: #d1d5db;");
   });
 
-  it("編譯後 bg-card/border-border/text-muted-foreground 真的產生且走 var", async () => {
-    const result = await postcss([tailwindcss()]).process(source, { from: globalsPath });
-    const css = result.css;
+  it("編譯後 bg-card/border-border/text-muted-foreground 真的產生且走 var", () => {
+    const css = compileCss(source);
     expect(css).toMatch(/\.bg-card \{\s*background-color: var\(--card\);/);
     expect(css).toMatch(/\.border-border \{\s*border-color: var\(--border\);/);
     expect(css).toMatch(/\.text-muted-foreground \{\s*color: var\(--muted-foreground\);/);
@@ -57,10 +69,8 @@ describe("globals.css 對比 token（ACH）", () => {
 // 入場動畫，鎖編譯結果、順序與 fill 模式，並掃 src 實際用到的
 // 動畫 class 逐一斷言有對應規則，防再寫死 class。
 describe("globals.css 入場動畫（ACM）", () => {
-  it("編譯後 animate-in 組合規則存在、backwards 且變數重設在修飾 class 之前", async () => {
-    const probe = `${source}\n@source inline("duration-500");\n`;
-    const result = await postcss([tailwindcss()]).process(probe, { from: globalsPath });
-    const css = result.css;
+  it("編譯後 animate-in 組合規則存在、backwards 且變數重設在修飾 class 之前", () => {
+    const css = compileCss(`${source}\n@source inline("duration-500");\n`);
     expect(css).toMatch(/@keyframes enter \{[^}]*opacity: var\(--enter-opacity, 1\);/);
     expect(css).toMatch(
       /\.animate-in \{[^}]*--enter-opacity: initial;[^}]*animation-name: enter;[^}]*animation-duration: var\(--tw-duration, 200ms\);[^}]*animation-fill-mode: backwards;/
@@ -106,7 +116,7 @@ describe("globals.css 入場動畫（ACM）", () => {
     expect(source).not.toContain("hover:from-purple-500 hover:to-pink-500");
   }, 30000);
 
-  it("src 非測試 tsx 用到的動畫 class 編譯後都有對應規則", async () => {
+  it("src 非測試 tsx 用到的動畫 class 編譯後都有對應規則", () => {
     const srcRoot = path.join(__dirname, "..", "..");
     const used = new Set<string>();
     const walk = (dir: string) => {
@@ -126,14 +136,10 @@ describe("globals.css 入場動畫（ACM）", () => {
     };
     walk(srcRoot);
     expect(used.size).toBeGreaterThan(0);
-    const probe = `${source}\n@source inline("${[...used].join(" ")}");\n`;
-    const result = await postcss([tailwindcss()]).process(probe, { from: globalsPath });
+    const css = compileCss(`${source}\n@source inline("${[...used].join(" ")}");\n`);
     // reduced 區塊自帶 .animate-spin/.animate-pulse 規則，只查
     // 全文會讓 Tailwind 未產生也綠；改查 reduced 區塊之前的 CSS
-    const beforeReduced = result.css.slice(
-      0,
-      result.css.indexOf("@media (prefers-reduced-motion: reduce)")
-    );
+    const beforeReduced = css.slice(0, css.indexOf("@media (prefers-reduced-motion: reduce)"));
     for (const cls of used) {
       expect(beforeReduced).toContain(`.${cls} {`);
     }

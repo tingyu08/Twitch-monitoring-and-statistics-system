@@ -14,6 +14,14 @@ commit message（`fix(review-r6-XX): …`，查法見
 
 ## Unreleased
 
+### Changed
+
+- 例行更新前後端與擴充功能的相依套件（含 Twurple 8.2.0、BullMQ
+  5.81.6、PDFKit 0.21.0、React Query 5.108.9、Tailwind CSS
+  4.3.5），設定項不變。這批更新合併後 CI 檢查未過，未過期間
+  後端不會自動部署、線上維持先前版本；修正只動測試與開發用
+  相依，不改執行期行為。擴充功能須重新打包安裝才會換到新版。
+
 ### Fixed
 
 - 授權失效、限流與剛同意時，說明真正原因並給出下一步：

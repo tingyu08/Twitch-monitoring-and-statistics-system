@@ -25,7 +25,7 @@
 // 上游精確 pin 用精確版（effect、mysql2）、上游 caret 用 caret
 // （brace-expansion@2、cross-spawn@7、es-toolkit）。例外：postcss 對
 // next 的精確 pin 8.5.23 是放寬，但 frontend 直接宣告 ^8.5.35 且 CI
-// 跑 next build，保留 caret；handlebars 精確版比 ts-jest 的 ^4.7.8 更嚴，
+// 跑 next build，保留 caret；handlebars 精確版比 ts-jest 的 ^4.7.10 更嚴，
 // 是刻意的安全地板；@types/react* 精確版是對齊 workspace 直接宣告、
 // 防型別重複，不是安全地板；ws ~8.23.4 已突破 socket.io-adapter 與
 // engine.io-client 的 ~8.18.3 上限（engine.io 6.6.13 本身要求

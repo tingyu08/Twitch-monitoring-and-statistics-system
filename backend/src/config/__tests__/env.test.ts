@@ -14,8 +14,10 @@ import path from "path";
 // 「已設不覆寫」等語意由真實作保證，env.ts 誤加 override 也抓得到。
 const mockDotenvFiles: Record<string, Record<string, string>> = {};
 jest.mock("dotenv", () => ({
-  config: jest.fn((options?: { path?: string }) => {
-    const contents = options?.path ? mockDotenvFiles[options.path] : undefined;
+  config: jest.fn((options?: import("dotenv").DotenvConfigOptions) => {
+    // 對照表只以字串路徑為鍵；env.ts 改傳陣列或 URL 時查無內容，測試會紅。
+    const envPath = options?.path;
+    const contents = typeof envPath === "string" ? mockDotenvFiles[envPath] : undefined;
     if (contents) {
       (jest.requireActual("dotenv") as typeof import("dotenv")).populate(
         process.env,

@@ -212,9 +212,7 @@ function sendMessage(
 ): Promise<unknown> {
   return new Promise((resolve) => {
     if (!messageListener) throw new Error("no message listener registered");
-    messageListener(message, { url: senderUrl } as chrome.runtime.MessageSender, (response) =>
-      resolve(response)
-    );
+    messageListener(message, { url: senderUrl }, (response) => resolve(response));
   });
 }
 
