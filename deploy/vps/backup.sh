@@ -77,13 +77,16 @@ rm -f "$AUTO_DIR"/auto_*.dump.partial
 
 # DB 名與 host 取自 .env 的 DATABASE_URL，只取這兩段、不印出
 # 整串（內含密碼）。不 source .env（不是 shell 語法）。
+# .env 可能是 CRLF（Windows 編輯過）：必須先刪 CR 再去引號，
+# 否則 CR 會留在 DB 名尾端；有引號時 CR 在收尾引號之後，
+# 連引號都去不掉。
 ENV_FILE="$TWITCH_DIR/.env"
 [ -f "$ENV_FILE" ] || {
   echo "找不到 $ENV_FILE" >&2
   exit 1
 }
 DB_URL=$(sed -n 's/^DATABASE_URL=//p' "$ENV_FILE" | tail -n 1 |
-  sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/")
+  tr -d '\r' | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/")
 [ -n "$DB_URL" ] || {
   echo "$ENV_FILE 缺 DATABASE_URL" >&2
   exit 1

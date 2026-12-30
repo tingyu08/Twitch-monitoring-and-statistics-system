@@ -3,8 +3,9 @@
 # 執行：sh deploy/vps/__tests__/backup.test.sh
 # 驗：成功路徑與修剪只動 auto/、dump 失敗不留半成品且不修剪、
 # 目錄缺關鍵表與整檔讀取失敗都判失敗、DATABASE_URL host 不符
-# 中止、異地掛勾絕對路徑與失敗傳播、照抄 crontab 範例能備份
-# 成功、env 範本預設帶四個停用變數、BACKUP_KEEP 驗證。
+# 中止、CRLF 的 .env 能備份且 DB 名乾淨、異地掛勾絕對路徑與
+# 失敗傳播、照抄 crontab 範例能備份成功、env 範本預設帶四個
+# 停用變數、BACKUP_KEEP 驗證。
 
 set -eu
 
@@ -29,11 +30,19 @@ cat >"$WORK/bin/docker" <<'STUB'
 # pg_dump 印假 archive；pg_restore -l 印目錄；pg_restore -f
 # 讀 stdin，內容含 CORRUPT 時失敗（模擬截斷）。
 # STUB_DUMP_FAIL=1 時 pg_dump 失敗；STUB_LISTING=empty 時
-# 目錄缺關鍵表。
+# 目錄缺關鍵表。pg_dump 的 DB 名（最後一個參數）原樣寫進
+# STUB_DB_LOG；不是 twitchdb 就失敗，比照真 DB 找不到該名稱，
+# 否則 DB 名解析錯了測試仍會通過。
 shift 3 # compose exec -T
 shift    # 服務名
 case "$*" in
   *pg_dump*)
+    for db; do :; done
+    printf '%s' "$db" >"$STUB_DB_LOG"
+    [ "$db" = twitchdb ] || {
+      echo "stub：DB 不存在" >&2
+      exit 1
+    }
     [ -n "${STUB_DUMP_FAIL:-}" ] && exit 1
     if [ -n "${STUB_CORRUPT:-}" ]; then
       echo "FAKE-ARCHIVE CORRUPT"
@@ -63,7 +72,8 @@ chmod +x "$WORK/bin/docker"
 
 run_backup() {
   env PATH="$WORK/bin:$PATH" BACKUP_DIR="$WORK/backups" \
-    TWITCH_DIR="$WORK/twitch" "$@" sh "$SCRIPT"
+    TWITCH_DIR="$WORK/twitch" STUB_DB_LOG="$WORK/pg_dump.db" \
+    "$@" sh "$SCRIPT"
 }
 
 # 既有：3 份舊自動備份 + 1 份手動備份（根目錄，不可被修剪）
@@ -115,6 +125,24 @@ if run_backup >/dev/null 2>&1; then
 else
   pass "host 不符 exit 非 0"
 fi
+
+# --- CRLF 的 .env（Windows 編輯過）：備份成功、DB 名乾淨 ---
+# 值尾不帶 ?query 才測得到：有 query 時 CR 會跟著 query 被切掉。
+# 有引號時 CR 在收尾引號之後，只去引號或先去引號都會殘留。
+for quote in '' '"' "'"; do
+  printf 'PORT=4000\r\nDATABASE_URL=%s%s%s\r\nNODE_ENV=production\r\n' \
+    "$quote" postgresql://app:secret@db:5432/twitchdb "$quote" \
+    >"$WORK/twitch/.env"
+  rm -f "$WORK/pg_dump.db"
+  sleep 1 # 避免與前一份同秒同名
+  if OUT=$(run_backup 2>&1); then
+    pass "CRLF .env（引號：${quote:-無}）備份成功"
+  else
+    fail "CRLF .env（引號：${quote:-無}）備份失敗：$OUT"
+  fi
+  check "CRLF .env（引號：${quote:-無}）傳給 pg_dump 的 DB 名乾淨" \
+    "printf twitchdb | cmp -s - '$WORK/pg_dump.db'"
+done
 printf 'DATABASE_URL=postgresql://app:secret@db:5432/twitchdb\n' \
   >"$WORK/twitch/.env"
 

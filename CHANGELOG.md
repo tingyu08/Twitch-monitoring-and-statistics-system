@@ -130,6 +130,10 @@ commit message（`fix(review-r6-XX): …`，查法見
   下載，觀眾首頁還多載一份，現已移除（每份未壓縮約 8KB）。
   代價是 404 頁與登入錯誤頁的「返回首頁」、觀眾首頁的「前往同意
   設定」改為整頁載入，目的地不變。
+- `.env` 是 CRLF 換行（Windows 編輯過）時，DB 每日備份不再失敗：
+  `backup.sh` 讀 `DATABASE_URL` 會先去掉行尾 CR，不必先轉檔
+  （原本 CR 混進 DB 名，`pg_dump` 找不到資料庫）。這支腳本不隨
+  部署更新，已安裝的 VPS 須重新複製到 `~/bin/twitch-backup`。
 
 ## 2026-12-30（線上 commit `b150d9c2`）
 
