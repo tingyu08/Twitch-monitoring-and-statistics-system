@@ -100,7 +100,7 @@ describePg("anonymizeDeletedChannels (real PostgreSQL)", () => {
               ('follow-token-only', 'viewer-token-only', 'viewer', 'kept-3')`
     );
 
-    // 非刪帳頻道（platform）：連同場次都不動
+    // 非刪帳頻道（platform）：連同場次、影片、剪輯、摘要都不動
     await pg.exec(
       `INSERT INTO channels (id, "twitchChannelId", "channelName", source, "isMonitored", "updatedAt")
        VALUES ('plat-1', 'tw-plat-1', 'platone', 'platform', false, now())`
@@ -108,6 +108,18 @@ describePg("anonymizeDeletedChannels (real PostgreSQL)", () => {
     await pg.exec(
       `INSERT INTO stream_sessions (id, "channelId", "twitchStreamId", title, "startedAt", "endedAt", "updatedAt")
        VALUES ('ss-plat', 'plat-1', 'eventsub_tw-plat-1_456', 'platone stream', now(), now(), now())`
+    );
+    await pg.exec(
+      `INSERT INTO viewer_channel_videos (id, "twitchVideoId", "channelId", title, url, "viewCount", duration, "publishedAt")
+       VALUES ('vcv-plat', 'vid-plat', 'plat-1', 'platone vod', 'https://twitch.tv/videos/2', 1, '1h', now())`
+    );
+    await pg.exec(
+      `INSERT INTO viewer_channel_clips (id, "twitchClipId", "channelId", title, url, "viewCount", duration, "createdAt", "creatorName")
+       VALUES ('vcc-plat', 'clip-plat', 'plat-1', 'platone clip', 'https://clips.twitch.tv/2', 1, 30, now(), 'platone')`
+    );
+    await pg.exec(
+      `INSERT INTO viewer_channel_summary ("viewerId", "channelId", "channelName", "displayName", "avatarUrl", "isLive", "updatedAt")
+       VALUES ('viewer-a', 'plat-1', 'platone', 'Plat One', 'https://example.com/p.png', false, now())`
     );
 
     process.env.ACCOUNT_DELETION_ANONYMIZE_CHANNELS = "true";
@@ -157,28 +169,35 @@ describePg("anonymizeDeletedChannels (real PostgreSQL)", () => {
       { id: "ss-plat", title: "platone stream", twitchStreamId: "eventsub_tw-plat-1_456" },
     ]);
 
-    const videos = await pg.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM viewer_channel_videos WHERE "channelId" = 'gone-1'`
-    );
-    const clips = await pg.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM viewer_channel_clips WHERE "channelId" = 'gone-1'`
-    );
-    expect(videos[0]?.count).toBe("0");
-    expect(clips[0]?.count).toBe("0");
+    // 影片、剪輯與摘要名同樣只動被匿名化的頻道
+    const videos = await pg.query<{ id: string }>(`SELECT id FROM viewer_channel_videos`);
+    const clips = await pg.query<{ id: string }>(`SELECT id FROM viewer_channel_clips`);
+    expect(videos).toEqual([{ id: "vcv-plat" }]);
+    expect(clips).toEqual([{ id: "vcc-plat" }]);
 
-    const summary = await pg.query<{
+    const summaries = await pg.query<{
+      channelId: string;
       channelName: string;
       displayName: string;
       avatarUrl: string;
     }>(
-      `SELECT "channelName", "displayName", "avatarUrl" FROM viewer_channel_summary
-       WHERE "channelId" = 'gone-1'`
+      `SELECT "channelId", "channelName", "displayName", "avatarUrl"
+       FROM viewer_channel_summary ORDER BY "channelId"`
     );
-    expect(summary[0]).toEqual({
-      channelName: "已刪除頻道",
-      displayName: "已刪除頻道",
-      avatarUrl: "",
-    });
+    expect(summaries).toEqual([
+      {
+        channelId: "gone-1",
+        channelName: "已刪除頻道",
+        displayName: "已刪除頻道",
+        avatarUrl: "",
+      },
+      {
+        channelId: "plat-1",
+        channelName: "platone",
+        displayName: "Plat One",
+        avatarUrl: "https://example.com/p.png",
+      },
+    ]);
 
     const follows = await pg.query<{ id: string }>(`SELECT id FROM user_follows ORDER BY id`);
     expect(follows.map((row) => row.id)).toEqual([

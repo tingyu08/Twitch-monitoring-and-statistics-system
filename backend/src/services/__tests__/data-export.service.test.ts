@@ -733,6 +733,34 @@ describe("DataExportService", () => {
       expect(logger.info).toHaveBeenCalledWith("DataExport", "已清理 1 個過期的匯出檔案");
     });
 
+    // 少了到期條件，每晚清理會把還在有效期內的匯出檔全部刪掉
+    it("keeps exports that have not expired yet", async () => {
+      (prisma.exportJob.findMany as jest.Mock).mockImplementationOnce(
+        scopedTable([
+          {
+            id: "job-expired",
+            downloadPath: "/tmp/expired.zip",
+            expiresAt: new Date(Date.now() - 60_000),
+          },
+          {
+            id: "job-valid",
+            downloadPath: "/tmp/valid.zip",
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        ]).findMany
+      );
+      (jest.spyOn(fs.promises, "readdir") as jest.Mock).mockResolvedValue([]);
+      const unlinkSpy = jest.spyOn(fs.promises, "unlink").mockResolvedValue(undefined);
+
+      const result = await service.cleanupExpiredExports();
+
+      expect(result).toEqual({ cleaned: 1, failed: 0 });
+      expect(unlinkSpy.mock.calls).toEqual([["/tmp/expired.zip"]]);
+      expect(prisma.exportJob.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: { in: ["job-expired"] } } })
+      );
+    });
+
     it("cleans expired exports regardless of status", async () => {
       // cleanup 不再只看 completed——歷史上 failed 卻仍有
       // downloadPath 的 row 也要能被清掉。

@@ -564,6 +564,9 @@ describe("CacheManager", () => {
       expect(CacheKeys.revenueOverview("s1")).toBe("revenue:s1:overview");
       expect(CacheKeys.revenueSubscriptions("s1", 30)).toBe("revenue:s1:subs:30d");
       expect(CacheKeys.revenueBits("s1", 7)).toBe("revenue:s1:bits:7d");
+      // 收益服務的測試用假的 CacheKeys，真鍵的格式由這裡把關：少了 streamerId，
+      // 快取有效期間內實況主會看到別人的贊助者名單
+      expect(CacheKeys.revenueTopSupporters("s1", 5, 7)).toBe("revenue:s1:top-supporters:5:7d");
     });
 
     it("should generate correct system keys", () => {

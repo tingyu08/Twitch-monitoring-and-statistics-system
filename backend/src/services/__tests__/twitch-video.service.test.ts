@@ -73,6 +73,7 @@ jest.mock("../../constants", () => ({
   },
 }));
 
+import { scopedTable } from "../../../test-helpers/owner-scope";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { warnUnknownImageHost } from "../../utils/image-host-warn";
@@ -413,17 +414,23 @@ describe("TwurpleVideoService", () => {
       expect(diffCalls).toHaveLength(0);
     });
 
-    it("calls video.deleteMany to clean up videos older than 90 days", async () => {
+    // 少了日期條件，每次同步後都會刪光該實況主的影片
+    it("cleans up only this streamer's videos older than 90 days", async () => {
+      const daysAgo = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+      const videos = scopedTable([
+        { id: "expired", streamerId: "streamer-1", publishedAt: daysAgo(91) },
+        { id: "recent", streamerId: "streamer-1", publishedAt: daysAgo(89) },
+        { id: "others-expired", streamerId: "streamer-2", publishedAt: daysAgo(91) },
+      ]);
       mockCallApi.mockResolvedValueOnce({ data: [], pagination: {} });
-      (prisma.video.deleteMany as jest.Mock).mockResolvedValueOnce({ count: 3 });
 
       await service.syncVideos("user-1", "streamer-1");
 
-      expect(prisma.video.deleteMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({ streamerId: "streamer-1" }),
-        })
-      );
+      // 用刪除實際帶的 where 篩夾具列，得到會被刪掉的影片
+      expect(prisma.video.deleteMany).toHaveBeenCalledTimes(1);
+      const [[deletion]] = (prisma.video.deleteMany as jest.Mock).mock.calls;
+      const deleted = await videos.findMany(deletion);
+      expect(deleted.map((video) => video.id)).toEqual(["expired"]);
     });
 
     it("logs debug when old videos were deleted", async () => {

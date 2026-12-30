@@ -119,8 +119,25 @@ describe("retention cleanup", () => {
     expect(summarySql).not.toContain('"avatarUrl" <>');
   });
 
-  // 少了 channelId 條件，匿名化一個頻道就會清空全站的場次標題，補不回來
-  it("匿名化只清該頻道的場次標題", async () => {
+  // 少了頻道條件，所有人的頻道摘要名稱都會變成「已刪除頻道」
+  it("摘要改名只動已匿名化的頻道", async () => {
+    executeRaw.mockResolvedValue(0);
+    (prisma.channel.findMany as jest.Mock).mockResolvedValue([]);
+
+    await anonymizeDeletedChannels();
+
+    const sqls = executeRaw.mock.calls.map((call) =>
+      renderRawSql([call[0].strings, ...call[0].values])
+    );
+    expect(sqls.find((sql) => sql.startsWith("UPDATE viewer_channel_summary"))).toContain(
+      `WHERE vcs."channelId" IN ( SELECT id FROM channels ` +
+        `WHERE "twitchChannelId" LIKE 'DELETED\\_CHANNEL\\_%' ) AND (vcs."channelName" <>`
+    );
+  });
+
+  // 少了 channelId 條件，匿名化一個頻道就會清空全站的場次標題（補不回來），
+  // 並刪光全站觀眾側的影片與剪輯
+  it("匿名化只清該頻道的場次標題、影片與剪輯", async () => {
     executeRaw.mockResolvedValue(0);
     // 第一次查待停監控的頻道，第二次查待匿名化的頻道
     (prisma.channel.findMany as jest.Mock)
@@ -144,5 +161,8 @@ describe("retention cleanup", () => {
     expect(sqls.find((sql) => sql.startsWith("UPDATE stream_sessions"))).toContain(
       `WHERE "channelId" = 'ch-gone' AND (title IS NOT NULL OR`
     );
+    const onlyThisChannel = { where: { channelId: "ch-gone" } };
+    expect(tx.viewerChannelVideo.deleteMany.mock.calls).toEqual([[onlyThisChannel]]);
+    expect(tx.viewerChannelClip.deleteMany.mock.calls).toEqual([[onlyThisChannel]]);
   });
 });
