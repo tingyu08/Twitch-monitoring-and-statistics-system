@@ -1,8 +1,12 @@
 import React from "react";
+import Link from "next/link";
 
+import { useAuthSession } from "@/features/auth/AuthContext";
 import { claimAlertSlot } from "@/lib/alertSlot";
 
-// 自 viewer/page.tsx 抽出，JSX 與文案不變。
+// 清單為空的原因依序為載入失敗、搜尋無結果、尚未同意、確實沒有追蹤。
+// consentedAt 為 null 表示尚未有效同意，追蹤清單不會同步，不可說成
+// 沒有追蹤；缺欄位屬未知，不當成未同意。
 export function ChannelEmptyState({
   t,
   error,
@@ -16,6 +20,8 @@ export function ChannelEmptyState({
   onRetry: () => void;
   retrying?: boolean;
 }) {
+  const { user } = useAuthSession();
+  const consentMissing = user?.consentedAt === null;
   return (
     <div className="text-center py-20 bg-white/40 dark:bg-white/5 backdrop-blur-sm rounded-2xl border border-purple-300 dark:border-white/10 border-dashed">
       <p className="text-purple-800/80 dark:text-purple-200 mb-4 text-lg">
@@ -23,7 +29,9 @@ export function ChannelEmptyState({
           ? t("viewer.loadFailed")
           : searchQuery
             ? t("viewer.noChannels")
-            : t("viewer.noFollowedChannels")}
+            : consentMissing
+              ? t("viewer.consentRequired")
+              : t("viewer.noFollowedChannels")}
       </p>
       {error && !searchQuery ? (
         // 重試中 aria-disabled + 載入文字給回饋，不用
@@ -37,7 +45,15 @@ export function ChannelEmptyState({
           {retrying ? t("common.loading") : t("viewer.retry")}
         </button>
       ) : (
-        !searchQuery && (
+        !searchQuery &&
+        (consentMissing ? (
+          <Link
+            href="/dashboard/viewer/settings?mode=privacy"
+            className="inline-block px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-700 hover:to-pink-700 transition-all font-medium shadow-lg shadow-purple-900/30"
+          >
+            {t("viewer.reviewConsent")}
+          </Link>
+        ) : (
           <a
             href="https://www.twitch.tv/directory"
             target="_blank"
@@ -46,7 +62,7 @@ export function ChannelEmptyState({
           >
             {t("viewer.exploreStreamers")}
           </a>
-        )
+        ))
       )}
     </div>
   );

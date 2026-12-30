@@ -41,6 +41,15 @@ describe("i18n messages", () => {
     }
   });
 
+  // 頁面測試把翻譯 mock 掉，兩邊同時漏加或漏帶 {minutes} 只有這裡抓得到
+  it("explains sync rate limiting and missing consent in both locales", () => {
+    for (const messages of [zhMessages, enMessages]) {
+      expect(messages.streamer.revenue.syncRateLimited).toContain("{minutes}");
+      expect(messages.viewer.consentRequired).toBeTruthy();
+      expect(messages.viewer.reviewConsent).toBeTruthy();
+    }
+  });
+
   // DisplayPreferences 非 compact 版面刪除，customize/count 兩鍵
   // 隨刪；保留的 layout 鍵兩邊同時誤刪時鍵集合與 tsc 都抓不到，逐鍵鎖
   it("defines streamer layout copy in both locales (ADF)", () => {

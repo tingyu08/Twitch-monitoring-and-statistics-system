@@ -7,6 +7,7 @@ import { HttpClientError, httpClient } from "@/lib/api/httpClient";
 import { isHasConsentResponse } from "@/lib/api/privacy";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
 import { grantGaConsent } from "@/components/GoogleAnalyticsGate";
+import { CONSENT_GRANTED_EVENT } from "@/lib/consent-event";
 
 export function isHttpClient401Instance(error: unknown) {
   return error instanceof HttpClientError && error.status === 401;
@@ -33,8 +34,6 @@ export function buildConsentBannerHandlers(args: {
 
   return { handleCustomize, handleDecline };
 }
-
-export const CONSENT_GRANTED_EVENT = "privacy-consent-granted";
 
 interface ConsentBannerProps {
   onAcceptAll: () => void;

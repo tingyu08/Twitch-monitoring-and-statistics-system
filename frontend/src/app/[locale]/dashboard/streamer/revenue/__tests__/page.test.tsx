@@ -49,7 +49,9 @@ jest.mock("next-intl", () => ({
       current = (current as Record<string, unknown> | undefined)?.[part];
       if (current == null) throw new Error(`unknown i18n namespace: ${namespace}`);
     }
-    return (key: string) => key;
+    // 帶出 minutes 供限流文案斷言等待時間，其餘只回鍵名
+    return (key: string, values?: { minutes?: number }) =>
+      values?.minutes === undefined ? key : `${key}:${values.minutes}`;
   },
 }));
 
@@ -300,6 +302,16 @@ describe("RevenuePage 同步", () => {
     ],
     ["401", () => new HttpClientError("unauthorized", 401), "syncAuthError"],
     ["一般 403", () => new HttpClientError("forbidden", 403), "syncPermissionError"],
+    [
+      "429 帶 Retry-After",
+      () => new HttpClientError("limited", 429, 90_000, { code: "RATE_LIMITED" }),
+      "syncRateLimited:2",
+    ],
+    [
+      "429 讀不到 Retry-After",
+      () => new HttpClientError("limited", 429, undefined, { code: "RATE_LIMITED" }),
+      "rateLimited",
+    ],
     [
       "500 一般錯誤不串後端 details",
       () => new HttpClientError("boom", 500, undefined, { details: "internal stack detail" }),

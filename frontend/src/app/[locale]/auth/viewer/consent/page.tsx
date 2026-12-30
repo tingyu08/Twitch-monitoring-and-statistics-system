@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { viewerApi } from "@/lib/api/viewer";
 import { useApiErrorMessage } from "@/hooks/useApiErrorMessage";
+import { CONSENT_GRANTED_EVENT } from "@/lib/consent-event";
 
 export default function ViewerConsentPage() {
   const router = useRouter();
@@ -26,7 +27,7 @@ export default function ViewerConsentPage() {
       setSubmitting(true);
       setError(null);
       await viewerApi.submitConsent(true, 2);
-      window.dispatchEvent(new Event("privacy-consent-granted"));
+      window.dispatchEvent(new Event(CONSENT_GRANTED_EVENT));
       if (mountedRef.current) router.push("/dashboard/viewer");
     } catch (err) {
       // 原直接顯示英文 message，改依 code/status 在地化

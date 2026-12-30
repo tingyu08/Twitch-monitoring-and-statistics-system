@@ -21,9 +21,10 @@ jest.mock("next-intl", () => {
   const t = (key: string) => key;
   return { useTranslations: () => t };
 });
+const mockReplace = jest.fn();
 jest.mock("next/navigation", () => ({
   useParams: () => ({ channelId: "c1" }),
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: jest.fn(), replace: mockReplace }),
 }));
 
 let mockSession: {
@@ -98,12 +99,20 @@ describe("ViewerFootprintPage 整頁錯誤播報 (ACT)", () => {
     expect(await screen.findByText("footprint.title")).toBeInTheDocument();
     expect(mockClaimAlertSlot).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  it("未登入顯示登入文案不 claim", () => {
+  // 登入過期必須有出路，不可停在沒有連結的畫面
+  it("未登入導回首頁且不 claim", () => {
     mockSession = { user: null, loading: false, authUnknown: false };
     render(<ViewerFootprintPage />);
-    expect(screen.getByText("common.login")).toBeInTheDocument();
+    expect(mockReplace).toHaveBeenCalledWith("/");
     expect(mockClaimAlertSlot).not.toHaveBeenCalled();
+  });
+
+  it("登入狀態確認中不導頁", () => {
+    mockSession = { user: null, loading: true, authUnknown: false };
+    render(<ViewerFootprintPage />);
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 });

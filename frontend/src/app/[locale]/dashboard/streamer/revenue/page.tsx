@@ -101,7 +101,7 @@ function RevenueContent() {
       setSyncEpoch((epoch) => epoch + 1);
     },
     onError: (error) => {
-      const { status, code, details } = (error ?? {}) as Partial<HttpClientError>;
+      const { status, code, details, retryAfterMs } = (error ?? {}) as Partial<HttpClientError>;
       const errorString = error instanceof Error ? error.message : undefined;
       console.error("Sync failed:", { status, code, error: errorString, details });
       // 原比對 "timeout" 但逾時訊息是 "timed out" 永遠不中，
@@ -119,6 +119,11 @@ function RevenueContent() {
         toast.error(t("syncAuthError") || "Please re-login to sync");
       } else if (status === 403) {
         toast.error(t("syncPermissionError") || "Requires Affiliate/Partner status");
+      } else if (status === 429) {
+        // 限流期間重試只會繼續失敗，要說明等多久；讀不到 Retry-After
+        // 時退回一般限流文案
+        const minutes = Math.ceil((retryAfterMs ?? 0) / 60_000);
+        toast.error(minutes > 0 ? t("syncRateLimited", { minutes }) : apiErrorMessage(error));
       } else {
         // 不再把後端 details 英文細節串進 toast
         toast.error(t("syncError"));

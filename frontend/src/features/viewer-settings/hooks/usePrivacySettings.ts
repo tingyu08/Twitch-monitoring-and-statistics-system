@@ -9,7 +9,7 @@ import {
   updateConsentSettings,
   type ConsentCollectKey,
 } from "@/lib/api/privacy";
-import { CONSENT_GRANTED_EVENT } from "@/features/privacy/components/ConsentBanner";
+import { CONSENT_GRANTED_EVENT } from "@/lib/consent-event";
 import { scheduleMessageClear } from "../settingsMessage";
 import type { PrivacySettings, SetSettingsMessage, SettingsMessage } from "../types";
 import type { PrivacyDataSource } from "./usePrivacyData";

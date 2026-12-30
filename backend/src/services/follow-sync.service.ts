@@ -27,6 +27,7 @@ import {
   twurpleHelixService,
   type FollowedChannel,
   type FollowedChannelsStatus,
+  type UserTokenInfo,
 } from "./twitch-helix.service";
 import { hashLogId } from "../utils/log-hash";
 import { lockFollowOwnerEligible } from "../utils/viewer-eligibility";
@@ -762,32 +763,40 @@ export async function syncFollowsForOwner(
 
 /**
  * 同意完成後立即同步一次追蹤清單：登入時因未同意略過的同步，
- * 不等下一個整點 cron。用已存的 active token 解密後走登入版
- * trigger；失敗只記 log，不影響同意回應。
+ * 不等下一個整點 cron。access token 約 4 小時到期，登入到同意可能
+ * 隔更久，必須比照 cron 帶完整 token 資訊才會自動刷新，否則過期就
+ * 抓不到清單。失敗只記 log，不影響同意回應。
  */
 export async function triggerFollowSyncAfterConsent(viewerId: string): Promise<void> {
   try {
     const token = await prisma.twitchToken.findFirst({
       where: { viewerId, status: "active" },
       orderBy: { createdAt: "desc" },
-      select: { accessToken: true },
+      select: { id: true, accessToken: true, refreshToken: true, expiresAt: true },
     });
     if (!token) return;
-    await triggerFollowSyncForUser(viewerId, decryptToken(token.accessToken));
+    await triggerFollowSyncForUser(viewerId, {
+      accessToken: decryptToken(token.accessToken),
+      refreshToken: token.refreshToken ? decryptToken(token.refreshToken) : "",
+      expiresAt: token.expiresAt,
+      tokenId: token.id,
+    });
   } catch (error) {
     logger.warn("Jobs", "同意後追蹤同步失敗（下輪 cron 會補）", error);
   }
 }
 
 /**
- * 為單一使用者觸發追蹤名單同步（登入時使用，薄包裝：核心在
- * syncFollowsForOwner；登入版用靜態 access token，另排開台狀態刷新）
+ * 為單一使用者觸發追蹤名單同步（登入後與同意後使用，薄包裝：核心
+ * 在 syncFollowsForOwner，另排開台狀態刷新）
  * @param viewerId - Viewer ID
- * @param accessToken - 使用者的 Twitch Access Token (已解密)
+ * @param credential - 已解密的 Twitch 憑證。登入當下剛拿到的 access
+ *   token 傳字串即可（不會自動刷新）；DB 已存的 token 可能過期，
+ *   必須傳完整資訊
  */
 export async function triggerFollowSyncForUser(
   viewerId: string,
-  accessToken: string
+  credential: string | UserTokenInfo
 ): Promise<void> {
   try {
     // info log 不帶 viewerId，只記事件
@@ -814,7 +823,10 @@ export async function triggerFollowSyncForUser(
       twitchUserId: viewer.twitchUserId,
       // 函式形式：核心先讀完 DB 既有追蹤才抓 Twitch；
       // 抓取統一 getFollowedChannels（上限 2000，同 cron 版）
-      fetchFollows: () => twurpleHelixService.getFollowedChannels(viewer.twitchUserId, accessToken),
+      fetchFollows: () =>
+        typeof credential === "string"
+          ? twurpleHelixService.getFollowedChannels(viewer.twitchUserId, credential)
+          : twurpleHelixService.getFollowedChannels(viewer.twitchUserId, undefined, credential),
       onFollowsWritten: () => scheduleSummaryRefresh(viewerId),
       // 登入一律 force 摘要刷新。cron force 只覆蓋
       // ACTIVE token，失效/久未登入者靠登入這次兜底；已匿名化者核心
@@ -835,6 +847,12 @@ export async function triggerFollowSyncForUser(
         "Jobs",
         `⚠️ 追蹤同步部分失敗: 新增 ${result.followsCreated}, 移除 ${result.followsRemoved}, ` +
           `未寫入 ${result.writeFailures}（下輪重跑）`
+      );
+    } else if (result.followStatus === "error") {
+      // 抓取失敗時清單是空的或只有一部分，不可印完成
+      logger.warn(
+        "Jobs",
+        `⚠️ 追蹤清單抓取失敗，同步未完成: 新增 ${result.followsCreated}, 移除 0（下輪重跑）`
       );
     } else if (result.followStatus !== "complete") {
       logger.info(

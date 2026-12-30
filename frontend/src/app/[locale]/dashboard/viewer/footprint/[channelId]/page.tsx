@@ -86,14 +86,21 @@ export default function ViewerFootprintPage() {
     void fetchData();
   }, [channelId, user, authLoading, t]);
 
-  // !user 分支在 spinner 之前（effect 不再為 !user 清
-  // loading，否則未登入會永遠 spinner）；authLoading 中仍走
-  // spinner，不閃登入文案。
+  // 未登入（含登入過期）導回首頁重新登入，與其他觀眾頁一致；
+  // authUnknown 只是暫時無法確認，不導頁。
+  useEffect(() => {
+    if (!authLoading && !user && !authUnknown) {
+      router.replace("/");
+    }
+  }, [authLoading, user, authUnknown, router]);
+
+  // authUnknown 顯示重試文案；確定未登入則在導頁完成前顯示載入中
+  // （上方抓取 effect 不為 !user 清 loading）。
   if (!authLoading && !user) {
     return (
       <main className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
         <div className="text-purple-300/70">
-          {authUnknown ? t("common.authUnknownRetry") : t("common.login")}
+          {authUnknown ? t("common.authUnknownRetry") : t("common.loading")}
         </div>
       </main>
     );

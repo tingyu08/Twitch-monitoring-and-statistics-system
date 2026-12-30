@@ -23,6 +23,7 @@ import {
 import { HttpClientError } from "@/lib/api/httpClient";
 import { queryClient } from "@/lib/queryClient";
 import { useExtensionSync } from "@/hooks/useExtensionSync";
+import { useConsentGrantedSync } from "./hooks/useConsentGrantedSync";
 import { useCrossTabAuthSync } from "./hooks/useCrossTabAuthSync";
 
 interface AuthContextType {
@@ -298,14 +299,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchUser]);
 
   useCrossTabAuthSync(user, setUser, setError, authUnknownRef);
+  useConsentGrantedSync(setUser);
 
   const isStreamer = useMemo(() => user !== null && checkIsStreamer(user), [user]);
   const isViewer = useMemo(() => user !== null && checkIsViewer(user), [user]);
 
   // 同步用戶資訊到擴充功能
-  const viewerId = useMemo(() => resolveViewerId(user), [user]);
-
-  useExtensionSync(viewerId);
+  useExtensionSync(resolveViewerId(user));
 
   return (
     <AuthContext.Provider
