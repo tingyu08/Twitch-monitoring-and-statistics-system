@@ -3768,6 +3768,9 @@ components:
           type: object
           required: [current, estimatedMonthlyRevenue, tier1, tier2, tier3]
           properties:
+            hasSnapshot:
+              type: boolean
+              description: 是否同步過訂閱；false 時其餘欄位的 0 是佔位、須顯示無資料，舊後端可能缺此欄
             current: { type: integer }
             estimatedMonthlyRevenue: { type: number }
             tier1: { type: integer }

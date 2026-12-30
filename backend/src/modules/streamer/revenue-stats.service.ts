@@ -298,6 +298,7 @@ export class RevenueStats {
 
         const payload = {
           subscriptions: {
+            hasSnapshot: latestSnapshot !== null,
             current: latestSnapshot?.totalSubscribers || 0,
             estimatedMonthlyRevenue: subRevenue,
             tier1: latestSnapshot?.tier1Count || 0,

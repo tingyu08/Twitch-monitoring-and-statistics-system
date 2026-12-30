@@ -124,7 +124,9 @@ export async function generateCheerEventsJson(
           userName: true,
           isAnonymous: true,
           cheeredAt: true,
-          streamer: { select: { displayName: true } },
+          // cheer 只連到實況主，帳號要經其頻道列取得；twitchChannelId
+          // 唯一，一位實況主只有一個頻道
+          streamer: { select: { channels: { select: { channelName: true }, take: 1 } } },
         },
         orderBy: { cheeredAt: "asc" },
       })
@@ -133,7 +135,9 @@ export async function generateCheerEventsJson(
     path.join(exportDir, "json", "cheer-events.json"),
     JSON.stringify(
       rows.map((r) => ({
-        channelName: r.streamer?.displayName,
+        // 必須是 Twitch 帳號：同一份匯出的其他檔案都以帳號標頻道，
+        // 寫顯示名稱會對不起來
+        channelName: r.streamer?.channels[0]?.channelName,
         userName: r.userName,
         bits: r.bits,
         message: null,
@@ -151,17 +155,18 @@ type LifetimeStatsRow = Prisma.ViewerChannelLifetimeStatsGetPayload<{
 }>;
 
 /**
- * 首次觀看或留言時心跳與訊息 flush 建的列只有總量，活躍天數、連續
- * 天數與最活躍月份留 0/NULL，要等每日 job 才補齊。匯出比照足跡頁
- * （viewer-lifetime-stats.service 的同一判定）就地彙總，否則當天的
- * 匯出會有總量卻顯示活躍 0 天。彙總失敗記 log 後匯出現值，不讓
- * 單一頻道擋掉整份個資匯出。
+ * 心跳與訊息 flush 只累加總量，平均、活躍天數與連續天數要等彙總才
+ * 更新。匯出前每一列都必須比照足跡頁（viewer-lifetime-stats.service）
+ * 重新彙總，否則總時數是現值、平均與天數停在上次彙總，首次觀看當天
+ * 甚至有總量卻活躍 0 天。不可改用 aggregateStatsBatch：它對沒有來源
+ * 資料的頻道也會寫零列，匯出途中使用者清除訊息時，剛刪掉的頻道會以
+ * 全零的列留在清單與排名母體裡。
+ * 彙總失敗記 log 後匯出現值，不讓單一頻道擋掉整份個資匯出。
  */
-async function completeLifetimeStats(
+async function refreshLifetimeStats(
   viewerId: string,
   stat: LifetimeStatsRow
 ): Promise<LifetimeStatsRow> {
-  if (stat.trackingDays !== 0 && stat.mostActiveMonth !== null) return stat;
   try {
     const aggregated = await lifetimeStatsAggregator.aggregateStatsWithChannel(
       viewerId,
@@ -171,7 +176,7 @@ async function completeLifetimeStats(
   } catch (error) {
     logger.warn(
       "DataExport",
-      `全時段統計補算失敗，改匯出現值 (viewer=${hashLogId(viewerId)})`,
+      `全時段統計重新彙總失敗，改匯出現值 (viewer=${hashLogId(viewerId)})`,
       error
     );
     return stat;
@@ -204,7 +209,7 @@ export async function generateLifetimeStatsJson(
       }
 
       for (const storedStat of batch) {
-        const stat = await completeLifetimeStats(viewerId, storedStat);
+        const stat = await refreshLifetimeStats(viewerId, storedStat);
         const row = {
           channelName: stat.channel?.channelName,
           totalWatchTimeMinutes: stat.totalWatchTimeMinutes,

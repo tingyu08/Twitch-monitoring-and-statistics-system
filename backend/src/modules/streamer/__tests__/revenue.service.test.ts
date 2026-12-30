@@ -274,6 +274,7 @@ describe("RevenueService", () => {
 
     expect(data).toEqual({
       subscriptions: {
+        hasSnapshot: true,
         current: 10,
         estimatedMonthlyRevenue: 25,
         tier1: 8,
@@ -308,6 +309,7 @@ describe("RevenueService", () => {
     );
     (cacheManager.get as jest.Mock).mockReturnValue({
       subscriptions: {
+        hasSnapshot: true,
         current: 1,
         estimatedMonthlyRevenue: 2,
         tier1: 1,
@@ -887,7 +889,14 @@ describe("RevenueService", () => {
 
   it("prewarmRevenueCache settles all requests", async () => {
     jest.spyOn(service, "getRevenueOverview").mockResolvedValue({
-      subscriptions: { current: 0, estimatedMonthlyRevenue: 0, tier1: 0, tier2: 0, tier3: 0 },
+      subscriptions: {
+        hasSnapshot: false,
+        current: 0,
+        estimatedMonthlyRevenue: 0,
+        tier1: 0,
+        tier2: 0,
+        tier3: 0,
+      },
       bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
       totalEstimatedRevenue: 0,
       monthToDate: {
@@ -1683,7 +1692,9 @@ describe("RevenueService", () => {
     jest.useRealTimers();
 
     expect(data).toEqual({
+      // 從未同步：0 是佔位，由 hasSnapshot 標示
       subscriptions: {
+        hasSnapshot: false,
         current: 0,
         estimatedMonthlyRevenue: 0,
         tier1: 0,

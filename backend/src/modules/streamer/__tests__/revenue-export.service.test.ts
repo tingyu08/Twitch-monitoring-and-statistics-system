@@ -187,7 +187,14 @@ describe("buildRevenueCsv SubDailyEstimate 加總（AIS）", () => {
 
 describe("renderRevenuePdf（AEP #55）", () => {
   const overview: RevenueOverview = {
-    subscriptions: { current: 10, estimatedMonthlyRevenue: 50, tier1: 8, tier2: 2, tier3: 0 },
+    subscriptions: {
+      hasSnapshot: true,
+      current: 10,
+      estimatedMonthlyRevenue: 50,
+      tier1: 8,
+      tier2: 2,
+      tier3: 0,
+    },
     bits: { totalBits: 999, estimatedRevenue: 9.99, eventCount: 9 },
     totalEstimatedRevenue: 59.99,
     monthToDate: {
@@ -260,7 +267,7 @@ describe("renderRevenuePdf（AEP #55）", () => {
         "  Cheer Events: 2",
         "  Estimated Revenue: $2.50",
         "SUBSCRIPTION HISTORY",
-        "(Showing last 10 records out of 1 total)",
+        "(Showing last 1 records out of 1 total)",
         "Date",
         "T1",
         "T2",
@@ -274,7 +281,7 @@ describe("renderRevenuePdf（AEP #55）", () => {
         "4",
         "$20.00",
         "BITS HISTORY",
-        "(Showing last 10 records out of 1 total)",
+        "(Showing last 1 records out of 1 total)",
         "Date",
         "Total Bits",
         "Events",
@@ -357,6 +364,81 @@ describe("renderRevenuePdf（AEP #55）", () => {
     expect(texts).toContain(
       "  Estimated Revenue (Last 90 Days): N/A (no snapshots in this period)"
     );
+  });
+
+  // 從未同步與「同步過、真的 0 人」必須分得出來
+  it.each([
+    [
+      "從未同步印 N/A",
+      false,
+      ["Total Subscribers: N/A (never synced)", "Tier 1: N/A", "Tier 2: N/A", "Tier 3: N/A"],
+      "Monthly Revenue: N/A",
+    ],
+    [
+      "同步過的 0 人照印 0",
+      true,
+      ["Total Subscribers: 0", "Tier 1: 0", "Tier 2: 0", "Tier 3: 0"],
+      "Monthly Revenue: $0.00",
+    ],
+  ])("訂閱區：%s", (_label, hasSnapshot, counts, monthlyRevenue) => {
+    const { doc, calls } = makeDoc(100);
+    renderRevenuePdf(
+      doc as never,
+      {
+        ...overview,
+        subscriptions: {
+          hasSnapshot,
+          current: 0,
+          estimatedMonthlyRevenue: 0,
+          tier1: 0,
+          tier2: 0,
+          tier3: 0,
+        },
+      },
+      [],
+      [],
+      30
+    );
+    const texts = calls.filter((c) => c[0] === "text").map((c) => c[1]);
+    const start = texts.indexOf(`  ${counts[0]}`);
+    expect(start).toBeGreaterThan(-1);
+    expect(texts.slice(start, start + 5)).toEqual(
+      [...counts, monthlyRevenue].map((line) => `  ${line}`)
+    );
+  });
+
+  // 表格最多列 10 筆：說明的筆數必須等於表格實際列數
+  it.each([
+    [7, 7],
+    [10, 10],
+    [30, 10],
+  ])("歷史共 %i 筆時說明與表格都是 %i 筆", (total, shown) => {
+    const dates = Array.from({ length: total }, (_, i) => `d${i + 1}`);
+    const { doc, calls } = makeDoc(100);
+    renderRevenuePdf(
+      doc as never,
+      overview,
+      dates.map((date) => ({
+        date: `sub-${date}`,
+        tier1Count: 1,
+        tier2Count: 0,
+        tier3Count: 0,
+        totalSubscribers: 1,
+        estimatedRevenue: 5,
+      })),
+      dates.map((date) => ({
+        date: `bits-${date}`,
+        totalBits: 100,
+        estimatedRevenue: 1,
+        eventCount: 1,
+      })),
+      30
+    );
+    const texts = calls.filter((c) => c[0] === "text").map((c) => String(c[1]));
+    const caption = `(Showing last ${shown} records out of ${total} total)`;
+    expect(texts.filter((text) => text === caption)).toHaveLength(2);
+    expect(texts.filter((text) => text.startsWith("sub-"))).toHaveLength(shown);
+    expect(texts.filter((text) => text.startsWith("bits-"))).toHaveLength(shown);
   });
 
   it("單列月費率 50 選 7 天折算除不盡進位到分", () => {

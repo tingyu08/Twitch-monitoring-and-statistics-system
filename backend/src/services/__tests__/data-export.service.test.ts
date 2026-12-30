@@ -948,6 +948,8 @@ describe("DataExportService", () => {
         lastWatchedAt: new Date("2026-02-20T01:00:00.000Z"),
       }));
 
+      // 只看分頁；重新彙總另有測試，回 null 就匯出原列
+      jest.spyOn(lifetimeStatsAggregator, "aggregateStatsWithChannel").mockResolvedValue(null);
       (prisma.viewerChannelLifetimeStats.findMany as jest.Mock)
         .mockResolvedValueOnce(firstBatch)
         .mockResolvedValueOnce([
@@ -985,90 +987,74 @@ describe("DataExportService", () => {
       await fs.promises.rm(exportDir, { recursive: true, force: true });
     });
 
-    // 首次觀看或留言當天的列只有總量、天數欄位是 0/NULL：匯出必須就地
-    // 補算，否則檔案有總量卻活躍 0 天。已完整彙總的列不得重算。
-    it("completes half-initialized lifetime rows before writing them", async () => {
-      const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-life-fill-"));
+    // 心跳只累加總量，平均與天數停在上次彙總：每一列都必須重新彙總再
+    // 寫，否則同一列總時數 180 分鐘、日平均卻是 5 分鐘。欄位都有值的列
+    // 也可能過期，不可只挑天數為 0 或月份為空值的列。
+    it("re-aggregates every lifetime row before writing it", async () => {
+      const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-life-fresh-"));
       await fs.promises.mkdir(path.join(exportDir, "json"), { recursive: true });
-      (prisma.viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValueOnce([
+      const storedRows = [
         {
           id: "life-1",
           channelId: "ch-first-day",
           channel: { channelName: "first-day" },
           totalWatchTimeMinutes: 42,
+          avgSessionMinutes: 0,
           trackingDays: 0,
-          longestStreakDays: 0,
-          currentStreakDays: 0,
           mostActiveMonth: null,
         },
         {
           id: "life-2",
-          channelId: "ch-no-month",
-          channel: { channelName: "no-month" },
-          totalWatchTimeMinutes: 42,
-          trackingDays: 3,
-          longestStreakDays: 3,
-          currentStreakDays: 3,
-          mostActiveMonth: null,
-        },
-        {
-          id: "life-3",
-          channelId: "ch-complete",
-          channel: { channelName: "complete" },
-          totalWatchTimeMinutes: 300,
-          trackingDays: 5,
-          longestStreakDays: 4,
-          currentStreakDays: 2,
+          channelId: "ch-outdated",
+          channel: { channelName: "outdated" },
+          totalWatchTimeMinutes: 180,
+          avgSessionMinutes: 5,
+          trackingDays: 1,
           mostActiveMonth: "2026-02",
         },
-      ]);
+      ];
+      (prisma.viewerChannelLifetimeStats.findMany as jest.Mock).mockResolvedValueOnce(storedRows);
       const aggregateSpy = jest
         .spyOn(lifetimeStatsAggregator, "aggregateStatsWithChannel")
-        .mockImplementation(async (_viewerId, channelId) =>
-          fake<AggregatedLifetimeStats>({
-            channelId,
-            channel: { channelName: `aggregated-${channelId}` },
-            totalWatchTimeMinutes: 42,
+        .mockImplementation(async (_viewerId, channelId) => {
+          const stored = storedRows.find((row) => row.channelId === channelId)!;
+          return fake<AggregatedLifetimeStats>({
+            ...stored,
+            avgSessionMinutes: stored.totalWatchTimeMinutes,
             trackingDays: 1,
-            longestStreakDays: 1,
-            currentStreakDays: 1,
             mostActiveMonth: "2026-02",
-          })
-        );
+          });
+        });
 
       await service["generateLifetimeStatsJson"](exportDir, "viewer-1");
 
       expect(aggregateSpy.mock.calls).toEqual([
         ["viewer-1", "ch-first-day"],
-        ["viewer-1", "ch-no-month"],
+        ["viewer-1", "ch-outdated"],
       ]);
       const rows = JSON.parse(
         await fs.promises.readFile(path.join(exportDir, "json", "lifetime-stats.json"), "utf8")
       ) as Array<Record<string, unknown>>;
       expect(rows).toEqual([
         expect.objectContaining({
-          channelName: "aggregated-ch-first-day",
+          channelName: "first-day",
           totalWatchTimeMinutes: 42,
+          avgSessionMinutes: 42,
           trackingDays: 1,
-          longestStreakDays: 1,
-          currentStreakDays: 1,
-        }),
-        expect.objectContaining({
-          channelName: "aggregated-ch-no-month",
           mostActiveMonth: "2026-02",
         }),
         expect.objectContaining({
-          channelName: "complete",
-          trackingDays: 5,
-          longestStreakDays: 4,
-          currentStreakDays: 2,
+          channelName: "outdated",
+          totalWatchTimeMinutes: 180,
+          avgSessionMinutes: 180,
         }),
       ]);
+      expect(logger.warn).not.toHaveBeenCalled();
 
       await fs.promises.rm(exportDir, { recursive: true, force: true });
     });
 
-    // 補算是盡力而為：單一頻道彙總失敗或列已被並行刪除時匯出現值，
+    // 重新彙總是盡力而為：單一頻道彙總失敗或列已被並行刪除時匯出現值，
     // 不讓整份個資匯出失敗。
     it.each<{ name: string; aggregate: () => Promise<null>; warnings: number }>([
       {
@@ -1107,6 +1093,49 @@ describe("DataExportService", () => {
         expect.objectContaining({ channelName: "first-day", totalWatchTimeMinutes: 42 }),
       ]);
       expect(logger.warn).toHaveBeenCalledTimes(warnings);
+
+      await fs.promises.rm(exportDir, { recursive: true, force: true });
+    });
+
+    // 同一份匯出的其他檔案都以 Twitch 帳號標頻道，贊助紀錄寫顯示名稱
+    // 會讓同一個頻道在兩個檔案對不起來
+    it("labels cheer events with the channel login, not the display name", async () => {
+      const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-cheer-"));
+      await fs.promises.mkdir(path.join(exportDir, "json"), { recursive: true });
+      const cheeredAt = new Date("2026-02-20T12:00:00.000Z");
+      (prisma.cheerEvent.findMany as jest.Mock).mockResolvedValueOnce([
+        {
+          bits: 100,
+          userName: "viewer_login",
+          isAnonymous: false,
+          cheeredAt,
+          streamer: { displayName: "示範頻道", channels: [{ channelName: "demo_login" }] },
+        },
+      ]);
+
+      await service["generateCheerEventsJson"](exportDir, "tw-1");
+
+      const rows = JSON.parse(
+        await fs.promises.readFile(path.join(exportDir, "json", "cheer-events.json"), "utf8")
+      ) as Array<Record<string, unknown>>;
+      expect(rows).toEqual([
+        {
+          channelName: "demo_login",
+          userName: "viewer_login",
+          bits: 100,
+          message: null,
+          isAnonymous: false,
+          cheeredAt: cheeredAt.toISOString(),
+        },
+      ]);
+      // mock 不理會 select：漏選頻道時真資料永遠拿不到帳號
+      expect(prisma.cheerEvent.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            streamer: { select: { channels: { select: { channelName: true }, take: 1 } } },
+          }),
+        })
+      );
 
       await fs.promises.rm(exportDir, { recursive: true, force: true });
     });

@@ -24,6 +24,9 @@ export type BitsStats = z.infer<typeof bitsStatsSchema>;
 
 export const revenueOverviewSchema = z.object({
   subscriptions: z.object({
+    // false = 從未同步過訂閱：其餘欄位的 0 只是佔位，顯示端必須標示
+    // 無資料，不可印成 0 位訂閱者
+    hasSnapshot: z.boolean(),
     current: z.number(),
     estimatedMonthlyRevenue: z.number(),
     tier1: z.number(),

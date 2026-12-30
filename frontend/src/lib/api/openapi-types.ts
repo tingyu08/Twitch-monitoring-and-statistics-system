@@ -4450,6 +4450,8 @@ export interface components {
         };
         RevenueOverview: {
             subscriptions: {
+                /** @description 是否同步過訂閱；false 時其餘欄位的 0 是佔位、須顯示無資料，舊後端可能缺此欄 */
+                hasSnapshot?: boolean;
                 current: number;
                 estimatedMonthlyRevenue: number;
                 tier1: number;

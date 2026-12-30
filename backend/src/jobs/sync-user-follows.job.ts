@@ -55,6 +55,20 @@ const JOB_CIRCUIT_BREAKER_NAME = "sync-user-follows";
 // 一輪且帶 0-5 秒 jitter，24 小時門檻可能差幾秒拖到第 25 小時才 force。
 const SUMMARY_FORCE_REFRESH_INTERVAL_MS = 23.5 * 60 * 60 * 1000;
 
+/**
+ * 可停止監控的外部頻道：沒有人追蹤，也沒有任何觀眾的全時段統計列。
+ * 觀眾清單除了追蹤，還會列出看過或留言過的頻道；停止監控後直播狀態
+ * 固定為離線，只看追蹤就停用的話，退追但仍在看的觀眾會看到直播中的
+ * 頻道顯示離線。刪帳頻道（streamerId 為 null）例外：無人追蹤就必須
+ * 停用，保留清理才能接著匿名化。
+ */
+const UNLISTED_CHANNEL_WHERE: Prisma.ChannelWhereInput = {
+  source: ChannelSource.EXTERNAL,
+  isMonitored: true,
+  userFollows: { none: {} },
+  OR: [{ streamerId: null }, { viewerLifetimeStats: { none: {} } }],
+};
+
 export interface SyncUserFollowsResult {
   usersProcessed: number;
   channelsCreated: number;
@@ -232,8 +246,9 @@ export class SyncUserFollowsJob {
       }
 
       stage = "清理孤兒頻道";
-      // 3. 清理不再被追蹤的 external 頻道
+      // 3. 停用不再出現在任何清單上的 external 頻道，恢復仍在清單上的
       result.channelsDeactivated = await this.cleanupUnfollowedChannels();
+      await this.resumeListedChannels();
 
       // 4. 獲取目前監控中的頻道總數
       result.totalMonitoredChannels = await this.getMonitoredChannelCountSafe();
@@ -464,18 +479,13 @@ export class SyncUserFollowsJob {
   }
 
   /**
-   * 清理不再被任何使用者追蹤的外部頻道
+   * 停用不再出現在任何人清單上的外部頻道
    */
   private async cleanupUnfollowedChannels(): Promise<number> {
-    // 找出所有 source="external" 且沒有 UserFollow 關聯的頻道
     const orphanedChannels = await this.withDbRetry(() =>
       withTimeout(
         prisma.channel.findMany({
-          where: {
-            source: ChannelSource.EXTERNAL,
-            isMonitored: true,
-            userFollows: { none: {} },
-          },
+          where: UNLISTED_CHANNEL_WHERE,
           select: { id: true, streamerId: true },
         }),
         API_TIMEOUT_MS.LONG,
@@ -497,12 +507,7 @@ export class SyncUserFollowsJob {
       prisma.$transaction(
         async (tx: TransactionClient) => {
           const result = await tx.channel.updateMany({
-            where: {
-              id: { in: orphanedIds },
-              source: ChannelSource.EXTERNAL,
-              isMonitored: true,
-              userFollows: { none: {} },
-            },
+            where: { ...UNLISTED_CHANNEL_WHERE, id: { in: orphanedIds } },
             data: {
               isMonitored: false,
               isLive: false,
@@ -528,7 +533,7 @@ export class SyncUserFollowsJob {
       wakePersistedWatchTimeTargets();
     }
 
-    logger.info("Jobs", `🧹 停用 ${updated.count} 個無人追蹤的外部頻道`);
+    logger.info("Jobs", `🧹 停用 ${updated.count} 個無人追蹤也無觀看紀錄的外部頻道`);
 
     if (updated.count > 0) {
       // 停用改了 isLive 並關 session，失效追蹤列表與頻道快取
@@ -552,6 +557,35 @@ export class SyncUserFollowsJob {
     }
 
     return updated.count;
+  }
+
+  /**
+   * 恢復監控仍在觀眾清單上、但已停用的外部頻道（例如停用後才有人
+   * 觀看）。這些頻道沒有人追蹤，追蹤同步不會恢復它們。直播快取一併
+   * 重設，直播狀態 job 下一輪才會視為首查。刪帳頻道不恢復，其中已
+   * 匿名化者帶假 Twitch ID，進 Helix 批次會整批失敗。
+   */
+  private async resumeListedChannels(): Promise<void> {
+    const { count } = await this.withDbRetry(() =>
+      prisma.channel.updateMany({
+        where: {
+          source: ChannelSource.EXTERNAL,
+          isMonitored: false,
+          streamerId: { not: null },
+          viewerLifetimeStats: { some: {} },
+        },
+        data: {
+          isMonitored: true,
+          isLive: false,
+          currentViewerCount: 0,
+          currentStreamStartedAt: null,
+          lastLiveCheckAt: null,
+        },
+      })
+    );
+    if (count > 0) {
+      logger.info("Jobs", `恢復監控 ${count} 個仍在觀眾清單上的外部頻道`);
+    }
   }
 
   /**

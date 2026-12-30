@@ -30,6 +30,9 @@ function SubscriptionRevenueCard({
 }) {
   const monthToDateRevenue = monthToDate?.subscriptionRevenue;
   const t = useTranslations("streamer.revenue");
+  // 從未同步過訂閱時各欄的 0 只是佔位，必須顯示「—」，否則會被讀成
+  // 沒有訂閱者。舊後端沒有 hasSnapshot 欄，缺欄時照常顯示數字
+  const orDash = (value: string | number) => (subscriptions.hasSnapshot === false ? "—" : value);
 
   return (
     <div className="bg-gray-800/50 rounded-xl p-5 border border-gray-700/50">
@@ -54,7 +57,9 @@ function SubscriptionRevenueCard({
       <div className="space-y-2 text-sm">
         <div className="flex justify-between text-gray-400">
           <span>{t("monthlyRate")}</span>
-          <span className="text-white">${subscriptions.estimatedMonthlyRevenue.toFixed(2)}</span>
+          <span className="text-white">
+            {orDash(`$${subscriptions.estimatedMonthlyRevenue.toFixed(2)}`)}
+          </span>
         </div>
         {monthToDate && (
           <div className="flex justify-between text-gray-400">
@@ -65,19 +70,19 @@ function SubscriptionRevenueCard({
         )}
         <div className="flex justify-between text-gray-400">
           <span>{t("totalSubs")}</span>
-          <span className="text-white">{subscriptions.current}</span>
+          <span className="text-white">{orDash(subscriptions.current)}</span>
         </div>
         <div className="flex justify-between text-gray-400">
           <span>Tier 1</span>
-          <span className="text-white">{subscriptions.tier1}</span>
+          <span className="text-white">{orDash(subscriptions.tier1)}</span>
         </div>
         <div className="flex justify-between text-gray-400">
           <span>Tier 2</span>
-          <span className="text-white">{subscriptions.tier2}</span>
+          <span className="text-white">{orDash(subscriptions.tier2)}</span>
         </div>
         <div className="flex justify-between text-gray-400">
           <span>Tier 3</span>
-          <span className="text-white">{subscriptions.tier3}</span>
+          <span className="text-white">{orDash(subscriptions.tier3)}</span>
         </div>
       </div>
     </div>

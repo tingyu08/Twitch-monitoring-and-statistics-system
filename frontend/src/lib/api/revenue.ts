@@ -118,6 +118,7 @@ export function isRevenueOverview(data: unknown): data is RevenueOverviewData {
   const bits = data.bits;
   return (
     isRecord(subs) &&
+    optionalBoolean(subs, "hasSnapshot") &&
     typeof subs.estimatedMonthlyRevenue === "number" &&
     optionalNumber(subs, "current") &&
     optionalNumber(subs, "tier1") &&

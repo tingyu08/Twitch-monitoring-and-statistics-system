@@ -176,6 +176,26 @@ export function buildRevenueCsv(data: RevenueCsvExportData): string {
   return csv;
 }
 
+// 從未同步過訂閱時總覽各欄的 0 是佔位，必須印 N/A；印 0 人與 $0.00
+// 會被讀成真的沒有訂閱者
+function subscriptionLines({ subscriptions }: RevenueOverview): string[] {
+  const { hasSnapshot, current, tier1, tier2, tier3 } = subscriptions;
+  const monthlyRevenue = `$${subscriptions.estimatedMonthlyRevenue.toFixed(2)}`;
+  return [
+    `  Total Subscribers: ${hasSnapshot ? current : "N/A (never synced)"}`,
+    `  Tier 1: ${hasSnapshot ? tier1 : "N/A"}`,
+    `  Tier 2: ${hasSnapshot ? tier2 : "N/A"}`,
+    `  Tier 3: ${hasSnapshot ? tier3 : "N/A"}`,
+    `  Monthly Revenue: ${hasSnapshot ? monthlyRevenue : "N/A"}`,
+  ];
+}
+
+// 表格只列最近幾筆；筆數不足上限時必須寫實際列出的筆數
+function historyCaption(total: number): string {
+  const shown = Math.min(total, PDF_EXPORT.MAX_RECORDS_PER_TABLE);
+  return `(Showing last ${shown} records out of ${total} total)`;
+}
+
 /**
  * PDF 版面（自 revenue.controller 移入）。
  * controller 只負責 headers、建 doc、pipe 與錯誤清理。
@@ -246,11 +266,7 @@ export function renderRevenuePdf(
     doc.text("(Overview data may be outdated: latest query timed out)");
   }
   doc.fontSize(10).font("Helvetica");
-  doc.text(`  Total Subscribers: ${overview.subscriptions.current}`);
-  doc.text(`  Tier 1: ${overview.subscriptions.tier1}`);
-  doc.text(`  Tier 2: ${overview.subscriptions.tier2}`);
-  doc.text(`  Tier 3: ${overview.subscriptions.tier3}`);
-  doc.text(`  Monthly Revenue: $${overview.subscriptions.estimatedMonthlyRevenue.toFixed(2)}`);
+  for (const line of subscriptionLines(overview)) doc.text(line);
   // 期間訂閱收益與覆蓋率：快照每日至多一列，列數即涵蓋天數
   doc.text(
     periodSubscriptionRevenue === null
@@ -268,7 +284,7 @@ export function renderRevenuePdf(
   doc.text(`  Estimated Revenue: $${periodBits.estimatedRevenue.toFixed(2)}`);
   doc.moveDown(1);
 
-  // 訂閱歷史（只顯示最近 10 筆以節省記憶體）
+  // 訂閱歷史（只顯示最近幾筆以節省記憶體）
   if (subscriptionStats.length > 0) {
     doc.moveTo(50, doc.y).lineTo(562, doc.y).stroke();
     doc.moveDown(0.5);
@@ -276,9 +292,7 @@ export function renderRevenuePdf(
     doc
       .fontSize(9)
       .font("Helvetica-Oblique")
-      .text(`(Showing last 10 records out of ${subscriptionStats.length} total)`, {
-        align: "left",
-      });
+      .text(historyCaption(subscriptionStats.length), { align: "left" });
     doc.moveDown(0.5);
 
     doc.fontSize(9).font("Helvetica-Bold");
@@ -302,7 +316,7 @@ export function renderRevenuePdf(
     doc.moveDown(0.5);
   }
 
-  // Bits 歷史（只顯示最近 10 筆以節省記憶體）
+  // Bits 歷史（只顯示最近幾筆以節省記憶體）
   if (bitsStats.length > 0) {
     doc.moveTo(50, doc.y).lineTo(562, doc.y).stroke();
     doc.moveDown(0.5);
@@ -310,7 +324,7 @@ export function renderRevenuePdf(
     doc
       .fontSize(9)
       .font("Helvetica-Oblique")
-      .text(`(Showing last 10 records out of ${bitsStats.length} total)`, { align: "left" });
+      .text(historyCaption(bitsStats.length), { align: "left" });
     doc.moveDown(0.5);
 
     doc.fontSize(9).font("Helvetica-Bold");

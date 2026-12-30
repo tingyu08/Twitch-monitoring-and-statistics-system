@@ -41,7 +41,7 @@ production 的 `startAllJobs` 在程序啟動約 60 秒後才跑
 | `aggregate-daily-messages.job.ts` | `15 * * * *`（每小時） | `AGGREGATE_DAILY_MESSAGES_CRON` | 訊息聚合到每日 agg 表 |
 | `update-lifetime-stats.job.ts` | `30 2 * * *` Asia/Taipei（每日 02:30 台北時間） | 無（寫死） | lifetime 統計增量重算（只升不降；全量重算走受控腳本） |
 | `channel-stats-sync.job.ts` | `35 * * * *`（每小時） | `CHANNEL_STATS_CRON` | 從 Twitch API 同步頻道統計 |
-| `sync-user-follows.job.ts` | `50 * * * *`（每小時） | `SYNC_FOLLOWS_CRON` | 同步使用者追蹤名單 |
+| `sync-user-follows.job.ts` | `50 * * * *`（每小時） | `SYNC_FOLLOWS_CRON` | 同步使用者追蹤名單；停用無人追蹤、也沒有觀眾看過或留言過的外部頻道，並恢復監控仍有觀看紀錄的停用頻道（刪帳頻道無人追蹤即停用、不恢復） |
 | `sync-videos.job.ts` | `0 0 */6 * * *`（每 6 小時） | 無（寫死） | VOD 與剪輯同步 |
 | `sync-subscriptions.job.ts` | `20 0 * * *` UTC（每日） | `SYNC_SUBSCRIPTIONS_CRON` | 訂閱快照同步（入列後 worker 以 attempts 12、30s 指數退避約 17 小時窗當天補跑；實際成敗記 job-status `sync-subscriptions-worker`，producer 只代表入列） |
 | `data-retention.job.ts` | `0 3 * * *` Asia/Taipei（每日） | `DATA_RETENTION_CRON_EXPRESSION` | 分級保留政策與過期刪除 |

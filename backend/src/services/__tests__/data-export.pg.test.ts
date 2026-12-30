@@ -20,8 +20,8 @@
  *   條件式 UPDATE，mock 驗不到。PGlite 單一 backend 時持鎖案跳過
  *   鎖斷言（比照 viewer-summary-privacy.pg.test.ts 慣例），CI 真
  *   PostgreSQL 跑完整斷言。
- * 另驗頻道摘要匯出前的刷新真的把缺列與舊列補成現值（mock 測試
- * 只驗得到有先呼叫刷新）。
+ * 另驗頻道摘要與全時段統計匯出前的刷新真的把缺列與舊列補成現值
+ * （mock 測試只驗得到有先呼叫刷新），以及贊助紀錄的頻道帳號。
  */
 
 jest.mock("../../db/prisma", () =>
@@ -276,6 +276,91 @@ describePg("exportJob 狀態轉移（PostgreSQL）", () => {
         ]);
         // 刷新失敗會退回匯出現值並 warn，沒有 warn 才代表真的刷新過
         expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        await fs.promises.rm(exportDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  // 心跳寫入後的列形狀：總時數是現值，場次數、平均與天數停在上次彙總
+  describe("全時段統計匯出", () => {
+    it("平均與活躍天數跟總時數同步，不停在上次彙總", async () => {
+      await pg.exec(`DELETE FROM channels`);
+      await pg.exec(
+        `INSERT INTO channels (id, "twitchChannelId", "channelName", "updatedAt")
+         VALUES ('ch-outdated', 'tw-ch-outdated', 'outdated', NOW())`
+      );
+      await pg.exec(
+        `INSERT INTO viewer_channel_daily_stats
+           (id, "viewerId", "channelId", date, "watchSeconds", source, "updatedAt")
+         VALUES ('daily-1', $1, 'ch-outdated', '2026-11-30', 3600, 'extension', NOW()),
+                ('daily-2', $1, 'ch-outdated', '2026-12-01', 10800, 'extension', NOW())`,
+        [VIEWER_A]
+      );
+      await pg.exec(
+        `INSERT INTO viewer_channel_lifetime_stats
+           (id, "viewerId", "channelId", "totalWatchTimeMinutes", "totalSessions",
+            "avgSessionMinutes", "trackingDays", "longestStreakDays", "mostActiveMonth",
+            "mostActiveMonthCount", "updatedAt")
+         VALUES ('life-outdated', $1, 'ch-outdated', 240, 1, 5, 1, 1, '2026-11', 1, NOW())`,
+        [VIEWER_A]
+      );
+      const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-life-pg-"));
+      try {
+        await fs.promises.mkdir(path.join(exportDir, "json"));
+        await dataExportService["generateLifetimeStatsJson"](exportDir, VIEWER_A);
+
+        const rows = JSON.parse(
+          await fs.promises.readFile(path.join(exportDir, "json", "lifetime-stats.json"), "utf8")
+        ) as Array<Record<string, unknown>>;
+        expect(rows).toEqual([
+          expect.objectContaining({
+            channelName: "outdated",
+            totalWatchTimeMinutes: 240,
+            totalSessions: 2,
+            avgSessionMinutes: 120,
+            trackingDays: 2,
+            longestStreakDays: 2,
+          }),
+        ]);
+        expect(warnSpy).not.toHaveBeenCalled();
+      } finally {
+        await fs.promises.rm(exportDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  // mock 測試驗不到關聯真的接得到頻道列
+  describe("贊助紀錄匯出", () => {
+    it("頻道名是 Twitch 帳號，不是實況主的顯示名稱", async () => {
+      await pg.exec(`DELETE FROM channels`);
+      await pg.exec(
+        `INSERT INTO streamers (id, "twitchUserId", "displayName", "updatedAt")
+         VALUES ('streamer-cheer', 'tw-streamer-cheer', '示範頻道', NOW())`
+      );
+      await pg.exec(
+        `INSERT INTO channels (id, "twitchChannelId", "channelName", "streamerId", "updatedAt")
+         VALUES ('ch-cheer', 'tw-streamer-cheer', 'demo_login', 'streamer-cheer', NOW())`
+      );
+      await prisma.cheerEvent.create({
+        data: {
+          streamerId: "streamer-cheer",
+          twitchUserId: "tw-a",
+          userName: "viewer_a",
+          bits: 100,
+          isAnonymous: false,
+          cheeredAt: new Date("2026-12-01T12:00:00.000Z"),
+        },
+      });
+      const exportDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "export-cheer-pg-"));
+      try {
+        await fs.promises.mkdir(path.join(exportDir, "json"));
+        await dataExportService["generateCheerEventsJson"](exportDir, "tw-a");
+
+        const rows = JSON.parse(
+          await fs.promises.readFile(path.join(exportDir, "json", "cheer-events.json"), "utf8")
+        ) as Array<Record<string, unknown>>;
+        expect(rows).toEqual([expect.objectContaining({ channelName: "demo_login", bits: 100 })]);
       } finally {
         await fs.promises.rm(exportDir, { recursive: true, force: true });
       }

@@ -365,8 +365,8 @@ describe("變異自測：真回應逐欄改名/刪除都必須被 schema 擋下"
 
   // 明列選填欄位：刪掉合法（改名仍須被嚴格模式擋下）
   // monthToDate 本版選填（舊後端缺欄，前端強制處理缺欄）；
-  // 內層欄位仍必填、逐欄刪除須被擋
-  const OPTIONAL_PATHS = new Set(["stale", "monthToDate"]);
+  // 內層欄位仍必填、逐欄刪除須被擋。hasSnapshot 同為舊後端缺欄
+  const OPTIONAL_PATHS = new Set(["stale", "monthToDate", "subscriptions.hasSnapshot"]);
 
   it.each([
     ["get", "/api/streamer/revenue/overview", "/api/streamer/revenue/overview", streamerCookie],

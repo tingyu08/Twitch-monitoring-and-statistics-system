@@ -7,9 +7,15 @@
  */
 jest.mock("../../db/prisma", () => ({ prisma: {} }));
 
-// 刷新本體另有測試；這裡只看摘要表的查詢條件
+// 刷新與彙總本體另有測試；這裡只看各表的查詢條件
 jest.mock("../viewer-summary-refresh.service", () => ({
   refreshViewerChannelSummaryForViewer: jest.fn().mockResolvedValue(undefined),
+}));
+jest.mock("../lifetime-stats-aggregator.service", () => ({
+  lifetimeStatsAggregator: {
+    // 回 null 就匯出原列，讓清單只反映查詢撈到誰的列
+    aggregateStatsWithChannel: jest.fn().mockResolvedValue(null),
+  },
 }));
 
 import * as fs from "fs";
@@ -62,16 +68,9 @@ const tables = {
     { twitchUserId: TWITCH_USER, bits: 100 },
     { twitchUserId: OTHER_TWITCH_USER, bits: 999 },
   ]),
-  // 天數與月份齊全的列不會觸發補算
   viewerChannelLifetimeStats: scopedTable([
-    { ...shared, viewerId: VIEWER, trackingDays: 1, mostActiveMonth: "2026-02", totalMessages: 5 },
-    {
-      ...shared,
-      viewerId: OTHER_VIEWER,
-      trackingDays: 1,
-      mostActiveMonth: "2026-02",
-      totalMessages: 999,
-    },
+    { ...shared, viewerId: VIEWER, totalMessages: 5 },
+    { ...shared, viewerId: OTHER_VIEWER, totalMessages: 999 },
   ]),
   viewerChannelDailyStat: scopedTable([
     { ...shared, id: "daily-1", viewerId: VIEWER, date: at, watchSeconds: 60 },

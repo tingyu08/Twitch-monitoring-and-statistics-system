@@ -251,6 +251,48 @@ describe("RevenueOverview", () => {
     expect(screen.queryByTestId("pie-chart")).not.toBeInTheDocument();
   });
 
+  // 從未同步過訂閱：後端各欄回 0 只是佔位，不可顯示成 0 位訂閱者。
+  // 缺欄（舊後端）與同步過的 0 人都照常顯示數字
+  it.each([
+    ["dashes when subscriptions were never synced", { hasSnapshot: false }, "—", "—"],
+    ["zeros when a snapshot really has no subscribers", { hasSnapshot: true }, "0", "$0.00"],
+    ["zeros when the backend omits hasSnapshot", {}, "0", "$0.00"],
+  ])("shows %s", async (_label, snapshotFlag, count, rate) => {
+    mockHttpClient.mockResolvedValue({
+      subscriptions: {
+        ...snapshotFlag,
+        current: 0,
+        estimatedMonthlyRevenue: 0,
+        tier1: 0,
+        tier2: 0,
+        tier3: 0,
+      },
+      bits: { totalBits: 1000, estimatedRevenue: 10, eventCount: 5 },
+      totalEstimatedRevenue: 10,
+      monthToDate: {
+        startDate: "2026-04-01",
+        endDate: "2026-04-01",
+        days: 1,
+        snapshotDays: 0,
+        subscriptionRevenue: null,
+        totalRevenue: 10,
+      },
+    });
+
+    render(<RevenueOverview />);
+
+    expect(await screen.findByText("本月至今預估收益")).toBeInTheDocument();
+    const valueOf = (label: string) =>
+      screen.getByText(label).closest("div")?.lastElementChild?.textContent;
+    expect(["訂閱總數", "Tier 1", "Tier 2", "Tier 3"].map(valueOf)).toEqual([
+      count,
+      count,
+      count,
+      count,
+    ]);
+    expect(valueOf("月費率（最新快照）")).toBe(rate);
+  });
+
   // 防禦分支：正式環境 null 會被 isRevenueOverview 擋成 INVALID_RESPONSE，
   // 此案 mock 跳過 validate，只鎖 !data 時的 noData 文案不被拆分改掉。
   it("shows noData for a null payload (defensive branch, validate bypassed by mock)", async () => {

@@ -364,6 +364,14 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     ).toBe(false);
     expect(isRevenueOverview({ ...good, bits: { ...good.bits, eventCount: {} } })).toBe(false);
     expect(isRevenueOverview({ ...good, stale: "yes" })).toBe(false);
+    // hasSnapshot 缺欄（舊後端）由 good 涵蓋；存在時必須是布林，否則
+    // 從未同步會被當成有資料顯示 0
+    expect(
+      isRevenueOverview({ ...good, subscriptions: { ...good.subscriptions, hasSnapshot: false } })
+    ).toBe(true);
+    expect(
+      isRevenueOverview({ ...good, subscriptions: { ...good.subscriptions, hasSnapshot: "no" } })
+    ).toBe(false);
   });
 
   it("channels 非陣列擋下（以前 normalize 成 [] 當成功清空清單）", () => {

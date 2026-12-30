@@ -50,7 +50,7 @@ jest.mock("../../db/prisma", () => ({
       findMany: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
-      updateMany: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       count: jest.fn().mockResolvedValue(0),
     },
     userFollow: {
@@ -331,6 +331,11 @@ describe("Sync User Follows Job", () => {
 
       const result = await job.execute();
 
+      // 同一輪也要恢復仍在觀眾清單上的停用頻道
+      expect(prisma.channel.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ data: expect.objectContaining({ isMonitored: true }) })
+      );
+      expect(result.usersFailed).toBe(0);
       expect(result.channelsDeactivated).toBe(1);
       expect(mockPrismaTransaction.channel.updateMany).toHaveBeenCalledWith({
         where: {
@@ -338,6 +343,7 @@ describe("Sync User Follows Job", () => {
           source: "external",
           isMonitored: true,
           userFollows: { none: {} },
+          OR: [{ streamerId: null }, { viewerLifetimeStats: { none: {} } }],
         },
         data: {
           isMonitored: false,

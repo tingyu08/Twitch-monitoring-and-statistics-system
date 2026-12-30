@@ -123,7 +123,14 @@ function makeRes() {
 // 全 0 總覽共用一份並標型別：總覽新增必填欄位時 tsc 直接抓到，
 // 不靠各測試手寫 literal 同步。無快照時訂閱折算為 null、總額僅 Bits。
 const zeroOverview: RevenueOverview = {
-  subscriptions: { current: 0, estimatedMonthlyRevenue: 0, tier1: 0, tier2: 0, tier3: 0 },
+  subscriptions: {
+    hasSnapshot: false,
+    current: 0,
+    estimatedMonthlyRevenue: 0,
+    tier1: 0,
+    tier2: 0,
+    tier3: 0,
+  },
   bits: { totalBits: 0, estimatedRevenue: 0, eventCount: 0 },
   totalEstimatedRevenue: 0,
   monthToDate: {
@@ -147,7 +154,14 @@ describe("RevenueController", () => {
   describe("getOverview", () => {
     it("returns service result on success", async () => {
       const mockData: RevenueOverview = {
-        subscriptions: { current: 10, estimatedMonthlyRevenue: 50, tier1: 8, tier2: 2, tier3: 0 },
+        subscriptions: {
+          hasSnapshot: true,
+          current: 10,
+          estimatedMonthlyRevenue: 50,
+          tier1: 8,
+          tier2: 2,
+          tier3: 0,
+        },
         bits: { totalBits: 1000, estimatedRevenue: 10, eventCount: 5 },
         totalEstimatedRevenue: 60,
         monthToDate: {
@@ -1198,6 +1212,7 @@ describe("RevenueController", () => {
         res,
         {
           subscriptions: {
+            hasSnapshot: true,
             current: 1,
             estimatedMonthlyRevenue: 4.99,
             tier1: 1,

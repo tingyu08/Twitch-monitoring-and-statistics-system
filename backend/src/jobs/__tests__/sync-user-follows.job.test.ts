@@ -9,6 +9,7 @@ import {
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
 import { twurpleEventSubService } from "../../services/twurple-eventsub.service";
 import { cacheManager } from "../../utils/cache-manager";
+import { logger } from "../../utils/logger";
 import { CacheTags } from "../../constants";
 
 jest.mock("node-cron", () => ({
@@ -23,7 +24,11 @@ jest.mock("../../db/prisma", () => ({
   prisma: {
     viewer: { findUnique: jest.fn() },
     twitchToken: { findMany: jest.fn() },
-    channel: { findMany: jest.fn(), updateMany: jest.fn(), count: jest.fn() },
+    channel: {
+      findMany: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      count: jest.fn(),
+    },
     userFollow: { findMany: jest.fn(), deleteMany: jest.fn() },
     streamer: { findMany: jest.fn() },
     $executeRaw: jest.fn(),
@@ -199,7 +204,16 @@ describe("SyncUserFollowsJob resilience", () => {
     // 清單不完整：既有追蹤絕對不能刪
     expect(prisma.userFollow.deleteMany).not.toHaveBeenCalled();
   });
-  it("orphan cleanup rechecks follows in updateMany where clause", async () => {
+  // 觀眾清單也列看過或留言過的頻道：只看追蹤就停用，退追但仍在看的
+  // 頻道會一直顯示離線。刪帳頻道（無 streamerId）則無人追蹤就要停用
+  const unlistedChannelWhere = {
+    source: "external",
+    isMonitored: true,
+    userFollows: { none: {} },
+    OR: [{ streamerId: null }, { viewerLifetimeStats: { none: {} } }],
+  };
+
+  it("orphan cleanup rechecks follows and viewing records in updateMany where clause", async () => {
     const job = new SyncUserFollowsJob();
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce([{ id: "ch-orphan" }]);
     const tx = {
@@ -213,13 +227,11 @@ describe("SyncUserFollowsJob resilience", () => {
     const result = await job["cleanupUnfollowedChannels"]();
 
     expect(result).toBe(0);
+    expect(prisma.channel.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: unlistedChannelWhere })
+    );
     expect(tx.channel.updateMany).toHaveBeenCalledWith({
-      where: {
-        id: { in: ["ch-orphan"] },
-        source: "external",
-        isMonitored: true,
-        userFollows: { none: {} },
-      },
+      where: { ...unlistedChannelWhere, id: { in: ["ch-orphan"] } },
       data: {
         isMonitored: false,
         isLive: false,
@@ -283,6 +295,34 @@ describe("SyncUserFollowsJob resilience", () => {
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith(CacheTags.VIEWER_CHANNELS);
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("channel:ch-live");
     expect(cacheManager.invalidateTag).toHaveBeenCalledWith("streamer:s-live");
+  });
+
+  // 停用後才有人觀看的頻道沒有人追蹤，追蹤同步不會恢復，每輪都要補
+  it.each([
+    ["logs the count when channels were resumed", 2, 1],
+    ["stays quiet when nothing was resumed", 0, 0],
+  ])("resumes disabled channels still listed for viewers and %s", async (_label, count, logs) => {
+    const job = new SyncUserFollowsJob();
+    (prisma.channel.updateMany as jest.Mock).mockResolvedValueOnce({ count });
+
+    await job["resumeListedChannels"]();
+
+    expect(prisma.channel.updateMany).toHaveBeenCalledWith({
+      where: {
+        source: "external",
+        isMonitored: false,
+        streamerId: { not: null },
+        viewerLifetimeStats: { some: {} },
+      },
+      data: {
+        isMonitored: true,
+        isLive: false,
+        currentViewerCount: 0,
+        currentStreamStartedAt: null,
+        lastLiveCheckAt: null,
+      },
+    });
+    expect(logger.info).toHaveBeenCalledTimes(logs);
   });
 
   // 重新啟用時一併清掉直播快取，首查才不會把殘留 isLive=true 當下播

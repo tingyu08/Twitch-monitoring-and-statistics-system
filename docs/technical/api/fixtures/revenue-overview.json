@@ -1,5 +1,6 @@
 {
   "subscriptions": {
+    "hasSnapshot": true,
     "current": 120,
     "estimatedMonthlyRevenue": 612.5,
     "tier1": 100,

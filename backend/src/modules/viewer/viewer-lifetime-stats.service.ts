@@ -8,6 +8,13 @@ import {
   type CollectSettings,
 } from "../../services/privacy-consent.service";
 import { maskLifetimeStats } from "../../services/privacy-masking.service";
+import { hashLogId } from "../../utils/log-hash";
+import { logger } from "../../utils/logger";
+import { API_TIMEOUT_MS, withTimeout } from "../../utils/timeout.utils";
+
+type LifetimeStatsWithChannel = Awaited<
+  ReturnType<typeof lifetimeStatsAggregator.aggregateStatsWithChannel>
+>;
 
 // Channel 沒有顯示名稱欄位，要經 streamer 取得
 const CHANNEL_NAME_SELECT = {
@@ -57,37 +64,24 @@ export class ViewerLifetimeStatsService {
         collect
       );
     }
-    // 1. 先查詢已彙總的 lifetime stats
-    let stat = await prisma.viewerChannelLifetimeStats.findUnique({
+    // 1. 查既有統計列。有列代表 channel 必定存在（FK），只有沒列時才查
+    // channel，不存在就回 404，不進入彙總。
+    const stored = await prisma.viewerChannelLifetimeStats.findUnique({
       where: { viewerId_channelId: { viewerId, channelId } },
       include: { channel: { select: CHANNEL_NAME_SELECT } },
     });
-
-    // 2. 如果沒有資料，首次訪問時即時觸發彙總
-    // 已有彙總列代表 channel 必定存在（FK），只有沒列時才查 channel，
-    // 不存在就回 404，不進入彙總。
-    let emptyNames = { channelName: "", channelDisplayName: "" };
-    if (!stat) {
-      const channel = await prisma.channel.findUnique({
+    const channel =
+      stored?.channel ??
+      (await prisma.channel.findUnique({
         where: { id: channelId },
-        // 無統計時空結構也要帶真實頻道名，不要回空字串
         select: { id: true, ...CHANNEL_NAME_SELECT },
-      });
-      if (!channel) {
-        throw new LifetimeStatsChannelNotFoundError(channelId);
-      }
-      emptyNames = {
-        channelName: channel.channelName,
-        channelDisplayName: channelDisplayName(channel),
-      };
-      stat = await lifetimeStatsAggregator.aggregateStatsWithChannel(viewerId, channelId);
-    } else if (stat.trackingDays === 0 || stat.mostActiveMonth === null) {
-      // heartbeat / 訊息 flush 的增量 INSERT 只寫總量，trackingDays、
-      // streak、activeDays、mostActiveMonth 等留 0/NULL，要等每日 job 才補齊（最多約 26 小時）。
-      // 列存在但未完整彙總時就地彙總一次；有任何活動日的彙總結果 trackingDays >= 1 且
-      // mostActiveMonth 非 NULL，之後讀取直接命中，不會每次重算。
-      stat = await lifetimeStatsAggregator.aggregateStatsWithChannel(viewerId, channelId);
+      }));
+    if (!channel) {
+      throw new LifetimeStatsChannelNotFoundError(channelId);
     }
+
+    // 2. 不論有沒有既有列都重新彙總
+    const stat = await this.aggregateCurrentStats(viewerId, channelId, stored);
 
     if (!stat) {
       // 仍然沒有資料代表該 viewer 與 channel 尚未建立有效統計，
@@ -97,7 +91,8 @@ export class ViewerLifetimeStatsService {
       const masked = maskLifetimeStats(
         {
           channelId,
-          ...emptyNames,
+          channelName: channel.channelName,
+          channelDisplayName: channelDisplayName(channel),
           lifetimeStats: null as null,
           badges: [],
           radarScores: {
@@ -173,6 +168,38 @@ export class ViewerLifetimeStatsService {
       masked.hiddenSections.push("rankings");
     }
     return masked;
+  }
+
+  /**
+   * 心跳與訊息 flush 只累加總量，日平均、活躍天數與連續天數只有彙總
+   * 會更新，近 30/90 天與連續天數還會隨日期推移而變。讀取時必須重新
+   * 彙總，否則同一頁的總時數是現值、其餘停在上次彙總（只靠每日 job
+   * 最多落後約 26 小時）；列上沒有上次彙總時間，無法只挑過期的列。
+   * 有既有列時，彙總失敗或 5 秒內沒完成就退回既有列，不讓整頁失敗：
+   * 彙總要等該觀眾的寫入鎖，交易上限與瀏覽器請求逾時同為 15 秒，等到
+   * 交易逾時才退回，瀏覽器已經斷線。沒有既有列可退就往上拋。
+   */
+  private async aggregateCurrentStats(
+    viewerId: string,
+    channelId: string,
+    stored: LifetimeStatsWithChannel
+  ): Promise<LifetimeStatsWithChannel> {
+    const aggregation = lifetimeStatsAggregator.aggregateStatsWithChannel(viewerId, channelId);
+    if (!stored) return aggregation;
+    try {
+      return await withTimeout(
+        aggregation,
+        API_TIMEOUT_MS.SHORT,
+        "lifetime stats aggregation timed out"
+      );
+    } catch (error) {
+      logger.warn(
+        "ViewerLifetimeStats",
+        `足跡統計重新彙總失敗，改回既有值 (viewer=${hashLogId(viewerId)})`,
+        error
+      );
+      return stored;
+    }
   }
 
   private calculateRadarScores(stats: ViewerChannelLifetimeStats) {

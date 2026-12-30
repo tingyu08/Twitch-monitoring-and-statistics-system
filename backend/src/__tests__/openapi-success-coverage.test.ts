@@ -385,6 +385,23 @@ jest.mock("../db/prisma", () => {
     if (sql.includes("LEFT JOIN LATERAL")) {
       return [{ userName: "fan1", totalBits: BigInt(1000), eventCount: BigInt(3) }];
     }
+    // 足跡頁每次讀取都會彙總，其 SQL 也含 COALESCE(SUM，必須先於收益
+    // 分支比對；否則彙總解析失敗走退回路徑，成功路徑測不到
+    if (sql.includes("active_dates")) {
+      return [
+        {
+          channelId: uuid,
+          trackingStartedAt: now,
+          trackingDays: BigInt(5),
+          activeDaysLast30: BigInt(5),
+          activeDaysLast90: BigInt(5),
+          mostActiveMonth: "2026-03",
+          mostActiveMonthCount: BigInt(5),
+          longestStreakDays: BigInt(3),
+          currentStreakDays: BigInt(2),
+        },
+      ];
+    }
     if (sql.includes("COALESCE(SUM")) return [{ totalBits: BigInt(8750), eventCount: BigInt(42) }];
     if (sql.includes("FROM cheer_daily_agg")) {
       return [{ date: "2026-03-01", totalBits: 5000, eventCount: 30, latest: "2026-03-01" }];
