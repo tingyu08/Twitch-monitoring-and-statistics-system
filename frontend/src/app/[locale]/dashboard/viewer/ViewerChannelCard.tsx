@@ -65,8 +65,10 @@ export const ViewerChannelCard = React.memo(function ViewerChannelCard({
             {channel.displayName}
           </h3>
           <div className="flex items-center gap-2 flex-wrap">
-            <p className="text-sm text-purple-700 dark:text-purple-200 font-mono wrap-anywhere">
-              @{channel.channelName}
+            {/* flex 子項只靠 wrap-anywhere 在 WebKit 不會縮窄，須 min-w-0
+                且 @ 與名稱併成單一字串（同 ChannelProfileHeader） */}
+            <p className="min-w-0 text-sm text-purple-700 dark:text-purple-200 font-mono wrap-anywhere">
+              {`@${channel.channelName}`}
             </p>
             {channel.isLive && (
               <a

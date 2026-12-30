@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from "react";
-import Link from "next/link";
 
 import { useAuthSession } from "@/features/auth/AuthContext";
 import { claimAlertSlot } from "@/lib/alertSlot";
@@ -77,12 +76,14 @@ export function ChannelEmptyState({
         </button>
       )}
       {reason === "consentRequired" && (
-        <Link
+        // 用一般 <a>：只有尚未同意時才出現，改用 next/link 會讓每次開
+        // 觀眾首頁都多載它的執行期（未壓縮約 8KB）。
+        <a
           href="/dashboard/viewer/settings?mode=privacy"
           className="inline-block px-6 py-2.5 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-xl hover:from-purple-700 hover:to-pink-700 transition-all font-medium shadow-lg shadow-purple-900/30"
         >
           {t("viewer.reviewConsent")}
-        </Link>
+        </a>
       )}
       {reason === "noFollowedChannels" && (
         <a

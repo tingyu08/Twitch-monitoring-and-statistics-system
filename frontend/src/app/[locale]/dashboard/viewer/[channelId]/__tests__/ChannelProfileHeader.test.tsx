@@ -38,7 +38,7 @@ describe("ChannelProfileHeader 刪帳頻道", () => {
   });
 });
 
-// 實際尺寸由 e2e/viewer-stats.spec.ts 驗證，這裡鎖兩個必要條件
+// 實際尺寸由 e2e/viewer-stats.spec.ts 驗證，這裡鎖必要條件
 describe("ChannelProfileHeader 長頻道名", () => {
   it("頭像不被擠窄，名稱可換行", () => {
     render(
@@ -49,6 +49,12 @@ describe("ChannelProfileHeader 長頻道名", () => {
       />
     );
     expect(screen.getByRole("img").parentElement).toHaveClass("shrink-0");
-    expect(screen.getByRole("heading", { level: 1 })).toHaveClass("flex-wrap", "wrap-anywhere");
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).toHaveClass("flex-wrap", "wrap-anywhere");
+    // WebKit 只靠 wrap-anywhere 不會把 @名稱縮到比整串窄，兩層都要 min-w-0
+    expect(heading.parentElement).toHaveClass("min-w-0");
+    const handle = screen.getByText(`@${"w".repeat(25)}`);
+    expect(handle).toHaveClass("min-w-0");
+    expect(handle.childNodes).toHaveLength(1);
   });
 });

@@ -18,4 +18,9 @@ describe("NotFound", () => {
     expect(screen.getByText("notFoundDescription")).toHaveClass("text-gray-400");
     expect(screen.getByText("notFoundDescription")).not.toHaveClass("text-gray-500");
   });
+
+  it("links back to the localized home page", () => {
+    render(<NotFound />);
+    expect(screen.getByRole("link", { name: "home" })).toHaveAttribute("href", "/zh-TW");
+  });
 });

@@ -10,15 +10,6 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => ({ get: mockGet }),
 }));
 
-jest.mock("next/link", () => ({
-  __esModule: true,
-  default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  ),
-}));
-
 jest.mock("../navigation", () => ({
   redirectToLogin: jest.fn(),
 }));
@@ -35,6 +26,7 @@ describe("AuthErrorPage", () => {
 
     expect(await screen.findByText("未知錯誤")).toBeInTheDocument();
     expect(screen.getByText("發生了未知的認證錯誤，請重新嘗試。")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "返回首頁" })).toHaveAttribute("href", "/");
   });
 
   it("renders mapped authorization error", async () => {

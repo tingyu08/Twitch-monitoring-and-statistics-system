@@ -139,7 +139,10 @@ describe("ViewerChannelCard", () => {
     const heading = screen.getByText(displayName);
     expect(heading).toHaveClass("wrap-anywhere");
     expect(heading.parentElement).toHaveClass("min-w-0");
-    expect(screen.getByText(`@${channelName}`)).toHaveClass("wrap-anywhere");
+    // WebKit 只靠 wrap-anywhere 不會把 @名稱縮到比整串窄，須 min-w-0
+    const handle = screen.getByText(`@${channelName}`);
+    expect(handle).toHaveClass("min-w-0", "wrap-anywhere");
+    expect(handle.childNodes).toHaveLength(1);
   });
 
   it("followedAt 以本地日期顯示、不切 UTC 字串（UQ）", () => {

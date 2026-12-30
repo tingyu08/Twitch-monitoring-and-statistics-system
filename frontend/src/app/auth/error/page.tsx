@@ -2,7 +2,6 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import Link from "next/link";
 import { redirectToLogin } from "./navigation";
 
 function AuthErrorContent() {
@@ -77,12 +76,13 @@ function AuthErrorContent() {
         <h1 className="text-3xl font-bold text-red-600 dark:text-red-400 mb-4">{error.title}</h1>
         <p className="text-gray-700 dark:text-gray-300 mb-8 max-w-md">{error.description}</p>
         <div className="flex gap-4 justify-center">
-          <Link
+          {/* 用一般 <a>：為單一出路連結載入 next/link 執行期（未壓縮約 8KB）不划算 */}
+          <a
             href="/"
             className="px-6 py-3 rounded-lg bg-purple-600 hover:bg-purple-700 text-white transition-colors"
           >
             {isEn ? "Back to home" : "返回首頁"}
-          </Link>
+          </a>
           <button
             onClick={() => void handleRetry()}
             className="px-6 py-3 rounded-lg border border-purple-600 text-purple-600 hover:bg-purple-50 dark:border-purple-300 dark:text-purple-300 dark:hover:bg-white/10 transition-colors"

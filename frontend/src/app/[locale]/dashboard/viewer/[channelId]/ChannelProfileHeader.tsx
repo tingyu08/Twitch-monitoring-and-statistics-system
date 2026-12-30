@@ -39,16 +39,18 @@ export function ChannelProfileHeader({
           )}
         </div>
 
-        <div>
-          {/* 頻道名沒有空格可斷行，放不下時 @名稱先換到下一行，單一名稱
-              仍放不下才從中斷開；須用 anywhere，break-word 不會縮小
-              flex 子項的最小寬度，手機整頁仍會被撐寬。 */}
+        {/* 頻道名沒有空格可斷行，放不下時 @名稱先換到下一行，單一名稱
+            仍放不下才從中斷開。外層與 @名稱都須 min-w-0：flex 子項預設
+            不縮到比最小內容寬度窄，只靠 wrap-anywhere 時 WebKit 上的
+            @名稱仍停在整串寬度，手機整頁會被撐寬。@ 與名稱併成單一
+            字串，與 WebKit 上能斷行的麵包屑同形。 */}
+        <div className="min-w-0">
           <h1 className="text-3xl theme-text-gradient mb-1 flex flex-wrap items-center gap-x-3 wrap-anywhere">
             {channel.displayName}
 
             {!isDeletedChannel && (
-              <span className="text-lg font-normal theme-text-muted font-mono">
-                @{channel.name}
+              <span className="min-w-0 text-lg font-normal theme-text-muted font-mono">
+                {`@${channel.name}`}
               </span>
             )}
           </h1>
