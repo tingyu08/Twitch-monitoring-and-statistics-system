@@ -10,6 +10,7 @@
  * crypto/jwt 走真碼）。頻道 upsert 在 setImmediate 背景跑，輪詢等列
  * 到目標狀態。本機可用 PGlite socket server 驗證（--runInBand；
  * 單底層連線，advisory lock 互斥驗不到，最終以 CI postgres:17 為準）。
+ * 另驗登入時的 DELETE twitch_tokens 只刪除並撤銷本人的實況主憑證。
  */
 
 jest.mock("../../../db/prisma", () =>
@@ -56,6 +57,8 @@ jest.mock("../../../utils/cache-manager", () => ({
 import { prisma } from "../../../db/prisma";
 import { createPgTestDb, describePg } from "../../../../test-helpers/pg-test-db";
 import { handleStreamerTwitchCallback } from "../auth.service";
+import { revokeTwitchTokensBestEffort } from "../../../services/twitch-token-revocation";
+import { encryptToken } from "../../../utils/crypto.utils";
 import { exchangeCodeForToken, fetchTwitchUser } from "../../../utils/twitch-oauth.client";
 
 const pg = createPgTestDb("auth_chan_pg");
@@ -220,6 +223,39 @@ describePg("auth 頻道 upsert CASE（PostgreSQL）", () => {
     expect(tokens).toHaveLength(2);
     expect(tokens[0]!.ownerType).toBe("streamer");
     expect(tokens[1]).toEqual({ id: "token-viewer-keep", ownerType: "viewer" });
+  });
+
+  it("再登入只刪除並撤銷本人的舊憑證，他人的實況主憑證不動", async () => {
+    mockUser("twitch-auth-own-pg", "authownpg");
+    await pg.exec(
+      `INSERT INTO streamers (id, "twitchUserId", "displayName", "updatedAt")
+       VALUES ('streamer-auth-own', 'twitch-auth-own-pg', 'Own', CURRENT_TIMESTAMP),
+              ('streamer-auth-other', 'twitch-auth-other-pg', 'Other', CURRENT_TIMESTAMP)`
+    );
+    // 要用解得開的密文：解密失敗的舊憑證不會送撤銷，分不出有沒有波及他人
+    const ownAccess = encryptToken("own-old-access");
+    const otherAccess = encryptToken("other-access");
+    await pg.exec(
+      `INSERT INTO twitch_tokens (id, "ownerType", "streamerId", "accessToken", "updatedAt")
+       VALUES ('token-own-old', 'streamer', 'streamer-auth-own', $1, CURRENT_TIMESTAMP),
+              ('token-other', 'streamer', 'streamer-auth-other', $2, CURRENT_TIMESTAMP)`,
+      [ownAccess, otherAccess]
+    );
+    const revokeMock = revokeTwitchTokensBestEffort as jest.Mock;
+    revokeMock.mockClear();
+
+    await login();
+    await waitForChannel("twitch-auth-own-pg", (row) => row.isMonitored);
+
+    const tokens = await pg.query<{ id: string; streamerId: string }>(
+      `SELECT id, "streamerId" FROM twitch_tokens ORDER BY "streamerId"`
+    );
+    expect(tokens).toEqual([
+      { id: "token-other", streamerId: "streamer-auth-other" },
+      { id: expect.any(String), streamerId: "streamer-auth-own" },
+    ]);
+    expect(tokens[1]!.id).not.toBe("token-own-old");
+    expect(revokeMock.mock.calls).toEqual([[[ownAccess]]]);
   });
 
   it("全新使用者無頻道列：insert platform + 監控中", async () => {

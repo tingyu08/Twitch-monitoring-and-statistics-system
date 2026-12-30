@@ -93,6 +93,7 @@ jest.mock("../../../utils/logger", () => ({
 }));
 
 import { prisma } from "../../../db/prisma";
+import { renderRawSql, scopedTable } from "../../../../test-helpers/owner-scope";
 import { fake, spyOnPrivate } from "../../../../test-helpers/private-access";
 import { cacheManager } from "../../../utils/cache-manager";
 import { logger, redactSecrets } from "../../../utils/logger";
@@ -371,6 +372,72 @@ describe("RevenueService", () => {
       ["streamer:streamer-1", "revenue:top-supporters"],
       expect.objectContaining({ schema: expect.anything() })
     );
+  });
+
+  // 少了 streamerId 條件或綁錯人就會看到別人的收益
+  describe("owner scoping", () => {
+    beforeEach(() => {
+      spyOnPrivate<RevenueBitsDailyAgg["ensureBitsDailyAggFresh"]>(
+        service["bitsAgg"],
+        "ensureBitsDailyAggFresh"
+      ).mockResolvedValue(undefined);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+    });
+
+    it.each<[string, () => Promise<unknown>, string[]]>([
+      [
+        "getSubscriptionStats",
+        () => service.getSubscriptionStats("streamer-1", 30),
+        [`FROM subscription_snapshots WHERE "streamerId" = 'streamer-1' AND "snapshotDate" >=`],
+      ],
+      [
+        "getBitsStats",
+        () => service.getBitsStats("streamer-1", 30),
+        [`FROM cheer_daily_agg WHERE "streamerId" = 'streamer-1' AND date >=`],
+      ],
+      [
+        "getRevenueOverview",
+        () => service.getRevenueOverview("streamer-1"),
+        [`FROM cheer_daily_agg WHERE "streamerId" = 'streamer-1' AND date >=`],
+      ],
+      [
+        // 排行彙總與取最新名稱是同一條 SQL 的兩段子查詢，各有一個條件
+        "getTopSupporters",
+        () => service.getTopSupporters("streamer-1", 10, 30),
+        [
+          `FROM cheer_events WHERE "streamerId" = 'streamer-1' AND "isAnonymous" = false`,
+          `FROM cheer_events WHERE "streamerId" = 'streamer-1' AND "twitchUserId" = agg.`,
+        ],
+      ],
+      [
+        "getLatestBitsDailyAggDateKey",
+        () => service["bitsAgg"].getLatestBitsDailyAggDateKey("streamer-1"),
+        [`FROM cheer_daily_agg WHERE "streamerId" = 'streamer-1'`],
+      ],
+    ])("%s raw SQL only reads the requested streamer", async (_name, run, conditions) => {
+      await run();
+
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      const sql = renderRawSql((prisma.$queryRaw as jest.Mock).mock.calls[0]);
+      for (const condition of conditions) expect(sql).toContain(condition);
+    });
+
+    it("getRevenueOverview only reads the requested streamer's snapshots", async () => {
+      const snapshotDate = new Date();
+      snapshotDate.setUTCHours(0, 0, 0, 0);
+      const snapshots = scopedTable([
+        { streamerId: "streamer-2", snapshotDate, totalSubscribers: 900, estimatedRevenue: 900 },
+        { streamerId: "streamer-1", snapshotDate, totalSubscribers: 10, estimatedRevenue: 30 },
+      ]);
+      const model = prisma.subscriptionSnapshot;
+      (model.findFirst as jest.Mock).mockImplementation(snapshots.findFirst);
+      (model.findMany as jest.Mock).mockImplementation(snapshots.findMany);
+
+      const data = await service.getRevenueOverview("streamer-1");
+
+      expect(data.subscriptions.current).toBe(10);
+      expect(data.monthToDate).toMatchObject({ snapshotDays: 1 });
+    });
   });
 
   it("withRevenueQueryTimeout returns operation result", async () => {

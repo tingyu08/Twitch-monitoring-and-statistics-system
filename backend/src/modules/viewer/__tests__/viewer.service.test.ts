@@ -81,6 +81,7 @@ jest.mock("../../../utils/logger", () => ({
   },
 }));
 
+import { scopedTable } from "../../../../test-helpers/owner-scope";
 import { prisma as prismaClient } from "../../../db/prisma";
 import { twurpleHelixService } from "../../../services/twitch-helix.service";
 import { cacheManager } from "../../../utils/cache-manager";
@@ -267,6 +268,38 @@ describe("viewer.service", () => {
         totalWatchHours: 1.5,
         totalMessages: 12,
         lastWatched: "2026-01-10",
+      });
+    });
+
+    // 同頻道同一天有他人的紀錄：兩張表各少了 viewerId 條件都會變成所有人合計
+    it("counts only the requesting viewer's watch time and messages", async () => {
+      const day = { channelId: "c1", date: new Date("2026-01-10T00:00:00.000Z") };
+      prisma.viewerChannelDailyStat.findMany.mockImplementation(
+        scopedTable([
+          { ...day, viewerId: "viewer-1", watchSeconds: 3600, emoteCount: 2 },
+          { ...day, viewerId: "viewer-2", watchSeconds: 36000, emoteCount: 90 },
+        ]).findMany
+      );
+      prisma.viewerChannelMessageDailyAgg.findMany.mockImplementation(
+        scopedTable([
+          { ...day, viewerId: "viewer-1", totalMessages: 4 },
+          { ...day, viewerId: "viewer-2", totalMessages: 900 },
+        ]).findMany
+      );
+      prisma.channel.findUnique.mockResolvedValue(null);
+
+      const result = await getChannelStats(
+        "viewer-1",
+        "c1",
+        30,
+        new Date("2026-01-01T00:00:00.000Z"),
+        new Date("2026-01-31T00:00:00.000Z")
+      );
+
+      expect(result.summary).toMatchObject({
+        totalWatchHours: 1,
+        totalEmotes: 2,
+        totalMessages: 4,
       });
     });
 

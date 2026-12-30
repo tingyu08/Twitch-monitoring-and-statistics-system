@@ -750,6 +750,22 @@ describe("auth.service", () => {
       expect(lockOrder).toBeLessThan(deleteOrder!);
     });
 
+    // 少了 streamerId 條件，一人登入就會刪掉並撤銷所有人的實況主憑證，不可逆
+    it("deletes only the logging-in streamer's own tokens", async () => {
+      await handleStreamerTwitchCallback("oauth-code");
+
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      const deleteSql = (prisma.$queryRaw as jest.Mock).mock.calls[0][0] as {
+        text: string;
+        values: unknown[];
+      };
+      expect(deleteSql.text).toBe(
+        `DELETE FROM "twitch_tokens" WHERE "streamerId" = $1 AND "ownerType" = 'streamer' ` +
+          `RETURNING "accessToken", "refreshToken"`
+      );
+      expect(deleteSql.values).toEqual(["streamer-1"]);
+    });
+
     // fetchTwitchUser 失敗時 streamer 未知，只撤 access
     it("revokes only access token when fetchTwitchUser fails (LD)", async () => {
       (fetchTwitchUser as jest.Mock).mockRejectedValueOnce(new Error("twitch down"));

@@ -26,6 +26,7 @@ jest.mock("../../../utils/logger", () => ({
 
 import { channelExists, getViewerMessageStats } from "../viewer-message-stats.service";
 import { prisma as prismaClient } from "../../../db/prisma";
+import { scopedTable } from "../../../../test-helpers/owner-scope";
 
 const prisma = prismaClient as unknown as {
   viewerChannelMessageDailyAgg: { findMany: jest.Mock };
@@ -85,6 +86,22 @@ describe("getViewerMessageStats", () => {
       expect(result.summary.avgMessagesPerStream).toBe(10); // 20 / 2
       expect(result.interactionBreakdown.totalBits).toBe(100);
       expect(result.dailyBreakdown).toHaveLength(2);
+    });
+
+    it("同頻道有他人留言時只統計本人", async () => {
+      const own = makeAgg(new Date("2026-01-10"), { totalMessages: 5 });
+      const others = makeAgg(new Date("2026-01-11"), { totalMessages: 900 });
+      prisma.viewerChannelMessageDailyAgg.findMany.mockImplementation(
+        scopedTable([
+          { ...own, viewerId: "viewer1", channelId: "channel1" },
+          { ...others, viewerId: "viewer2", channelId: "channel1" },
+        ]).findMany
+      );
+
+      const result = await getViewerMessageStats("viewer1", "channel1", "2026-01-01", "2026-01-31");
+
+      expect(result.summary.totalMessages).toBe(5);
+      expect(result.dailyBreakdown.map((day) => day.date)).toEqual(["2026-01-10"]);
     });
 
     // 平均每場分母是場次數，不是活躍日數

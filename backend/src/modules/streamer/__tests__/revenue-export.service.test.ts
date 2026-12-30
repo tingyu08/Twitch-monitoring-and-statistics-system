@@ -12,10 +12,39 @@ jest.mock("../../../config/revenue.config", () => ({
   PDF_EXPORT: { MAX_DAYS: 90, MAX_RECORDS_PER_TABLE: 10 },
 }));
 
+import { renderRawSql, scopedTable } from "../../../../test-helpers/owner-scope";
+import { prisma } from "../../../db/prisma";
 import { omitUndefined } from "../../../utils/omit-undefined";
-import { buildRevenueCsv, renderRevenuePdf } from "../revenue-export.service";
+import {
+  buildRevenueCsv,
+  getRevenueCsvExportData,
+  renderRevenuePdf,
+} from "../revenue-export.service";
 import { estimatePeriodSubscriptionRevenue } from "../revenue.helpers";
 import type { RevenueOverview } from "../revenue.types";
+
+describe("getRevenueCsvExportData", () => {
+  it("Bits 與訂閱快照都只取該實況主的", async () => {
+    const snapshotDate = new Date();
+    snapshotDate.setUTCHours(0, 0, 0, 0);
+    (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+    (prisma.subscriptionSnapshot.findMany as jest.Mock).mockImplementation(
+      scopedTable([
+        { streamerId: "streamer-1", snapshotDate, totalSubscribers: 3 },
+        { streamerId: "streamer-2", snapshotDate, totalSubscribers: 900 },
+      ]).findMany
+    );
+
+    const { subsByDate } = await getRevenueCsvExportData("streamer-1", 7);
+
+    const totals = [...subsByDate.values()].flat().map((row) => row.totalSubscribers);
+    expect(totals).toEqual([3]);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(renderRawSql((prisma.$queryRaw as jest.Mock).mock.calls[0])).toContain(
+      `FROM cheer_events WHERE "streamerId" = 'streamer-1' AND "cheeredDate" >=`
+    );
+  });
+});
 
 describe("buildRevenueCsv（AEP #55）", () => {
   it("BOM+表頭+日期合併排序逐字輸出，同日多列訂閱逐列寫", () => {

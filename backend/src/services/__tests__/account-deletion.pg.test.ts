@@ -259,8 +259,9 @@ describePg("executeAnonymization（PostgreSQL）", () => {
     );
     await pg.exec(
       `INSERT INTO privacy_audit_logs (id, "viewerId", action, details, "ipAddress", "userAgent")
-       VALUES ('audit-old', $1, 'consent_accepted', '{}', '203.0.113.1', 'UA')`,
-      [VIEWER_ID]
+       VALUES ('audit-old', $1, 'consent_accepted', '{}', '203.0.113.1', 'UA'),
+              ('audit-other', $2, 'consent_accepted', '{}', '203.0.113.2', 'UA-other')`,
+      [VIEWER_ID, OTHER_ID]
     );
 
     const result = await service.executeAnonymization(VIEWER_ID);
@@ -402,11 +403,21 @@ describePg("executeAnonymization（PostgreSQL）", () => {
     );
     expect(request).toEqual([{ status: "executed" }]);
     const audits = await pg.query<Record<string, unknown>>(
-      `SELECT action, "ipAddress", "userAgent" FROM privacy_audit_logs ORDER BY action`
+      `SELECT action, "ipAddress", "userAgent" FROM privacy_audit_logs
+       WHERE "viewerId" = $1 ORDER BY action`,
+      [VIEWER_ID]
     );
     expect(audits).toEqual([
       { action: "account_deleted", ipAddress: null, userAgent: null },
       { action: "consent_accepted", ipAddress: null, userAgent: null },
+    ]);
+    // 他人的稽核 IP 與 User-Agent 不得被一起清掉
+    const otherAudits = await pg.query<Record<string, unknown>>(
+      `SELECT id, "ipAddress", "userAgent" FROM privacy_audit_logs WHERE "viewerId" = $1`,
+      [OTHER_ID]
+    );
+    expect(otherAudits).toEqual([
+      { id: "audit-other", ipAddress: "203.0.113.2", userAgent: "UA-other" },
     ]);
   });
 

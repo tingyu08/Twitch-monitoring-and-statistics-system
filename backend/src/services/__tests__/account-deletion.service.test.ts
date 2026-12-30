@@ -568,6 +568,11 @@ describe("AccountDeletionService", () => {
       );
       expect(tx.viewerDashboardLayout.deleteMany).toHaveBeenCalledWith({ where: { viewerId } });
       expect(tx.viewerPrivacyConsent.delete).toHaveBeenCalledWith({ where: { viewerId } });
+      // 少了 viewerId 會清掉所有人的稽核 IP 與 User-Agent，不可逆
+      expect(tx.privacyAuditLog.updateMany).toHaveBeenCalledWith({
+        where: { viewerId },
+        data: { ipAddress: null, userAgent: null },
+      });
       // tx 外先 claim executing，tx 內標記 executed
       expect(prisma.deletionRequest.updateMany).toHaveBeenCalledWith({
         where: {
