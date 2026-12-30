@@ -14,6 +14,7 @@ jest.mock("../../utils/logger", () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn() },
 }));
 
+import { renderRawSql } from "../../../test-helpers/owner-scope";
 import { prisma } from "../../db/prisma";
 import { rotateRefreshTokenFamily } from "../refresh-token-family.service";
 
@@ -76,6 +77,10 @@ describe("rotateRefreshTokenFamily", () => {
     const outcome = await rotateRefreshTokenFamily(input);
     expect(outcome).toMatchObject({ kind: "reuse", bumped: false, generationGap: 1 });
     expect(executeRaw).toHaveBeenCalledTimes(1);
+    // 少了 id 條件會刪掉全站同代次的 family，把不相干的使用者登出
+    expect(renderRawSql(executeRaw.mock.calls[0])).toBe(
+      `DELETE FROM "refresh_token_families" WHERE "id" = 'family-1' AND "generation" = '1'`
+    );
     expect(viewerUpdateMany).not.toHaveBeenCalled();
   });
 

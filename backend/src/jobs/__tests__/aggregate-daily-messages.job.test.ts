@@ -1,3 +1,4 @@
+import { renderRawSql } from "../../../test-helpers/owner-scope";
 import { aggregateDailyMessages, rebuildDailyMessageAggs } from "../aggregate-daily-messages.job";
 import { prisma } from "../../db/prisma";
 import { shouldSkipForCircuitBreaker } from "../../utils/job-circuit-breaker";
@@ -399,6 +400,19 @@ describe("rebuildDailyMessageAggs", () => {
     expect(result.processedDays).toBe(2);
     expect(mockTx.$executeRaw).toHaveBeenCalledTimes(4);
     expect(mockTx.systemSetting.upsert).not.toHaveBeenCalled();
+  });
+
+  // 少了日期條件會連其他日期的統計一起刪；過了保留期的日子沒有
+  // 原始訊息可重算，刪了救不回來
+  it("deletes orphan rows only on the day being rebuilt", async () => {
+    const day = new Date("2026-12-10T00:00:00.000Z");
+
+    await rebuildDailyMessageAggs(day, day);
+
+    const sqls = mockTx.$executeRaw.mock.calls.map((call) => renderRawSql(call[0]));
+    expect(sqls.find((sql) => sql.startsWith("DELETE FROM"))).toContain(
+      `daily_aggs a WHERE a.date = '2026-12-10 00:00:00'::timestamp AND a."viewerId" = ANY(`
+    );
   });
 
   it("fails when the day lock is unavailable", async () => {

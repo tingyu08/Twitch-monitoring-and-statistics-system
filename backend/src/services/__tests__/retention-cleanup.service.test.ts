@@ -1,3 +1,4 @@
+import { renderRawSql } from "../../../test-helpers/owner-scope";
 import { prisma } from "../../db/prisma";
 import {
   anonymizeDeletedChannels,
@@ -116,5 +117,32 @@ describe("retention cleanup", () => {
     expect(summarySql).toContain('"channelName" <>');
     // 只比對名稱不比對 avatarUrl，避免與刷新來回改寫
     expect(summarySql).not.toContain('"avatarUrl" <>');
+  });
+
+  // 少了 channelId 條件，匿名化一個頻道就會清空全站的場次標題，補不回來
+  it("匿名化只清該頻道的場次標題", async () => {
+    executeRaw.mockResolvedValue(0);
+    // 第一次查待停監控的頻道，第二次查待匿名化的頻道
+    (prisma.channel.findMany as jest.Mock)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([{ id: "ch-gone" }]);
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: "ch-gone" }]),
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      viewerChannelVideo: { deleteMany: jest.fn() },
+      viewerChannelClip: { deleteMany: jest.fn() },
+    };
+    (prisma.$transaction as jest.Mock).mockImplementationOnce(
+      (run: (client: typeof tx) => Promise<boolean>) => run(tx)
+    );
+
+    expect(await anonymizeDeletedChannels()).toBe(1);
+
+    const sqls = tx.$executeRaw.mock.calls.map((call) =>
+      renderRawSql([call[0].strings, ...call[0].values])
+    );
+    expect(sqls.find((sql) => sql.startsWith("UPDATE stream_sessions"))).toContain(
+      `WHERE "channelId" = 'ch-gone' AND (title IS NOT NULL OR`
+    );
   });
 });

@@ -1,5 +1,6 @@
 import type { ExportJob } from "@prisma/client";
 
+import { scopedTable } from "../../../test-helpers/owner-scope";
 import { fake, spyOnPrivate } from "../../../test-helpers/private-access";
 jest.mock("../../db/prisma", () => ({
   prisma: {
@@ -227,6 +228,33 @@ describe("DataExportService", () => {
       // 檢查+建立在 advisory lock 內串行化
       expect(txMock.$executeRaw).toHaveBeenCalledTimes(1);
       expect(txMock.$executeRaw.mock.calls[0][0].join("")).toContain("pg_advisory_xact_lock");
+    });
+
+    // 查既有任務少了 viewerId 條件，只要有人匯出過，其他人就建不出自己的匯出
+    it("creates a new job even when another viewer already has an active one", async () => {
+      const createdJob = fake<ExportJob>({
+        id: "job-new",
+        viewerId: "viewer-1",
+        status: "processing",
+      });
+      jest.spyOn(fs.promises, "access").mockResolvedValue(undefined);
+      jest.spyOn(fs.promises, "mkdir").mockResolvedValue(undefined);
+      (prisma.viewer.findUnique as jest.Mock).mockResolvedValueOnce({ id: "viewer-1" });
+      (prisma.exportJob.findFirst as jest.Mock).mockImplementationOnce(
+        scopedTable([
+          {
+            id: "job-others",
+            viewerId: "viewer-2",
+            status: "processing",
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        ]).findFirst
+      );
+      (prisma.exportJob.create as jest.Mock).mockResolvedValueOnce(createdJob);
+
+      const result = await service.createExportJob("viewer-1");
+
+      expect(result).toEqual(expect.objectContaining({ job: createdJob, queued: true }));
     });
 
     it("expires completed job with missing file and creates a new one", async () => {

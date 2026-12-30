@@ -20,11 +20,16 @@ import {
   getRevenueCsvExportData,
   renderRevenuePdf,
 } from "../revenue-export.service";
+import type { RevenueCsvExportData } from "../revenue-export.service";
 import { estimatePeriodSubscriptionRevenue } from "../revenue.helpers";
 import type { RevenueOverview } from "../revenue.types";
 
 describe("getRevenueCsvExportData", () => {
-  it("Bits 與訂閱快照都只取該實況主的", async () => {
+  const subscriberTotals = ({ subsByDate }: RevenueCsvExportData) =>
+    [...subsByDate.values()].flat().map((row) => row.totalSubscribers);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
     const snapshotDate = new Date();
     snapshotDate.setUTCHours(0, 0, 0, 0);
     (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
@@ -34,15 +39,27 @@ describe("getRevenueCsvExportData", () => {
         { streamerId: "streamer-2", snapshotDate, totalSubscribers: 900 },
       ]).findMany
     );
+  });
 
-    const { subsByDate } = await getRevenueCsvExportData("streamer-1", 7);
+  it("Bits 與訂閱快照都只取該實況主的", async () => {
+    const data = await getRevenueCsvExportData("streamer-1", 7);
 
-    const totals = [...subsByDate.values()].flat().map((row) => row.totalSubscribers);
-    expect(totals).toEqual([3]);
+    expect(subscriberTotals(data)).toEqual([3]);
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
     expect(renderRawSql((prisma.$queryRaw as jest.Mock).mock.calls[0])).toContain(
       `FROM cheer_events WHERE "streamerId" = 'streamer-1' AND "cheeredDate" >=`
     );
+  });
+
+  // 併發共用鍵少了 streamerId，後到者會併入前者的查詢、拿到別人的收益
+  it("兩位實況主同時匯出同一區間，各自拿到自己的收益", async () => {
+    const [first, second] = await Promise.all([
+      getRevenueCsvExportData("streamer-1", 7),
+      getRevenueCsvExportData("streamer-2", 7),
+    ]);
+
+    expect(subscriberTotals(first)).toEqual([3]);
+    expect(subscriberTotals(second)).toEqual([900]);
   });
 });
 

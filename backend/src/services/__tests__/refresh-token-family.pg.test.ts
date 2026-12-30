@@ -66,14 +66,22 @@ describePg("refresh token family 輪換（真 PostgreSQL）", () => {
        WHERE "id" = $1`,
       [fid]
     );
+    // 不相干的使用者代次相同：刪除少了 id 條件，這一列就會一起被刪、被迫登出
+    await insertViewer("viewer-same-gen");
+    const otherFid = await createFamily("viewer-same-gen");
+    const otherInput = { fid: otherFid, gen: 0, viewerId: "viewer-same-gen", tokenVersion: 1 };
+    await expect(rotateRefreshTokenFamily(otherInput)).resolves.toEqual({
+      kind: "rotated",
+      gen: 1,
+    });
 
     const outcome = await rotateRefreshTokenFamily(input);
     expect(outcome).toMatchObject({ kind: "reuse", bumped: false, generationGap: 1 });
     const families = await pg.query(
-      `SELECT "id" FROM "refresh_token_families" WHERE "viewerId" = $1`,
-      ["viewer-lost"]
+      `SELECT "id" FROM "refresh_token_families" WHERE "viewerId" = ANY($1)`,
+      [["viewer-lost", "viewer-same-gen"]]
     );
-    expect(families).toHaveLength(0);
+    expect(families).toEqual([{ id: otherFid }]);
     const viewers = await pg.query<{ tokenVersion: number }>(
       `SELECT "tokenVersion" FROM "viewers" WHERE "id" = $1`,
       ["viewer-lost"]

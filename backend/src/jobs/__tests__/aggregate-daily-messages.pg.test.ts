@@ -178,10 +178,15 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
       totalMessages: 1,
       chatMessages: 1,
     });
-    // A 另一頻道孤兒 agg（當日無訊息、只有 dayEnd 訊息）刪；次日 agg 不動
+    // A 另一頻道孤兒 agg（當日無訊息、只有 dayEnd 訊息）刪；同頻道次日與
+    // 舊日子的 agg 不動。這兩列須放在當日無訊息的頻道，刪除少了日期
+    // 條件才會被當成孤兒刪掉；舊日子的原始訊息已過保留期，刪了救不回來
     await insertMessage(VIEWER_A, OTHER_CHANNEL_ID, "CHAT", at(DAY_MS));
     await insertAgg("agg-a-orphan", VIEWER_A, OTHER_CHANNEL_ID, DAY, { totalMessages: 7 });
-    await insertAgg("agg-a-next-day", VIEWER_A, CHANNEL_ID, NEXT_DAY, { totalMessages: 3 });
+    await insertAgg("agg-a-next-day", VIEWER_A, OTHER_CHANNEL_ID, NEXT_DAY, { totalMessages: 3 });
+    await insertAgg("agg-a-old-day", VIEWER_A, OTHER_CHANNEL_ID, utcDayStart(120), {
+      totalMessages: 8,
+    });
     // D 當日無訊息只有孤兒 agg（鎖 viewer 的 UNION 後半漏掉就刪不到）；
     // VIEWER_E1 唯一訊息在 dayStart 且無 agg（鎖查詢邊界寫反就建不到）；
     // VIEWER_E2 唯一訊息在 dayStart 且 agg 正確（孤兒刪除邊界寫反會刪掉重建、id 變）
@@ -232,6 +237,7 @@ describePg("aggregate-daily-messages replaceDay（PostgreSQL）", () => {
     });
     expect(byId.get("agg-e2-boundary")).toMatchObject({ updatedDay: "2026-01-01" });
     expect(byId.get("agg-a-next-day")).toMatchObject({ totalMessages: 3 });
+    expect(byId.get("agg-a-old-day")).toMatchObject({ totalMessages: 8 });
     expect(rows.some((r) => r.viewerId === VIEWER_ANON)).toBe(false);
 
     // 第二次：diff 一致整日跳過，零變更、B 列仍不動

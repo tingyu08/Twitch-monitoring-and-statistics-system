@@ -1,3 +1,4 @@
+import { scopedTable } from "../../../test-helpers/owner-scope";
 import { prisma } from "../../db/prisma";
 import { logger } from "../../utils/logger";
 import { triggerFollowSyncAfterConsent, triggerFollowSyncForUser } from "../follow-sync.service";
@@ -44,12 +45,21 @@ function loggedMessages(level: "info" | "warn"): string {
 describe("triggerFollowSyncAfterConsent", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    findToken.mockResolvedValue({
+    const ownToken = {
       id: "token-1",
+      viewerId: "viewer-1",
+      status: "active",
       accessToken: "cipher:access",
       refreshToken: "cipher:refresh",
       expiresAt,
-    });
+    };
+    // 他人的憑證排在前面：查詢少了 viewerId 條件就會拿到別人的
+    findToken.mockImplementation(
+      scopedTable([
+        { ...ownToken, id: "token-others", viewerId: "viewer-2", accessToken: "cipher:others" },
+        ownToken,
+      ]).findFirst
+    );
     getFollowedChannels.mockResolvedValue({ items: [], status: "complete" });
     (prisma.viewer.findUnique as jest.Mock).mockResolvedValue({
       twitchUserId: "twitch-1",
@@ -65,7 +75,7 @@ describe("triggerFollowSyncAfterConsent", () => {
     );
   });
 
-  it("帶完整 token 資訊抓取，過期時才能自動刷新", async () => {
+  it("帶本人的完整 token 資訊抓取，過期時才能自動刷新", async () => {
     await triggerFollowSyncAfterConsent("viewer-1");
 
     expect(getFollowedChannels).toHaveBeenCalledTimes(1);

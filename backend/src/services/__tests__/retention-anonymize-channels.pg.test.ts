@@ -100,10 +100,14 @@ describePg("anonymizeDeletedChannels (real PostgreSQL)", () => {
               ('follow-token-only', 'viewer-token-only', 'viewer', 'kept-3')`
     );
 
-    // 非刪帳頻道（platform）：不動
+    // 非刪帳頻道（platform）：連同場次都不動
     await pg.exec(
       `INSERT INTO channels (id, "twitchChannelId", "channelName", source, "isMonitored", "updatedAt")
        VALUES ('plat-1', 'tw-plat-1', 'platone', 'platform', false, now())`
+    );
+    await pg.exec(
+      `INSERT INTO stream_sessions (id, "channelId", "twitchStreamId", title, "startedAt", "endedAt", "updatedAt")
+       VALUES ('ss-plat', 'plat-1', 'eventsub_tw-plat-1_456', 'platone stream', now(), now(), now())`
     );
 
     process.env.ACCOUNT_DELETION_ANONYMIZE_CHANNELS = "true";
@@ -142,10 +146,16 @@ describePg("anonymizeDeletedChannels (real PostgreSQL)", () => {
     expect(byId.get("kept-3")).toMatchObject({ channelName: "keptthree", isMonitored: true });
     expect(byId.get("plat-1")).toMatchObject({ channelName: "platone" });
 
-    const sessions = await pg.query<{ title: string | null; twitchStreamId: string | null }>(
-      `SELECT title, "twitchStreamId" FROM stream_sessions WHERE id = 'ss-gone'`
-    );
-    expect(sessions[0]).toEqual({ title: null, twitchStreamId: null });
+    // 清掉的場次標題補不回來，只能清被匿名化的頻道
+    const sessions = await pg.query<{
+      id: string;
+      title: string | null;
+      twitchStreamId: string | null;
+    }>(`SELECT id, title, "twitchStreamId" FROM stream_sessions ORDER BY id`);
+    expect(sessions).toEqual([
+      { id: "ss-gone", title: null, twitchStreamId: null },
+      { id: "ss-plat", title: "platone stream", twitchStreamId: "eventsub_tw-plat-1_456" },
+    ]);
 
     const videos = await pg.query<{ count: string }>(
       `SELECT count(*)::text AS count FROM viewer_channel_videos WHERE "channelId" = 'gone-1'`
