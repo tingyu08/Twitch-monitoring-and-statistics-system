@@ -8,30 +8,47 @@ import type { ViewerTrendPoint } from "@/lib/api/viewer";
 
 /** 按天聚合後的資料點 */
 export interface DailyViewerTrendPoint {
-  /** YYYY-MM-DD */
+  /** YYYY-MM-DD（UTC 日） */
   date: string;
-  avgViewers: number;
-  peakViewers: number;
+  /** null = 當天所有場次都沒有觀眾數採樣，圖上留空不畫 0 */
+  avgViewers: number | null;
+  peakViewers: number | null;
   /** 當天所有直播 session（供點擊展開使用） */
   sessions: ViewerTrendPoint[];
 }
 
+/** 沒有採樣時數值欄的 0 是佔位；舊後端沒有這個欄位，一律當成有採樣 */
+function hasSamples(session: ViewerTrendPoint): boolean {
+  return session.hasViewerSamples !== false;
+}
+
 /**
- * 將每場直播的資料點按天聚合：
- * - avgViewers = 各場加權平均（依 durationHours 加權）
+ * 各場平均觀眾依時長加權。durationHours 只到 0.1 小時，不到 3 分鐘的
+ * 場次權重是 0；當天只有這種場次時必須改取各場平均，否則會畫成 0 人。
+ */
+function averageViewers(sampled: ViewerTrendPoint[]): number | null {
+  if (sampled.length === 0) return null;
+  const totalHours = sampled.reduce((sum, session) => sum + session.durationHours, 0);
+  const weightedSum = sampled.reduce(
+    (sum, session) => sum + session.avgViewers * (totalHours > 0 ? session.durationHours : 1),
+    0
+  );
+  return Math.round(weightedSum / (totalHours > 0 ? totalHours : sampled.length));
+}
+
+/**
+ * 將每場直播的資料點按天聚合，沒有採樣的場次不計入數值：
+ * - avgViewers = 各場加權平均
  * - peakViewers = 當天最高值
  */
 function aggregateByDay(data: ViewerTrendPoint[]): DailyViewerTrendPoint[] {
   const dayMap = new Map<string, ViewerTrendPoint[]>();
 
   for (const point of data) {
-    // 以本地日期分組。ISO 字串前 10 碼是 UTC 日期，
-    // UTC+8 凌晨開的台會被歸到前一天，與畫面顯示的本地時間不一致。
-    const local = new Date(point.date);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    const dayKey = Number.isNaN(local.getTime())
-      ? point.date.slice(0, 10)
-      : `${local.getFullYear()}-${pad(local.getMonth() + 1)}-${pad(local.getDate())}`;
+    // 必須以 UTC 日分組（ISO 字串前 10 碼）：同頁觀看時數、留言圖與
+    // 日期範圍都是 UTC 日，改用本地日的話，台灣凌晨的直播會畫到另一天，
+    // 自訂範圍也會多出範圍外的日期。
+    const dayKey = point.date.slice(0, 10);
     const existing = dayMap.get(dayKey);
     if (existing) {
       existing.push(point);
@@ -43,21 +60,12 @@ function aggregateByDay(data: ViewerTrendPoint[]): DailyViewerTrendPoint[] {
   const result: DailyViewerTrendPoint[] = [];
 
   for (const [dayKey, sessions] of dayMap) {
-    let totalWeightedViewers = 0;
-    let totalDuration = 0;
-    let peakViewers = 0;
-
-    for (const session of sessions) {
-      const duration = session.durationHours || 0;
-      totalWeightedViewers += session.avgViewers * duration;
-      totalDuration += duration;
-      peakViewers = Math.max(peakViewers, session.peakViewers);
-    }
-
+    const sampled = sessions.filter(hasSamples);
     result.push({
       date: dayKey,
-      avgViewers: totalDuration > 0 ? Math.round(totalWeightedViewers / totalDuration) : 0,
-      peakViewers,
+      avgViewers: averageViewers(sampled),
+      peakViewers:
+        sampled.length > 0 ? Math.max(...sampled.map((session) => session.peakViewers)) : null,
       sessions,
     });
   }
@@ -121,6 +129,8 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
   const t = useTranslations();
 
   const dailyData = useMemo(() => aggregateByDay(data || []), [data]);
+  // 沒有採樣的日子在圖上是空的，圖下必須說明原因
+  const unsampledCount = (data || []).filter((session) => !hasSamples(session)).length;
 
   const handleDaySelect = (point: DailyViewerTrendPoint) => {
     if (onDayClick) {
@@ -210,19 +220,21 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
               wrapperStyle={{ pointerEvents: "none" }}
               itemStyle={{ color: "#fff" }}
               formatter={(value, name) => [
-                ((value as number) ?? 0).toLocaleString(),
+                typeof value === "number" ? value.toLocaleString() : t("charts.notSampled"),
                 name === "avgViewers" ? t("charts.avgViewers") : t("charts.peakViewers"),
               ]}
               labelFormatter={(label, payload) => {
+                // 點開後的場次時間是當地時間，可能與這裡差一天，須標明 UTC
+                const day = t("charts.utcDate", { date: String(label) });
                 if (payload && payload[0]) {
                   const point = payload[0].payload as DailyViewerTrendPoint;
                   const sessionCount = point.sessions.length;
                   if (sessionCount === 1) {
-                    return `${label} - ${point.sessions[0]?.title ?? ""}`;
+                    return `${day} - ${point.sessions[0]?.title ?? ""}`;
                   }
-                  return `${label} (${t("charts.sessionCount", { count: sessionCount })})`;
+                  return `${day} (${t("charts.sessionCount", { count: sessionCount })})`;
                 }
-                return label;
+                return day;
               }}
             />
             <Legend
@@ -265,6 +277,9 @@ export function ViewerTrendsChart({ data, loading, onDayClick, onPointClick }: P
       </div>
       <p className="text-xs theme-text-muted mt-3 text-center">
         {t("charts.viewerTrendsDesc", { count: data.length })}
+        {unsampledCount > 0 && (
+          <span className="block">{t("charts.unsampledStreams", { count: unsampledCount })}</span>
+        )}
       </p>
     </div>
   );

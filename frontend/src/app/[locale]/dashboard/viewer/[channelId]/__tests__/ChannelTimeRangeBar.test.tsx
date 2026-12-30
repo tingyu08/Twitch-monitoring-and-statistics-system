@@ -73,4 +73,11 @@ describe("ChannelTimeRangeBar 天數文字跟顯示範圍", () => {
     expect(screen.getByText("timeRange.showingDays")).toBeInTheDocument();
     expect(screen.queryByText("timeRange.customRange")).not.toBeInTheDocument();
   });
+
+  // 每日統計與範圍都以 UTC 日為界，不標明的話台灣凌晨的直播落在
+  // 前一天會被當成錯誤
+  it("states that dates are UTC", () => {
+    render(<ChannelTimeRangeBar {...baseProps} rangeError={null} />);
+    expect(screen.getByText("timeRange.utcNote")).toBeInTheDocument();
+  });
 });

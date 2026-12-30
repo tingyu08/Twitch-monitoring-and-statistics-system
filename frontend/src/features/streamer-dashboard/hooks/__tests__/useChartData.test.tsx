@@ -155,9 +155,9 @@ describe("useChartData Hooks", () => {
         hasExactData: true,
         isEstimated: false,
         estimateSource: "daily_snapshot",
-        currentDataDays: 30,
+        currentDataDays: 120,
         minDataDays: 7,
-        availableDays: 30,
+        availableDays: 29,
       });
 
       const { result } = renderHook(() => useSubscriptionTrendData("30d"), { wrapper });
@@ -171,7 +171,9 @@ describe("useChartData Hooks", () => {
       expect(result.current.error).toBeNull();
       expect(result.current.hasExactData).toBe(true);
       expect(result.current.isEstimated).toBe(false);
-      expect(result.current.currentDataDays).toBe(30);
+      // 累積天數與期間內天數用途不同（資料是否足夠／徽章），不可混用
+      expect(result.current.currentDataDays).toBe(120);
+      expect(result.current.availableDays).toBe(29);
       expect(result.current.minDataDays).toBe(7);
     });
 

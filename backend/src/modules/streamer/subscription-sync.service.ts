@@ -17,7 +17,9 @@ export interface SubscriptionTrendResponse {
   isEstimated: boolean;
   estimateSource: string;
   minDataDays: number;
+  /** 累積快照天數（不限所選期間），與 minDataDays 比較 */
   currentDataDays: number;
+  /** 所選期間內有快照的天數 */
   availableDays: number;
 }
 
@@ -65,6 +67,9 @@ export async function getSubscriptionTrend(
   // 語意，缺日回 null）；LAG 在內層對 cutoff 前一天起算，視窗第一天也能有 delta。
   // 日期一律以 UTC 取 YYYY-MM-DD（與 revenue 訂閱統計一致）。回傳欄位形狀不變。
   const lagStart = new Date(cutoffDate.getTime() - 24 * 60 * 60 * 1000);
+  // 每日一列，列數即累積天數。資料是否足夠必須看全部快照：只數所選
+  // 期間的話，7 天範圍漏一天就不足 minDataDays，有數月資料也會提示不足。
+  const currentDataDays = await prisma.subscriptionSnapshot.count({ where: { streamerId } });
   const snapshotRows = parseRawRows(
     "subscription-trend",
     z.object({
@@ -99,9 +104,6 @@ export async function getSubscriptionTrend(
     subsDelta: row.subsDelta == null ? null : Number(row.subsDelta),
   }));
 
-  // 5. 計算實際可用天數
-  const availableDays = dataPoints.length;
-
   return {
     range,
     data: dataPoints,
@@ -109,7 +111,7 @@ export async function getSubscriptionTrend(
     isEstimated: true, // 永遠是 true
     estimateSource: "daily_snapshot",
     minDataDays: 7, // 建議至少 7 天資料
-    currentDataDays: availableDays,
-    availableDays,
+    currentDataDays,
+    availableDays: dataPoints.length,
   };
 }

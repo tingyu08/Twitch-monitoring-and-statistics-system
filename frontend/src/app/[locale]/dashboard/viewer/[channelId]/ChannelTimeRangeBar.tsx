@@ -53,6 +53,10 @@ export function ChannelTimeRangeBar({
         )}
       </span>
 
+      {/* 本頁的每日統計與範圍篩選都以 UTC 日為界，必須標明，否則
+          台灣凌晨的直播落在前一天會被當成錯誤 */}
+      <p className="w-full text-xs theme-text-muted">{t("timeRange.utcNote")}</p>
+
       {/* 換範圍失敗的行內錯誤，頁面與選擇器保留。
           優先 claim——主動操作回饋不可被常駐 chunk 卡在槽位
           時間窗內吞掉；換範圍先清 rangeError 卸載釋放，同一範圍

@@ -187,6 +187,7 @@ export async function getPublicViewerTrends(channelId: string, range: ViewerTren
           sessionId: s.id,
           date: s.startedAt.toISOString().slice(0, 10),
           title: s.title || "Untitled",
+          hasViewerSamples: s.avgViewers !== null,
           avgViewers: s.avgViewers || 0,
           peakViewers: s.peakViewers || 0,
           durationHours: Math.round(((s.durationSeconds || 0) / 3600) * 10) / 10,

@@ -242,10 +242,12 @@ export function StreamerSubscriptionSection({
             hint={t("subDataHint")}
           />
         ) : (
+          // 徽章標的是圖上有幾天資料，必須用期間內天數；上方提示判斷
+          // 資料是否足夠，才用累積天數
           <SubscriptionTrendChart
             data={subscriptionTrend.data}
             isEstimated={subscriptionTrend.isEstimated}
-            currentDataDays={subscriptionTrend.currentDataDays}
+            currentDataDays={subscriptionTrend.availableDays}
             range={chartRange}
           />
         )}

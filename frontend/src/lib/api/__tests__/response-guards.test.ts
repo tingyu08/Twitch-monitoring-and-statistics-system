@@ -242,6 +242,10 @@ describe("ZQ 回應守衛：形狀全錯擋下、子集 mock 放行", () => {
     expect(isChannelDetailResponse(wrap([{ ...good, title: {} }]))).toBe(false);
     expect(isChannelDetailResponse(wrap([{ ...good, category: {} }]))).toBe(false);
     expect(isChannelDetailResponse(wrap([{ ...good, sessionId: 1 }]))).toBe(false);
+    // hasViewerSamples 缺欄（舊後端）由 good 涵蓋；存在時必須是布林，
+    // 否則沒有採樣的場次會被當成有資料顯示 0 人
+    expect(isChannelDetailResponse(wrap([{ ...good, hasViewerSamples: false }]))).toBe(true);
+    expect(isChannelDetailResponse(wrap([{ ...good, hasViewerSamples: "no" }]))).toBe(false);
   });
 
   // 公開與 /me videos/clips 逐筆分級。viewCount/url/日期/

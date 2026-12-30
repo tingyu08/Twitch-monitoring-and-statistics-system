@@ -56,6 +56,7 @@ interface MockChartData {
 }
 
 interface MockSubscriptionTrend extends MockChartData {
+  availableDays?: number;
   currentDataDays: number;
   minDataDays: number;
   isEstimated: boolean;
@@ -266,7 +267,9 @@ describe("StreamerDashboardPage", () => {
       isLoading: false,
       error: null,
       refresh: jest.fn(),
-      currentDataDays: 30,
+      // 兩個天數刻意不同，圖表拿錯欄位會紅
+      availableDays: 30,
+      currentDataDays: 120,
       minDataDays: 7,
       isEstimated: false,
     };
@@ -948,6 +951,18 @@ describe("StreamerDashboardPage", () => {
     mockSubscriptionTrend = { ...mockSubscriptionTrend, currentDataDays: 6 };
     rerender(<StreamerDashboard />);
     expect(screen.getByText("limited:6/7")).toBeInTheDocument();
+  });
+
+  // 漏一天快照時期間內只有 6 天，但已累積數月，不得提示資料收集中；
+  // 圖表徽章標的是圖上有幾天，仍用期間內天數
+  it("judges data sufficiency by accumulated days, not days in the selected range", async () => {
+    mockSubscriptionTrend = { ...mockSubscriptionTrend, availableDays: 6, currentDataDays: 120 };
+    render(<StreamerDashboard />);
+    await waitFor(() => {
+      expect(screen.getByText("subs:30d")).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/^limited:/)).not.toBeInTheDocument();
+    expect(subscriptionChartProps!.currentDataDays).toBe(6);
   });
 
   // 特徵：圖表 error 的 retry 點擊呼叫各自的 refresh

@@ -99,6 +99,7 @@ function buildViewerTrendsFromSessions(sessions: SessionAnalyticsRow[]): ViewerT
     sessionId: session.id,
     date: session.startedAt.toISOString(),
     title: session.title || "Untitled",
+    hasViewerSamples: session.avgViewers !== null,
     avgViewers: session.avgViewers || 0,
     peakViewers: session.peakViewers || 0,
     durationHours: Math.round(((session.durationSeconds || 0) / 3600) * 10) / 10,

@@ -88,13 +88,22 @@ async function loadStreamerBatch(cursorId?: string): Promise<StreamerSyncTarget[
   );
 }
 
+/**
+ * 觀眾清單除了追蹤，還會列出看過或留言過的頻道（有全時段統計列），
+ * 這些頻道頁同樣顯示影片與剪輯；只同步有人追蹤的頻道，退追但仍在
+ * 看的頻道內容會停在退追前。刪帳頻道（streamerId 為 null）例外：
+ * 必須有人追蹤才同步，其中已匿名化者帶假 Twitch ID，查詢必定失敗。
+ */
 async function loadFollowedChannelBatch(cursorId?: string): Promise<FollowedChannelSyncTarget[]> {
   return retryDatabaseOperation(() =>
     withTimeout(
       prisma.channel.findMany({
         where: {
           twitchChannelId: { not: "" },
-          userFollows: { some: {} },
+          OR: [
+            { userFollows: { some: {} } },
+            { streamerId: { not: null }, viewerLifetimeStats: { some: {} } },
+          ],
           ...(cursorId ? { id: { gt: cursorId } } : {}),
         },
         select: {

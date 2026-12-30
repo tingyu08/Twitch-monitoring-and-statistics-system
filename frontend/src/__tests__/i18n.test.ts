@@ -60,6 +60,16 @@ describe("i18n messages", () => {
     }
   });
 
+  it("explains UTC dates and missing viewer samples in both locales", () => {
+    for (const messages of [zhMessages, enMessages]) {
+      expect(messages.timeRange.utcNote).toContain("UTC");
+      expect(messages.charts.utcDate).toContain("{date}");
+      expect(messages.charts.utcDate).toContain("UTC");
+      expect(messages.charts.unsampledStreams).toContain("{count}");
+      expect(messages.charts.notSampled).toBeTruthy();
+    }
+  });
+
   // DisplayPreferences 非 compact 版面刪除，customize/count 兩鍵
   // 隨刪；保留的 layout 鍵兩邊同時誤刪時鍵集合與 tsc 都抓不到，逐鍵鎖
   it("defines streamer layout copy in both locales (ADF)", () => {

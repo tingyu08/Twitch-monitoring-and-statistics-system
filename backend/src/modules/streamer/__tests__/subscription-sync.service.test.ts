@@ -7,6 +7,9 @@ jest.mock("../../../db/prisma", () => ({
     channel: {
       findFirst: jest.fn(),
     },
+    subscriptionSnapshot: {
+      count: jest.fn(),
+    },
   },
 }));
 
@@ -31,6 +34,7 @@ describe("SubscriptionSyncService", () => {
     beforeEach(() => {
       // 唯一來源 subscription_snapshots，舊表 fallback 已移除
       (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+      (prisma.subscriptionSnapshot.count as jest.Mock).mockResolvedValue(0);
     });
 
     // cron 只寫 subscription_snapshots，趨勢要讀它
@@ -50,7 +54,6 @@ describe("SubscriptionSyncService", () => {
         { date: "2026-12-04", subsTotal: 9, subsDelta: null },
       ]);
       expect(res.availableDays).toBe(3);
-      expect(res.currentDataDays).toBe(3);
 
       const sql = ((prisma.$queryRaw as jest.Mock).mock.calls[0][0] as string[]).join("?");
       expect(sql).toContain("subscription_snapshots");
@@ -87,7 +90,30 @@ describe("SubscriptionSyncService", () => {
 
       expect(res.range).toBe("7d");
       expect(res.minDataDays).toBe(7);
-      expect(res.currentDataDays).toBe(1);
+      expect(res.availableDays).toBe(1);
+    });
+
+    // 只數所選期間的話，7 天範圍漏一天就不足 minDataDays，有數月資料
+    // 也會提示資料不足
+    it("counts accumulated days across all snapshots, not just the selected range", async () => {
+      (prisma.channel.findFirst as jest.Mock).mockResolvedValue({ id: "c1" });
+      (prisma.subscriptionSnapshot.count as jest.Mock).mockResolvedValue(120);
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue(
+        [1, 2, 3, 5, 6, 7].map((day) => ({
+          snapshotDate: new Date(Date.UTC(2026, 11, day)),
+          subsTotal: 100 + day,
+          subsDelta: null,
+        }))
+      );
+
+      const res = await getSubscriptionTrend("s1", "7d");
+
+      expect(res.availableDays).toBe(6);
+      expect(res.currentDataDays).toBe(120);
+      // 條件只能有 streamerId；加上日期條件就退回只數所選期間
+      expect(prisma.subscriptionSnapshot.count).toHaveBeenCalledWith({
+        where: { streamerId: "s1" },
+      });
     });
 
     it("should support 90d range", async () => {

@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { X } from "lucide-react";
 import { DialogPanel } from "@/components/ui/DialogPanel";
 import type { ViewerTrendPoint } from "@/lib/api/viewer";
-import { parseDateOrNull } from "@/lib/utils/format-date";
+import { formatLocalTime, parseDateOrNull } from "@/lib/utils/format-date";
 
 interface Props {
   open: boolean;
@@ -48,7 +48,7 @@ export function DaySessionsDialog({ open, onOpenChange, date, sessions, onSelect
 
         <div className="mb-6">
           <h2 className="text-xl font-bold theme-text-primary mb-1">
-            {date} {t("charts.daySessionsTitle")}
+            {t("charts.utcDate", { date })} {t("charts.daySessionsTitle")}
           </h2>
           <p className="theme-text-secondary text-sm">
             {t("charts.daySessionsDesc", { count: sessions.length })}
@@ -58,9 +58,14 @@ export function DaySessionsDialog({ open, onOpenChange, date, sessions, onSelect
         <div className="space-y-3 max-h-[400px] overflow-y-auto">
           {sessions.map((session, index) => {
             const startTime = parseDateOrNull(session.date);
+            // 標題是 UTC 日期、場次是當地時間，兩者可能差一天，
+            // 場次必須帶日期，否則凌晨的直播會被當成標題那天
             const timeStr = startTime
-              ? `${startTime.getHours().toString().padStart(2, "0")}:${startTime.getMinutes().toString().padStart(2, "0")}`
+              ? `${startTime.getMonth() + 1}/${startTime.getDate()} ${formatLocalTime(session.date)}`
               : "-";
+            // 沒有採樣時數值欄的 0 是佔位；舊後端沒有這個欄位，照常顯示數字
+            const viewersText = (value: number) =>
+              session.hasViewerSamples === false ? t("charts.notSampled") : value.toLocaleString();
 
             return (
               <button
@@ -76,10 +81,10 @@ export function DaySessionsDialog({ open, onOpenChange, date, sessions, onSelect
                 </div>
                 <div className="flex items-center gap-4 text-xs theme-text-secondary">
                   <span>
-                    {t("charts.avgViewers")}: {session.avgViewers.toLocaleString()}
+                    {t("charts.avgViewers")}: {viewersText(session.avgViewers)}
                   </span>
                   <span>
-                    {t("charts.peakViewers")}: {session.peakViewers.toLocaleString()}
+                    {t("charts.peakViewers")}: {viewersText(session.peakViewers)}
                   </span>
                   <span>
                     {session.durationHours.toFixed(1)} {t("charts.hours")}

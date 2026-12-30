@@ -249,6 +249,32 @@ describe("syncVideosJob", () => {
     expect(twurpleVideoService.syncViewerVideos).toHaveBeenCalledWith("c1", "ch-twitch-c1");
   });
 
+  // 只看追蹤的話，退追但仍在看的頻道影片會停在退追前；換頁時條件
+  // 也必須保留，否則第二頁起會抓到所有頻道
+  it("selects followed channels plus watched channels whose account still exists", async () => {
+    const listed = {
+      twitchChannelId: { not: "" },
+      OR: [
+        { userFollows: { some: {} } },
+        { streamerId: { not: null }, viewerLifetimeStats: { some: {} } },
+      ],
+    };
+    (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce(
+      Array.from({ length: 20 }, (_, i) => makeChannel(`c${i}`))
+    );
+
+    await run();
+
+    expect(prisma.channel.findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ where: listed })
+    );
+    expect(prisma.channel.findMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ where: { ...listed, id: { gt: "c19" } } })
+    );
+  });
+
   it("skips channels with empty twitchChannelId", async () => {
     const channels = [{ id: "c1", twitchChannelId: "", channelName: "NoId" }, makeChannel("c2")];
     (prisma.channel.findMany as jest.Mock).mockResolvedValueOnce(channels);

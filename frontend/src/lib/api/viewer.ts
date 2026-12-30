@@ -451,6 +451,8 @@ function isMessageStatsShape(messageStats: unknown): boolean {
  * durationHours.toFixed、title/category child，缺值要等使用者
  * 點開多場次日子才整頁 throw；date 另是圖表 slice/localeCompare
  * 前提。故 date 與三數值必填，title/category/sessionId 存在才驗。
+ * hasViewerSamples 舊後端沒有，存在時必須是布林，否則沒有採樣的
+ * 場次會被當成有資料而顯示 0 人。
  */
 function isViewerTrendArray(data: unknown): boolean {
   return (
@@ -461,6 +463,7 @@ function isViewerTrendArray(data: unknown): boolean {
         typeof item.avgViewers === "number" &&
         typeof item.peakViewers === "number" &&
         typeof item.durationHours === "number" &&
+        optionalBoolean(item, "hasViewerSamples") &&
         optionalString(item, "title") &&
         optionalString(item, "category") &&
         optionalString(item, "sessionId")

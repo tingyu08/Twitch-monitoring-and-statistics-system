@@ -144,4 +144,66 @@ describe("DaySessionsDialog (AAN)", () => {
     expect(document.body.textContent).not.toContain("NaN");
     await user.keyboard("{Escape}");
   });
+
+  // 標題是 UTC 日期、場次是當地時間：台北 12/30 凌晨 1 點開的台列在
+  // 12-29 底下，場次不帶日期會被當成 12/29 凌晨
+  it("marks the day as UTC and shows each stream's local date with its time", () => {
+    const taipei = (date: Date) => new Date(date.getTime() + 8 * 60 * 60 * 1000);
+    jest.spyOn(Date.prototype, "getMonth").mockImplementation(function (this: Date) {
+      return taipei(this).getUTCMonth();
+    });
+    jest.spyOn(Date.prototype, "getDate").mockImplementation(function (this: Date) {
+      return taipei(this).getUTCDate();
+    });
+    jest.spyOn(Date.prototype, "getHours").mockImplementation(function (this: Date) {
+      return taipei(this).getUTCHours();
+    });
+    jest.spyOn(Date.prototype, "getMinutes").mockImplementation(function (this: Date) {
+      return taipei(this).getUTCMinutes();
+    });
+    try {
+      render(
+        <DaySessionsDialog
+          open
+          onOpenChange={jest.fn()}
+          date="2026-12-29"
+          sessions={[{ ...sessions[0]!, date: "2026-12-29T17:05:00.000Z" }]}
+          onSelectSession={jest.fn()}
+        />
+      );
+      expect(screen.getByText("12/30 01:05")).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: "charts.utcDate charts.daySessionsTitle" })
+      ).toBeInTheDocument();
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  // 沒有採樣時數值欄的 0 是佔位，印成 0 會被讀成沒有人看
+  it("shows not sampled instead of 0 viewers for a stream without viewer samples", () => {
+    const zero = { ...sessions[0]!, avgViewers: 0, peakViewers: 0 };
+    render(
+      <DaySessionsDialog
+        open
+        onOpenChange={jest.fn()}
+        date="2026-03-10"
+        sessions={[
+          { ...zero, title: "Unsampled stream", hasViewerSamples: false },
+          { ...zero, title: "Empty stream", hasViewerSamples: true },
+          { ...zero, title: "Legacy stream" },
+        ]}
+        onSelectSession={jest.fn()}
+      />
+    );
+    const unsampled = screen.getByRole("button", { name: /Unsampled stream/ });
+    expect(unsampled).toHaveTextContent("charts.avgViewers: charts.notSampled");
+    expect(unsampled).toHaveTextContent("charts.peakViewers: charts.notSampled");
+    // 真的 0 人與舊後端（沒有這個欄位）照常顯示數字
+    for (const name of [/Empty stream/, /Legacy stream/]) {
+      const row = screen.getByRole("button", { name });
+      expect(row).toHaveTextContent("charts.avgViewers: 0");
+      expect(row).toHaveTextContent("charts.peakViewers: 0");
+    }
+  });
 });

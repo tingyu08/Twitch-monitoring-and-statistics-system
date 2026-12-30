@@ -760,6 +760,8 @@ describe("streamer-stats.controller", () => {
         sessionId: "sess-1",
         title: "Untitled",
         category: "Uncategorized",
+        // 數值欄的 0 是佔位，必須標明沒有採樣
+        hasViewerSamples: false,
         avgViewers: 0,
         peakViewers: 0,
         durationHours: 0,
@@ -786,8 +788,12 @@ describe("streamer-stats.controller", () => {
     (getStringWithDefault as jest.Mock).mockReturnValue("30d");
     const res = mockRes();
     await getPublicViewerTrendsHandler(req, res);
-    const data = (res.json as jest.Mock).mock.calls[0][0] as Array<{ date: string }>;
+    const data = (res.json as jest.Mock).mock.calls[0][0] as Array<{
+      date: string;
+      hasViewerSamples: boolean;
+    }>;
     expect(data[0]!.date).toBe("2026-01-02");
+    expect(data[0]!.hasViewerSamples).toBe(true);
     const call = (cacheManager.getOrSetWithTags as jest.Mock).mock.calls[0];
     expect(call[3]).toEqual(["channel:ch1", "streamer:public:viewer_trends"]);
     expect(getAdaptiveTTL).toHaveBeenCalledWith(CacheTTL.MEDIUM, cacheManager);

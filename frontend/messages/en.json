@@ -143,6 +143,9 @@
     "avgViewers": "Avg Viewers",
     "peakViewers": "Peak Viewers",
     "viewerTrendsDesc": "Showing data from {count} streams",
+    "unsampledStreams": "Average and peak exclude {count} with no viewer samples",
+    "notSampled": "No samples",
+    "utcDate": "{date} (UTC)",
     "clickForDetails": "Click for Details",
     "hourlyAnalysis": "Hourly Viewer Analysis",
     "noHourlyData": "No hourly viewer samples recorded",
@@ -232,7 +235,8 @@
     "custom": "Custom Date",
     "showingDays": "Showing data from the past {days} days",
     "loadFailed": "Failed to load data for this range. Showing the previous range instead.",
-    "customRange": "Custom range: {days} days"
+    "customRange": "Custom range: {days} days",
+    "utcNote": "Charts and date ranges use UTC dates, which change at 8:00 AM Taiwan time. Dates and times of individual streams and videos are in your local time."
   },
   "datePicker": {
     "selectRange": "Select custom date range",

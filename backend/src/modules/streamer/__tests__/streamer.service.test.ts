@@ -4,6 +4,7 @@ import {
   getStreamerHeatmap,
   getStreamerGameStats,
   getChannelGameStats,
+  getChannelGameStatsAndViewerTrendsForRange,
   getStreamerVideos,
   getStreamerClips,
   getHeatmapSqlFallbackCountForTests,
@@ -1092,12 +1093,56 @@ describe("StreamerService", () => {
   });
 
   // ============================================================
-  // getChannelViewerTrends
+  // getChannelGameStatsAndViewerTrendsForRange
   // ============================================================
+  describe("getChannelGameStatsAndViewerTrendsForRange", () => {
+    // 沒有採樣與真的 0 人在數值欄都是 0，只有 hasViewerSamples 分得開
+    it("flags sessions without viewer samples instead of passing them off as 0 viewers", async () => {
+      const session = (id: string, avgViewers: number | null, durationSeconds: number) => ({
+        id,
+        startedAt: new Date("2026-03-10T02:00:00.000Z"),
+        title: id,
+        category: "Chess",
+        avgViewers,
+        peakViewers: avgViewers,
+        durationSeconds,
+      });
+      (prisma.$queryRaw as jest.Mock).mockResolvedValue([]);
+      (prisma.streamSession.findMany as jest.Mock).mockResolvedValue([
+        session("unsampled", null, 90),
+        session("empty-room", 0, 3600),
+        session("short", 80, 120),
+      ]);
 
-  // ============================================================
-  // getChannelGameStatsAndViewerTrends
-  // ============================================================
+      const { viewerTrends } = await getChannelGameStatsAndViewerTrendsForRange(
+        "ch_samples",
+        new Date("2026-03-10T00:00:00.000Z"),
+        new Date("2026-03-11T00:00:00.000Z")
+      );
+
+      expect(viewerTrends).toEqual([
+        expect.objectContaining({
+          sessionId: "unsampled",
+          hasViewerSamples: false,
+          avgViewers: 0,
+          peakViewers: 0,
+        }),
+        expect.objectContaining({
+          sessionId: "empty-room",
+          hasViewerSamples: true,
+          avgViewers: 0,
+          peakViewers: 0,
+        }),
+        // 2 分鐘四捨五入成 0 小時，平均觀眾仍照實帶出
+        expect.objectContaining({
+          sessionId: "short",
+          hasViewerSamples: true,
+          avgViewers: 80,
+          durationHours: 0,
+        }),
+      ]);
+    });
+  });
 
   // ============================================================
   // getStreamerVideos

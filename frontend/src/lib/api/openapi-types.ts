@@ -4196,6 +4196,8 @@ export interface components {
             /** @description channel-detail 為完整 ISO 時間、公開 viewer-trends 僅 YYYY-MM-DD */
             date: string;
             title: string;
+            /** @description 該場是否有觀眾數採樣；false 時 avgViewers 與 peakViewers 的 0 是佔位、須顯示無採樣，舊後端可能缺此欄 */
+            hasViewerSamples?: boolean;
             avgViewers: number;
             peakViewers: number;
             durationHours: number;
@@ -4317,7 +4319,9 @@ export interface components {
             isEstimated: boolean;
             estimateSource: string;
             minDataDays: number;
+            /** @description 累積的訂閱快照天數，不限所選期間；小於 minDataDays 代表資料還不足 */
             currentDataDays: number;
+            /** @description 所選期間內有快照的天數，等於 data 筆數 */
             availableDays: number;
         };
         StreamerVideo: {

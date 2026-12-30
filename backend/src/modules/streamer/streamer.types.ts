@@ -59,6 +59,9 @@ export const viewerTrendPointSchema = z.object({
   sessionId: z.string(),
   date: z.string(),
   title: z.string(),
+  // false = 整場沒有觀眾數採樣（直播比採樣間隔短）：avgViewers 與
+  // peakViewers 的 0 只是佔位，顯示端必須標示無採樣，不可印成 0 人
+  hasViewerSamples: z.boolean(),
   avgViewers: z.number(),
   peakViewers: z.number(),
   durationHours: z.number(),

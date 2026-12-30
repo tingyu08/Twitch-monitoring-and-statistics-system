@@ -66,7 +66,8 @@ describePg("subscription-sync 訂閱趨勢（PostgreSQL）", () => {
 
     const trend = await getSubscriptionTrend(streamerId, "7d");
     expect(trend.data).toEqual([]);
-    expect(trend).toMatchObject({ range: "7d", currentDataDays: 0, availableDays: 0 });
+    // 累積天數照算窗外那筆，期間內天數為 0
+    expect(trend).toMatchObject({ range: "7d", currentDataDays: 1, availableDays: 0 });
 
     // 正向對照：補一筆視窗內 snapshot 就查得到（delta 對 lagStart
     // 那筆算），證明上面的空不是 seed 失效或查詢沒跑
@@ -87,6 +88,22 @@ describePg("subscription-sync 訂閱趨勢（PostgreSQL）", () => {
       { date: dayKey(2), subsTotal: 200, subsDelta: null },
       { date: dayKey(1), subsTotal: 210, subsDelta: 10 },
     ]);
+  });
+
+  it("7 天範圍漏一天：期間內 6 天，累積天數含窗外且不混入其他實況主", async () => {
+    const streamerId = "streamer-subsync-gap";
+    await seedStreamerChannel(streamerId, "channel-subsync-gap");
+    // 今天往回 40 天只缺 3 天前那天
+    for (let daysAgo = 0; daysAgo < 40; daysAgo++) {
+      if (daysAgo !== 3) await seedSnapshot(streamerId, daysAgo, 500 + daysAgo);
+    }
+    const otherId = "streamer-subsync-gap-other";
+    await seedStreamerChannel(otherId, "channel-subsync-gap-other");
+    await seedSnapshot(otherId, 1, 900);
+
+    const trend = await getSubscriptionTrend(streamerId, "7d");
+    expect(trend).toMatchObject({ minDataDays: 7, availableDays: 6, currentDataDays: 39 });
+    expect(trend.data).toHaveLength(6);
   });
 
   it("無 channel 回空；未知 range 退回 30 天窗", async () => {

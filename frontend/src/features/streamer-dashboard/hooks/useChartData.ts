@@ -139,6 +139,7 @@ export function useSubscriptionTrendData(range: ChartRange, enabled = true) {
     isEstimated: data?.isEstimated ?? false,
     currentDataDays: data?.currentDataDays ?? 0,
     minDataDays: data?.minDataDays ?? 7,
+    availableDays: data?.availableDays ?? 0,
     // error 字串直接顯示給使用者，改經 code/status 在地化
     error: data === undefined && error ? apiErrorMessage(error) : null,
     isLoading: enabled && isPending,

@@ -143,6 +143,9 @@
     "avgViewers": "平均觀眾",
     "peakViewers": "最高觀眾",
     "viewerTrendsDesc": "顯示 {count} 場直播的觀眾數據",
+    "unsampledStreams": "其中 {count} 場沒有觀眾數採樣，不計入平均與最高觀眾",
+    "notSampled": "無採樣",
+    "utcDate": "{date}（UTC）",
     "clickForDetails": "點擊查看詳細",
     "hourlyAnalysis": "每小時觀眾分析",
     "noHourlyData": "沒有每小時觀眾採樣紀錄",
@@ -232,7 +235,8 @@
     "custom": "自訂日期",
     "showingDays": "顯示過去 {days} 天的資料",
     "loadFailed": "此範圍資料載入失敗，已改回先前的範圍。",
-    "customRange": "自訂範圍：{days} 天"
+    "customRange": "自訂範圍：{days} 天",
+    "utcNote": "圖表與日期範圍以 UTC 日期計算，台灣時間早上 8 點換日；單場直播與影片的日期時間為當地時間。"
   },
   "datePicker": {
     "selectRange": "選擇自訂日期範圍",
